@@ -12,6 +12,7 @@
     <string name="validation_name_empty">Nickname can\'t be empty</string>
     <string name="validation_name_too_long">Nickname can be at most %1$d characters</string>
     <string name="validation_name_newline">Nickname can\'t contain line breaks</string>
+    <string name="validation_bio_too_long">Your description can be at most %1$d characters</string>
     <string name="validation_video_too_long">Video is too long — %1$d seconds max</string>
     <string name="validation_video_too_big">Video is too large — 25 MB max</string>
     <string name="notif_body">Sent you a message</string>
@@ -33,6 +34,7 @@
     <string name="friends_grant_patch">The server is missing an authorization patch. Please contact the admin.</string>
     <string name="profile_session_lost">You\'re signed out. Sign in again and retry.</string>
     <string name="profile_name_failed">Nickname wasn\'t saved. Check your connection and try again.</string>
+    <string name="profile_bio_failed">Your description wasn\'t saved. Check your connection and try again.</string>
     <string name="profile_avatar_failed">Photo wasn\'t uploaded. Check your connection and try again.</string>
     <string name="profile_cover_failed">Cover wasn\'t uploaded. Check your connection and try again.</string>
     <string name="auth_tagline_register">A small circle of friends, messages end-to-end encrypted</string>
@@ -182,6 +184,12 @@
     <string name="me_nickname_hint">Up to %1$d characters; this is what friends see</string>
     <string name="me_save_nickname">Save nickname</string>
     <string name="me_nickname_saved">Nickname saved</string>
+    <string name="me_bio">Description</string>
+    <string name="me_bio_hint">One line about you, shown on your QR page and your profile page for friends</string>
+    <string name="me_bio_count">%1$d/%2$d</string>
+    <string name="me_save_bio">Save description</string>
+    <string name="me_bio_saved">Description saved</string>
+    <string name="me_bio_needs_upgrade">The server needs one more upgrade step before descriptions can be saved</string>
     <string name="me_not_configured">The server isn\'t set up yet, so this can\'t be saved</string>
     <string name="me_username_line">Username: %1$s</string>
     <string name="me_username_note">Your username is your sign-in account. It can\'t be changed after sign-up.</string>
@@ -267,7 +275,7 @@
     <string name="about_history">Earlier version</string>
     <string name="about_expand">Expand</string>
     <string name="about_collapse">Collapse</string>
-    <string name="about_log_203">New TChatID rules, video-recording crash fix, and a way out of the stuck loading screen
+    <string name="about_log_210">Moments reminders completed, auto-reconnect with automatic re-sending, and profile descriptions
 · TChatID: now 1–16 characters and may start with a digit; you can pick one at sign-up or just use your username; changes are now once a month, and the Me page shows the next date a change opens
 · Video: recording a video in chat no longer crashes; every action that leaves the app — camera, album, location, sharing — is guarded now, so a system refusal shows a message instead of crashing
 · Sign-in rescue: some accounts got stuck on a "profile couldn't load" screen with no way out; the root cause (an empty field in the profile data) is fixed, and that screen now offers account switching and sign-out</string>
@@ -409,10 +417,13 @@
     <string name="interactions_upgrade_title">Interactions aren\'t ready yet</string>
     <string name="interactions_upgrade_sub">The server hasn\'t been upgraded yet. Once it is, you\'ll see who liked and commented on your posts here.</string>
     <string name="interactions_empty_title">No interactions yet</string>
-    <string name="interactions_empty_sub">When friends like or comment on your posts, they show up here</string>
+    <string name="interactions_empty_sub">When friends like or comment on your posts, or remind you to see a post, they show up here</string>
     <string name="interactions_liked">%1$s liked your post</string>
     <string name="interactions_commented">%1$s commented: %2$s</string>
+    <string name="interactions_reminded">%1$s reminded you to see this post</string>
     <string name="interactions_my_post">Your post: %1$s</string>
     <string name="interactions_my_post_image">Your post: [Photo]</string>
+    <string name="interactions_their_post">Post: %1$s</string>
+    <string name="interactions_their_post_image">Post: [Photo]</string>
     <string name="profile_withdraw_request">Withdraw request</string>
 </resources>

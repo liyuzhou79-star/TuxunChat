@@ -30,7 +30,16 @@ data class Profile(
      */
     @SerialName("tchat_id") val tchatId: String? = null,
     /** When the TChatID was last formally changed (schema-v7); drives the monthly rule. */
-    @SerialName("tchat_id_changed_at") val tchatIdChangedAt: String? = null
+    @SerialName("tchat_id_changed_at") val tchatIdChangedAt: String? = null,
+    /**
+     * The one-line profile description (schema-v8, §23.3). NULL —
+     * or the key absent entirely on a server that has not run
+     * schema-v8 yet — means "no description"; the UI then shows
+     * no line at all. Must stay nullable for the same reason as
+     * [tchatId]: decoding an explicit NULL into a non-null field
+     * throws and breaks profile loading.
+     */
+    val bio: String? = null
 ) {
     val shownName: String
         get() = displayName.ifBlank { username }
@@ -38,6 +47,10 @@ data class Profile(
     /** The handle to display: the TChatID, or the username while unset. */
     val shownTChatId: String
         get() = tchatId?.takeIf { it.isNotBlank() } ?: username
+
+    /** The description to display (§23.3): null when unset or blank — no line is shown then. */
+    val shownBio: String?
+        get() = bio?.trim()?.takeIf { it.isNotEmpty() }
 
     /**
      * True while the current TChatID still counts as "not formally

@@ -225,6 +225,15 @@ fun FriendProfileScreen(
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            // Their description (§23.3): only when
+                            // set — an unset bio shows no line at all.
+                            profile.shownBio?.let { bio ->
+                                Text(
+                                    bio,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                     Card(modifier = Modifier.fillMaxWidth()) {

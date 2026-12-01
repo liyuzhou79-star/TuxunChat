@@ -197,6 +197,79 @@ class MomentsLogicTest {
         assertTrue(items.isEmpty())
     }
 
+    // ---- reminders in the inbox (v2.1.0, design card §23.1) ----
+
+    @Test
+    fun reminders_collectMomentsThatNameMe() {
+        val items = MomentsLogic.buildReminders(
+            myId = me,
+            remindedMoments = listOf(
+                Moment(
+                    id = "r1", authorId = friend, body = "看看这个",
+                    createdAt = "2026-12-01T04:00:00Z",
+                    remindUserIds = listOf(me)
+                )
+            )
+        )
+        assertEquals(1, items.size)
+        assertEquals(MomentsLogic.Interaction.Kind.REMIND, items[0].kind)
+        assertEquals(friend, items[0].actorId)
+        assertEquals("r1", items[0].momentId)
+        assertEquals("看看这个", items[0].momentBody)
+        assertEquals(null, items[0].commentBody)
+    }
+
+    @Test
+    fun reminders_skipMyOwnPostsAndPostsNotNamingMe() {
+        val items = MomentsLogic.buildReminders(
+            myId = me,
+            remindedMoments = listOf(
+                Moment(
+                    id = "r1", authorId = me, body = "我的",
+                    createdAt = "2026-12-01T04:00:00Z",
+                    remindUserIds = listOf(me, friend)
+                ),
+                Moment(
+                    id = "r2", authorId = friend, body = "别人的",
+                    createdAt = "2026-12-01T05:00:00Z",
+                    remindUserIds = listOf("someone-else")
+                )
+            )
+        )
+        assertTrue(items.isEmpty())
+    }
+
+    @Test
+    fun reminders_mergeWithInteractionsNewestFirst() {
+        val likes = MomentsLogic.buildInteractions(
+            myId = me,
+            myMoments = listOf(myMoment("m1")),
+            likes = listOf(
+                MomentLike(
+                    momentId = "m1", userId = friend,
+                    createdAt = "2026-12-01T02:00:00Z"
+                )
+            ),
+            comments = emptyList()
+        )
+        val reminders = MomentsLogic.buildReminders(
+            myId = me,
+            remindedMoments = listOf(
+                Moment(
+                    id = "r1", authorId = friend, body = "新动态",
+                    createdAt = "2026-12-01T06:00:00Z",
+                    remindUserIds = listOf(me)
+                )
+            )
+        )
+        val merged = MomentsLogic.sortInteractions(likes + reminders)
+        assertEquals(2, merged.size)
+        assertEquals(MomentsLogic.Interaction.Kind.REMIND, merged[0].kind)
+        assertEquals(MomentsLogic.Interaction.Kind.LIKE, merged[1].kind)
+        // The merged reminder counts toward the same unread watermark.
+        assertEquals(1, MomentsLogic.unreadInteractions(merged, merged[0].createdMs))
+    }
+
     @Test
     fun unreadInteractions_countsStrictlyAfterWatermark() {
         val items = listOf(

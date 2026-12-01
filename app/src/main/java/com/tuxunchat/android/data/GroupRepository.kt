@@ -20,10 +20,12 @@ import io.github.jan.supabase.storage.storage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import java.io.File
 import java.util.Base64
 import java.util.UUID
@@ -87,6 +89,8 @@ class GroupRepository(
 
     @Volatile
     private var syncStartedFor: String? = null
+
+    private val outboxMutex = Mutex()
 
     init {
         scope.launch {
@@ -675,6 +679,50 @@ class GroupRepository(
         scope.launch {
             runCatching { refreshMyGroups() }
             subscribeRealtime(client, me)
+            runCatching { flushOutbox() }
+        }
+    }
+
+    /**
+     * Catch-up after a (re)connection (§23.2): the one-to-one
+     * side's reconnect supervisor calls this through the app
+     * container. Refreshes the group list (membership may have
+     * changed while offline) and flushes the group outbox; message
+     * history itself keeps flowing through the channel and the
+     * open-group pulls, as before.
+     */
+    suspend fun catchUpAfterReconnect() {
+        runCatching { refreshMyGroups() }
+        runCatching { flushOutbox() }
+    }
+
+    /**
+     * Group twin of the one-to-one outbox flush (§23.2): re-sends
+     * this account's failed group rows, oldest first, through the
+     * existing [retrySend] — client-generated ids plus the landed
+     * re-check inside insertGroupMessage keep a re-send from ever
+     * duplicating a row. Same guards: only my own rows, stop at
+     * the round's first failure, stop if the account changes.
+     */
+    suspend fun flushOutbox() {
+        val me = myId() ?: return
+        if (AccountScope.currentUid != me) return
+        if (!outboxMutex.tryLock()) return
+        try {
+            val candidates = store.messages.value
+                .filter { it.failed && !it.pending && it.senderId == me }
+                .map { OutboxLogic.Entry(it.id, it.senderId, it.createdMs) }
+            for (entry in OutboxLogic.pickRetryable(candidates, me)) {
+                if (AccountScope.currentUid != me || myId() != me) break
+                val row = store.messages.value.firstOrNull { it.id == entry.id }
+                    ?: continue
+                if (!row.failed || row.pending) continue
+                val sent = runCatching { retrySend(row) }.getOrDefault(false)
+                if (!sent) break
+                delay(OutboxLogic.BETWEEN_SENDS_MS)
+            }
+        } finally {
+            outboxMutex.unlock()
         }
     }
 

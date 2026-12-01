@@ -173,6 +173,13 @@ class TuxunChatApp : Application() {
             remarksProvider = { remarks.remarks.value },
             isForeground = { inForeground }
         )
+        // §23.2: when the one-to-one side's supervisor sees the
+        // socket (re)connect, the group side catches up too. The
+        // lambda reads `groups` lazily — it only ever runs after
+        // onCreate has finished wiring everything.
+        chat.onReconnected = {
+            runCatching { groups.catchUpAfterReconnect() }
+        }
         favorites = com.tuxunchat.android.data.FavoritesStore(this)
         stickers = com.tuxunchat.android.data.StickersStore(this)
         drafts = com.tuxunchat.android.data.DraftsStore(this)

@@ -114,6 +114,11 @@ fun ProfileScreen(
     var nameInput by remember(profile.id) { mutableStateOf(profile.displayName) }
     var nameError by remember { mutableStateOf<String?>(null) }
     var savingName by remember { mutableStateOf(false) }
+    // Profile description (§23.3): the field holds the raw text;
+    // BioRules normalises on save (trim; empty stores as cleared).
+    var bioInput by remember(profile.id) { mutableStateOf(profile.bio ?: "") }
+    var bioError by remember { mutableStateOf<String?>(null) }
+    var savingBio by remember { mutableStateOf(false) }
     // TChatID change dialog state (§21.3: once a month).
     var tchatDialogOpen by remember { mutableStateOf(false) }
     var tchatInput by remember { mutableStateOf("") }
@@ -134,6 +139,8 @@ fun ProfileScreen(
     val avatarLocalConfig = stringResource(R.string.me_avatar_local_config)
     val avatarLocalFailed = stringResource(R.string.me_avatar_local_failed)
     val nicknameSaved = stringResource(R.string.me_nickname_saved)
+    val bioSaved = stringResource(R.string.me_bio_saved)
+    val bioNeedsUpgrade = stringResource(R.string.me_bio_needs_upgrade)
     val tchatSaved = stringResource(R.string.me_tchatid_saved)
     val notConfigured = stringResource(R.string.me_not_configured)
 
@@ -317,6 +324,97 @@ fun ProfileScreen(
                                 stringResource(R.string.me_saving)
                             } else {
                                 stringResource(R.string.me_save_nickname)
+                            }
+                        )
+                    }
+                }
+            }
+            // Profile description card (§23.3): multi-line editor
+            // with a live character counter; empty clears the line.
+            Card {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        stringResource(R.string.me_bio),
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    OutlinedTextField(
+                        value = bioInput,
+                        onValueChange = {
+                            bioInput = it
+                            bioError = null
+                        },
+                        label = { Text(stringResource(R.string.me_bio)) },
+                        minLines = 3,
+                        maxLines = 5,
+                        isError = bioError != null ||
+                            com.tuxunchat.android.util.BioRules.count(bioInput) >
+                            com.tuxunchat.android.util.BioRules.MAX_LENGTH,
+                        supportingText = {
+                            Text(
+                                bioError ?: stringResource(
+                                    R.string.me_bio_count,
+                                    com.tuxunchat.android.util.BioRules.count(bioInput),
+                                    com.tuxunchat.android.util.BioRules.MAX_LENGTH
+                                )
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        stringResource(R.string.me_bio_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        onClick = {
+                            when (val result =
+                                com.tuxunchat.android.util.BioRules.validate(bioInput)) {
+                                is com.tuxunchat.android.util.BioRules.Result.Error -> {
+                                    bioError = result.message
+                                    app.haptics.perform(HapticLevel.L4)
+                                }
+                                is com.tuxunchat.android.util.BioRules.Result.Ok -> {
+                                    savingBio = true
+                                    scope.launch {
+                                        when (val outcome =
+                                            app.profileRepo.updateBio(result.value)) {
+                                            is MomentsOutcome.Ok -> {
+                                                onProfileUpdated(
+                                                    profile.copy(bio = result.value)
+                                                )
+                                                app.haptics.perform(HapticLevel.L2)
+                                                toast(bioSaved)
+                                            }
+                                            MomentsOutcome.NeedsUpgrade -> {
+                                                bioError = bioNeedsUpgrade
+                                                app.haptics.perform(HapticLevel.L4)
+                                            }
+                                            is MomentsOutcome.Failed -> {
+                                                bioError = outcome.message
+                                                app.haptics.perform(HapticLevel.L4)
+                                            }
+                                            else -> {
+                                                bioError = notConfigured
+                                                app.haptics.perform(HapticLevel.L4)
+                                            }
+                                        }
+                                        savingBio = false
+                                    }
+                                }
+                            }
+                        },
+                        enabled = !savingBio &&
+                            bioInput.trim() != (profile.bio ?: ""),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            if (savingBio) {
+                                stringResource(R.string.me_saving)
+                            } else {
+                                stringResource(R.string.me_save_bio)
                             }
                         )
                     }
@@ -1565,7 +1663,8 @@ private fun ChangelogEntry(
 @Composable
 fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
     val entries = listOf(
-        Triple("v2.0.3", true, R.string.about_log_203),
+        Triple("v2.1.0", true, R.string.about_log_210),
+        Triple("v2.0.3", false, R.string.about_log_203),
         Triple("v2.0.2", false, R.string.about_log_202),
         Triple("v2.0.1", false, R.string.about_log_201),
         Triple("v2.0.0", false, R.string.about_log_200),
@@ -1582,7 +1681,7 @@ fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
         Triple("v1.1.0", false, R.string.about_log_110),
         Triple("v1.0.0", false, R.string.about_log_100)
     )
-    var expanded by remember { mutableStateOf(setOf("v2.0.3")) }
+    var expanded by remember { mutableStateOf(setOf("v2.1.0")) }
     DetailScaffold(title = stringResource(R.string.about_title), onBack = onBack) { padding ->
         ScrollPage(padding) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

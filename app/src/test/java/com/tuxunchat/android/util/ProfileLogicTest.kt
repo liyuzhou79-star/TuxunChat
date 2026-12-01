@@ -7,6 +7,45 @@ import org.junit.Test
 
 class ProfileLogicTest {
 
+    // ---- bio rules (§23.3) ----
+
+    @Test
+    fun bio_trimsAndAccepts() {
+        val result = BioRules.validate("  爱下棋，也爱写代码  ")
+        assertTrue(result is BioRules.Result.Ok)
+        assertEquals("爱下棋，也爱写代码", (result as BioRules.Result.Ok).value)
+    }
+
+    @Test
+    fun bio_emptyClearsToNull() {
+        val blank = BioRules.validate("   ")
+        assertTrue(blank is BioRules.Result.Ok)
+        assertEquals(null, (blank as BioRules.Result.Ok).value)
+        val empty = BioRules.validate("")
+        assertTrue(empty is BioRules.Result.Ok)
+        assertEquals(null, (empty as BioRules.Result.Ok).value)
+    }
+
+    @Test
+    fun bio_lengthBoundaries() {
+        val sixty = "a".repeat(BioRules.MAX_LENGTH)
+        val sixtyOne = "a".repeat(BioRules.MAX_LENGTH + 1)
+        assertTrue(BioRules.validate(sixty) is BioRules.Result.Ok)
+        assertTrue(BioRules.validate(sixtyOne) is BioRules.Result.Error)
+        // Surrounding whitespace is trimmed before counting.
+        assertTrue(
+            BioRules.validate("  $sixty  ") is BioRules.Result.Ok
+        )
+        assertEquals(60, BioRules.count("  $sixty "))
+    }
+
+    @Test
+    fun bio_keepsInnerNewlines() {
+        val result = BioRules.validate("第一行\n第二行")
+        assertTrue(result is BioRules.Result.Ok)
+        assertEquals("第一行\n第二行", (result as BioRules.Result.Ok).value)
+    }
+
     // ---- display name rules ----
 
     @Test

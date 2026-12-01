@@ -135,21 +135,44 @@ class MomentsRepository {
                 order("created_at", Order.DESCENDING)
                 limit(FEED_LIMIT)
             }.decodeList<Moment>()
-            if (myMoments.isEmpty()) {
-                return MomentsOutcome.Ok(MomentsInteractionsData(emptyList(), emptyMap()))
+            var items: List<MomentsLogic.Interaction> = emptyList()
+            if (myMoments.isNotEmpty()) {
+                val ids = myMoments.map { it.id }
+                val likes = client.from("moment_likes").select {
+                    filter { isIn("moment_id", ids) }
+                    order("created_at", Order.DESCENDING)
+                    limit(INTERACTION_LIMIT)
+                }.decodeList<MomentLike>()
+                val comments = client.from("moment_comments").select {
+                    filter { isIn("moment_id", ids) }
+                    order("created_at", Order.DESCENDING)
+                    limit(INTERACTION_LIMIT)
+                }.decodeList<MomentComment>()
+                items = MomentsLogic.buildInteractions(me, myMoments, likes, comments)
             }
-            val ids = myMoments.map { it.id }
-            val likes = client.from("moment_likes").select {
-                filter { isIn("moment_id", ids) }
-                order("created_at", Order.DESCENDING)
-                limit(INTERACTION_LIMIT)
-            }.decodeList<MomentLike>()
-            val comments = client.from("moment_comments").select {
-                filter { isIn("moment_id", ids) }
-                order("created_at", Order.DESCENDING)
-                limit(INTERACTION_LIMIT)
-            }.decodeList<MomentComment>()
-            val items = MomentsLogic.buildInteractions(me, myMoments, likes, comments)
+            // §23.1: moments whose author reminded ME to look. The
+            // read policy (schema-v6 §9) lets the reminded user read
+            // the moment itself, so this query works for any author.
+            // On a server without schema-v6 the column is missing —
+            // that one failure degrades to "no reminders" instead of
+            // taking the whole inbox down with it.
+            val reminded = try {
+                client.from("moments").select {
+                    filter { contains("remind_user_ids", listOf(me)) }
+                    order("created_at", Order.DESCENDING)
+                    limit(INTERACTION_LIMIT)
+                }.decodeList<Moment>()
+            } catch (e: Exception) {
+                val rest = e as? RestException
+                if (MomentsLogic.isSchemaMissing(rest?.error, rest?.description ?: e.message)) {
+                    emptyList()
+                } else {
+                    throw e
+                }
+            }
+            items = MomentsLogic.sortInteractions(
+                items + MomentsLogic.buildReminders(me, reminded)
+            )
             val actorIds = items.map { it.actorId }.distinct()
             val profiles = if (actorIds.isEmpty()) {
                 emptyMap()

@@ -16,6 +16,7 @@
     <string name="validation_name_empty">昵称不能为空</string>
     <string name="validation_name_too_long">昵称最多 %1$d 个字</string>
     <string name="validation_name_newline">昵称不能带换行</string>
+    <string name="validation_bio_too_long">主页说明最多 %1$d 个字</string>
     <string name="validation_video_too_long">视频太长了，最长 %1$d 秒</string>
     <string name="validation_video_too_big">视频太大了，最大 25 MB</string>
 
@@ -43,6 +44,7 @@
     <!-- Profile repository errors (profile_) -->
     <string name="profile_session_lost">登录状态丢了，重新登录再试</string>
     <string name="profile_name_failed">昵称没存上，检查一下网络再试</string>
+    <string name="profile_bio_failed">主页说明没存上，检查一下网络再试</string>
     <string name="profile_avatar_failed">头像没传上去，检查一下网络再试</string>
     <string name="profile_cover_failed">封面没传上去，检查一下网络再试</string>
 
@@ -205,6 +207,12 @@
     <string name="me_nickname_hint">最多 %1$d 个字，好友看到的就是它</string>
     <string name="me_save_nickname">保存昵称</string>
     <string name="me_nickname_saved">昵称保存好了</string>
+    <string name="me_bio">主页说明</string>
+    <string name="me_bio_hint">写一句话介绍自己，会显示在你的二维码页和好友资料页</string>
+    <string name="me_bio_count">%1$d/%2$d</string>
+    <string name="me_save_bio">保存主页说明</string>
+    <string name="me_bio_saved">主页说明保存好了</string>
+    <string name="me_bio_needs_upgrade">服务器还差一步升级，弄好之后主页说明就能存了</string>
     <string name="me_not_configured">服务器还没配置好，暂时存不了</string>
     <string name="me_username_line">用户名：%1$s</string>
     <string name="me_username_note">用户名是登录用的账号，注册之后不能改。</string>
@@ -296,7 +304,7 @@
     <string name="about_history">历史版本</string>
     <string name="about_expand">展开</string>
     <string name="about_collapse">收起</string>
-    <string name="about_log_203">TChatID 新规矩、拍视频闪退修复与登录脱困
+    <string name="about_log_210">朋友圈提醒补完、断线自动重连与发送自动补发、个人主页说明
 · TChatID：改成 1–16 位，数字开头也可以；注册时可以单独填一个，不填就用用户名；改名规矩改成一个月改一次，「我」页面里会写明下次可改的日期
 · 拍视频：在聊天里拍视频会闪退的问题修好了；拍照、拍视频、选图、定位、分享等要跳出 App 的操作都加了防护，系统不放行时只会给提示，不会再闪退
 · 登录脱困：个别账号会卡在「帐号资料没加载出来」的页面退不出去，这一版修了根源（账号资料里有个空字段把加载卡死了），那个页面也加了切换账号和退出登录的出口，不会再被困住</string>
@@ -455,10 +463,13 @@
     <string name="interactions_upgrade_title">互动提醒还差一步</string>
     <string name="interactions_upgrade_sub">服务器那边还没升级好，弄好之后这里就能看谁赞了、评了你的动态</string>
     <string name="interactions_empty_title">还没有互动</string>
-    <string name="interactions_empty_sub">朋友赞了或者评论了你的动态，会出现在这里</string>
+    <string name="interactions_empty_sub">朋友赞了、评论了你的动态，或者提醒你看动态，会出现在这里</string>
     <string name="interactions_liked">%1$s 赞了你的动态</string>
     <string name="interactions_commented">%1$s 评论：%2$s</string>
+    <string name="interactions_reminded">%1$s 提醒你看这条动态</string>
     <string name="interactions_my_post">我的动态：%1$s</string>
     <string name="interactions_my_post_image">我的动态：[图片]</string>
+    <string name="interactions_their_post">动态：%1$s</string>
+    <string name="interactions_their_post_image">动态：[图片]</string>
     <string name="profile_withdraw_request">撤回申请</string>
 </resources>

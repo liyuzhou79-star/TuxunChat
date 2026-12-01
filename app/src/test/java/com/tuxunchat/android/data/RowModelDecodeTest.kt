@@ -60,6 +60,49 @@ class RowModelDecodeTest {
     }
 
     @Test
+    fun profileWithNullAndMissingBioDecodes() {
+        // Explicit NULL (schema-v8 run, no description written).
+        val withNull = json.decodeFromString<Profile>(
+            """
+            {
+              "id": "00000000-0000-0000-0000-000000000004",
+              "username": "someuser",
+              "bio": null
+            }
+            """.trimIndent()
+        )
+        assertNull(withNull.bio)
+        assertNull(withNull.shownBio)
+        // Key absent entirely (server has not run schema-v8 yet):
+        // reads must still work, the description is simply unset.
+        val missing = json.decodeFromString<Profile>(
+            """
+            {
+              "id": "00000000-0000-0000-0000-000000000005",
+              "username": "someuser"
+            }
+            """.trimIndent()
+        )
+        assertNull(missing.bio)
+        assertNull(missing.shownBio)
+    }
+
+    @Test
+    fun profileWithBioDecodes() {
+        val profile = json.decodeFromString<Profile>(
+            """
+            {
+              "id": "00000000-0000-0000-0000-000000000006",
+              "username": "someuser",
+              "bio": "爱下棋"
+            }
+            """.trimIndent()
+        )
+        assertEquals("爱下棋", profile.bio)
+        assertEquals("爱下棋", profile.shownBio)
+    }
+
+    @Test
     fun momentWithNullVideoDurationDecodes() {
         val moment = json.decodeFromString<Moment>(
             """

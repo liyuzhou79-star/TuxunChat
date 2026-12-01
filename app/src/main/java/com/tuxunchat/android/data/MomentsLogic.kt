@@ -82,12 +82,20 @@ object MomentsLogic {
         val momentId: String,
         /** Snippet of my moment's body (may be empty for image-only moments). */
         val momentBody: String,
-        /** The comment text for COMMENT entries; null for likes. */
+        /** The comment text for COMMENT entries; null for likes and reminders. */
         val commentBody: String?,
         val createdMs: Long
     ) {
-        enum class Kind { LIKE, COMMENT }
+        enum class Kind { LIKE, COMMENT, REMIND }
     }
+
+    /** Newest first; ties break by moment, then actor, so the order is stable. */
+    fun sortInteractions(items: List<Interaction>): List<Interaction> =
+        items.sortedWith(
+            compareByDescending<Interaction> { it.createdMs }
+                .thenBy { it.momentId }
+                .thenBy { it.actorId }
+        )
 
     /**
      * Assembles my interaction inbox from the likes/comments on MY
@@ -127,11 +135,33 @@ object MomentsLogic {
                 createdMs = ChatLogic.parseIsoMs(comment.createdAt)
             )
         }
-        return out.sortedWith(
-            compareByDescending<Interaction> { it.createdMs }
-                .thenBy { it.momentId }
-                .thenBy { it.actorId }
-        )
+        return sortInteractions(out)
+    }
+
+    /**
+     * "Remind you to look" entries (design card §23.1, the v2.0.0
+     * leftover): moments whose author put ME on the remind list.
+     * The actor is the author, the timestamp is the moment's own —
+     * a reminder is news from the moment it was posted. My own
+     * posts never count (I cannot remind myself), and a moment that
+     * does not actually name me drops out (defence in depth on top
+     * of the server-side array filter).
+     */
+    fun buildReminders(myId: String, remindedMoments: List<Moment>): List<Interaction> {
+        val out = mutableListOf<Interaction>()
+        for (moment in remindedMoments) {
+            if (moment.authorId == myId) continue
+            if (myId !in moment.remindUserIds) continue
+            out += Interaction(
+                kind = Interaction.Kind.REMIND,
+                actorId = moment.authorId,
+                momentId = moment.id,
+                momentBody = moment.body,
+                commentBody = null,
+                createdMs = ChatLogic.parseIsoMs(moment.createdAt)
+            )
+        }
+        return sortInteractions(out)
     }
 
     /** How many inbox entries are newer than the local watermark. */

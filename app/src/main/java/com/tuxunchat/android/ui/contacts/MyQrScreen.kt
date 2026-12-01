@@ -111,6 +111,15 @@ fun MyQrScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            // Profile description (§23.3): only when
+                            // set — an unset bio shows no line at all.
+                            profile.shownBio?.let { bio ->
+                                Text(
+                                    bio,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                     QrWithCorners(bitmap = qrBitmap)

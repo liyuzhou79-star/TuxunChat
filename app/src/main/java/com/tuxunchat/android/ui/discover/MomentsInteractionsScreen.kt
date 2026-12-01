@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Favorite
@@ -157,19 +158,42 @@ fun MomentsInteractionsScreen(
                                                     R.string.interactions_commented,
                                                     actorName, item.commentBody ?: ""
                                                 )
+                                            MomentsLogic.Interaction.Kind.REMIND ->
+                                                stringResource(
+                                                    R.string.interactions_reminded, actorName
+                                                )
                                         }
                                     )
                                 },
                                 supportingContent = {
                                     Column {
+                                        // Reminder entries quote the OTHER
+                                        // person's post, not mine (§23.1).
+                                        val isRemind =
+                                            item.kind == MomentsLogic.Interaction.Kind.REMIND
                                         if (item.momentBody.isNotBlank()) {
                                             Text(
-                                                stringResource(R.string.interactions_my_post, item.momentBody),
+                                                stringResource(
+                                                    if (isRemind) {
+                                                        R.string.interactions_their_post
+                                                    } else {
+                                                        R.string.interactions_my_post
+                                                    },
+                                                    item.momentBody
+                                                ),
                                                 maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         } else {
-                                            Text(stringResource(R.string.interactions_my_post_image))
+                                            Text(
+                                                stringResource(
+                                                    if (isRemind) {
+                                                        R.string.interactions_their_post_image
+                                                    } else {
+                                                        R.string.interactions_my_post_image
+                                                    }
+                                                )
+                                            )
                                         }
                                         Text(
                                             ChatLogic.listTimeLabel(
@@ -199,6 +223,8 @@ fun MomentsInteractionsScreen(
                                                     Icons.Filled.Favorite
                                                 MomentsLogic.Interaction.Kind.COMMENT ->
                                                     Icons.Filled.ChatBubbleOutline
+                                                MomentsLogic.Interaction.Kind.REMIND ->
+                                                    Icons.Filled.Campaign
                                             },
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.primary

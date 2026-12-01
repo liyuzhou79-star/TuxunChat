@@ -10,6 +10,7 @@ import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.postgrest.query.filter.FilterOperator
 import io.github.jan.supabase.realtime.PostgresAction
+import io.github.jan.supabase.realtime.Realtime
 import io.github.jan.supabase.realtime.channel
 import io.github.jan.supabase.realtime.decodeRecordOrNull
 import io.github.jan.supabase.realtime.postgresChangeFlow
@@ -18,10 +19,12 @@ import io.github.jan.supabase.storage.storage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import java.io.File
 import java.util.Base64
 import java.util.UUID
@@ -75,6 +78,19 @@ class ChatRepository(
 
     @Volatile
     private var syncStartedFor: String? = null
+
+    @Volatile
+    private var reconnectWatchFor: String? = null
+
+    private val outboxMutex = Mutex()
+
+    /**
+     * Runs on every (re)connection (§23.2), after this repository's
+     * own catch-up pull and outbox flush. Wired by the app container
+     * to the group side's catch-up; null in tests.
+     */
+    @Volatile
+    var onReconnected: (suspend () -> Unit)? = null
 
     init {
         scope.launch {
@@ -170,11 +186,20 @@ class ChatRepository(
     fun startSync() {
         val client = Backend.client ?: return
         val me = myId() ?: return
-        if (syncStartedFor == me) return
+        // The reconnect watch stands outside the once-per-account
+        // guard: its loop exits when the account unbinds, and a
+        // later login of the same account (same process) must be
+        // able to start it again.
+        startReconnectWatch(client, me)
+        if (syncStartedFor == me) {
+            scope.launch { runCatching { flushOutbox() } }
+            return
+        }
         syncStartedFor = me
         scope.launch {
             runCatching { fetchAndMerge(client, me) }
             subscribeRealtime(client, me)
+            runCatching { flushOutbox() }
         }
     }
 
@@ -183,6 +208,84 @@ class ChatRepository(
         val client = Backend.client ?: return
         val me = myId() ?: return
         fetchAndMerge(client, me)
+        runCatching { flushOutbox() }
+    }
+
+    /**
+     * The reconnect supervisor (§23.2): one loop per account that
+     * watches the realtime socket. While it is down, the loop waits
+     * out the [OutboxLogic] backoff ladder and asks realtime to
+     * connect again; every arrival at CONNECTED (first connect
+     * included) runs the catch-up — pull what was missed, flush the
+     * outbox, then let the group side catch up too. The loop serves
+     * only the account it started for: once another account binds
+     * (or none does), it exits instead of working for a stranger —
+     * the audit-D1 trap.
+     */
+    private fun startReconnectWatch(
+        client: io.github.jan.supabase.SupabaseClient,
+        me: String
+    ) {
+        if (reconnectWatchFor == me) return
+        reconnectWatchFor = me
+        scope.launch {
+            var attempt = 0
+            var wasConnected =
+                client.realtime.status.value == Realtime.Status.CONNECTED
+            while (true) {
+                if (syncStartedFor != me || AccountScope.currentUid != me) break
+                if (client.realtime.status.value == Realtime.Status.CONNECTED) {
+                    if (!wasConnected) {
+                        wasConnected = true
+                        runCatching { fetchAndMerge(client, me) }
+                        runCatching { flushOutbox() }
+                        runCatching { onReconnected?.invoke() }
+                    }
+                    attempt = 0
+                    delay(RECONNECT_POLL_MS)
+                } else {
+                    wasConnected = false
+                    delay(OutboxLogic.backoffMs(attempt))
+                    attempt++
+                    if (syncStartedFor != me || AccountScope.currentUid != me) break
+                    runCatching { client.realtime.connect() }
+                }
+            }
+            // Allow a later login of this same account to start a
+            // fresh watch (see startSync).
+            if (reconnectWatchFor == me) reconnectWatchFor = null
+        }
+    }
+
+    /**
+     * Re-sends this account's failed rows, oldest first (§23.2).
+     * The queue is the store itself: rows still marked failed. A
+     * row only leaves the failed state through a real send — until
+     * then it keeps its red mark and never pretends to be sent.
+     * Stops at the round's first failure (order is preserved and a
+     * dead server is not hammered) and the moment the account
+     * changes under it.
+     */
+    suspend fun flushOutbox() {
+        val me = myId() ?: return
+        if (AccountScope.currentUid != me) return
+        if (!outboxMutex.tryLock()) return
+        try {
+            val candidates = store.messages.value
+                .filter { it.failed && !it.pending && it.senderId == me }
+                .map { OutboxLogic.Entry(it.id, it.senderId, it.createdMs) }
+            for (entry in OutboxLogic.pickRetryable(candidates, me)) {
+                if (AccountScope.currentUid != me || myId() != me) break
+                val row = store.messages.value.firstOrNull { it.id == entry.id }
+                    ?: continue
+                if (!row.failed || row.pending) continue
+                val sent = runCatching { retrySend(row) }.getOrDefault(false)
+                if (!sent) break
+                delay(OutboxLogic.BETWEEN_SENDS_MS)
+            }
+        } finally {
+            outboxMutex.unlock()
+        }
     }
 
     private suspend fun fetchAndMerge(client: io.github.jan.supabase.SupabaseClient, me: String) {
@@ -907,5 +1010,8 @@ class ChatRepository(
         const val BUCKET = "chat-images"
         const val FETCH_LIMIT = 300L
         const val PLAIN_CACHE_MAX = 512
+
+        /** How often the reconnect supervisor re-reads the socket status. */
+        const val RECONNECT_POLL_MS = 2_000L
     }
 }

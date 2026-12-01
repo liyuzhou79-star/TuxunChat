@@ -39,6 +39,38 @@ object DisplayNameRules {
 }
 
 /**
+ * Rules for the one-line profile description (design card §23.3):
+ * at most [MAX_LENGTH] characters, stored trimmed, and an empty
+ * description is stored as NULL ("no line shown"). The database
+ * carries the same 60-char cap as a backstop (schema-v8); this is
+ * the check the UI counts and enforces before submitting.
+ */
+object BioRules {
+
+    const val MAX_LENGTH = 60
+
+    sealed interface Result {
+        /** [value] is what gets stored: trimmed text, or null to clear. */
+        data class Ok(val value: String?) : Result
+        data class Error(val message: String) : Result
+    }
+
+    fun validate(raw: String): Result {
+        val cleaned = raw.trim()
+        return when {
+            cleaned.length > MAX_LENGTH -> Result.Error(
+                Str.get(R.string.validation_bio_too_long, MAX_LENGTH)
+                    .ifEmpty { "主页说明最多 $MAX_LENGTH 个字" }
+            )
+            else -> Result.Ok(cleaned.takeIf { it.isNotEmpty() })
+        }
+    }
+
+    /** Character count for the editor counter, on the trimmed text. */
+    fun count(raw: String): Int = raw.trim().length
+}
+
+/**
  * Storage-path conventions inside the `moments` bucket (schema-v2).
  * The bucket policies allow: write/delete only under your own
  * `<uid>/` folder; read your own folder plus accepted friends'

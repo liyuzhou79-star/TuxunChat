@@ -43,6 +43,38 @@ class ProfileRepository {
     }
 
     /**
+     * Sets my profile description (§23.3). [value] is already
+     * normalised by BioRules: trimmed text, or null to clear. On a
+     * server that has not run schema-v8 yet the column does not
+     * exist — PostgREST answers PGRST204 / a "does not exist"
+     * error, which maps to [MomentsOutcome.NeedsUpgrade] so the
+     * editor can say the server needs one more step instead of
+     * pretending the description was saved.
+     */
+    suspend fun updateBio(value: String?): MomentsOutcome<Unit> {
+        val client = Backend.client ?: return MomentsOutcome.NotConfigured
+        val me = myId() ?: return MomentsOutcome.Failed(Str.get(R.string.profile_session_lost))
+        return try {
+            client.from("profiles").update({
+                set("bio", value)
+            }) {
+                filter { eq("id", me) }
+            }
+            MomentsOutcome.Ok(Unit)
+        } catch (e: Exception) {
+            val rest = e as? RestException
+            val text = ((rest?.description ?: e.message) ?: "").lowercase()
+            when {
+                rest?.error == "PGRST204" || rest?.error == "42703" ||
+                    (text.contains("bio") && text.contains("does not exist")) ||
+                    (text.contains("bio") && text.contains("schema cache")) ->
+                    MomentsOutcome.NeedsUpgrade
+                else -> classify(e, Str.get(R.string.profile_bio_failed))
+            }
+        }
+    }
+
+    /**
      * Sets my TChatID (§17.8). The server guard allows this exactly
      * once (while the stored value is still the username default);
      * a unique-index hit means someone else owns the handle. Both
