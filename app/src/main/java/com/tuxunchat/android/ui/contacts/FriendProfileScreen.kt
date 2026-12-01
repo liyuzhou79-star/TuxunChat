@@ -78,6 +78,7 @@ fun FriendProfileScreen(
     myProfile: Profile,
     userId: String,
     onOpenChat: (String) -> Unit,
+    onOpenPermissions: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -355,6 +356,27 @@ fun FriendProfileScreen(
                                     newTagError = false
                                     editTags = true
                                     app.haptics.perform(HapticLevel.L1)
+                                }
+                            )
+                        }
+                    }
+                    AnimatedVisibility(visible = state.relation == RelationState.FRIEND) {
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            ListItem(
+                                colors = CardRowColors(),
+                                headlineContent = { Text(stringResource(R.string.perm_title)) },
+                                supportingContent = {
+                                    Text(stringResource(R.string.perm_profile_hint))
+                                },
+                                trailingContent = {
+                                    Icon(
+                                        androidx.compose.material.icons.Icons.Filled.ChevronRight,
+                                        contentDescription = null
+                                    )
+                                },
+                                modifier = Modifier.clickableRow {
+                                    app.haptics.perform(HapticLevel.L1)
+                                    onOpenPermissions()
                                 }
                             )
                         }

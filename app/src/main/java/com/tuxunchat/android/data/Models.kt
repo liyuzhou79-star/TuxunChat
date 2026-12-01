@@ -39,7 +39,15 @@ data class Profile(
      * [tchatId]: decoding an explicit NULL into a non-null field
      * throws and breaks profile loading.
      */
-    val bio: String? = null
+    val bio: String? = null,
+    /**
+     * The pat-a-pat suffix (schema-v10, §29.3): what friends see
+     * after "patted you" — "X patted your <suffix>". NULL — or the
+     * key absent entirely on a server that has not run schema-v10
+     * yet — means "no suffix"; pats then render exactly as before.
+     * Must stay nullable for the same reason as [tchatId].
+     */
+    @SerialName("pat_suffix") val patSuffix: String? = null
 ) {
     val shownName: String
         get() = displayName.ifBlank { username }
@@ -51,6 +59,10 @@ data class Profile(
     /** The description to display (§23.3): null when unset or blank — no line is shown then. */
     val shownBio: String?
         get() = bio?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** The pat suffix to use (§29.3): null when unset or blank — pats render plain then. */
+    val shownPatSuffix: String?
+        get() = patSuffix?.trim()?.takeIf { it.isNotEmpty() }
 
     /**
      * True while the current TChatID still counts as "not formally
@@ -144,7 +156,19 @@ data class Friendship(
     @SerialName("requester_id") val requesterId: String,
     @SerialName("addressee_id") val addresseeId: String,
     val status: String = STATUS_PENDING,
-    @SerialName("created_at") val createdAt: String? = null
+    @SerialName("created_at") val createdAt: String? = null,
+    /**
+     * Moments permissions (schema-v10, §29.4), one flag per party
+     * per direction. "block" = the setter does not let the other
+     * party see the setter's moments; "hide" = the setter does not
+     * want to see the other party's moments. All default false —
+     * and the keys are simply absent on a server that has not run
+     * schema-v10 yet, which decodes to the same "no gate" state.
+     */
+    @SerialName("moments_block_by_requester") val momentsBlockByRequester: Boolean = false,
+    @SerialName("moments_block_by_addressee") val momentsBlockByAddressee: Boolean = false,
+    @SerialName("moments_hide_by_requester") val momentsHideByRequester: Boolean = false,
+    @SerialName("moments_hide_by_addressee") val momentsHideByAddressee: Boolean = false
 ) {
     companion object {
         const val STATUS_PENDING = "pending"
@@ -156,6 +180,20 @@ data class Friendship(
     fun otherId(myId: String): String =
         if (requesterId == myId) addresseeId else requesterId
 }
+
+/**
+ * Insert body for a new friend request. Deliberately separate from
+ * [Friendship] (same reason as [ProfileInsert]): the insert must
+ * not mention the schema-v10 permission columns, because on a
+ * server that has not run schema-v10 yet they do not exist and
+ * PostgREST would reject the whole insert.
+ */
+@Serializable
+data class FriendshipInsert(
+    @SerialName("requester_id") val requesterId: String,
+    @SerialName("addressee_id") val addresseeId: String,
+    val status: String = Friendship.STATUS_PENDING
+)
 
 /** Row of the `moments` table (see schema-v2.sql). Body is plaintext, friends-only via RLS. */
 @Serializable

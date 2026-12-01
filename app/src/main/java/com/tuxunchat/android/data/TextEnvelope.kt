@@ -29,6 +29,8 @@ private data class EnvelopeJson(
     @SerialName("pt") val patTo: String? = null,
     /** Pat: user id of who was patted (for "拍了拍你" rendering). */
     @SerialName("pu") val patTargetId: String? = null,
+    /** Pat: the patted person's suffix, snapshotted at send time (§29.3). */
+    @SerialName("ps") val patSuffix: String? = null,
     /** Group @-mentions: user ids mentioned in [body] (§17.6). */
     @SerialName("m") val mentions: List<String> = emptyList(),
     /** Contact card: the shared profile's user id. */
@@ -91,6 +93,7 @@ object TextEnvelope {
         val patFrom: String? = null,
         val patTo: String? = null,
         val patTargetId: String? = null,
+        val patSuffix: String? = null,
         val mentions: List<String> = emptyList(),
         val card: ContactCard? = null,
         val location: LocationData? = null,
@@ -128,8 +131,18 @@ object TextEnvelope {
         )
     }
 
-    /** A pat message (§17.6): no body, just who patted whom. */
-    fun encodePat(fromName: String, toName: String, targetId: String): String =
+    /**
+     * A pat message (§17.6): no body, just who patted whom. The
+     * target's suffix (§29.3) is snapshotted into the envelope by
+     * the sender, so later suffix changes never rewrite history;
+     * a null/blank suffix keeps the historic plain rendering.
+     */
+    fun encodePat(
+        fromName: String,
+        toName: String,
+        targetId: String,
+        suffix: String? = null
+    ): String =
         PREFIX + json.encodeToString(
             EnvelopeJson.serializer(),
             EnvelopeJson(
@@ -137,7 +150,8 @@ object TextEnvelope {
                 kind = KIND_PAT,
                 patFrom = fromName,
                 patTo = toName,
-                patTargetId = targetId
+                patTargetId = targetId,
+                patSuffix = suffix?.trim()?.takeIf { it.isNotEmpty() }
             )
         )
 
@@ -207,6 +221,7 @@ object TextEnvelope {
                 patFrom = parsed.patFrom,
                 patTo = parsed.patTo,
                 patTargetId = parsed.patTargetId,
+                patSuffix = parsed.patSuffix,
                 mentions = parsed.mentions,
                 card = parsed.cardUserId?.let { uid ->
                     ContactCard(

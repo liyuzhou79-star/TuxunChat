@@ -705,6 +705,9 @@ private fun AppRoot(app: TuxunChatApp) {
                         myProfile = current,
                         userId = userId,
                         onOpenChat = { navController.navigate("chat/$it") },
+                        onOpenPermissions = {
+                            navController.navigate("friend_permissions/$userId")
+                        },
                         onBack = { navController.popBackStack() }
                     )
                 }
@@ -781,6 +784,91 @@ private fun AppRoot(app: TuxunChatApp) {
                         onOpenChatFiles = {
                             navController.navigate("chat_files/$userId")
                         },
+                        onOpenHistory = {
+                            navController.navigate("chat_history/$userId")
+                        },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable(
+                route = "chat_history/{userId}",
+                arguments = listOf(navArgument("userId") { type = NavType.StringType })
+            ) { entry ->
+                val current = profile
+                val userId = entry.arguments?.getString("userId")
+                if (current != null && userId != null) {
+                    com.tuxunchat.android.ui.chats.ChatHistoryScreen(
+                        app = app,
+                        myProfile = current,
+                        peerId = userId,
+                        onLocate = { messageId ->
+                            // §29.2: hand the target to the chat page
+                            // already on the stack and pop back to it.
+                            com.tuxunchat.android.data.ChatJumpBus.request(
+                                isGroup = false,
+                                conversationId = userId,
+                                messageId = messageId
+                            )
+                            if (!navController.popBackStack("chat/$userId", false)) {
+                                navController.navigate("chat/$userId")
+                            }
+                        },
+                        onOpenImage = { navController.navigate("image_viewer") },
+                        onOpenVideo = { navController.navigate("video_player") },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable(
+                route = "group_history/{groupId}",
+                arguments = listOf(navArgument("groupId") { type = NavType.StringType })
+            ) { entry ->
+                val current = profile
+                val groupId = entry.arguments?.getString("groupId")
+                if (current != null && groupId != null) {
+                    com.tuxunchat.android.ui.chats.GroupChatHistoryScreen(
+                        app = app,
+                        myProfile = current,
+                        groupId = groupId,
+                        onLocate = { messageId ->
+                            com.tuxunchat.android.data.ChatJumpBus.request(
+                                isGroup = true,
+                                conversationId = groupId,
+                                messageId = messageId
+                            )
+                            if (!navController.popBackStack("group_chat/$groupId", false)) {
+                                navController.navigate("group_chat/$groupId")
+                            }
+                        },
+                        onOpenImage = { navController.navigate("image_viewer") },
+                        onOpenVideo = { navController.navigate("video_player") },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable(
+                route = "friend_permissions/{userId}",
+                arguments = listOf(navArgument("userId") { type = NavType.StringType })
+            ) { entry ->
+                val current = profile
+                val userId = entry.arguments?.getString("userId")
+                if (current != null && userId != null) {
+                    com.tuxunchat.android.ui.contacts.FriendPermissionsScreen(
+                        app = app,
+                        myProfile = current,
+                        userId = userId,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable("pat_settings") {
+                val current = profile
+                if (current != null) {
+                    com.tuxunchat.android.ui.me.PatSettingsScreen(
+                        app = app,
+                        profile = current,
+                        onProfileUpdated = { updated -> profile = updated },
                         onBack = { navController.popBackStack() }
                     )
                 }
@@ -888,6 +976,7 @@ private fun AppRoot(app: TuxunChatApp) {
                         groupId = groupId,
                         onOpenInvite = { navController.navigate("group_invite/$groupId") },
                         onOpenChatFiles = { navController.navigate("group_files/$groupId") },
+                        onOpenHistory = { navController.navigate("group_history/$groupId") },
                         onLeftGroup = {
                             if (!navController.popBackStack("main", false)) {
                                 navController.navigate("main") {
@@ -958,6 +1047,7 @@ private fun AppRoot(app: TuxunChatApp) {
                         app = app,
                         profile = current,
                         onProfileUpdated = { updated -> profile = updated },
+                        onOpenPatSettings = { navController.navigate("pat_settings") },
                         onBack = { navController.popBackStack() }
                     )
                 }

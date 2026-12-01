@@ -649,15 +649,20 @@ class ChatRepository(
         TextEnvelope.encode(text, quote, forwarded, mentions)
     )
 
-    /** Sends a pat (§17.6): a text row whose envelope carries who patted whom. */
+    /**
+     * Sends a pat (§17.6): a text row whose envelope carries who
+     * patted whom. [suffix] is the target's current pat suffix,
+     * snapshotted by the caller from the target's profile (§29.3).
+     */
     suspend fun sendPat(
         peerId: String,
         fromName: String,
         toName: String,
-        targetId: String
+        targetId: String,
+        suffix: String? = null
     ): Boolean = sendEnvelopePlaintext(
         peerId,
-        TextEnvelope.encodePat(fromName, toName, targetId)
+        TextEnvelope.encodePat(fromName, toName, targetId, suffix)
     )
 
     /** Sends a contact card (§17.6): a text row whose envelope carries the profile snapshot. */

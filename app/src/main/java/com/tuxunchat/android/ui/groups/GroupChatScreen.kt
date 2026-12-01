@@ -128,6 +128,8 @@ fun GroupChatScreen(
     }
 
     val allMessages by app.groupStore.messages.collectAsState()
+    // §29.2: pending jump from the group history pages, if aimed here.
+    val jumpTarget by com.tuxunchat.android.data.ChatJumpBus.pending.collectAsState()
     val storeLoaded by app.groupStore.loaded.collectAsState()
     val messages = remember(allMessages, groupId) {
         allMessages.filter { it.groupId == groupId }
@@ -951,11 +953,18 @@ fun GroupChatScreen(
                     onPatAvatar = { message ->
                         val targetName = groupDisplayName(message.senderId)
                         scope.launch {
+                            // §29.3: snapshot the target's suffix.
+                            val suffix = if (message.senderId == myProfile.id) {
+                                myProfile.shownPatSuffix
+                            } else {
+                                senderProfiles[message.senderId]?.shownPatSuffix
+                            }
                             app.groups.sendPat(
                                 groupId,
                                 myProfile.shownName,
                                 targetName,
-                                message.senderId
+                                message.senderId,
+                                suffix
                             )
                         }
                     },
@@ -965,7 +974,8 @@ fun GroupChatScreen(
                                 groupId,
                                 myProfile.shownName,
                                 myProfile.shownName,
-                                myProfile.id
+                                myProfile.id,
+                                myProfile.shownPatSuffix
                             )
                         }
                     },
@@ -981,6 +991,14 @@ fun GroupChatScreen(
                     groupNicknames = groupNicknames,
                     mentionNames = members.associate {
                         it.userId to groupDisplayName(it.userId)
+                    },
+                    jumpMessageId = jumpTarget
+                        ?.takeIf { it.isGroup && it.conversationId == groupId }
+                        ?.messageId,
+                    onJumpHandled = {
+                        jumpTarget?.let {
+                            com.tuxunchat.android.data.ChatJumpBus.consume(it)
+                        }
                     }
                 )
             }
@@ -1202,7 +1220,9 @@ private fun GroupMessageList(
     onOpenCardProfile: (String) -> Unit = {},
     groupNicknames: Map<String, String> = emptyMap(),
     mentionNames: Map<String, String> = emptyMap(),
-    myProfile: Profile? = null
+    myProfile: Profile? = null,
+    jumpMessageId: String? = null,
+    onJumpHandled: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     val timeline = remember(messages) {
@@ -1218,20 +1238,44 @@ private fun GroupMessageList(
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     var highlightId by remember { mutableStateOf<String?>(null) }
 
-    fun locateQuote(quotedId: String) {
+    /** Scrolls to [messageId] and pulses it; false when absent. */
+    fun locateMessage(messageId: String): Boolean {
         val reversed = timeline.asReversed()
         val index = reversed.indexOfFirst {
-            it is GroupLogic.GroupTimelineItem.Entry && it.message.id == quotedId
+            it is GroupLogic.GroupTimelineItem.Entry && it.message.id == messageId
         }
-        if (index < 0) {
+        if (index < 0) return false
+        scope.launch {
+            listState.animateScrollToItem(index)
+            highlightId = messageId
+            kotlinx.coroutines.delay(1200)
+            if (highlightId == messageId) highlightId = null
+        }
+        return true
+    }
+
+    fun locateQuote(quotedId: String) {
+        if (!locateMessage(quotedId)) onQuoteMissing()
+    }
+
+    // §29.2: a jump handed over from the group history pages —
+    // same settle discipline as the one-to-one list.
+    var jumpSettled by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(jumpMessageId, timeline) {
+        val target = jumpMessageId ?: return@LaunchedEffect
+        if (jumpSettled == target) return@LaunchedEffect
+        if (timeline.isNotEmpty() && locateMessage(target)) {
+            jumpSettled = target
+            onJumpHandled()
+        }
+    }
+    LaunchedEffect(jumpMessageId) {
+        val target = jumpMessageId ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(2000)
+        if (jumpSettled != target) {
+            jumpSettled = target
             onQuoteMissing()
-        } else {
-            scope.launch {
-                listState.animateScrollToItem(index)
-                highlightId = quotedId
-                kotlinx.coroutines.delay(1200)
-                if (highlightId == quotedId) highlightId = null
-            }
+            onJumpHandled()
         }
     }
 
@@ -1420,20 +1464,42 @@ private fun GroupMessageBubble(
     }
     if (decoded?.isPat == true) {
         val pat = decoded
+        // §29.3: same suffix rendering as the one-to-one bubbles.
+        // (The self-pat branch also gains its missing name argument
+        // here — it previously rendered the raw "%1$s" placeholder.)
+        val suffix = pat.patSuffix?.trim()?.takeIf { it.isNotEmpty() }
         Box(
             modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
             contentAlignment = Alignment.Center
         ) {
             com.tuxunchat.android.ui.chats.SystemLine(
                 text = when {
+                    mine && pat.patTargetId == message.senderId && suffix != null ->
+                        stringResource(
+                            com.tuxunchat.android.R.string.chat_pat_self_suffix,
+                            pat.patTo ?: "", suffix
+                        )
                     mine && pat.patTargetId == message.senderId ->
-                        stringResource(com.tuxunchat.android.R.string.chat_pat_self)
+                        stringResource(
+                            com.tuxunchat.android.R.string.chat_pat_self,
+                            pat.patTo ?: ""
+                        )
+                    pat.patTargetId != null && pat.patTargetId != message.senderId &&
+                        pat.patTargetId == myProfile?.id && suffix != null ->
+                        stringResource(
+                            com.tuxunchat.android.R.string.chat_pat_you_suffix,
+                            pat.patFrom ?: "", suffix
+                        )
                     pat.patTargetId != null && pat.patTargetId != message.senderId &&
                         pat.patTargetId == myProfile?.id ->
                         stringResource(
                             com.tuxunchat.android.R.string.chat_pat_you,
                             pat.patFrom ?: ""
                         )
+                    suffix != null -> stringResource(
+                        com.tuxunchat.android.R.string.chat_pat_other_suffix,
+                        pat.patFrom ?: "", pat.patTo ?: "", suffix
+                    )
                     else -> stringResource(
                         com.tuxunchat.android.R.string.chat_pat_other,
                         pat.patFrom ?: "", pat.patTo ?: ""

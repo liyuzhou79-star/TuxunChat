@@ -86,6 +86,7 @@ fun GroupManageScreen(
     groupId: String,
     onOpenInvite: () -> Unit,
     onOpenChatFiles: () -> Unit,
+    onOpenHistory: () -> Unit = {},
     onLeftGroup: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -250,6 +251,7 @@ fun GroupManageScreen(
                                 }
                             },
                             onOpenChatFiles = onOpenChatFiles,
+                            onOpenHistory = onOpenHistory,
                             onClearClick = { clearOpen = true },
                             onToggleAdmin = { member ->
                                 scope.launch {
@@ -673,6 +675,7 @@ private fun GroupManageBody(
     onNicknameClick: () -> Unit = {},
     onToggleAllMuted: (Boolean) -> Unit = {},
     onOpenChatFiles: () -> Unit = {},
+    onOpenHistory: () -> Unit = {},
     onClearClick: () -> Unit = {},
     onToggleAdmin: (GroupMemberRow) -> Unit = {},
     onToggleMuteMember: (GroupMemberRow) -> Unit = {},
@@ -806,6 +809,17 @@ private fun GroupManageBody(
                                 onCheckedChange = onToggleAllMuted
                             )
                         }
+                    )
+                    GroupDivider(16.dp)
+                    ListItem(
+                        colors = CardRowColors(),
+                        headlineContent = {
+                            Text(stringResource(com.tuxunchat.android.R.string.history_title))
+                        },
+                        trailingContent = {
+                            Icon(Icons.Filled.ChevronRight, contentDescription = null)
+                        },
+                        modifier = Modifier.clickableRow(onClick = onOpenHistory)
                     )
                     GroupDivider(16.dp)
                     ListItem(

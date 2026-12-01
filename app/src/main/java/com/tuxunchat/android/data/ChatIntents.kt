@@ -59,3 +59,30 @@ object ForwardBus {
 object MomentJumpBus {
     val pending = MutableStateFlow<String?>(null)
 }
+
+/**
+ * In-memory hand-off from the chat-history pages back to a chat
+ * page (design card §29.2): which conversation, and which message
+ * the chat page should scroll to and highlight when it comes to
+ * the front. A StateFlow so the chat page still sees it when it is
+ * recomposed after being covered by the history pages.
+ */
+object ChatJumpBus {
+
+    data class Target(
+        val isGroup: Boolean,
+        val conversationId: String,
+        val messageId: String
+    )
+
+    val pending = MutableStateFlow<Target?>(null)
+
+    fun request(isGroup: Boolean, conversationId: String, messageId: String) {
+        pending.value = Target(isGroup, conversationId, messageId)
+    }
+
+    /** Clears the pending target once a chat page has consumed it. */
+    fun consume(target: Target) {
+        if (pending.value == target) pending.value = null
+    }
+}

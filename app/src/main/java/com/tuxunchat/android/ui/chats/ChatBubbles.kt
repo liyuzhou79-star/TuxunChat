@@ -297,15 +297,29 @@ fun MessageBubble(
     if (decoded?.isPat == true) {
         val from = decoded.patFrom ?: ""
         val to = decoded.patTo ?: ""
+        // §29.3: a snapshotted suffix extends the line ("…的<suffix>");
+        // without one the historic strings render untouched.
+        val suffix = decoded.patSuffix?.trim()?.takeIf { it.isNotEmpty() }
         SystemLine(
             when {
+                mine && suffix != null -> androidx.compose.ui.res.stringResource(
+                    com.tuxunchat.android.R.string.chat_pat_self_suffix, to, suffix
+                )
                 mine -> androidx.compose.ui.res.stringResource(
                     com.tuxunchat.android.R.string.chat_pat_self, to
                 )
+                decoded.patTargetId != null && decoded.patTargetId == myId &&
+                    suffix != null ->
+                    androidx.compose.ui.res.stringResource(
+                        com.tuxunchat.android.R.string.chat_pat_you_suffix, from, suffix
+                    )
                 decoded.patTargetId != null && decoded.patTargetId == myId ->
                     androidx.compose.ui.res.stringResource(
                         com.tuxunchat.android.R.string.chat_pat_you, from
                     )
+                suffix != null -> androidx.compose.ui.res.stringResource(
+                    com.tuxunchat.android.R.string.chat_pat_other_suffix, from, to, suffix
+                )
                 else -> androidx.compose.ui.res.stringResource(
                     com.tuxunchat.android.R.string.chat_pat_other, from, to
                 )

@@ -108,6 +108,7 @@ fun ProfileScreen(
     app: TuxunChatApp,
     profile: Profile,
     onProfileUpdated: (Profile) -> Unit,
+    onOpenPatSettings: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -422,6 +423,32 @@ fun ProfileScreen(
                         )
                     }
                 }
+            }
+            // Pat-a-pat row (§29.3): right value is the current
+            // suffix or "not set"; the editor itself is a page.
+            Card {
+                androidx.compose.material3.ListItem(
+                    colors = com.tuxunchat.android.ui.common.CardRowColors(),
+                    headlineContent = { Text(stringResource(R.string.me_pat)) },
+                    trailingContent = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                profile.shownPatSuffix
+                                    ?: stringResource(R.string.pat_unset),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Icon(
+                                androidx.compose.material.icons.Icons.Filled.ChevronRight,
+                                contentDescription = null
+                            )
+                        }
+                    },
+                    modifier = Modifier.clickableRow {
+                        app.haptics.perform(HapticLevel.L1)
+                        onOpenPatSettings()
+                    }
+                )
             }
             Card {
                 Column(
@@ -1711,7 +1738,8 @@ private fun ChangelogEntry(
 @Composable
 fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
     val entries = listOf(
-        Triple("v2.1.4", true, R.string.about_log_214),
+        Triple("v2.1.5", true, R.string.about_log_215),
+        Triple("v2.1.4", false, R.string.about_log_214),
         Triple("v2.1.3", false, R.string.about_log_213),
         Triple("v2.1.2", false, R.string.about_log_212),
         Triple("v2.1.1", false, R.string.about_log_211),

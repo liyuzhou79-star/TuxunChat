@@ -103,6 +103,51 @@ class RowModelDecodeTest {
     }
 
     @Test
+    fun profilePatSuffixNullAndPresentDecode() {
+        val withNull = json.decodeFromString<Profile>(
+            """
+            {
+              "id": "00000000-0000-0000-0000-000000000007",
+              "username": "someuser",
+              "pat_suffix": null
+            }
+            """.trimIndent()
+        )
+        assertNull(withNull.patSuffix)
+        assertNull(withNull.shownPatSuffix)
+        val withValue = json.decodeFromString<Profile>(
+            """
+            {
+              "id": "00000000-0000-0000-0000-000000000007",
+              "username": "someuser",
+              "pat_suffix": "的肩膀"
+            }
+            """.trimIndent()
+        )
+        assertEquals("的肩膀", withValue.patSuffix)
+        assertEquals("的肩膀", withValue.shownPatSuffix)
+    }
+
+    @Test
+    fun friendshipWithoutPermissionColumnsDecodes() {
+        // A server that has not run schema-v10 returns rows with
+        // none of the four keys; all four must default to false.
+        val row = json.decodeFromString<Friendship>(
+            """
+            {
+              "requester_id": "00000000-0000-0000-0000-000000000001",
+              "addressee_id": "00000000-0000-0000-0000-000000000002",
+              "status": "accepted"
+            }
+            """.trimIndent()
+        )
+        assertEquals(false, row.momentsBlockByRequester)
+        assertEquals(false, row.momentsBlockByAddressee)
+        assertEquals(false, row.momentsHideByRequester)
+        assertEquals(false, row.momentsHideByAddressee)
+    }
+
+    @Test
     fun momentWithNullVideoDurationDecodes() {
         val moment = json.decodeFromString<Moment>(
             """

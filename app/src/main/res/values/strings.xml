@@ -506,4 +506,47 @@
     <string name="interactions_their_post">动态：%1$s</string>
     <string name="interactions_their_post_image">动态：[图片]</string>
     <string name="profile_withdraw_request">撤回申请</string>
+    <string name="validation_pat_too_long">拍一拍后缀最多 %1$d 个字</string>
+    <string name="validation_pat_newline">拍一拍后缀不能带换行</string>
+    <string name="profile_pat_failed">拍一拍没存上，检查一下网络再试</string>
+    <string name="me_pat">拍一拍</string>
+    <string name="pat_settings_title">设置拍一拍</string>
+    <string name="pat_row_label">朋友拍了拍我</string>
+    <string name="pat_hint">朋友拍我的时候将出现</string>
+    <string name="pat_count">%1$d/%2$d</string>
+    <string name="pat_unset">未设置</string>
+    <string name="pat_saved">拍一拍设置好了</string>
+    <string name="pat_needs_upgrade">服务器还差一步，这个设置先存不上</string>
+    <string name="history_title">查找聊天记录</string>
+    <string name="history_search_hint">搜索这个会话的聊天记录</string>
+    <string name="history_section_title">搜索指定内容</string>
+    <string name="history_cat_date">日期</string>
+    <string name="history_cat_media">图片和影音</string>
+    <string name="history_cat_files">文件</string>
+    <string name="history_cat_link">链接</string>
+    <string name="history_cat_card">名片</string>
+    <string name="history_cat_location">位置</string>
+    <string name="history_cat_sticker">贴图</string>
+    <string name="history_all_types">全部类别</string>
+    <string name="history_search_empty">没有找到相关的聊天记录</string>
+    <string name="history_category_empty">这类内容还没有</string>
+    <string name="history_day_count">%1$d 条</string>
+    <string name="history_no_text">[消息]</string>
+    <string name="perm_title">朋友权限</string>
+    <string name="perm_profile_hint">设置对方能不能看你的朋友圈</string>
+    <string name="perm_section_set">设置权限</string>
+    <string name="perm_option_full">聊天、朋友圈</string>
+    <string name="perm_option_chat_only">仅聊天</string>
+    <string name="perm_section_moments">朋友圈</string>
+    <string name="perm_block_peer">不让他看我的朋友圈</string>
+    <string name="perm_hide_peer">不看他的朋友圈</string>
+    <string name="perm_load_failed">权限没加载出来，稍后再试</string>
+    <string name="friends_perm_failed">朋友权限没存上，检查一下网络再试</string>
+    <string name="friends_perm_needs_upgrade">服务器还差一步，这个设置先存不上</string>
+    <string name="friends_perm_no_relation">你们还不是好友，这个设置用不上</string>
+    <string name="about_log_215">聊天记录能按类查找了，拍一拍能加后缀，朋友圈能按好友设权限
+· 查找聊天记录：聊天信息里新增入口，能按日期、图片和影音、文件、链接、名片、位置、贴图分类找，点结果直接跳回那条消息；也能只在这个会话里搜关键词
+· 聊天信息补齐：单聊信息页加上了置顶开关，不用再去列表里长按找
+· 拍一拍后缀：个人资料里能给拍一拍加一句后缀，朋友拍你时就会显示「拍了拍你的&lt;后缀&gt;」；改后缀不会影响以前的拍一拍记录
+· 朋友权限：好友资料里能按人设置——只聊天不看朋友圈、不让他看我的、或者不看他的，改完立刻生效</string>
 </resources>

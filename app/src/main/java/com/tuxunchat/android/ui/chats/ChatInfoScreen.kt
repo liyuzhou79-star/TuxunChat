@@ -11,6 +11,8 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
@@ -58,6 +60,7 @@ fun ChatInfoScreen(
     onOpenPeerProfile: () -> Unit,
     onOpenChatBackground: () -> Unit,
     onOpenChatFiles: () -> Unit,
+    onOpenHistory: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -65,6 +68,7 @@ fun ChatInfoScreen(
     var peer by remember { mutableStateOf<Profile?>(if (isSelf) myProfile else null) }
     val convStates by app.chatStore.convStates.collectAsState()
     val muted = convStates[peerId]?.muted == true
+    val pinned = convStates[peerId]?.pinned == true
     var confirmClear by remember { mutableStateOf(false) }
     var cleared by remember { mutableStateOf(false) }
 
@@ -130,7 +134,48 @@ fun ChatInfoScreen(
                 )
             }
             Card {
+                ListItem(
+                    colors = CardRowColors(),
+                    headlineContent = {
+                        Text(stringResource(R.string.history_title))
+                    },
+                    leadingContent = {
+                        Icon(Icons.Filled.Search, contentDescription = null)
+                    },
+                    trailingContent = {
+                        Icon(Icons.Filled.ChevronRight, contentDescription = null)
+                    },
+                    modifier = Modifier.clickableRow {
+                        app.haptics.perform(HapticLevel.L1)
+                        onOpenHistory()
+                    }
+                )
+            }
+            Card {
                 Column {
+                    ListItem(
+                        colors = CardRowColors(),
+                        headlineContent = {
+                            Text(stringResource(R.string.main_pin))
+                        },
+                        leadingContent = {
+                            Icon(Icons.Filled.PushPin, contentDescription = null)
+                        },
+                        trailingContent = {
+                            Switch(
+                                checked = pinned,
+                                onCheckedChange = { on ->
+                                    app.haptics.perform(HapticLevel.L2)
+                                    scope.launch {
+                                        app.chatStore.updateConvState(peerId) {
+                                            it.copy(pinned = on)
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                    )
+                    GroupDivider(56.dp)
                     ListItem(
                         colors = CardRowColors(),
                         headlineContent = {

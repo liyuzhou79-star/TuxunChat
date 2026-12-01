@@ -460,4 +460,47 @@
     <string name="interactions_their_post">Post: %1$s</string>
     <string name="interactions_their_post_image">Post: [Photo]</string>
     <string name="profile_withdraw_request">Withdraw request</string>
+    <string name="validation_pat_too_long">The pat suffix can be at most %1$d characters</string>
+    <string name="validation_pat_newline">The pat suffix cannot contain line breaks</string>
+    <string name="profile_pat_failed">The pat suffix was not saved. Check your connection and try again.</string>
+    <string name="me_pat">Pat-a-pat</string>
+    <string name="pat_settings_title">Set pat-a-pat</string>
+    <string name="pat_row_label">A friend pats me</string>
+    <string name="pat_hint">Shown when a friend pats you</string>
+    <string name="pat_count">%1$d/%2$d</string>
+    <string name="pat_unset">Not set</string>
+    <string name="pat_saved">Pat-a-pat updated</string>
+    <string name="pat_needs_upgrade">The server needs one more step before this can be saved</string>
+    <string name="history_title">Find chat history</string>
+    <string name="history_search_hint">Search this conversation</string>
+    <string name="history_section_title">Search by type</string>
+    <string name="history_cat_date">Date</string>
+    <string name="history_cat_media">Photos and videos</string>
+    <string name="history_cat_files">Files</string>
+    <string name="history_cat_link">Links</string>
+    <string name="history_cat_card">Contact cards</string>
+    <string name="history_cat_location">Locations</string>
+    <string name="history_cat_sticker">Stickers</string>
+    <string name="history_all_types">All types</string>
+    <string name="history_search_empty">No matching chat history</string>
+    <string name="history_category_empty">Nothing here yet</string>
+    <string name="history_day_count">%1$d messages</string>
+    <string name="history_no_text">[Message]</string>
+    <string name="perm_title">Friend permissions</string>
+    <string name="perm_profile_hint">Choose whether they can see your Moments</string>
+    <string name="perm_section_set">Permissions</string>
+    <string name="perm_option_full">Chat and Moments</string>
+    <string name="perm_option_chat_only">Chat only</string>
+    <string name="perm_section_moments">Moments</string>
+    <string name="perm_block_peer">Do not let them see my Moments</string>
+    <string name="perm_hide_peer">Do not show me their Moments</string>
+    <string name="perm_load_failed">Permissions could not be loaded. Try again later.</string>
+    <string name="friends_perm_failed">Permissions were not saved. Check your connection and try again.</string>
+    <string name="friends_perm_needs_upgrade">The server needs one more step before this can be saved</string>
+    <string name="friends_perm_no_relation">You are not friends yet, so this setting does not apply</string>
+    <string name="about_log_215">Find chat history by type, add a pat-a-pat suffix, and set Moments permissions per friend
+· Find chat history: a new entry in chat info lets you browse by date, photos and videos, files, links, contact cards, locations and stickers; tapping a result jumps straight back to that message. You can also keyword-search within just this conversation
+· Chat info completed: one-to-one chat info now has the pin switch, no more hunting through the list long-press menu
+· Pat-a-pat suffix: add a suffix in your profile and friends see it when they pat you; changing it later never rewrites older pats
+· Friend permissions: per friend, choose chat-only, hide your Moments from them, or stop seeing theirs; changes take effect right away</string>
 </resources>

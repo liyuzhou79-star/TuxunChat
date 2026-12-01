@@ -20,8 +20,19 @@ object MomentsLogic {
         return out
     }
 
-    fun canSeeMoment(myId: String, authorId: String, friendships: List<Friendship>): Boolean =
-        authorId in visibleAuthorIds(myId, friendships)
+    /**
+     * Visibility of one author's moments to me: the friendship
+     * rule, narrowed by the per-friend Moments permissions
+     * (§29.4) — the author may have blocked me, or I may have
+     * chosen not to see them. Own moments always pass.
+     */
+    fun canSeeMoment(myId: String, authorId: String, friendships: List<Friendship>): Boolean {
+        if (authorId == myId) return true
+        val row = friendships.firstOrNull {
+            it.status == Friendship.STATUS_ACCEPTED && it.otherId(myId) == authorId
+        } ?: return false
+        return FriendPermissions.canView(myId, authorId, row)
+    }
 
     /**
      * Every profile id the feed needs names for (§28.7): moment

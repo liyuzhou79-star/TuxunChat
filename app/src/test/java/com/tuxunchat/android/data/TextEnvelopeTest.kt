@@ -91,4 +91,38 @@ class TextEnvelopeTest {
     fun summarize_shortTextUnchanged() {
         assertEquals("短句", TextEnvelope.summarizeText("短句"))
     }
+
+    @Test
+    fun pat_suffixRoundtrips() {
+        val wire = TextEnvelope.encodePat("阿明", "阿龙", "user-2", "的手机")
+        val decoded = TextEnvelope.decode(wire)
+        assertTrue(decoded.isPat)
+        assertEquals("阿明", decoded.patFrom)
+        assertEquals("阿龙", decoded.patTo)
+        assertEquals("user-2", decoded.patTargetId)
+        assertEquals("的手机", decoded.patSuffix)
+    }
+
+    @Test
+    fun pat_withoutSuffixStaysPlain() {
+        val wire = TextEnvelope.encodePat("阿明", "阿龙", "user-2")
+        val decoded = TextEnvelope.decode(wire)
+        assertTrue(decoded.isPat)
+        assertEquals(null, decoded.patSuffix)
+        // A blank suffix is dropped at encode time, never snapshotted.
+        val blank = TextEnvelope.decode(
+            TextEnvelope.encodePat("阿明", "阿龙", "user-2", "   ")
+        )
+        assertEquals(null, blank.patSuffix)
+    }
+
+    @Test
+    fun pat_legacyWireWithoutSuffixFieldDecodes() {
+        // Envelopes written before §29.3 have no "ps" key at all.
+        val legacy = TextEnvelope.PREFIX +
+            """{"b":"","k":"pat","pf":"阿明","pt":"阿龙","pu":"user-2"}"""
+        val decoded = TextEnvelope.decode(legacy)
+        assertTrue(decoded.isPat)
+        assertEquals(null, decoded.patSuffix)
+    }
 }

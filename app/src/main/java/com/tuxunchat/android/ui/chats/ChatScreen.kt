@@ -143,6 +143,9 @@ fun ChatScreen(
     val allMessages by app.chatStore.messages.collectAsState()
     val storeLoaded by app.chatStore.loaded.collectAsState()
     val convStates by app.chatStore.convStates.collectAsState()
+    // §29.2: pending jump from the chat-history pages, if it is
+    // aimed at this conversation.
+    val jumpTarget by com.tuxunchat.android.data.ChatJumpBus.pending.collectAsState()
     val messages = remember(allMessages, peerId, convStates) {
         val stored = allMessages.filter { it.peerId(myProfile.id) == peerId }
             .sortedWith(compareBy<LocalMessage> { it.createdMs }.thenBy { it.id })
@@ -1144,11 +1147,19 @@ fun ChatScreen(
                     onPatAvatar = { targetId, targetName ->
                         app.haptics.perform(HapticLevel.L2)
                         scope.launch {
+                            // §29.3: snapshot the target's current
+                            // suffix into the pat envelope.
+                            val suffix = if (targetId == myProfile.id) {
+                                myProfile.shownPatSuffix
+                            } else {
+                                peer?.shownPatSuffix
+                            }
                             app.chat.sendPat(
                                 peerId,
                                 myProfile.shownName,
                                 targetName,
-                                targetId
+                                targetId,
+                                suffix
                             )
                         }
                     },
@@ -1174,6 +1185,14 @@ fun ChatScreen(
                     onQuoteMissing = {
                         app.haptics.perform(HapticLevel.L4)
                         scope.launch { snackbar.showSnackbar(quoteMissingSnackText) }
+                    },
+                    jumpMessageId = jumpTarget
+                        ?.takeIf { !it.isGroup && it.conversationId == peerId }
+                        ?.messageId,
+                    onJumpHandled = {
+                        jumpTarget?.let {
+                            com.tuxunchat.android.data.ChatJumpBus.consume(it)
+                        }
                     }
                 )
             }
@@ -1302,7 +1321,9 @@ private fun MessageList(
     onAddSticker: (LocalMessage) -> Unit,
     onOpenCardProfile: (String) -> Unit,
     selfProfile: Profile? = null,
-    onQuoteMissing: () -> Unit
+    onQuoteMissing: () -> Unit,
+    jumpMessageId: String? = null,
+    onJumpHandled: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     val timeline = remember(messages) {
@@ -1319,22 +1340,47 @@ private fun MessageList(
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     var highlightId by remember { mutableStateOf<String?>(null) }
 
+    /** Scrolls to [messageId] and pulses it; false when absent. */
+    fun locateMessage(messageId: String): Boolean {
+        val reversed = timeline.asReversed()
+        val index = reversed.indexOfFirst {
+            it is ChatLogic.TimelineItem.Entry && it.message.id == messageId
+        }
+        if (index < 0) return false
+        scope.launch {
+            listState.animateScrollToItem(index)
+            highlightId = messageId
+            kotlinx.coroutines.delay(1200)
+            if (highlightId == messageId) highlightId = null
+        }
+        return true
+    }
+
     // Tap on a quote block: scroll to the original and pulse it, or
     // say plainly that it is not on this device (§12.2).
     fun locateQuote(quotedId: String) {
-        val reversed = timeline.asReversed()
-        val index = reversed.indexOfFirst {
-            it is ChatLogic.TimelineItem.Entry && it.message.id == quotedId
+        if (!locateMessage(quotedId)) onQuoteMissing()
+    }
+
+    // §29.2: a jump handed over from the chat-history pages. Try as
+    // soon as the timeline can contain the target; if it never
+    // shows up (deleted on this device), say so once and settle.
+    var jumpSettled by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(jumpMessageId, timeline) {
+        val target = jumpMessageId ?: return@LaunchedEffect
+        if (jumpSettled == target) return@LaunchedEffect
+        if (timeline.isNotEmpty() && locateMessage(target)) {
+            jumpSettled = target
+            onJumpHandled()
         }
-        if (index < 0) {
+    }
+    LaunchedEffect(jumpMessageId) {
+        val target = jumpMessageId ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(2000)
+        if (jumpSettled != target) {
+            jumpSettled = target
             onQuoteMissing()
-        } else {
-            scope.launch {
-                listState.animateScrollToItem(index)
-                highlightId = quotedId
-                kotlinx.coroutines.delay(1200)
-                if (highlightId == quotedId) highlightId = null
-            }
+            onJumpHandled()
         }
     }
 

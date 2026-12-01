@@ -71,6 +71,42 @@ object BioRules {
 }
 
 /**
+ * Rules for the pat-a-pat suffix (design card §29.3): at most
+ * [MAX_LENGTH] characters on one line, stored trimmed, and an
+ * empty suffix is stored as NULL ("pats render plain"). The
+ * database carries the same 16-char cap as a backstop
+ * (schema-v10); this is the check the editor enforces first.
+ */
+object PatRules {
+
+    const val MAX_LENGTH = 16
+
+    sealed interface Result {
+        /** [value] is what gets stored: trimmed text, or null to clear. */
+        data class Ok(val value: String?) : Result
+        data class Error(val message: String) : Result
+    }
+
+    fun validate(raw: String): Result {
+        val cleaned = raw.trim()
+        return when {
+            cleaned.length > MAX_LENGTH -> Result.Error(
+                Str.get(R.string.validation_pat_too_long, MAX_LENGTH)
+                    .ifEmpty { "拍一拍后缀最多 $MAX_LENGTH 个字" }
+            )
+            cleaned.any { it == '\n' || it == '\r' } -> Result.Error(
+                Str.get(R.string.validation_pat_newline)
+                    .ifEmpty { "拍一拍后缀不能带换行" }
+            )
+            else -> Result.Ok(cleaned.takeIf { it.isNotEmpty() })
+        }
+    }
+
+    /** Character count for the editor counter, on the trimmed text. */
+    fun count(raw: String): Int = raw.trim().length
+}
+
+/**
  * Storage-path conventions inside the `moments` bucket (schema-v2).
  * The bucket policies allow: write/delete only under your own
  * `<uid>/` folder; read your own folder plus accepted friends'

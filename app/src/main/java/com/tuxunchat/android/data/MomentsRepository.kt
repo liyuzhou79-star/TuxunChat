@@ -184,8 +184,20 @@ class MomentsRepository {
                     throw e
                 }
             }
+            // §29.4: a reminder never bypasses the Moments
+            // permission gate — if I hid the author, or the author
+            // blocked me, their reminder does not appear either.
+            // The friendships read is best-effort: without it the
+            // gate falls back to "accepted friends" rows being
+            // absent, which fails closed for reminders only.
+            val friendships = runCatching {
+                client.from("friendships").select().decodeList<Friendship>()
+            }.getOrDefault(emptyList())
+            val gatedReminded = reminded.filter {
+                MomentsLogic.canSeeMoment(me, it.authorId, friendships)
+            }
             items = MomentsLogic.sortInteractions(
-                items + MomentsLogic.buildReminders(me, reminded)
+                items + MomentsLogic.buildReminders(me, gatedReminded)
             )
             val actorIds = items.map { it.actorId }.distinct()
             val profiles = if (actorIds.isEmpty()) {

@@ -401,4 +401,8 @@
     <string name="export_password_mismatch">两次输入的口令不一样</string>
     <string name="favorites_source_group">来自群「%1$s」 · %2$s</string>
     <string name="favorites_source_peer">来自与 %1$s 的聊天</string>
+    <string name="common_clear">清除</string>
+    <string name="chat_pat_self_suffix">你拍了拍 %1$s 的%2$s</string>
+    <string name="chat_pat_you_suffix">%1$s 拍了拍你的%2$s</string>
+    <string name="chat_pat_other_suffix">%1$s 拍了拍 %2$s 的%3$s</string>
 </resources>

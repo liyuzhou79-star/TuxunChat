@@ -319,4 +319,32 @@ class ProfileLogicTest {
         assertEquals("阿龙 发来一条消息", NotifyRules.groupBodyFor("阿龙"))
         assertEquals("未知用户 发来一条消息", NotifyRules.groupBodyFor(null))
     }
+
+    @Test
+    fun pat_trimsAndAccepts() {
+        val result = PatRules.validate("  的肩膀  ")
+        assertTrue(result is PatRules.Result.Ok)
+        assertEquals("的肩膀", (result as PatRules.Result.Ok).value)
+    }
+
+    @Test
+    fun pat_emptyClearsToNull() {
+        val blank = PatRules.validate("   ")
+        assertTrue(blank is PatRules.Result.Ok)
+        assertEquals(null, (blank as PatRules.Result.Ok).value)
+    }
+
+    @Test
+    fun pat_lengthBoundaries() {
+        val sixteen = "a".repeat(PatRules.MAX_LENGTH)
+        val seventeen = "a".repeat(PatRules.MAX_LENGTH + 1)
+        assertTrue(PatRules.validate(sixteen) is PatRules.Result.Ok)
+        assertTrue(PatRules.validate(seventeen) is PatRules.Result.Error)
+        assertEquals(16, PatRules.count("  $sixteen "))
+    }
+
+    @Test
+    fun pat_rejectsNewlines() {
+        assertTrue(PatRules.validate("第一行\n第二行") is PatRules.Result.Error)
+    }
 }

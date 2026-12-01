@@ -400,4 +400,8 @@
     <string name="export_password_mismatch">The two passwords don\'t match</string>
     <string name="favorites_source_group">From group \"%1$s\" · %2$s</string>
     <string name="favorites_source_peer">From the chat with %1$s</string>
+    <string name="common_clear">Clear</string>
+    <string name="chat_pat_self_suffix">You patted %1$s\'s %2$s</string>
+    <string name="chat_pat_you_suffix">%1$s patted your %2$s</string>
+    <string name="chat_pat_other_suffix">%1$s patted %2$s\'s %3$s</string>
 </resources>

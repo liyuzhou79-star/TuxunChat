@@ -147,7 +147,7 @@ class FriendsRepository {
         if (addresseeId == me) return RepoOutcome.Failed(Str.get(R.string.friends_cannot_add_self))
         return try {
             client.from("friendships").insert(
-                Friendship(requesterId = me, addresseeId = addresseeId)
+                FriendshipInsert(requesterId = me, addresseeId = addresseeId)
             )
             RepoOutcome.Ok(Unit)
         } catch (e: Exception) {
@@ -176,6 +176,60 @@ class FriendsRepository {
             RepoOutcome.Ok(Unit)
         } catch (e: Exception) {
             RepoOutcome.Failed(errorMessage(e, Str.get(R.string.friends_accept_failed)))
+        }
+    }
+
+    /**
+     * Saves my Moments permissions toward [peerId] (§29.4): only
+     * the two columns of MY role on the shared friendships row are
+     * written — "don't let them see mine" and "don't see theirs".
+     * On a server that has not run schema-v10 yet the columns do
+     * not exist; that failure maps to a dedicated plain message
+     * instead of a generic one, and nothing is silently dropped.
+     */
+    suspend fun setMomentsAccess(
+        peerId: String,
+        blockPeerView: Boolean,
+        hidePeerMoments: Boolean
+    ): RepoOutcome<Unit> {
+        val client = Backend.client ?: return RepoOutcome.NotConfigured
+        val me = myId() ?: return RepoOutcome.Failed(Str.get(R.string.friends_session_lost))
+        return try {
+            val row = when (val loaded = loadFriendships()) {
+                is RepoOutcome.Ok -> loaded.value.firstOrNull {
+                    it.otherId(me) == peerId &&
+                        it.status == Friendship.STATUS_ACCEPTED
+                }
+                else -> null
+            } ?: return RepoOutcome.Failed(Str.get(R.string.friends_perm_no_relation))
+            val iAmRequester = row.requesterId == me
+            client.from("friendships").update({
+                if (iAmRequester) {
+                    set("moments_block_by_requester", blockPeerView)
+                    set("moments_hide_by_requester", hidePeerMoments)
+                } else {
+                    set("moments_block_by_addressee", blockPeerView)
+                    set("moments_hide_by_addressee", hidePeerMoments)
+                }
+            }) {
+                filter {
+                    eq("requester_id", row.requesterId)
+                    eq("addressee_id", row.addresseeId)
+                }
+            }
+            RepoOutcome.Ok(Unit)
+        } catch (e: Exception) {
+            val rest = e as? RestException
+            val text = ((rest?.description ?: e.message) ?: "").lowercase()
+            when {
+                rest?.error == "PGRST204" || rest?.error == "42703" ||
+                    (text.contains("moments_") && text.contains("does not exist")) ||
+                    (text.contains("moments_") && text.contains("schema cache")) ->
+                    RepoOutcome.Failed(Str.get(R.string.friends_perm_needs_upgrade))
+                else -> RepoOutcome.Failed(
+                    errorMessage(e, Str.get(R.string.friends_perm_failed))
+                )
+            }
         }
     }
 

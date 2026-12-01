@@ -929,15 +929,20 @@ class GroupRepository(
         TextEnvelope.encode(text, quote, forwarded, mentions)
     )
 
-    /** Sends a pat in a group (§17.6): a gv1 text row with a pat envelope. */
+    /**
+     * Sends a pat in a group (§17.6): a gv1 text row with a pat
+     * envelope. [suffix] is the target's current pat suffix,
+     * snapshotted by the caller from the target's profile (§29.3).
+     */
     suspend fun sendPat(
         groupId: String,
         fromName: String,
         toName: String,
-        targetId: String
+        targetId: String,
+        suffix: String? = null
     ): Boolean = sendGroupEnvelope(
         groupId,
-        TextEnvelope.encodePat(fromName, toName, targetId)
+        TextEnvelope.encodePat(fromName, toName, targetId, suffix)
     )
 
     /** Sends a contact card in a group (§17.6). */
