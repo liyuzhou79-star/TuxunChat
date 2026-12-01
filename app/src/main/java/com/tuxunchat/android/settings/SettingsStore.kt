@@ -144,7 +144,7 @@ class SettingsStore(context: Context) {
     suspend fun dismissAnnouncement(key: String) {
         val current = announcementDismissed.first()
         if (key in current) return
-        val next = (current + key).takeLast(MAX_ANNOUNCEMENT_KEYS)
+        val next = (current + key).toList().takeLast(MAX_ANNOUNCEMENT_KEYS)
         store.edit { it[KEY_ANNOUNCEMENT_DISMISSED] = next.joinToString("\n") }
     }
 
