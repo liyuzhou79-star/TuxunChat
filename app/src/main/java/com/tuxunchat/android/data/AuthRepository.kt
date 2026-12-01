@@ -325,7 +325,7 @@ class AuthRepository(
         // email_address_invalid, over_email_send_rate_limit); the
         // human-readable description alone does not always contain it,
         // so append it for the matchers above.
-        val code = (e as? AuthRestException)?.errorCode.orEmpty()
+        val code = (e as? AuthRestException)?.errorCode?.value.orEmpty()
         return "$base $code".lowercase()
     }
 
