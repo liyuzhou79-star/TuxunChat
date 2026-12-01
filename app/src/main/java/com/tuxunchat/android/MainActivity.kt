@@ -30,6 +30,7 @@ import androidx.navigation.compose.rememberNavController
 import com.tuxunchat.android.data.Profile
 import com.tuxunchat.android.ui.auth.ActivationScreen
 import com.tuxunchat.android.ui.auth.AuthScreen
+import com.tuxunchat.android.ui.auth.KeyRecoveryScreen
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import com.tuxunchat.android.ui.chats.ChatScreen
@@ -40,6 +41,7 @@ import com.tuxunchat.android.ui.contacts.FriendProfileScreen
 import com.tuxunchat.android.ui.contacts.MyQrScreen
 import com.tuxunchat.android.ui.contacts.NewFriendsScreen
 import com.tuxunchat.android.ui.contacts.ScanScreen
+import com.tuxunchat.android.ui.discover.MomentsComposeScreen
 import com.tuxunchat.android.ui.discover.MomentsScreen
 import com.tuxunchat.android.ui.main.MainScreen
 import com.tuxunchat.android.ui.me.AboutScreen
@@ -51,7 +53,7 @@ import com.tuxunchat.android.ui.me.SettingsScreen
 import com.tuxunchat.android.ui.theme.TuxunChatTheme
 import kotlinx.coroutines.launch
 
-private enum class Gate { Loading, Auth, Activation, Main }
+private enum class Gate { Loading, Auth, Activation, Recovery, Main }
 
 class MainActivity : ComponentActivity() {
 
@@ -83,7 +85,13 @@ private fun AppRoot(app: TuxunChatApp) {
             val loaded = app.auth.currentProfile()
             if (loaded != null) {
                 profile = loaded
-                if (loaded.activated) Gate.Main else Gate.Activation
+                when {
+                    // Session restored on a device without the identity
+                    // but with a server backup: recover the key first.
+                    app.auth.recoveryNeeded(loaded) -> Gate.Recovery
+                    loaded.activated -> Gate.Main
+                    else -> Gate.Activation
+                }
             } else {
                 Gate.Auth
             }
@@ -103,6 +111,7 @@ private fun AppRoot(app: TuxunChatApp) {
     val start = when (gate) {
         Gate.Main -> "main"
         Gate.Activation -> "activation"
+        Gate.Recovery -> "key_recovery"
         else -> "auth"
     }
 
@@ -118,6 +127,13 @@ private fun AppRoot(app: TuxunChatApp) {
         scope.launch { app.auth.signOut() }
         profile = null
         navController.navigate("auth") {
+            popUpTo(0) { inclusive = true }
+        }
+    }
+
+    fun onNeedsRecovery(recover: Profile) {
+        profile = recover
+        navController.navigate("key_recovery") {
             popUpTo(0) { inclusive = true }
         }
     }
@@ -140,8 +156,20 @@ private fun AppRoot(app: TuxunChatApp) {
             AuthScreen(
                 app = app,
                 onLoggedIn = ::onSignedIn,
-                onRegistered = ::onSignedIn
+                onRegistered = ::onSignedIn,
+                onNeedsRecovery = ::onNeedsRecovery
             )
+        }
+        composable("key_recovery") {
+            val current = profile
+            if (current != null) {
+                KeyRecoveryScreen(
+                    app = app,
+                    profile = current,
+                    onRecovered = ::onSignedIn,
+                    onLogout = ::onLogout
+                )
+            }
         }
         composable("activation") {
             ActivationScreen(
@@ -159,7 +187,12 @@ private fun AppRoot(app: TuxunChatApp) {
         composable("main") {
             val current = profile
             if (current == null) {
-                AuthScreen(app = app, onLoggedIn = ::onSignedIn, onRegistered = ::onSignedIn)
+                AuthScreen(
+                    app = app,
+                    onLoggedIn = ::onSignedIn,
+                    onRegistered = ::onSignedIn,
+                    onNeedsRecovery = ::onNeedsRecovery
+                )
             } else {
                 MainScreen(
                     app = app,
@@ -178,7 +211,16 @@ private fun AppRoot(app: TuxunChatApp) {
             }
         }
         composable("search") {
-            SearchScreen(onBack = { navController.popBackStack() })
+            val current = profile
+            if (current != null) {
+                SearchScreen(
+                    app = app,
+                    profile = current,
+                    onOpenFriendProfile = { navController.navigate("friend_profile/$it") },
+                    onOpenChat = { navController.navigate("chat/$it") },
+                    onBack = { navController.popBackStack() }
+                )
+            }
         }
         composable("add_friend") {
             val current = profile
@@ -267,7 +309,21 @@ private fun AppRoot(app: TuxunChatApp) {
             val current = profile
             if (current != null) {
                 MomentsScreen(
+                    app = app,
                     profile = current,
+                    onOpenCompose = { navController.navigate("moments_compose") },
+                    onOpenImage = { navController.navigate("image_viewer") },
+                    onBack = { navController.popBackStack() }
+                )
+            }
+        }
+        composable("moments_compose") {
+            val current = profile
+            if (current != null) {
+                MomentsComposeScreen(
+                    app = app,
+                    profile = current,
+                    onPublished = { navController.popBackStack() },
                     onBack = { navController.popBackStack() }
                 )
             }

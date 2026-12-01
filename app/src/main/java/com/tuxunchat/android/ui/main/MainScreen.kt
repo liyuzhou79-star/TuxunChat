@@ -62,6 +62,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.tuxunchat.android.TuxunChatApp
+import com.tuxunchat.android.data.MomentsLogic
+import com.tuxunchat.android.data.MomentsOutcome
 import com.tuxunchat.android.data.Profile
 import com.tuxunchat.android.data.Relations
 import com.tuxunchat.android.data.RepoOutcome
@@ -86,6 +88,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.tuxunchat.android.data.ChatLogic
 import java.time.ZoneId
 import java.util.Base64
+import kotlinx.coroutines.flow.first
 
 private data class TabDef(val label: String, val icon: ImageVector)
 
@@ -113,10 +116,24 @@ fun MainScreen(
 ) {
     var tab by remember { mutableIntStateOf(0) }
     var pendingCount by remember { mutableIntStateOf(0) }
+    var momentsUnseen by remember { mutableStateOf(false) }
     val totalUnread by app.chat.totalUnread.collectAsState()
 
     // Chat sync (initial pull + realtime) starts with the main UI.
     LaunchedEffect(Unit) { app.chat.startSync() }
+
+    // Moments unread dot: someone else's newest moment is newer than
+    // the last time the user opened the feed.
+    LaunchedEffect(Unit) {
+        val outcome = app.moments.latestMoment()
+        if (outcome is MomentsOutcome.Ok) {
+            val latest = outcome.value
+            if (latest != null && latest.authorId != profile.id) {
+                val seen = app.settings.momentsLastSeenMs.first()
+                momentsUnseen = MomentsLogic.hasUnseen(latest.createdAt, seen)
+            }
+        }
+    }
 
     // Refresh the contacts badge whenever the user lands on a tab
     // (covers first entry and coming back from handling requests).
@@ -145,16 +162,20 @@ fun MainScreen(
                                 1 -> pendingCount
                                 else -> 0
                             }
-                            if (badgeCount > 0) {
-                                BadgedBox(
+                            when {
+                                badgeCount > 0 -> BadgedBox(
                                     badge = {
                                         Badge { Text(badgeCount.toString()) }
                                     }
                                 ) {
                                     Icon(def.icon, contentDescription = def.label)
                                 }
-                            } else {
-                                Icon(def.icon, contentDescription = def.label)
+                                index == 2 && momentsUnseen -> BadgedBox(
+                                    badge = { Badge() }
+                                ) {
+                                    Icon(def.icon, contentDescription = def.label)
+                                }
+                                else -> Icon(def.icon, contentDescription = def.label)
                             }
                         },
                         label = { Text(def.label) }
@@ -189,7 +210,17 @@ fun MainScreen(
                     onOpenScan = onOpenScan,
                     onOpenFriendProfile = onOpenFriendProfile
                 )
-                2 -> DiscoverTab(app = app, onOpenMoments = onOpenMoments)
+                2 -> DiscoverTab(
+                    app = app,
+                    profile = profile,
+                    momentsUnseen = momentsUnseen,
+                    onOpenMoments = {
+                        momentsUnseen = false
+                        onOpenMoments()
+                    },
+                    onOpenScan = onOpenScan,
+                    onOpenSearch = onOpenSearch
+                )
                 else -> MeTab(
                     app = app,
                     profile = profile,
@@ -732,7 +763,28 @@ private fun GroupedFriendList(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DiscoverTab(app: TuxunChatApp, onOpenMoments: () -> Unit) {
+private fun DiscoverTab(
+    app: TuxunChatApp,
+    profile: Profile,
+    momentsUnseen: Boolean,
+    onOpenMoments: () -> Unit,
+    onOpenScan: () -> Unit,
+    onOpenSearch: () -> Unit
+) {
+    var latestAuthor by remember { mutableStateOf<Profile?>(null) }
+
+    // Preview on the moments row: avatar of whoever posted last.
+    LaunchedEffect(Unit) {
+        val outcome = app.moments.latestMoment()
+        if (outcome is MomentsOutcome.Ok) {
+            val latest = outcome.value
+            if (latest != null && latest.authorId != profile.id) {
+                val author = app.friends.profileById(latest.authorId)
+                if (author is RepoOutcome.Ok) latestAuthor = author.value
+            }
+        }
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(title = { Text("发现") })
         Column(
@@ -749,11 +801,58 @@ private fun DiscoverTab(app: TuxunChatApp, onOpenMoments: () -> Unit) {
                     leadingContent = {
                         Icon(Icons.Filled.PhotoLibrary, contentDescription = null)
                     },
+                    trailingContent = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (momentsUnseen) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.error)
+                                )
+                            }
+                            val author = latestAuthor
+                            if (author != null) {
+                                AvatarBlock(
+                                    displayName = author.shownName,
+                                    username = author.username,
+                                    size = 36,
+                                    modifier = Modifier.padding(start = 8.dp)
+                                )
+                            }
+                        }
+                    },
                     modifier = Modifier.clickableRow {
                         app.haptics.perform(HapticLevel.L1)
                         onOpenMoments()
                     }
                 )
+            }
+            Card {
+                Column {
+                    ListItem(
+                        headlineContent = { Text("扫一扫") },
+                        supportingContent = { Text("扫好友的二维码加好友") },
+                        leadingContent = {
+                            Icon(Icons.Filled.QrCodeScanner, contentDescription = null)
+                        },
+                        modifier = Modifier.clickableRow {
+                            app.haptics.perform(HapticLevel.L1)
+                            onOpenScan()
+                        }
+                    )
+                    ListItem(
+                        headlineContent = { Text("搜一搜") },
+                        supportingContent = { Text("搜联系人和聊天记录") },
+                        leadingContent = {
+                            Icon(Icons.Filled.Search, contentDescription = null)
+                        },
+                        modifier = Modifier.clickableRow {
+                            app.haptics.perform(HapticLevel.L1)
+                            onOpenSearch()
+                        }
+                    )
+                }
             }
         }
     }

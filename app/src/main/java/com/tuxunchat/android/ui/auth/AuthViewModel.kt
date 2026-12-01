@@ -58,7 +58,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
     fun setPassword(value: String) = _state.update { it.copy(password = value, error = null) }
     fun setInviteCode(value: String) = _state.update { it.copy(inviteCode = value, error = null) }
 
-    fun submit(onLoggedIn: (Profile) -> Unit) {
+    fun submit(onLoggedIn: (Profile) -> Unit, onNeedsRecovery: (Profile) -> Unit) {
         val current = _state.value
         if (current.submitting) return
         val usernameErr = Validation.usernameError(current.username.trim())
@@ -98,6 +98,10 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                         _state.update { it.copy(submitting = false) }
                         onLoggedIn(outcome.profile)
                     }
+                }
+                is AuthOutcome.NeedsRecovery -> {
+                    _state.update { it.copy(submitting = false) }
+                    onNeedsRecovery(outcome.profile)
                 }
                 is AuthOutcome.Failure -> {
                     _state.update { it.copy(submitting = false, error = outcome.message) }

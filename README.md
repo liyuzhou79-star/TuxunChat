@@ -14,7 +14,7 @@ TuxunChat 是一个给小圈子用的 Android 聊天 App：界面是熟悉的四
 
 ## 当前进度
 
-v1.2.0 聊天线已点亮：一对一文字与图片消息全程端到端加密（crypto_box + secretbox），实时推送、离线补拉、送达/已读回执齐全；聊天列表接真数据（最后消息摘要、未读数、置顶、左滑标已读/删除）。本地只存密文，明文只在内存里出现。
+v1.3.0 生态线已点亮：朋友圈上线（发文字+图片动态、点赞、评论，仅作者与已接受好友可见，靠 RLS 把关，不做端到端——与私聊口径不同，App 内如实说明）；发现页补齐扫一扫与搜一搜（全局搜索：联系人 + 本地聊天记录解密后搜，关键词高亮）；密钥恢复流程打通（注册备份同步到服务器，新设备登录输恢复密码找回原密钥）。v1.2.0 的一对一文字与图片消息全程端到端加密（crypto_box + secretbox）、实时推送、离线补拉、送达/已读回执保持不变。本地只存密文，明文只在内存里出现。
 
 ## 构建
 
@@ -24,7 +24,7 @@ v1.2.0 聊天线已点亮：一对一文字与图片消息全程端到端加密�
 
 ## 后端
 
-把 `schema.sql` 在 Supabase 项目的 SQL Editor 里跑一遍即可建好全部表和安全规则；再把项目地址和 publishable 钥匙填进 `app/src/main/java/com/tuxunchat/android/data/SupabaseConfig.kt`。publishable 钥匙是设计上公开的客户端钥匙，数据安全靠服务器端的行级规则把关。
+把 `schema.sql` 在 Supabase 项目的 SQL Editor 里跑一遍即可建好全部表和安全规则；朋友圈与密钥恢复还需要再跑一遍追加的 `schema-v2.sql`（同样可重复运行）。再把项目地址和 publishable 钥匙填进 `app/src/main/java/com/tuxunchat/android/data/SupabaseConfig.kt`。publishable 钥匙是设计上公开的客户端钥匙，数据安全靠服务器端的行级规则把关。
 
 ## 许可证
 

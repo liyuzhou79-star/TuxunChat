@@ -110,7 +110,7 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val vibration by app.settings.vibrationEnabled.collectAsState(initial = true)
     val dynamicColor by app.settings.dynamicColor.collectAsState(initial = false)
-    var cacheSize by remember { mutableStateOf(cacheSizeText(context)) }
+    var cacheSize by remember { mutableStateOf(storageText(context)) }
     var showLogoutDialog by remember { mutableStateOf(false) }
 
     DetailScaffold(title = "设置", onBack = onBack) { padding ->
@@ -163,7 +163,7 @@ fun SettingsScreen(
                     )
                     ListItem(
                         headlineContent = { Text("密钥备份与恢复") },
-                        supportingContent = { Text("用恢复密码把本机密钥加密备份") },
+                        supportingContent = { Text("重设恢复密码，把密钥备份到服务器，换手机能找回") },
                         leadingContent = { Icon(Icons.Filled.Key, contentDescription = null) },
                         trailingContent = { Icon(Icons.Filled.ChevronRight, contentDescription = null) },
                         modifier = Modifier.clickableRow {
@@ -187,15 +187,15 @@ fun SettingsScreen(
                 Column {
                     ListItem(
                         headlineContent = { Text("存储") },
-                        supportingContent = { Text("缓存占用：$cacheSize") },
+                        supportingContent = { Text(cacheSize) },
                         leadingContent = { Icon(Icons.Filled.Storage, contentDescription = null) },
                         trailingContent = {
                             TextButton(onClick = {
                                 clearCache(context)
-                                cacheSize = cacheSizeText(context)
+                                cacheSize = storageText(context)
                                 app.haptics.perform(HapticLevel.L2)
                             }) {
-                                Text("清理")
+                                Text("清理缓存")
                             }
                         }
                     )
@@ -399,6 +399,7 @@ private fun ChangelogEntry(
 @Composable
 fun AboutScreen(onBack: () -> Unit) {
     var expanded by remember { mutableStateOf(true) }
+    var expanded120 by remember { mutableStateOf(false) }
     var expanded110 by remember { mutableStateOf(false) }
     var expandedOld by remember { mutableStateOf(false) }
     DetailScaffold(title = "关于", onBack = onBack) { padding ->
@@ -418,10 +419,22 @@ fun AboutScreen(onBack: () -> Unit) {
             }
             Text("更新记录", style = MaterialTheme.typography.titleMedium)
             ChangelogEntry(
-                version = "v1.2.0",
+                version = "v1.3.0",
                 current = true,
                 expanded = expanded,
                 onToggle = { expanded = !expanded },
+                lines = "· 朋友圈来了：能发文字和图片动态，好友之间点赞、评论都齐了\n" +
+                    "· 先说清：朋友圈是给好友看的，内容存在服务器上，没有私聊那样的端到端加密，发表页也会再提醒你一次\n" +
+                    "· 换手机不怕丢密钥了：注册时的密钥备份会同步到服务器，新手机登录输恢复密码就能把原来的密钥找回来，老消息照样能解开\n" +
+                    "· 发现页补齐：扫一扫和搜一搜都点亮了；搜一搜能搜联系人，也能在本机搜聊天记录，关键词会标出来\n" +
+                    "· 朋友圈有新动态时，发现页和朋友圈入口会亮个小红点提醒你\n" +
+                    "· 设置里的存储改成真账：消息库、图片缓存、临时缓存各占多少，一眼看清"
+            )
+            ChangelogEntry(
+                version = "v1.2.0",
+                current = false,
+                expanded = expanded120,
+                onToggle = { expanded120 = !expanded120 },
                 lines = "· 一对一加密聊天点亮：文字消息端到端加密，服务器只存密文\n" +
                     "· 图片也能加密发：照片先在手机上锁好再上传，对方手机上才解开\n" +
                     "· 消息状态看得见：发送中、已送达、已读，失败了点一下就能重发\n" +
@@ -454,21 +467,34 @@ fun AboutScreen(onBack: () -> Unit) {
 }
 
 private fun dirSize(file: File): Long =
-    if (file.isDirectory) {
+    if (!file.exists()) {
+        0L
+    } else if (file.isDirectory) {
         file.listFiles()?.sumOf { dirSize(it) } ?: 0L
     } else {
         file.length()
     }
 
-private fun cacheSizeText(context: Context): String {
-    val bytes = dirSize(context.cacheDir)
-    return when {
-        bytes < 1024 -> "$bytes B"
-        bytes < 1024 * 1024 -> "${bytes / 1024} KB"
-        else -> String.format("%.1f MB", bytes / (1024.0 * 1024.0))
-    }
+private fun sizeLabel(bytes: Long): String = when {
+    bytes < 1024 -> "$bytes B"
+    bytes < 1024 * 1024 -> "${bytes / 1024} KB"
+    else -> String.format("%.1f MB", bytes / (1024.0 * 1024.0))
+}
+
+/**
+ * Real on-device storage, itemised: the local (ciphertext) message
+ * store, the sealed-image cache and the plain temp cache. The
+ * message store is history, not cache — clearing never touches it.
+ */
+private fun storageText(context: Context): String {
+    val storeBytes = dirSize(File(context.filesDir, "chat_store.json"))
+    val imageBytes = dirSize(File(context.filesDir, "imgcache"))
+    val cacheBytes = dirSize(context.cacheDir)
+    return "消息库 ${sizeLabel(storeBytes)} · 图片缓存 ${sizeLabel(imageBytes)}" +
+        " · 临时缓存 ${sizeLabel(cacheBytes)}"
 }
 
 private fun clearCache(context: Context) {
     context.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
+    File(context.filesDir, "imgcache").listFiles()?.forEach { it.deleteRecursively() }
 }

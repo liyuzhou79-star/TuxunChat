@@ -5,8 +5,11 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
@@ -30,8 +33,42 @@ class SettingsStore(context: Context) {
         store.edit { it[KEY_DYNAMIC_COLOR] = value }
     }
 
+    // ---- moments unread watermark (design card §5) ----
+
+    val momentsLastSeenMs: Flow<Long> =
+        store.data.map { it[KEY_MOMENTS_SEEN] ?: 0L }
+
+    suspend fun markMomentsSeen(epochMs: Long) {
+        store.edit { prefs ->
+            val current = prefs[KEY_MOMENTS_SEEN] ?: 0L
+            if (epochMs > current) prefs[KEY_MOMENTS_SEEN] = epochMs
+        }
+    }
+
+    // ---- recent global searches (design card §9) ----
+
+    val recentSearches: Flow<List<String>> =
+        store.data.map { prefs ->
+            prefs[KEY_RECENT_SEARCHES]
+                ?.split("\n")
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                ?: emptyList()
+        }
+
+    suspend fun rememberSearch(rawQuery: String) {
+        val query = rawQuery.trim()
+        if (query.isEmpty()) return
+        val current = recentSearches.first()
+        val next = (listOf(query) + current.filter { it != query }).take(MAX_RECENT_SEARCHES)
+        store.edit { it[KEY_RECENT_SEARCHES] = next.joinToString("\n") }
+    }
+
     private companion object {
         val KEY_VIBRATION = booleanPreferencesKey("vibration_enabled")
         val KEY_DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
+        val KEY_MOMENTS_SEEN = longPreferencesKey("moments_last_seen_ms")
+        val KEY_RECENT_SEARCHES = stringPreferencesKey("recent_searches")
+        const val MAX_RECENT_SEARCHES = 8
     }
 }

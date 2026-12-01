@@ -68,7 +68,8 @@ import kotlinx.coroutines.withContext
 fun AuthScreen(
     app: TuxunChatApp,
     onLoggedIn: (Profile) -> Unit,
-    onRegistered: (Profile) -> Unit
+    onRegistered: (Profile) -> Unit,
+    onNeedsRecovery: (Profile) -> Unit
 ) {
     val viewModel: AuthViewModel = viewModel()
     val state by viewModel.state.collectAsState()
@@ -79,7 +80,8 @@ fun AuthScreen(
                 app = app,
                 state = state,
                 viewModel = viewModel,
-                onLoggedIn = onLoggedIn
+                onLoggedIn = onLoggedIn,
+                onNeedsRecovery = onNeedsRecovery
             )
             AuthPhase.Backup -> BackupStep(
                 app = app,
@@ -94,7 +96,8 @@ private fun AuthForm(
     app: TuxunChatApp,
     state: AuthUiState,
     viewModel: AuthViewModel,
-    onLoggedIn: (Profile) -> Unit
+    onLoggedIn: (Profile) -> Unit,
+    onNeedsRecovery: (Profile) -> Unit
 ) {
     var passwordVisible by remember { mutableStateOf(false) }
     val isRegister = state.mode == AuthMode.Register
@@ -222,7 +225,7 @@ private fun AuthForm(
         }
 
         Button(
-            onClick = { viewModel.submit(onLoggedIn) },
+            onClick = { viewModel.submit(onLoggedIn, onNeedsRecovery) },
             enabled = !state.submitting,
             modifier = Modifier
                 .fillMaxWidth()
@@ -272,6 +275,7 @@ fun BackupStep(
     var savedChecked by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var uploadNote by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     val passwordError = if (recoveryPassword.isNotEmpty()) {
@@ -363,8 +367,20 @@ fun BackupStep(
                 }
             }
         }
+        if (uploadNote != null) {
+            Text(
+                text = uploadNote!!,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(top = 16.dp)
+            )
+        }
         Button(
             onClick = {
+                if (uploadNote != null) {
+                    onDone()
+                    return@Button
+                }
                 working = true
                 error = null
                 scope.launch {
@@ -379,12 +395,24 @@ fun BackupStep(
                         KeyBackup.encrypt(secret, recoveryPassword)
                     }
                     app.keyVault.saveBackupBlob(blob)
+                    // Mirror the blob to the server profile so a new
+                    // device can restore from it. Best-effort: when the
+                    // server has no key_backup column yet (schema-v2
+                    // not run) the local copy still stands, and we say
+                    // so instead of pretending it uploaded.
+                    val uploaded = app.auth.uploadKeyBackup(blob)
                     app.haptics.perform(HapticLevel.L3)
                     working = false
-                    onDone()
+                    if (uploaded) {
+                        onDone()
+                    } else {
+                        uploadNote = "备份已经存到这台手机上了，但传到服务器这一步没成功" +
+                            "（可能服务器还没升级完）。换手机恢复要用到服务器上那份，" +
+                            "等服务器弄好后，到「设置 → 密钥备份与恢复」里再存一次就行。"
+                    }
                 }
             },
-            enabled = canContinue,
+            enabled = canContinue || uploadNote != null,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 24.dp)
@@ -397,7 +425,7 @@ fun BackupStep(
                     strokeWidth = 2.dp
                 )
             } else {
-                Text(finishLabel)
+                Text(if (uploadNote != null) "知道了" else finishLabel)
             }
         }
     }

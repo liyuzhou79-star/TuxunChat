@@ -1,7 +1,9 @@
 package com.tuxunchat.android.data
 
 import com.tuxunchat.android.crypto.IdentityKeyGenerator
+import com.tuxunchat.android.crypto.KeyRecoveryFactory
 import com.tuxunchat.android.crypto.KeyVault
+import com.tuxunchat.android.crypto.RecoveryLogic
 import com.tuxunchat.android.util.Validation
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
@@ -15,6 +17,14 @@ sealed interface AuthOutcome {
     data class Success(val profile: Profile) : AuthOutcome
     data class Failure(val message: String) : AuthOutcome
     data object ServerNotConfigured : AuthOutcome
+
+    /**
+     * Signed in, but this device holds no identity while the server
+     * profile carries a key backup: the UI must offer recovery
+     * (restore with the recovery password, or knowingly mint a new
+     * key) before entering the main UI.
+     */
+    data class NeedsRecovery(val profile: Profile) : AuthOutcome
 }
 
 /**
@@ -72,7 +82,9 @@ class AuthRepository(
             return AuthOutcome.Failure("加密密钥生成失败，重启应用再试一次")
         }
         vault.store(keyPair)
-        // 3) Profile row carrying the public key.
+        // 3) Profile row carrying the public key. The insert body is a
+        // dedicated DTO so it never mentions key_backup (that column
+        // only exists after schema-v2 runs).
         val profile = Profile(
             id = id,
             username = name,
@@ -80,7 +92,14 @@ class AuthRepository(
             publicKey = keyPair.publicKeyBase64
         )
         try {
-            client.from("profiles").insert(profile)
+            client.from("profiles").insert(
+                ProfileInsert(
+                    id = id,
+                    username = name,
+                    displayName = name,
+                    publicKey = keyPair.publicKeyBase64
+                )
+            )
         } catch (e: Exception) {
             return AuthOutcome.Failure(registerErrorMessage(e))
         }
@@ -108,8 +127,83 @@ class AuthRepository(
             ?: return AuthOutcome.Failure("登录没成功，稍后再试一次")
         val profile = fetchProfile(uid)
             ?: return AuthOutcome.Failure("没找到这个账号的资料，可能注册没走完，联系管理员看看")
+        // New device / reinstall with a server-side key backup: do NOT
+        // mint a fresh key here — that would orphan every old message.
+        // The UI runs the recovery flow first.
+        if (RecoveryLogic.needsRecovery(vault.hasIdentity(), profile.keyBackup)) {
+            return AuthOutcome.NeedsRecovery(profile)
+        }
         ensureLocalIdentity(profile)
         return AuthOutcome.Success(fetchProfile(uid) ?: profile)
+    }
+
+    /** True when [profile]'s account should go through key recovery on this device. */
+    fun recoveryNeeded(profile: Profile): Boolean =
+        RecoveryLogic.needsRecovery(vault.hasIdentity(), profile.keyBackup)
+
+    /**
+     * Tries to restore the original identity from the server backup
+     * with [recoveryPassword]. On success the restored keypair is in
+     * the vault (public key unchanged, history decryptable again) and
+     * the blob is mirrored locally. False = wrong password or the
+     * backup does not belong to this account's public key.
+     */
+    suspend fun tryRestoreFromBackup(profile: Profile, recoveryPassword: String): Boolean {
+        val blob = profile.keyBackup?.takeIf { it.isNotBlank() } ?: return false
+        val pair = try {
+            KeyRecoveryFactory.create().restore(blob, recoveryPassword, profile.publicKey)
+        } catch (e: Exception) {
+            null
+        } ?: return false
+        vault.store(pair)
+        vault.saveBackupBlob(blob)
+        return true
+    }
+
+    /**
+     * Knowingly abandons the backed-up identity and mints a new one
+     * (the recovery page's escape hatch, behind a plain warning: old
+     * messages will no longer decrypt on any device).
+     */
+    suspend fun adoptNewIdentity(profile: Profile): AuthOutcome {
+        val client = Backend.client ?: return AuthOutcome.ServerNotConfigured
+        val keyPair = try {
+            identityKeys.generate()
+        } catch (e: Exception) {
+            return AuthOutcome.Failure("加密密钥生成失败，重启应用再试一次")
+        }
+        vault.store(keyPair)
+        return try {
+            client.from("profiles").update({
+                set("public_key", keyPair.publicKeyBase64)
+            }) {
+                filter { eq("id", profile.id) }
+            }
+            AuthOutcome.Success(profile.copy(publicKey = keyPair.publicKeyBase64))
+        } catch (e: Exception) {
+            AuthOutcome.Failure("新密钥没能同步到服务器，检查网络再试一次")
+        }
+    }
+
+    /**
+     * Uploads the recovery-password backup blob to profiles.key_backup.
+     * False when the server has no such column yet (schema-v2 not run)
+     * or the network failed — the local copy in the vault still stands,
+     * so callers treat this as best-effort and say so in the UI.
+     */
+    suspend fun uploadKeyBackup(blob: String): Boolean {
+        val client = Backend.client ?: return false
+        val uid = client.auth.currentUserOrNull()?.id ?: return false
+        return try {
+            client.from("profiles").update({
+                set("key_backup", blob)
+            }) {
+                filter { eq("id", uid) }
+            }
+            true
+        } catch (e: Exception) {
+            false
+        }
     }
 
     /** Makes sure this device holds an identity and the profile knows its public key. */

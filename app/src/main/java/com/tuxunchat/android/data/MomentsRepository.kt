@@ -1,0 +1,213 @@
+package com.tuxunchat.android.data
+
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.exceptions.RestException
+import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.query.Order
+import io.github.jan.supabase.storage.storage
+import java.util.UUID
+
+/** Result of a moments-backend call, with plain-language failures. */
+sealed interface MomentsOutcome<out T> {
+    data class Ok<T>(val value: T) : MomentsOutcome<T>
+    data class Failed(val message: String) : MomentsOutcome<Nothing>
+    data object NotConfigured : MomentsOutcome<Nothing>
+
+    /** The v2 tables are not on the server yet (schema-v2.sql not run). */
+    data object NeedsUpgrade : MomentsOutcome<Nothing>
+}
+
+/** Everything the feed UI needs for one load. */
+data class MomentsFeedData(
+    val items: List<MomentsLogic.FeedItem>,
+    val profiles: Map<String, Profile>
+)
+
+/**
+ * Moments (朋友圈) on top of the schema-v2 tables. Bodies are
+ * plaintext on the server by design — visibility is enforced by the
+ * RLS rules in schema-v2.sql (author + accepted friends only).
+ * Every call degrades to [MomentsOutcome.NeedsUpgrade] when the
+ * server has not run schema-v2 yet, instead of surfacing raw errors.
+ */
+class MomentsRepository {
+
+    fun myId(): String? =
+        Backend.client?.auth?.currentUserOrNull()?.id
+
+    suspend fun loadFeed(friendships: List<Friendship>): MomentsOutcome<MomentsFeedData> {
+        val client = Backend.client ?: return MomentsOutcome.NotConfigured
+        val me = myId() ?: return MomentsOutcome.Failed("登录状态丢了，重新登录再试")
+        return try {
+            val moments = client.from("moments").select {
+                order("created_at", Order.DESCENDING)
+                limit(FEED_LIMIT)
+            }.decodeList<Moment>()
+            if (moments.isEmpty()) {
+                return MomentsOutcome.Ok(MomentsFeedData(emptyList(), emptyMap()))
+            }
+            val ids = moments.map { it.id }
+            val likes = client.from("moment_likes").select {
+                filter { isIn("moment_id", ids) }
+            }.decodeList<MomentLike>()
+            val comments = client.from("moment_comments").select {
+                filter { isIn("moment_id", ids) }
+            }.decodeList<MomentComment>()
+            val authorIds = moments.map { it.authorId }.distinct()
+            val profiles = client.from("profiles").select {
+                filter { isIn("id", authorIds) }
+            }.decodeList<Profile>().associateBy { it.id }
+            MomentsOutcome.Ok(
+                MomentsFeedData(
+                    items = MomentsLogic.buildFeed(me, friendships, moments, likes, comments),
+                    profiles = profiles
+                )
+            )
+        } catch (e: Exception) {
+            classify(e, "动态没加载出来，稍后再试")
+        }
+    }
+
+    /** The newest visible moment, for the Discover tab preview. */
+    suspend fun latestMoment(): MomentsOutcome<Moment?> {
+        val client = Backend.client ?: return MomentsOutcome.NotConfigured
+        return try {
+            val rows = client.from("moments").select {
+                order("created_at", Order.DESCENDING)
+                limit(1)
+            }.decodeList<Moment>()
+            MomentsOutcome.Ok(rows.firstOrNull())
+        } catch (e: Exception) {
+            classify(e, "动态没加载出来，稍后再试")
+        }
+    }
+
+    /** Uploads one (already compressed) JPEG; returns its bucket path. */
+    suspend fun uploadImage(jpeg: ByteArray): MomentsOutcome<String> {
+        val client = Backend.client ?: return MomentsOutcome.NotConfigured
+        val me = myId() ?: return MomentsOutcome.Failed("登录状态丢了，重新登录再试")
+        val path = "$me/${UUID.randomUUID()}.jpg"
+        return try {
+            client.storage.from(BUCKET).upload(path, jpeg)
+            MomentsOutcome.Ok(path)
+        } catch (e: Exception) {
+            classify(e, "图片没传上去，检查一下网络再试")
+        }
+    }
+
+    /** Downloads one moment image (plaintext JPEG bytes), or null. */
+    suspend fun downloadImage(path: String): ByteArray? {
+        val client = Backend.client ?: return null
+        return runCatching {
+            client.storage.from(BUCKET).downloadAuthenticated(path)
+        }.getOrNull()
+    }
+
+    suspend fun publish(body: String, imagePaths: List<String>): MomentsOutcome<Unit> {
+        val client = Backend.client ?: return MomentsOutcome.NotConfigured
+        val me = myId() ?: return MomentsOutcome.Failed("登录状态丢了，重新登录再试")
+        return try {
+            client.from("moments").insert(
+                MomentInsert(authorId = me, body = body.trim(), imagePaths = imagePaths)
+            )
+            MomentsOutcome.Ok(Unit)
+        } catch (e: Exception) {
+            classify(e, "没发出去，稍后再试")
+        }
+    }
+
+    suspend fun setLiked(momentId: String, liked: Boolean): MomentsOutcome<Unit> {
+        val client = Backend.client ?: return MomentsOutcome.NotConfigured
+        val me = myId() ?: return MomentsOutcome.Failed("登录状态丢了，重新登录再试")
+        return try {
+            if (liked) {
+                client.from("moment_likes").insert(MomentLike(momentId = momentId, userId = me))
+            } else {
+                client.from("moment_likes").delete {
+                    filter {
+                        eq("moment_id", momentId)
+                        eq("user_id", me)
+                    }
+                }
+            }
+            MomentsOutcome.Ok(Unit)
+        } catch (e: Exception) {
+            // A duplicate like (double tap racing) is success in disguise.
+            val raw = rawMessage(e)
+            if (liked && (raw.contains("duplicate") || raw.contains("unique"))) {
+                MomentsOutcome.Ok(Unit)
+            } else {
+                classify(e, "操作没成功，稍后再试")
+            }
+        }
+    }
+
+    suspend fun addComment(momentId: String, body: String): MomentsOutcome<Unit> {
+        val client = Backend.client ?: return MomentsOutcome.NotConfigured
+        val me = myId() ?: return MomentsOutcome.Failed("登录状态丢了，重新登录再试")
+        return try {
+            client.from("moment_comments").insert(
+                MomentCommentInsert(momentId = momentId, authorId = me, body = body.trim())
+            )
+            MomentsOutcome.Ok(Unit)
+        } catch (e: Exception) {
+            classify(e, "评论没发出去，稍后再试")
+        }
+    }
+
+    suspend fun deleteComment(commentId: String): MomentsOutcome<Unit> {
+        val client = Backend.client ?: return MomentsOutcome.NotConfigured
+        return try {
+            client.from("moment_comments").delete {
+                filter { eq("id", commentId) }
+            }
+            MomentsOutcome.Ok(Unit)
+        } catch (e: Exception) {
+            classify(e, "没删掉，稍后再试")
+        }
+    }
+
+    /** Deletes my moment; its bucket images are removed best-effort. */
+    suspend fun deleteMoment(moment: Moment): MomentsOutcome<Unit> {
+        val client = Backend.client ?: return MomentsOutcome.NotConfigured
+        return try {
+            client.from("moments").delete {
+                filter { eq("id", moment.id) }
+            }
+            if (moment.imagePaths.isNotEmpty()) {
+                runCatching { client.storage.from(BUCKET).delete(moment.imagePaths) }
+            }
+            MomentsOutcome.Ok(Unit)
+        } catch (e: Exception) {
+            classify(e, "没删掉，稍后再试")
+        }
+    }
+
+    // ---- error classification ----
+
+    private fun <T> classify(e: Exception, fallback: String): MomentsOutcome<T> {
+        val rest = e as? RestException
+        val code = rest?.error
+        val text = ((rest?.description ?: e.message) ?: "")
+        return when {
+            MomentsLogic.isSchemaMissing(code, text) -> MomentsOutcome.NeedsUpgrade
+            isNetwork(e) -> MomentsOutcome.Failed("网络连不上，检查一下网络再试")
+            else -> MomentsOutcome.Failed(fallback)
+        }
+    }
+
+    private fun rawMessage(e: Exception): String =
+        ((e as? RestException)?.description ?: e.message ?: "").lowercase()
+
+    private fun isNetwork(e: Exception): Boolean {
+        if (e is java.io.IOException) return true
+        val raw = rawMessage(e)
+        return raw.contains("unable to resolve host") || raw.contains("timeout") ||
+            raw.contains("connection") || raw.contains("network")
+    }
+
+    companion object {
+        const val BUCKET = "moments"
+        const val FEED_LIMIT = 100L
+    }
+}

@@ -9,6 +9,7 @@ import com.tuxunchat.android.data.AuthRepository
 import com.tuxunchat.android.data.ChatRepository
 import com.tuxunchat.android.data.FriendsRepository
 import com.tuxunchat.android.data.LocalChatStore
+import com.tuxunchat.android.data.MomentsRepository
 import com.tuxunchat.android.settings.SettingsStore
 import com.tuxunchat.android.util.Haptics
 
@@ -29,6 +30,8 @@ class TuxunChatApp : Application() {
         private set
     lateinit var chat: ChatRepository
         private set
+    lateinit var moments: MomentsRepository
+        private set
 
     val messageCrypto: MessageCrypto by lazy { MessageCryptoFactory.create() }
 
@@ -42,5 +45,6 @@ class TuxunChatApp : Application() {
         chatStore = LocalChatStore(this)
         chatStore.loadAsync()
         chat = ChatRepository(chatStore, keyVault, messageCrypto, friends, this)
+        moments = MomentsRepository()
     }
 }

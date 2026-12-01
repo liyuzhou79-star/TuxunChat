@@ -1,66 +1,793 @@
 package com.tuxunchat.android.ui.discover
 
+import android.graphics.BitmapFactory
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.BrokenImage
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.ChatBubbleOutline
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.WifiOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.tuxunchat.android.TuxunChatApp
+import com.tuxunchat.android.data.ChatLogic
+import com.tuxunchat.android.data.Friendship
+import com.tuxunchat.android.data.Moment
+import com.tuxunchat.android.data.MomentLike
+import com.tuxunchat.android.data.MomentComment
+import com.tuxunchat.android.data.MomentsLogic
+import com.tuxunchat.android.data.MomentsOutcome
 import com.tuxunchat.android.data.Profile
+import com.tuxunchat.android.data.RepoOutcome
+import com.tuxunchat.android.ui.chats.ImageViewerState
 import com.tuxunchat.android.ui.common.AvatarBlock
-import com.tuxunchat.android.ui.common.DetailScaffold
 import com.tuxunchat.android.ui.common.EmptyState
+import com.tuxunchat.android.util.HapticLevel
+import java.time.ZoneId
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
-/** Moments shell: cover header with my avatar, then the (still empty) feed. */
+private sealed interface MomentsUi {
+    data object Loading : MomentsUi
+    data object NotConfigured : MomentsUi
+    data object NeedsUpgrade : MomentsUi
+    data class Failed(val message: String) : MomentsUi
+    data object Ready : MomentsUi
+}
+
+/**
+ * Moments feed (design card §6): cover header, then my + friends'
+ * moments newest-first, with likes, comments and image grids.
+ * Degrades to a plain-language "server still needs its upgrade"
+ * state while schema-v2 has not run on the backend yet.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MomentsScreen(profile: Profile, onBack: () -> Unit) {
-    DetailScaffold(title = "朋友圈", onBack = onBack) { padding ->
-        Column(
+fun MomentsScreen(
+    app: TuxunChatApp,
+    profile: Profile,
+    onOpenCompose: () -> Unit,
+    onOpenImage: () -> Unit,
+    onBack: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var ui by remember { mutableStateOf<MomentsUi>(MomentsUi.Loading) }
+    var feedItems by remember { mutableStateOf<List<MomentsLogic.FeedItem>>(emptyList()) }
+    var profiles by remember { mutableStateOf<Map<String, Profile>>(emptyMap()) }
+    var friendships by remember { mutableStateOf<List<Friendship>>(emptyList()) }
+    var refreshing by remember { mutableStateOf(false) }
+    var highlightId by remember { mutableStateOf<String?>(null) }
+    var previousTopId by remember { mutableStateOf<String?>(null) }
+    var commentTarget by remember { mutableStateOf<String?>(null) }
+    var commentText by remember { mutableStateOf("") }
+    var commentError by remember { mutableStateOf<String?>(null) }
+    var deleteTarget by remember { mutableStateOf<Moment?>(null) }
+    val listState = rememberLazyListState()
+    val zone = remember { ZoneId.systemDefault() }
+
+    suspend fun load() {
+        val fr = app.friends.loadFriendships()
+        if (fr is RepoOutcome.Ok) friendships = fr.value
+        when (val outcome = app.moments.loadFeed(friendships)) {
+            is MomentsOutcome.Ok -> {
+                feedItems = outcome.value.items
+                profiles = outcome.value.profiles
+                ui = MomentsUi.Ready
+                app.settings.markMomentsSeen(System.currentTimeMillis())
+                val top = feedItems.firstOrNull()
+                if (top != null && previousTopId != null &&
+                    top.moment.id != previousTopId && top.moment.authorId == profile.id
+                ) {
+                    highlightId = top.moment.id
+                    runCatching { listState.animateScrollToItem(1) }
+                }
+                if (top != null) previousTopId = top.moment.id
+            }
+            is MomentsOutcome.Failed -> ui = MomentsUi.Failed(outcome.message)
+            MomentsOutcome.NotConfigured -> ui = MomentsUi.NotConfigured
+            MomentsOutcome.NeedsUpgrade -> ui = MomentsUi.NeedsUpgrade
+        }
+    }
+
+    LaunchedEffect(Unit) { load() }
+
+    // Coming back (e.g. from composing) refreshes the feed.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var firstResume by remember { mutableStateOf(true) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                if (firstResume) {
+                    firstResume = false
+                } else {
+                    scope.launch { load() }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(highlightId) {
+        if (highlightId != null) {
+            delay(1800)
+            highlightId = null
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("朋友圈") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = {
+                        app.haptics.perform(HapticLevel.L1)
+                        onOpenCompose()
+                    }) {
+                        Icon(Icons.Filled.CameraAlt, contentDescription = "发动态")
+                    }
+                }
+            )
+        },
+        bottomBar = {
+            if (commentTarget != null) {
+                Surface(tonalElevation = 3.dp) {
+                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = commentText,
+                                onValueChange = {
+                                    commentText = it
+                                    commentError = null
+                                },
+                                placeholder = { Text("写评论…") },
+                                singleLine = true,
+                                isError = commentError != null,
+                                shape = RoundedCornerShape(24.dp),
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = {
+                                    val target = commentTarget ?: return@IconButton
+                                    val body = commentText.trim()
+                                    if (body.isEmpty()) return@IconButton
+                                    scope.launch {
+                                        when (val result = app.moments.addComment(target, body)) {
+                                            is MomentsOutcome.Ok -> {
+                                                app.haptics.perform(HapticLevel.L2)
+                                                commentText = ""
+                                                commentTarget = null
+                                                load()
+                                            }
+                                            is MomentsOutcome.Failed -> {
+                                                commentError = result.message
+                                                app.haptics.perform(HapticLevel.L4)
+                                            }
+                                            else -> {
+                                                commentError = "没发出去，稍后再试"
+                                                app.haptics.perform(HapticLevel.L4)
+                                            }
+                                        }
+                                    }
+                                }
+                            ) {
+                                Icon(Icons.Filled.Send, contentDescription = "发送评论")
+                            }
+                            TextButton(onClick = {
+                                commentTarget = null
+                                commentText = ""
+                                commentError = null
+                            }) {
+                                Text("取消")
+                            }
+                        }
+                        if (commentError != null) {
+                            Text(
+                                text = commentError!!,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    ) { padding ->
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(180.dp)
-                    .background(MaterialTheme.colorScheme.primaryContainer)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .offset(y = 28.dp)
-                        .padding(end = 16.dp),
-                    horizontalAlignment = Alignment.End
+            when (val state = ui) {
+                MomentsUi.Loading -> MomentsSkeleton()
+                MomentsUi.NotConfigured -> EmptyState(
+                    icon = Icons.Filled.WifiOff,
+                    title = "服务器还没配置好",
+                    subtitle = "填好服务器钥匙之后，朋友圈就能用了"
+                )
+                MomentsUi.NeedsUpgrade -> EmptyState(
+                    icon = Icons.Filled.CloudOff,
+                    title = "朋友圈还差一步",
+                    subtitle = "服务器那边还没升级好，弄好之后这里就能看和发动态了",
+                    buttonText = "重试",
+                    onButton = {
+                        ui = MomentsUi.Loading
+                        scope.launch { load() }
+                    }
+                )
+                is MomentsUi.Failed -> EmptyState(
+                    icon = Icons.Filled.WifiOff,
+                    title = state.message,
+                    subtitle = "检查一下网络，或者等会儿再试",
+                    buttonText = "重试",
+                    onButton = {
+                        ui = MomentsUi.Loading
+                        scope.launch { load() }
+                    }
+                )
+                MomentsUi.Ready -> PullToRefreshBox(
+                    isRefreshing = refreshing,
+                    onRefresh = {
+                        scope.launch {
+                            refreshing = true
+                            load()
+                            refreshing = false
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize()
                 ) {
-                    AvatarBlock(
-                        displayName = profile.shownName,
-                        username = profile.username,
-                        size = 64
-                    )
-                    Text(
-                        text = profile.shownName,
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(top = 6.dp)
-                    )
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        item(key = "cover") { MomentsCover(profile = profile) }
+                        if (feedItems.isEmpty()) {
+                            item(key = "empty") {
+                                EmptyState(
+                                    icon = Icons.Filled.PhotoLibrary,
+                                    title = "还没有动态",
+                                    subtitle = "发第一条吧，或者等朋友们先热闹起来",
+                                    buttonText = "发动态",
+                                    onButton = {
+                                        app.haptics.perform(HapticLevel.L1)
+                                        onOpenCompose()
+                                    }
+                                )
+                            }
+                        } else {
+                            items(feedItems, key = { it.moment.id }) { item ->
+                                MomentCard(
+                                    app = app,
+                                    item = item,
+                                    author = profiles[item.moment.authorId],
+                                    profiles = profiles,
+                                    myId = profile.id,
+                                    zone = zone,
+                                    highlighted = item.moment.id == highlightId,
+                                    onLike = {
+                                        scope.launch {
+                                            val nowLiked = !item.likedByMe
+                                            // Optimistic local toggle first.
+                                            feedItems = feedItems.map { current ->
+                                                if (current.moment.id != item.moment.id) {
+                                                    current
+                                                } else {
+                                                    val likes = if (nowLiked) {
+                                                        current.likes + MomentLike(
+                                                            momentId = current.moment.id,
+                                                            userId = profile.id
+                                                        )
+                                                    } else {
+                                                        current.likes.filterNot {
+                                                            it.userId == profile.id
+                                                        }
+                                                    }
+                                                    current.copy(likes = likes, likedByMe = nowLiked)
+                                                }
+                                            }
+                                            app.haptics.perform(HapticLevel.L1)
+                                            val result = app.moments.setLiked(item.moment.id, nowLiked)
+                                            if (result !is MomentsOutcome.Ok) load()
+                                        }
+                                    },
+                                    onComment = {
+                                        commentTarget = item.moment.id
+                                        commentText = ""
+                                        commentError = null
+                                        app.haptics.perform(HapticLevel.L1)
+                                    },
+                                    onDeleteMoment = { deleteTarget = item.moment },
+                                    onDeleteComment = { comment ->
+                                        scope.launch {
+                                            app.moments.deleteComment(comment.id)
+                                            load()
+                                        }
+                                    },
+                                    onOpenImage = onOpenImage,
+                                    modifier = Modifier.animateItem()
+                                )
+                            }
+                        }
+                        item(key = "tail") { Spacer(modifier = Modifier.height(24.dp)) }
+                    }
                 }
             }
-            EmptyState(
-                icon = Icons.Filled.PhotoLibrary,
-                title = "还没有动态",
-                subtitle = "加上好友之后，他们的动态会出现在这里",
-                modifier = Modifier.weight(1f)
+        }
+    }
+
+    if (deleteTarget != null) {
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("删除这条动态？") },
+            text = { Text("删掉之后好友就看不到了，图片也会一起删掉。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val target = deleteTarget
+                    deleteTarget = null
+                    if (target != null) {
+                        scope.launch {
+                            app.moments.deleteMoment(target)
+                            load()
+                        }
+                    }
+                }) {
+                    Text("删除", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) { Text("再想想") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun MomentsCover(profile: Profile) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(180.dp)
+            .background(MaterialTheme.colorScheme.primaryContainer)
+    ) {
+        Text(
+            text = "封面先用主题色顶着，换封面的功能下一版就来",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(16.dp)
+        )
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 16.dp, bottom = 12.dp),
+            horizontalAlignment = Alignment.End
+        ) {
+            AvatarBlock(
+                displayName = profile.shownName,
+                username = profile.username,
+                size = 64
+            )
+            Text(
+                text = profile.shownName,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.padding(top = 6.dp)
             )
         }
     }
 }
+
+@Composable
+private fun MomentsSkeleton() {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        repeat(3) {
+            Card {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(16.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.6f)
+                            .height(16.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MomentCard(
+    app: TuxunChatApp,
+    item: MomentsLogic.FeedItem,
+    author: Profile?,
+    profiles: Map<String, Profile>,
+    myId: String,
+    zone: ZoneId,
+    highlighted: Boolean,
+    onLike: () -> Unit,
+    onComment: () -> Unit,
+    onDeleteMoment: () -> Unit,
+    onDeleteComment: (MomentComment) -> Unit,
+    onOpenImage: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val moment = item.moment
+    val authorName = author?.shownName ?: "好友"
+    val authorUsername = author?.username ?: moment.authorId
+    var expanded by remember(moment.id) { mutableStateOf(false) }
+    var actionsOpen by remember(moment.id) { mutableStateOf(false) }
+    val cardColor by animateColorAsState(
+        targetValue = if (highlighted) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surface
+        },
+        label = "momentHighlight"
+    )
+    val needsExpand = moment.body.length > 140
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = cardColor),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row {
+                AvatarBlock(displayName = authorName, username = authorUsername, size = 48)
+                Column(modifier = Modifier.padding(start = 12.dp)) {
+                    Text(
+                        text = authorName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    if (moment.body.isNotBlank()) {
+                        Text(
+                            text = moment.body,
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = if (expanded) Int.MAX_VALUE else 6,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                        if (needsExpand) {
+                            TextButton(onClick = { expanded = !expanded }) {
+                                Text(if (expanded) "收起" else "全文")
+                            }
+                        }
+                    }
+                }
+            }
+            if (moment.imagePaths.isNotEmpty()) {
+                MomentImageGrid(
+                    app = app,
+                    paths = moment.imagePaths,
+                    onOpenImage = onOpenImage,
+                    modifier = Modifier.padding(top = 10.dp)
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp)
+            ) {
+                Text(
+                    text = ChatLogic.listTimeLabel(
+                        ChatLogic.parseIsoMs(moment.createdAt), zone, System.currentTimeMillis()
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                if (moment.authorId == myId) {
+                    TextButton(onClick = onDeleteMoment) {
+                        Text("删除", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+                IconButton(onClick = {
+                    actionsOpen = !actionsOpen
+                    app.haptics.perform(HapticLevel.L1)
+                }) {
+                    Icon(Icons.Filled.MoreHoriz, contentDescription = "点赞和评论")
+                }
+            }
+            AnimatedVisibility(
+                visible = actionsOpen,
+                enter = fadeIn() + scaleIn(initialScale = 0.85f),
+                exit = fadeOut() + scaleOut(targetScale = 0.85f)
+            ) {
+                Surface(
+                    color = MaterialTheme.colorScheme.inverseSurface,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.padding(top = 4.dp)
+                ) {
+                    Row {
+                        TextButton(onClick = {
+                            actionsOpen = false
+                            onLike()
+                        }) {
+                            Icon(
+                                if (item.likedByMe) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onInverseSurface,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                if (item.likedByMe) "取消" else "赞",
+                                color = MaterialTheme.colorScheme.onInverseSurface,
+                                modifier = Modifier.padding(start = 6.dp)
+                            )
+                        }
+                        TextButton(onClick = {
+                            actionsOpen = false
+                            onComment()
+                        }) {
+                            Icon(
+                                Icons.Filled.ChatBubbleOutline,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onInverseSurface,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                "评论",
+                                color = MaterialTheme.colorScheme.onInverseSurface,
+                                modifier = Modifier.padding(start = 6.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            if (item.likes.isNotEmpty() || item.comments.isNotEmpty()) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp)
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        if (item.likes.isNotEmpty()) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Filled.Favorite,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = item.likes.joinToString("、") { like ->
+                                        profiles[like.userId]?.shownName ?: "好友"
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.padding(start = 6.dp)
+                                )
+                            }
+                        }
+                        if (item.likes.isNotEmpty() && item.comments.isNotEmpty()) {
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                        }
+                        item.comments.forEach { comment ->
+                            Row(verticalAlignment = Alignment.Top) {
+                                Text(
+                                    text = buildAnnotatedString {
+                                        withStyle(
+                                            SpanStyle(
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        ) {
+                                            append(profiles[comment.authorId]?.shownName ?: "好友")
+                                        }
+                                        append("：")
+                                        append(comment.body)
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (comment.authorId == myId) {
+                                    TextButton(onClick = { onDeleteComment(comment) }) {
+                                        Text("删除")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MomentImageGrid(
+    app: TuxunChatApp,
+    paths: List<String>,
+    onOpenImage: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        if (paths.size == 1) {
+            MomentImageCell(app = app, path = paths[0], single = true, onOpenImage = onOpenImage)
+            return@Column
+        }
+        val cols = if (paths.size == 2 || paths.size == 4) 2 else 3
+        paths.chunked(cols).forEach { rowPaths ->
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                rowPaths.forEach { path ->
+                    MomentImageCell(
+                        app = app,
+                        path = path,
+                        single = false,
+                        onOpenImage = onOpenImage,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                repeat(cols - rowPaths.size) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MomentImageCell(
+    app: TuxunChatApp,
+    path: String,
+    single: Boolean,
+    onOpenImage: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var bitmap by remember(path) { mutableStateOf<ImageBitmap?>(null) }
+    var failed by remember(path) { mutableStateOf(false) }
+    LaunchedEffect(path) {
+        val bytes = app.moments.downloadImage(path)
+        val decoded = bytes?.let {
+            runCatching {
+                BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap()
+            }.getOrNull()
+        }
+        if (decoded != null) {
+            bitmap = decoded
+        } else {
+            failed = true
+        }
+    }
+    val sized = if (single) {
+        modifier.size(width = 220.dp, height = 165.dp)
+    } else {
+        modifier.aspectRatio(1f)
+    }
+    Box(
+        modifier = sized
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .clickable(enabled = bitmap != null) {
+                val current = bitmap
+                if (current != null) {
+                    ImageViewerState.bitmap = current
+                    ImageViewerState.title = "动态图片"
+                    app.haptics.perform(HapticLevel.L1)
+                    onOpenImage()
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        when {
+            bitmap != null -> Image(
+                bitmap = bitmap!!,
+                contentDescription = "动态图片",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            failed -> Icon(
+                Icons.Filled.BrokenImage,
+                contentDescription = "图片没加载出来",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            else -> CircularProgressIndicator(
+                modifier = Modifier.size(20.dp),
+                strokeWidth = 2.dp
+            )
+        }
+    }
+}
+
