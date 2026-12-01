@@ -639,9 +639,14 @@ class StructureGuardTest {
         )
         val funStart = vault.indexOf("fun hasIdentity()")
         assertTrue("KeyVault: hasIdentity must exist", funStart >= 0)
+        // hasIdentity is an expression-bodied one-liner; check the
+        // declaration window instead of a brace-matched body.
+        val declaration = vault.substring(
+            funStart, minOf(funStart + 160, vault.length)
+        )
         assertTrue(
             "KeyVault: hasIdentity must check the key pair itself",
-            functionBody(vault, funStart).contains("loadKeyPair() != null")
+            declaration.contains("loadKeyPair() != null")
         )
     }
 }

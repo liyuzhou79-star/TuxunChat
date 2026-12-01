@@ -36,8 +36,10 @@ class KeyRecoveryTest {
 
     @Test
     fun failureHint_countsAttempts() {
-        assertTrue(RecoveryLogic.failureHint(1).contains("再想想"))
-        assertTrue(RecoveryLogic.failureHint(3).contains("3"))
+        // The logic only decides which hint (W2: texts are resources,
+        // rendered by the screen); the attempt count rides along.
+        assertEquals(RecoveryLogic.FailureHint.First, RecoveryLogic.failureHint(1))
+        assertEquals(RecoveryLogic.FailureHint.Again(3), RecoveryLogic.failureHint(3))
     }
 
     // ---- public key derivation ----

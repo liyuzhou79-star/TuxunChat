@@ -135,7 +135,16 @@ fun KeyRecoveryScreen(
                             onRecovered(profile)
                         } else {
                             failedAttempts += 1
-                            error = RecoveryLogic.failureHint(failedAttempts)
+                            error = when (
+                                val hint = RecoveryLogic.failureHint(failedAttempts)
+                            ) {
+                                RecoveryLogic.FailureHint.First ->
+                                    stringResource(R.string.recovery_hint_1)
+                                is RecoveryLogic.FailureHint.Again ->
+                                    stringResource(
+                                        R.string.recovery_hint_n, hint.attempts
+                                    )
+                            }
                             app.haptics.perform(HapticLevel.L4)
                         }
                     }

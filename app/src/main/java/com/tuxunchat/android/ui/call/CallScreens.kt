@@ -186,7 +186,9 @@ private fun IncomingCallPage(app: TuxunChatApp, state: CallState.Incoming, peer:
         if (missing.isEmpty()) {
             app.callController.accept()
         } else {
-            permissionLauncher.launch(missing.toTypedArray())
+            com.tuxunchat.android.util.SafeLaunch.launch(
+                permissionLauncher, missing.toTypedArray()
+            )
         }
     }
     Box(

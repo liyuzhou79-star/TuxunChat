@@ -46,20 +46,22 @@ object RecoveryLogic {
         else -> IdentityDecision.MISMATCH
     }
 
-    /** Plain-language hint shown after a failed restore attempt. */
-    fun failureHint(failedAttempts: Int): String =
-        // Audit W2: the texts live in resources (recovery_hint_1 /
-        // recovery_hint_n, zh + en); the old hardcoded Chinese
-        // fallbacks behind ifEmpty are gone — Str is initialized in
-        // Application.onCreate, long before this can be called.
+    /**
+     * Which hint to show after a failed restore attempt. Audit W2:
+     * this layer only decides — the texts live in resources
+     * (recovery_hint_1 / recovery_hint_n, zh + en) and the screen
+     * renders them, so no hardcoded language sits in the logic.
+     */
+    sealed interface FailureHint {
+        data object First : FailureHint
+        data class Again(val attempts: Int) : FailureHint
+    }
+
+    fun failureHint(failedAttempts: Int): FailureHint =
         if (failedAttempts <= 1) {
-            com.tuxunchat.android.util.Str.get(
-                com.tuxunchat.android.R.string.recovery_hint_1
-            )
+            FailureHint.First
         } else {
-            com.tuxunchat.android.util.Str.get(
-                com.tuxunchat.android.R.string.recovery_hint_n, failedAttempts
-            )
+            FailureHint.Again(failedAttempts)
         }
 }
 
