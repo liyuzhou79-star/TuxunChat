@@ -1002,7 +1002,7 @@ class GroupRepository(
      * Shared by leave, dissolve and the realtime "you were removed"
      * event; safe to run twice.
      */
-    private fun clearLocalGroup(groupId: String) {
+    private suspend fun clearLocalGroup(groupId: String) {
         keyVault.removeGroup(groupId)
         store.clearGroup(groupId)
         membersCache.remove(groupId)
