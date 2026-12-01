@@ -276,6 +276,10 @@
     <string name="about_expand">Expand</string>
     <string name="about_collapse">Collapse</string>
     <string name="about_log_210">Moments reminders completed, auto-reconnect with automatic re-sending, and profile descriptions
+· Moments reminders: when a friend reminds you to see their post, it now gets its own entry in Interactions — tap it to jump straight to the post
+· Reconnect and re-send: after a drop, the app reconnects on its own with a backoff rhythm and pulls what was missed; messages that failed to send are re-sent in their original order once the connection is back, and keep their not-sent mark until they really go out
+· Profile description: add a one-line description (up to 60 characters) in your profile; it shows on your QR page and on your profile page for friends. Saving needs the server to run schema-v8-bio.sql first</string>
+    <string name="about_log_203">New TChatID rules, video-recording crash fix, and a way out of the stuck loading screen
 · TChatID: now 1–16 characters and may start with a digit; you can pick one at sign-up or just use your username; changes are now once a month, and the Me page shows the next date a change opens
 · Video: recording a video in chat no longer crashes; every action that leaves the app — camera, album, location, sharing — is guarded now, so a system refusal shows a message instead of crashing
 · Sign-in rescue: some accounts got stuck on a "profile couldn't load" screen with no way out; the root cause (an empty field in the profile data) is fixed, and that screen now offers account switching and sign-out</string>
