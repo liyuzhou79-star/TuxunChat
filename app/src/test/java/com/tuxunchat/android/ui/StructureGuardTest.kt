@@ -1398,4 +1398,79 @@ class StructureGuardTest {
             !cardBody.contains("padding(20.dp)")
         )
     }
+
+    /**
+     * §45 motion/feedback ruler: the minority values the v2.2.14
+     * audit converged must not creep back — the server-cleanup
+     * loading state is centred like every other full-page loading
+     * state, in-button spinners are 20.dp (never the 18.dp
+     * outlier), and the conversation long-press menu items vibrate
+     * at the same level as the same action's other entry points
+     * (pin L2 like the chat-info switch, mark-read / delete L1
+     * like the swipe confirmations), in both the peer-row and the
+     * group-row menu.
+     */
+    @Test
+    fun motionFeedbackRulerStaysConverged() {
+        val root = mainSourceRoot()
+        val cleanup = stripCommentsAndStrings(
+            File(root, "ui/me/ServerCleanupScreen.kt").readText()
+        )
+        val loadingAt = cleanup.indexOf("CleanupUiState.Loading ->")
+        assertTrue("ServerCleanupScreen: Loading branch must exist", loadingAt >= 0)
+        val loadingWindow = cleanup.substring(
+            loadingAt, minOf(loadingAt + 600, cleanup.length)
+        )
+        assertTrue(
+            "ServerCleanupScreen: the loading state must be centred " +
+                "like every other full-page loading state (§45 F1)",
+            loadingWindow.contains("contentAlignment = Alignment.Center")
+        )
+        val destroy = stripCommentsAndStrings(
+            File(root, "ui/me/DataExportDestroyScreen.kt").readText()
+        )
+        assertTrue(
+            "DataExportDestroyScreen: in-button spinners are 20.dp, " +
+                "not the 18.dp outlier (§45 F2)",
+            !destroy.contains("size(18.dp)")
+        )
+        val main = stripCommentsAndStrings(
+            File(root, "ui/main/MainScreen.kt").readText()
+        )
+        // Each needle names one long-press menu item; both menus
+        // (peer row and group row) must carry the converged haptic
+        // in the item's onClick block.
+        val expectations = listOf(
+            Triple("R.string.main_unpin", "perform(HapticLevel.L2)", 2),
+            Triple("R.string.main_mark_read", "perform(HapticLevel.L1)", 2),
+            Triple("R.string.main_delete_conv", "perform(HapticLevel.L1)", 2)
+        )
+        for ((needle, haptic, expectedMenus) in expectations) {
+            var found = 0
+            var from = 0
+            while (true) {
+                val at = main.indexOf(needle, from)
+                if (at < 0) break
+                val before = main.substring(maxOf(0, at - 200), at)
+                if (before.contains("DropdownMenuItem")) {
+                    found++
+                    val window = main.substring(
+                        at, minOf(at + 500, main.length)
+                    )
+                    assertTrue(
+                        "MainScreen: the $needle long-press menu item " +
+                            "must vibrate with $haptic like the same " +
+                            "action's other entry point (§45 F3)",
+                        window.contains(haptic)
+                    )
+                }
+                from = at + needle.length
+            }
+            assertTrue(
+                "MainScreen: expected $expectedMenus long-press menus " +
+                    "carrying $needle, found $found (§45 F3)",
+                found == expectedMenus
+            )
+        }
+    }
 }

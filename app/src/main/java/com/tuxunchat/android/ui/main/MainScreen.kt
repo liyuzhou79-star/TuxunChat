@@ -1048,6 +1048,7 @@ private fun ConversationRow(
                         text = { Text(if (summary.pinned) stringResource(R.string.main_unpin) else stringResource(R.string.main_pin)) },
                         onClick = {
                             menuOpen = false
+                            app.haptics.perform(HapticLevel.L2)
                             scope.launch {
                                 app.chatStore.updateConvState(summary.peerId) {
                                     it.copy(pinned = !summary.pinned)
@@ -1071,6 +1072,7 @@ private fun ConversationRow(
                         text = { Text(stringResource(R.string.main_mark_read)) },
                         onClick = {
                             menuOpen = false
+                            app.haptics.perform(HapticLevel.L1)
                             scope.launch { app.chat.markRead(summary.peerId) }
                         }
                     )
@@ -1078,6 +1080,7 @@ private fun ConversationRow(
                         text = { Text(stringResource(R.string.main_delete_conv)) },
                         onClick = {
                             menuOpen = false
+                            app.haptics.perform(HapticLevel.L1)
                             scope.launch {
                                 app.chatStore.updateConvState(summary.peerId) {
                                     it.copy(hiddenUntilMs = System.currentTimeMillis())
@@ -1300,6 +1303,7 @@ private fun GroupConversationRow(
                         text = { Text(if (summary.pinned) stringResource(R.string.main_unpin) else stringResource(R.string.main_pin)) },
                         onClick = {
                             menuOpen = false
+                            app.haptics.perform(HapticLevel.L2)
                             scope.launch {
                                 app.groupStore.updateConvState(groupId) {
                                     it.copy(pinned = !summary.pinned)
@@ -1323,6 +1327,7 @@ private fun GroupConversationRow(
                         text = { Text(stringResource(R.string.main_mark_read)) },
                         onClick = {
                             menuOpen = false
+                            app.haptics.perform(HapticLevel.L1)
                             scope.launch { app.groupStore.markRead(groupId) }
                         }
                     )
@@ -1330,6 +1335,7 @@ private fun GroupConversationRow(
                         text = { Text(stringResource(R.string.main_delete_conv)) },
                         onClick = {
                             menuOpen = false
+                            app.haptics.perform(HapticLevel.L1)
                             scope.launch {
                                 app.groupStore.updateConvState(groupId) {
                                     it.copy(hiddenUntilMs = System.currentTimeMillis())

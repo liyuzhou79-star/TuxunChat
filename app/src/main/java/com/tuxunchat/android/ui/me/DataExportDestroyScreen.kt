@@ -736,7 +736,7 @@ fun DataExportDestroyScreen(
             ) {
                 if (building) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(20.dp),
                         color = MaterialTheme.colorScheme.onPrimary
                     )
                     Text(
