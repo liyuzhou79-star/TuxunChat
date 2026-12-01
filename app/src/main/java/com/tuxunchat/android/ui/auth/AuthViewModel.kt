@@ -1,0 +1,125 @@
+package com.tuxunchat.android.ui.auth
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.tuxunchat.android.TuxunChatApp
+import com.tuxunchat.android.data.AuthOutcome
+import com.tuxunchat.android.data.Profile
+import com.tuxunchat.android.data.SupabaseConfig
+import com.tuxunchat.android.util.HapticLevel
+import com.tuxunchat.android.util.Validation
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+enum class AuthMode { Register, Login }
+enum class AuthPhase { Form, Backup }
+
+data class AuthUiState(
+    val mode: AuthMode = AuthMode.Register,
+    val username: String = "",
+    val password: String = "",
+    val inviteCode: String = "",
+    val phase: AuthPhase = AuthPhase.Form,
+    val submitting: Boolean = false,
+    val error: String? = null,
+    val submitAttempted: Boolean = false,
+    val pendingProfile: Profile? = null,
+    val serverNotConfigured: Boolean = !SupabaseConfig.isConfigured
+) {
+    val usernameError: String?
+        get() = if (username.isNotEmpty() || submitAttempted) {
+            Validation.usernameError(username)
+        } else {
+            null
+        }
+    val passwordError: String?
+        get() = if (submitAttempted) Validation.passwordError(password) else null
+}
+
+class AuthViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val container = application as TuxunChatApp
+    private val repo = container.auth
+    private val haptics = container.haptics
+
+    private val _state = MutableStateFlow(AuthUiState())
+    val state: StateFlow<AuthUiState> = _state.asStateFlow()
+
+    fun setMode(mode: AuthMode) {
+        _state.update { it.copy(mode = mode, error = null, submitAttempted = false) }
+        haptics.perform(HapticLevel.L1)
+    }
+
+    fun setUsername(value: String) = _state.update { it.copy(username = value, error = null) }
+    fun setPassword(value: String) = _state.update { it.copy(password = value, error = null) }
+    fun setInviteCode(value: String) = _state.update { it.copy(inviteCode = value, error = null) }
+
+    fun submit(onLoggedIn: (Profile) -> Unit) {
+        val current = _state.value
+        if (current.submitting) return
+        val usernameErr = Validation.usernameError(current.username.trim())
+        val passwordErr = Validation.passwordError(current.password)
+        if (usernameErr != null || passwordErr != null) {
+            _state.update { it.copy(submitAttempted = true) }
+            haptics.perform(HapticLevel.L4)
+            return
+        }
+        if (current.serverNotConfigured) {
+            _state.update {
+                it.copy(error = "服务器还没配置好：这个版本还没填好服务器钥匙，暂时注册不了，等配置好就能用了")
+            }
+            haptics.perform(HapticLevel.L4)
+            return
+        }
+        _state.update { it.copy(submitting = true, error = null, submitAttempted = true) }
+        viewModelScope.launch {
+            when (val outcome = if (current.mode == AuthMode.Register) {
+                repo.register(current.username, current.password, current.inviteCode)
+            } else {
+                repo.login(current.username, current.password)
+            }) {
+                is AuthOutcome.Success -> {
+                    haptics.perform(HapticLevel.L3)
+                    if (current.mode == AuthMode.Register) {
+                        // Keypair already generated inside register(); now the
+                        // recovery-password backup step from the design card.
+                        _state.update {
+                            it.copy(
+                                submitting = false,
+                                phase = AuthPhase.Backup,
+                                pendingProfile = outcome.profile
+                            )
+                        }
+                    } else {
+                        _state.update { it.copy(submitting = false) }
+                        onLoggedIn(outcome.profile)
+                    }
+                }
+                is AuthOutcome.Failure -> {
+                    _state.update { it.copy(submitting = false, error = outcome.message) }
+                    haptics.perform(HapticLevel.L4)
+                }
+                AuthOutcome.ServerNotConfigured -> {
+                    _state.update {
+                        it.copy(
+                            submitting = false,
+                            error = "服务器还没配置好：这个版本还没填好服务器钥匙，暂时用不了"
+                        )
+                    }
+                    haptics.perform(HapticLevel.L4)
+                }
+            }
+        }
+    }
+
+    /** Called when the backup step finishes; hands the new profile to the gate. */
+    fun backupDone(onReady: (Profile) -> Unit) {
+        val profile = _state.value.pendingProfile ?: return
+        _state.update { AuthUiState(serverNotConfigured = it.serverNotConfigured) }
+        onReady(profile)
+    }
+}

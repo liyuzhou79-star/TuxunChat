@@ -1,0 +1,249 @@
+package com.tuxunchat.android
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import com.tuxunchat.android.data.Profile
+import com.tuxunchat.android.ui.auth.ActivationScreen
+import com.tuxunchat.android.ui.auth.AuthScreen
+import com.tuxunchat.android.ui.chats.SearchScreen
+import com.tuxunchat.android.ui.contacts.AddFriendScreen
+import com.tuxunchat.android.ui.contacts.MyQrScreen
+import com.tuxunchat.android.ui.contacts.NewFriendsScreen
+import com.tuxunchat.android.ui.contacts.ScanScreen
+import com.tuxunchat.android.ui.discover.MomentsScreen
+import com.tuxunchat.android.ui.main.MainScreen
+import com.tuxunchat.android.ui.me.AboutScreen
+import com.tuxunchat.android.ui.me.BackupKeyScreen
+import com.tuxunchat.android.ui.me.EncryptionInfoScreen
+import com.tuxunchat.android.ui.me.FingerprintScreen
+import com.tuxunchat.android.ui.me.ProfileScreen
+import com.tuxunchat.android.ui.me.SettingsScreen
+import com.tuxunchat.android.ui.theme.TuxunChatTheme
+import kotlinx.coroutines.launch
+
+private enum class Gate { Loading, Auth, Activation, Main }
+
+class MainActivity : ComponentActivity() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val app = application as TuxunChatApp
+        setContent {
+            val dynamicColor by app.settings.dynamicColor.collectAsState(initial = false)
+            val vibration by app.settings.vibrationEnabled.collectAsState(initial = true)
+            SideEffect { app.haptics.enabled = vibration }
+            TuxunChatTheme(dynamicColorEnabled = dynamicColor) {
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    AppRoot(app)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppRoot(app: TuxunChatApp) {
+    var gate by remember { mutableStateOf(Gate.Loading) }
+    var profile by remember { mutableStateOf<Profile?>(null) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        gate = if (app.auth.hasSession()) {
+            val loaded = app.auth.currentProfile()
+            if (loaded != null) {
+                profile = loaded
+                if (loaded.activated) Gate.Main else Gate.Activation
+            } else {
+                Gate.Auth
+            }
+        } else {
+            Gate.Auth
+        }
+    }
+
+    if (gate == Gate.Loading) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
+        }
+        return
+    }
+
+    val navController = rememberNavController()
+    val start = when (gate) {
+        Gate.Main -> "main"
+        Gate.Activation -> "activation"
+        else -> "auth"
+    }
+
+    fun onSignedIn(signedIn: Profile) {
+        profile = signedIn
+        val target = if (signedIn.activated) "main" else "activation"
+        navController.navigate(target) {
+            popUpTo(0) { inclusive = true }
+        }
+    }
+
+    fun onLogout() {
+        scope.launch { app.auth.signOut() }
+        profile = null
+        navController.navigate("auth") {
+            popUpTo(0) { inclusive = true }
+        }
+    }
+
+    NavHost(
+        navController = navController,
+        startDestination = start,
+        enterTransition = {
+            fadeIn(animationSpec = tween(300)) +
+                slideInHorizontally(animationSpec = tween(300)) { it / 4 }
+        },
+        exitTransition = { fadeOut(animationSpec = tween(300)) },
+        popEnterTransition = { fadeIn(animationSpec = tween(300)) },
+        popExitTransition = {
+            fadeOut(animationSpec = tween(300)) +
+                slideOutHorizontally(animationSpec = tween(300)) { it / 4 }
+        }
+    ) {
+        composable("auth") {
+            AuthScreen(
+                app = app,
+                onLoggedIn = ::onSignedIn,
+                onRegistered = ::onSignedIn
+            )
+        }
+        composable("activation") {
+            ActivationScreen(
+                app = app,
+                profile = profile,
+                onActivated = {
+                    profile = profile?.copy(activated = true)
+                    navController.navigate("main") {
+                        popUpTo(0) { inclusive = true }
+                    }
+                },
+                onLogout = ::onLogout
+            )
+        }
+        composable("main") {
+            val current = profile
+            if (current == null) {
+                AuthScreen(app = app, onLoggedIn = ::onSignedIn, onRegistered = ::onSignedIn)
+            } else {
+                MainScreen(
+                    app = app,
+                    profile = current,
+                    onOpenSearch = { navController.navigate("search") },
+                    onOpenAddFriend = { navController.navigate("add_friend") },
+                    onOpenScan = { navController.navigate("scan") },
+                    onOpenNewFriends = { navController.navigate("new_friends") },
+                    onOpenMyQr = { navController.navigate("my_qr") },
+                    onOpenMoments = { navController.navigate("moments") },
+                    onOpenProfile = { navController.navigate("profile") },
+                    onOpenSettings = { navController.navigate("settings") }
+                )
+            }
+        }
+        composable("search") {
+            SearchScreen(onBack = { navController.popBackStack() })
+        }
+        composable("add_friend") {
+            AddFriendScreen(
+                app = app,
+                onOpenMyQr = { navController.navigate("my_qr") },
+                onBack = { navController.popBackStack() }
+            )
+        }
+        composable("scan") {
+            ScanScreen(onBack = { navController.popBackStack() })
+        }
+        composable("new_friends") {
+            NewFriendsScreen(onBack = { navController.popBackStack() })
+        }
+        composable("my_qr") {
+            val current = profile
+            if (current != null) {
+                MyQrScreen(
+                    app = app,
+                    profile = current,
+                    onOpenScan = { navController.navigate("scan") },
+                    onBack = { navController.popBackStack() }
+                )
+            }
+        }
+        composable("moments") {
+            val current = profile
+            if (current != null) {
+                MomentsScreen(
+                    profile = current,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+        }
+        composable("profile") {
+            val current = profile
+            if (current != null) {
+                ProfileScreen(
+                    profile = current,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+        }
+        composable("settings") {
+            SettingsScreen(
+                app = app,
+                onOpenFingerprint = { navController.navigate("fingerprint") },
+                onOpenBackup = { navController.navigate("backup_key") },
+                onOpenEncryptionInfo = { navController.navigate("encryption_info") },
+                onOpenAbout = { navController.navigate("about") },
+                onLogout = ::onLogout,
+                onBack = { navController.popBackStack() }
+            )
+        }
+        composable("fingerprint") {
+            val current = profile
+            if (current != null) {
+                FingerprintScreen(
+                    app = app,
+                    profile = current,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+        }
+        composable("backup_key") {
+            BackupKeyScreen(app = app, onBack = { navController.popBackStack() })
+        }
+        composable("encryption_info") {
+            EncryptionInfoScreen(onBack = { navController.popBackStack() })
+        }
+        composable("about") {
+            AboutScreen(onBack = { navController.popBackStack() })
+        }
+    }
+}

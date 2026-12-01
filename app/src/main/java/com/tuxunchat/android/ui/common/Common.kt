@@ -1,0 +1,166 @@
+package com.tuxunchat.android.ui.common
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.tuxunchat.android.ui.theme.AvatarPalette
+import com.tuxunchat.android.util.AvatarStyle
+
+/** Clickable list row with the platform ripple. */
+fun Modifier.clickableRow(onClick: () -> Unit): Modifier =
+    this.clickable(onClick = onClick)
+
+/** Squircle placeholder avatar: first letter on a stable per-user colour. */
+@Composable
+fun AvatarBlock(
+    displayName: String,
+    username: String,
+    size: Int = 48,
+    modifier: Modifier = Modifier
+) {
+    val dark = isSystemInDarkTheme()
+    val containers = if (dark) AvatarPalette.darkContainers else AvatarPalette.lightContainers
+    val contents = if (dark) AvatarPalette.darkContent else AvatarPalette.lightContent
+    val index = AvatarStyle.colorIndex(username, containers.size)
+    Box(
+        modifier = modifier
+            .size(size.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(containers[index]),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = AvatarStyle.initial(displayName, username),
+            style = MaterialTheme.typography.titleMedium,
+            color = contents[index]
+        )
+    }
+}
+
+/** Proper empty state: icon in a container blob + one line + one action. */
+@Composable
+fun EmptyState(
+    icon: ImageVector,
+    title: String,
+    subtitle: String? = null,
+    buttonText: String? = null,
+    onButton: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 32.dp, vertical = 48.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(96.dp)
+                .clip(RoundedCornerShape(28.dp))
+                .background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(44.dp)
+            )
+        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 24.dp)
+        )
+        if (subtitle != null) {
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+        }
+        if (buttonText != null && onButton != null) {
+            Button(
+                onClick = onButton,
+                modifier = Modifier.padding(top = 24.dp)
+            ) {
+                Text(buttonText)
+            }
+        }
+    }
+}
+
+/** Detail page scaffold with a back arrow and a scrollable content column. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DetailScaffold(
+    title: String,
+    onBack: () -> Unit,
+    content: @Composable (PaddingValues) -> Unit
+) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(title) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                }
+            )
+        },
+        content = content
+    )
+}
+
+/** Simple full-width scrollable page body used by several detail pages. */
+@Composable
+fun ScrollPage(
+    padding: PaddingValues,
+    content: @Composable () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(padding)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 16.dp)
+            .fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        content()
+    }
+}

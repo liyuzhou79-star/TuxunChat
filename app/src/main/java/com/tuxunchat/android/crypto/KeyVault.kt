@@ -1,0 +1,108 @@
+package com.tuxunchat.android.crypto
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import java.io.File
+import java.security.KeyStore
+import java.util.Base64
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/**
+ * Stores the identity secret key on-device, wrapped by an AES key that
+ * lives in the Android Keystore and never leaves secure storage.
+ * On-disk format: one text file with the public key (not secret) plus
+ * Base64(iv) : Base64(wrapped secret).
+ */
+class KeyVault(context: Context) {
+
+    private val appContext = context.applicationContext
+    private val file = File(appContext.filesDir, "identity_key.txt")
+    private val backupFile = File(appContext.filesDir, "identity_backup.txt")
+
+    fun hasIdentity(): Boolean = readLines() != null
+
+    fun publicKeyBase64(): String? = readLines()?.getOrNull(0)?.takeIf { it.isNotBlank() }
+
+    fun store(keyPair: IdentityKeyPair) {
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, wrapKey())
+        val wrapped = cipher.doFinal(keyPair.secretKey)
+        val encoder = Base64.getEncoder()
+        val text = listOf(
+            keyPair.publicKeyBase64,
+            encoder.encodeToString(cipher.iv),
+            encoder.encodeToString(wrapped)
+        ).joinToString("\n")
+        file.writeText(text)
+    }
+
+    fun loadSecretKey(): ByteArray? {
+        val lines = readLines() ?: return null
+        if (lines.size < 3) return null
+        return try {
+            val decoder = Base64.getDecoder()
+            val iv = decoder.decode(lines[1])
+            val wrapped = decoder.decode(lines[2])
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.DECRYPT_MODE, wrapKey(), GCMParameterSpec(128, iv))
+            cipher.doFinal(wrapped)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    fun loadKeyPair(): IdentityKeyPair? {
+        val publicB64 = publicKeyBase64() ?: return null
+        val secret = loadSecretKey() ?: return null
+        val public = try {
+            Base64.getDecoder().decode(publicB64)
+        } catch (e: IllegalArgumentException) {
+            return null
+        }
+        return IdentityKeyPair(public, secret)
+    }
+
+    // ---- recovery-password backup blob (stored locally in v1) ----
+
+    fun saveBackupBlob(blob: String) {
+        backupFile.writeText(blob)
+    }
+
+    fun backupBlob(): String? =
+        if (backupFile.exists()) backupFile.readText().trim().ifEmpty { null } else null
+
+    fun hasBackup(): Boolean = backupBlob() != null
+
+    private fun readLines(): List<String>? {
+        if (!file.exists()) return null
+        val lines = file.readText().split("\n").map { it.trim() }
+        return lines.takeIf { it.size >= 1 && it[0].isNotBlank() }
+    }
+
+    private fun wrapKey(): SecretKey {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (keyStore.getEntry(WRAP_ALIAS, null) as? KeyStore.SecretKeyEntry)?.let {
+            return it.secretKey
+        }
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(
+            KeyGenParameterSpec.Builder(
+                WRAP_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .build()
+        )
+        return generator.generateKey()
+    }
+
+    private companion object {
+        const val WRAP_ALIAS = "tuxunchat_identity_wrap"
+        const val TRANSFORMATION = "AES/GCM/NoPadding"
+    }
+}

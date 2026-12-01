@@ -1,0 +1,435 @@
+package com.tuxunchat.android.ui.me
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.Vibration
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.tuxunchat.android.BuildConfig
+import com.tuxunchat.android.TuxunChatApp
+import com.tuxunchat.android.crypto.PublicKeyFingerprint
+import com.tuxunchat.android.data.Profile
+import com.tuxunchat.android.ui.auth.BackupStep
+import com.tuxunchat.android.ui.common.AvatarBlock
+import com.tuxunchat.android.ui.common.DetailScaffold
+import com.tuxunchat.android.ui.common.ScrollPage
+import com.tuxunchat.android.ui.common.clickableRow
+import com.tuxunchat.android.util.HapticLevel
+import java.io.File
+import kotlinx.coroutines.launch
+
+@Composable
+fun ProfileScreen(profile: Profile, onBack: () -> Unit) {
+    DetailScaffold(title = "个人资料", onBack = onBack) { padding ->
+        ScrollPage(padding) {
+            Card {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    AvatarBlock(
+                        displayName = profile.shownName,
+                        username = profile.username,
+                        size = 72
+                    )
+                    Text(profile.shownName, style = MaterialTheme.typography.headlineSmall)
+                    Text(
+                        "用户名：${profile.username}",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        if (profile.activated) "账号状态：已激活" else "账号状态：还没激活",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (!profile.createdAt.isNullOrBlank()) {
+                        Text(
+                            "注册时间：${profile.createdAt.take(10)}",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+            Text(
+                "改昵称和头像马上就来，这一版先把账号地基打好。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+fun SettingsScreen(
+    app: TuxunChatApp,
+    onOpenFingerprint: () -> Unit,
+    onOpenBackup: () -> Unit,
+    onOpenEncryptionInfo: () -> Unit,
+    onOpenAbout: () -> Unit,
+    onLogout: () -> Unit,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val vibration by app.settings.vibrationEnabled.collectAsState(initial = true)
+    val dynamicColor by app.settings.dynamicColor.collectAsState(initial = false)
+    var cacheSize by remember { mutableStateOf(cacheSizeText(context)) }
+    var showLogoutDialog by remember { mutableStateOf(false) }
+
+    DetailScaffold(title = "设置", onBack = onBack) { padding ->
+        ScrollPage(padding) {
+            Card {
+                Column {
+                    ListItem(
+                        headlineContent = { Text("震动反馈") },
+                        supportingContent = { Text("点按、发送、成功失败都有手感") },
+                        leadingContent = { Icon(Icons.Filled.Vibration, contentDescription = null) },
+                        trailingContent = {
+                            Switch(
+                                checked = vibration,
+                                onCheckedChange = { value ->
+                                    scope.launch { app.settings.setVibrationEnabled(value) }
+                                    if (value) app.haptics.perform(HapticLevel.L2)
+                                }
+                            )
+                        }
+                    )
+                    ListItem(
+                        headlineContent = { Text("外观") },
+                        supportingContent = {
+                            Text("默认是紫色主题；打开后跟随系统壁纸取色")
+                        },
+                        leadingContent = { Icon(Icons.Filled.Palette, contentDescription = null) },
+                        trailingContent = {
+                            Switch(
+                                checked = dynamicColor,
+                                onCheckedChange = { value ->
+                                    scope.launch { app.settings.setDynamicColor(value) }
+                                    app.haptics.perform(HapticLevel.L2)
+                                }
+                            )
+                        }
+                    )
+                }
+            }
+            Card {
+                Column {
+                    ListItem(
+                        headlineContent = { Text("我的公钥指纹") },
+                        supportingContent = { Text("和好友当面对一对，确认没被人冒充") },
+                        leadingContent = { Icon(Icons.Filled.Fingerprint, contentDescription = null) },
+                        trailingContent = { Icon(Icons.Filled.ChevronRight, contentDescription = null) },
+                        modifier = Modifier.clickableRow {
+                            app.haptics.perform(HapticLevel.L1)
+                            onOpenFingerprint()
+                        }
+                    )
+                    ListItem(
+                        headlineContent = { Text("密钥备份与恢复") },
+                        supportingContent = { Text("用恢复密码把本机密钥加密备份") },
+                        leadingContent = { Icon(Icons.Filled.Key, contentDescription = null) },
+                        trailingContent = { Icon(Icons.Filled.ChevronRight, contentDescription = null) },
+                        modifier = Modifier.clickableRow {
+                            app.haptics.perform(HapticLevel.L1)
+                            onOpenBackup()
+                        }
+                    )
+                    ListItem(
+                        headlineContent = { Text("加密说明") },
+                        supportingContent = { Text("端到端加密能防什么、防不住什么") },
+                        leadingContent = { Icon(Icons.Filled.Lock, contentDescription = null) },
+                        trailingContent = { Icon(Icons.Filled.ChevronRight, contentDescription = null) },
+                        modifier = Modifier.clickableRow {
+                            app.haptics.perform(HapticLevel.L1)
+                            onOpenEncryptionInfo()
+                        }
+                    )
+                }
+            }
+            Card {
+                Column {
+                    ListItem(
+                        headlineContent = { Text("存储") },
+                        supportingContent = { Text("缓存占用：$cacheSize") },
+                        leadingContent = { Icon(Icons.Filled.Storage, contentDescription = null) },
+                        trailingContent = {
+                            TextButton(onClick = {
+                                clearCache(context)
+                                cacheSize = cacheSizeText(context)
+                                app.haptics.perform(HapticLevel.L2)
+                            }) {
+                                Text("清理")
+                            }
+                        }
+                    )
+                    ListItem(
+                        headlineContent = { Text("关于 TuxunChat") },
+                        supportingContent = { Text("版本 ${BuildConfig.VERSION_NAME}") },
+                        leadingContent = { Icon(Icons.Filled.Info, contentDescription = null) },
+                        trailingContent = { Icon(Icons.Filled.ChevronRight, contentDescription = null) },
+                        modifier = Modifier.clickableRow {
+                            app.haptics.perform(HapticLevel.L1)
+                            onOpenAbout()
+                        }
+                    )
+                }
+            }
+            OutlinedButton(
+                onClick = { showLogoutDialog = true },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("退出登录", color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
+
+    if (showLogoutDialog) {
+        AlertDialog(
+            onDismissRequest = { showLogoutDialog = false },
+            title = { Text("退出登录？") },
+            text = {
+                Text("退出后，这台手机里的加密密钥会保留，下次登录还能接着用，不用重新备份。")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showLogoutDialog = false
+                    onLogout()
+                }) {
+                    Text("退出", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLogoutDialog = false }) { Text("再想想") }
+            }
+        )
+    }
+}
+
+@Composable
+fun FingerprintScreen(app: TuxunChatApp, profile: Profile, onBack: () -> Unit) {
+    val context = LocalContext.current
+    var copied by remember { mutableStateOf(false) }
+    val publicKey = app.keyVault.publicKeyBase64() ?: profile.publicKey
+    val fingerprint = remember(publicKey) {
+        if (publicKey.isBlank()) null else PublicKeyFingerprint.ofBase64(publicKey)
+    }
+    DetailScaffold(title = "我的公钥指纹", onBack = onBack) { padding ->
+        ScrollPage(padding) {
+            Card {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        Icons.Filled.Fingerprint,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    if (fingerprint != null) {
+                        Text(
+                            text = fingerprint,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            "这是你加密身份的指纹。和好友当面或者用别的渠道对一对这串字符，" +
+                                "对得上，就说明你们手里的密钥是真的，没有被中间人换掉。",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        Text(
+                            "这台手机上还没有生成密钥。注册或登录一次就会有了。",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+            }
+            if (fingerprint != null) {
+                Button(
+                    onClick = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE)
+                            as ClipboardManager
+                        clipboard.setPrimaryClip(
+                            ClipData.newPlainText("TuxunChat 公钥指纹", fingerprint)
+                        )
+                        copied = true
+                        app.haptics.perform(HapticLevel.L2)
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Filled.ContentCopy, contentDescription = null)
+                    Text(
+                        if (copied) "已复制" else "复制指纹",
+                        modifier = Modifier.padding(start = 8.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun BackupKeyScreen(app: TuxunChatApp, onBack: () -> Unit) {
+    DetailScaffold(title = "密钥备份与恢复", onBack = onBack) { padding ->
+        Column(modifier = Modifier.padding(padding)) {
+            BackupStep(app = app, finishLabel = "保存备份") { onBack() }
+        }
+    }
+}
+
+@Composable
+fun EncryptionInfoScreen(onBack: () -> Unit) {
+    DetailScaffold(title = "加密说明", onBack = onBack) { padding ->
+        ScrollPage(padding) {
+            Card {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("端到端加密是什么意思", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "你和好友之间有一把只存在你们两台手机里的钥匙。消息在你的手机上锁好，" +
+                            "服务器收到的、存的、转发的全是乱码，到对方手机上才解开。",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+            Card {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("它能防住的", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "· 服务器被黑或者被查，拿到的只是密文\n" +
+                            "· 包括开发者在内，任何第三方都看不到聊天内容\n" +
+                            "· 公钥指纹对得上，就能确认对方没被冒充",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+            Card {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("它防不住的，也得跟你说清", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "· 谁和谁聊、几点聊的，这类信息服务器还是能看到\n" +
+                            "· 对方截图、转发消息，任何加密都防不住\n" +
+                            "· 密钥和恢复密码都丢了，历史消息就再也解不开了",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AboutScreen(onBack: () -> Unit) {
+    var expanded by remember { mutableStateOf(true) }
+    DetailScaffold(title = "关于", onBack = onBack) { padding ->
+        ScrollPage(padding) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("TuxunChat", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    "版本 ${BuildConfig.VERSION_NAME}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    "给小圈子的聊天工具：消息端到端加密，服务器只存密文。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Text("更新记录", style = MaterialTheme.typography.titleMedium)
+            Card {
+                Column {
+                    ListItem(
+                        headlineContent = { Text("v${BuildConfig.VERSION_NAME}") },
+                        supportingContent = { Text("当前版本") },
+                        trailingContent = {
+                            Icon(
+                                if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                contentDescription = if (expanded) "收起" else "展开"
+                            )
+                        },
+                        modifier = Modifier.clickableRow { expanded = !expanded }
+                    )
+                    AnimatedVisibility(visible = expanded) {
+                        Text(
+                            text = "· 注册和登录，带邀请码激活\n" +
+                                "· 加密密钥在手机本地生成，公钥指纹可以在设置里查看核对\n" +
+                                "· 聊天、通讯录、发现、我四栏主界面，紫色新界面，支持深色模式\n" +
+                                "· 震动反馈分级，设置里可以关\n" +
+                                "好友和聊天正在路上，下一版见",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(
+                                start = 16.dp, end = 16.dp, bottom = 16.dp
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun dirSize(file: File): Long =
+    if (file.isDirectory) {
+        file.listFiles()?.sumOf { dirSize(it) } ?: 0L
+    } else {
+        file.length()
+    }
+
+private fun cacheSizeText(context: Context): String {
+    val bytes = dirSize(context.cacheDir)
+    return when {
+        bytes < 1024 -> "$bytes B"
+        bytes < 1024 * 1024 -> "${bytes / 1024} KB"
+        else -> String.format("%.1f MB", bytes / (1024.0 * 1024.0))
+    }
+}
+
+private fun clearCache(context: Context) {
+    context.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
+}

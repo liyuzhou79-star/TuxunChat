@@ -1,0 +1,110 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.plugin.compose")
+    id("org.jetbrains.kotlin.plugin.serialization")
+}
+
+android {
+    namespace = "com.tuxunchat.android"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "com.tuxunchat.android"
+        minSdk = 29
+        targetSdk = 36
+        versionCode = 1
+        versionName = "1.0.0"
+    }
+
+    // Pinned signing for every build: the keystore committed at
+    // tools/test-signing.keystore is a throwaway TEST key (alias
+    // "tuxuntest"). Pinning it explicitly means every CI build is
+    // signed with the same certificate, so versions can always be
+    // installed over each other. The CI workflow asserts the built
+    // APK's certificate SHA-256 against this key's fingerprint.
+    signingConfigs {
+        create("testPin") {
+            storeFile = rootProject.file("tools/test-signing.keystore")
+            storePassword = "tuxunchat"
+            keyAlias = "tuxuntest"
+            keyPassword = "tuxunchat"
+        }
+    }
+
+    buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("testPin")
+        }
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            signingConfig = signingConfigs.getByName("testPin")
+        }
+    }
+
+    // Deliverable APKs are per-ABI so the arm64 build can be shipped
+    // on its own.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+    packaging {
+        resources {
+            excludes += "DebugProbesKt.bin"
+        }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
+
+dependencies {
+    val composeBom = platform("androidx.compose:compose-bom:2026.11.01")
+    implementation(composeBom)
+    implementation("androidx.core:core-ktx:1.19.1")
+    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-graphics")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
+    implementation("androidx.navigation:navigation-compose:2.10.2")
+    implementation("androidx.datastore:datastore-preferences:1.2.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+
+    // Supabase Kotlin SDK (versions locked).
+    val supabase = "3.9.0"
+    implementation("io.github.jan-tennert.supabase:auth-kt:$supabase")
+    implementation("io.github.jan-tennert.supabase:postgrest-kt:$supabase")
+    implementation("io.github.jan-tennert.supabase:realtime-kt:$supabase")
+    implementation("io.github.jan-tennert.supabase:storage-kt:$supabase")
+    implementation("io.ktor:ktor-client-okhttp:3.6.0")
+
+    // libsodium via Lazysodium (mature binding; no hand-rolled crypto).
+    implementation("com.goterl:lazysodium-android:5.2.0@aar")
+    implementation("net.java.dev.jna:jna:5.14.0@aar")
+
+    debugImplementation("androidx.compose.ui:ui-tooling")
+    testImplementation("junit:junit:4.13.2")
+}
