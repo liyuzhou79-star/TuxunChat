@@ -1398,9 +1398,14 @@ private fun MessageList(
                                         .FLAG_ACTIVITY_NEW_TASK
                                 )
                             ) {
-                                scope.launch {
-                                    snackbar.showSnackbar(openFailedText)
-                                }
+                                android.widget.Toast.makeText(
+                                    app.applicationContext,
+                                    com.tuxunchat.android.util.Str.get(
+                                        com.tuxunchat.android.R.string
+                                            .ext_open_failed
+                                    ),
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
                             }
                         }
                     )
