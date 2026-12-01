@@ -630,7 +630,7 @@
     <!-- §42 manual server-file cleanup -->
     <string name="cleanup_title">Clean up server files</string>
     <string name="cleanup_entry_sub">Delete files you uploaded to the server to free space</string>
-    <string name="cleanup_intro">Only the copy on the server is deleted: copies already downloaded to this phone stay, and copies on the other person's phone cannot be deleted. After deletion, signing in on a new phone or after a reinstall cannot bring these files back, and the matching messages will show the file is no longer on the server.</string>
+    <string name="cleanup_intro">Only the copy on the server is deleted: copies already downloaded to this phone stay, and copies on the other person\'s phone cannot be deleted. After deletion, signing in on a new phone or after a reinstall cannot bring these files back, and the matching messages will show the file is no longer on the server.</string>
     <string name="cleanup_loading">Looking at your files on the server…</string>
     <string name="cleanup_load_failed">Could not load the file list from the server. Check your connection and try again.</string>
     <string name="cleanup_retry">Retry</string>
@@ -663,7 +663,7 @@
     <string name="cleanup_size_unknown">size unknown</string>
     <string name="cleanup_orphan">not on this phone</string>
     <string name="cleanup_confirm_title">Delete these server files?</string>
-    <string name="cleanup_confirm_body">%1$d files selected, %2$s in total. Only the copy on the server is deleted: copies already on this phone stay, copies on the other person's phone cannot be deleted; after deletion, a new phone or a reinstall cannot bring these files back, and the matching messages will show the file is no longer on the server.</string>
+    <string name="cleanup_confirm_body">%1$d files selected, %2$s in total. Only the copy on the server is deleted: copies already on this phone stay, copies on the other person\'s phone cannot be deleted; after deletion, a new phone or a reinstall cannot bring these files back, and the matching messages will show the file is no longer on the server.</string>
     <string name="cleanup_confirm_avatar_note">The selection includes an avatar or cover; deleting it restores the default look.</string>
     <string name="cleanup_confirm_continue">Continue</string>
     <string name="cleanup_cancel">Cancel</string>
