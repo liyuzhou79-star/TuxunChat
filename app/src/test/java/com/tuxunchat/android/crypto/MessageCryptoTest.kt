@@ -219,4 +219,93 @@ class MessageCryptoTest {
         )
         assertNull(crypto.parseImagePayload(fwdVoice.payload))
     }
+
+    // ---- video (§13.1) ----
+
+    @Test
+    fun video_roundtrip_videoAndThumbShareOneKey() {
+        val video = ByteArray(5000) { (it % 251).toByte() }
+        val thumb = ByteArray(300) { (it % 241).toByte() }
+        val sealed = crypto.encryptVideo(
+            video, thumb, "a/b/v.mp4.bin", "a/b/v.thumb.bin", 12,
+            alice.second, bob.first
+        )
+        assertTrue(sealed.payload.startsWith("vid1:"))
+        assertTrue(MessageCrypto.isVideoPayload(sealed.payload))
+        assertTrue(!MessageCrypto.isImagePayload(sealed.payload))
+        assertTrue(!MessageCrypto.isVoicePayload(sealed.payload))
+        val pointer = crypto.parseVideoPayload(sealed.payload)
+        assertTrue(pointer != null)
+        assertEquals(12, pointer!!.durationSec)
+        assertEquals("a/b/v.mp4.bin", pointer.videoPath)
+        assertEquals("a/b/v.thumb.bin", pointer.thumbPath)
+        assertTrue(!pointer.forwarded)
+        // Both files open with the same wrapped key, both directions.
+        assertArrayEquals(
+            video,
+            crypto.decryptVideoFile(sealed.fileBytes, sealed.payload, bob.second, alice.first)
+        )
+        assertArrayEquals(
+            thumb,
+            crypto.decryptVideoFile(
+                sealed.thumbFileBytes, sealed.payload, bob.second, alice.first
+            )
+        )
+    }
+
+    @Test
+    fun video_wrongKeyCannotOpen() {
+        val sealed = crypto.encryptVideo(
+            ByteArray(100) { 1 }, ByteArray(50) { 2 },
+            "a/b/v.mp4.bin", "a/b/v.thumb.bin", 3, alice.second, bob.first
+        )
+        assertNull(
+            crypto.decryptVideoFile(sealed.fileBytes, sealed.payload, eve.second, alice.first)
+        )
+        assertNull(
+            crypto.decryptVideoFile(
+                sealed.thumbFileBytes, sealed.payload, eve.second, alice.first
+            )
+        )
+    }
+
+    @Test
+    fun forwardedVideo_usesVid2PrefixAndRoundtrips() {
+        val sealed = crypto.encryptVideo(
+            ByteArray(200) { 3 }, ByteArray(60) { 4 },
+            "a/b/v.mp4.bin", "a/b/v.thumb.bin", 9,
+            alice.second, bob.first, forwarded = true
+        )
+        assertTrue(sealed.payload.startsWith("vid2:"))
+        val pointer = crypto.parseVideoPayload(sealed.payload)
+        assertTrue(pointer != null && pointer.forwarded)
+        assertArrayEquals(
+            ByteArray(200) { 3 },
+            crypto.decryptVideoFile(sealed.fileBytes, sealed.payload, bob.second, alice.first)
+        )
+    }
+
+    @Test
+    fun videoPayloads_doNotCrossParseWithImageOrVoice() {
+        val bytes = ByteArray(64) { it.toByte() }
+        val video = crypto.encryptVideo(
+            bytes, bytes, "a/b/v.mp4.bin", "a/b/v.thumb.bin", 5,
+            alice.second, bob.first
+        )
+        assertNull(crypto.parseImagePayload(video.payload))
+        assertNull(crypto.parseVoicePayload(video.payload))
+        val image = crypto.encryptImage(bytes, "a/b/i.bin", alice.second, bob.first)
+        assertNull(crypto.parseVideoPayload(image.payload))
+        val voice = crypto.encryptVoice(bytes, "a/b/a.bin", 5, alice.second, bob.first)
+        assertNull(crypto.parseVideoPayload(voice.payload))
+    }
+
+    @Test
+    fun video_malformedPayloadsReturnNull() {
+        assertNull(crypto.parseVideoPayload("vid1:onlyone"))
+        assertNull(crypto.parseVideoPayload("vid3:a:b:c:1:d"))
+        assertNull(crypto.parseVideoPayload("vid1:!!:!!:a/b/v.bin:5:a/b/t.bin"))
+        assertNull(crypto.parseVideoPayload("vid1:a:b:nopath:5:a/b/t.bin"))
+        assertNull(crypto.parseVideoPayload(""))
+    }
 }

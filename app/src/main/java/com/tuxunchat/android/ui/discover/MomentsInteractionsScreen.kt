@@ -137,7 +137,8 @@ fun MomentsInteractionsScreen(
                             "${it.kind}-${it.momentId}-${it.actorId}-${it.createdMs}"
                         }) { item ->
                             val actor = profiles[item.actorId]
-                            val actorName = actor?.shownName ?: "好友"
+                            // Remark wins over the nickname (§13.2).
+                            val actorName = actor?.let { app.displayName(it) } ?: "好友"
                             ListItem(
                                 headlineContent = {
                                     Text(
@@ -178,7 +179,7 @@ fun MomentsInteractionsScreen(
                                     ) {
                                         if (actor != null) {
                                             AvatarBlock(
-                                                displayName = actor.shownName,
+                                                displayName = actorName,
                                                 username = actor.username,
                                                 size = 44,
                                                 avatarPath = actor.avatarPath

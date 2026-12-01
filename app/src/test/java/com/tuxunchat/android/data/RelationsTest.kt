@@ -1,6 +1,7 @@
 package com.tuxunchat.android.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RelationsTest {
@@ -109,6 +110,42 @@ class RelationsTest {
         assertEquals(
             listOf("lisi", "li", "liam", "lisi2"),
             ordered.map { it.username }
+        )
+    }
+
+    // ---- send blocking after friend deletion (§13.3) ----
+
+    @Test
+    fun `canMessage only for accepted friends`() {
+        assertTrue(Relations.canMessage(RelationState.FRIEND))
+        assertTrue(!Relations.canMessage(RelationState.NONE))
+        assertTrue(!Relations.canMessage(RelationState.SELF))
+        assertTrue(!Relations.canMessage(RelationState.OUTGOING_PENDING))
+        assertTrue(!Relations.canMessage(RelationState.INCOMING_PENDING))
+    }
+
+    @Test
+    fun `deleted friend resolves to NONE and cannot be messaged`() {
+        // After removeRelation both directions are gone: no rows at all.
+        val state = Relations.stateBetween(me, "ex-friend", emptyList())
+        assertEquals(RelationState.NONE, state)
+        assertTrue(!Relations.canMessage(state))
+    }
+
+    @Test
+    fun `peerConvState distinguishes friend, deleted and not-yet-loaded`() {
+        assertEquals(
+            Relations.PeerConvState.FRIEND,
+            Relations.peerConvState("a", setOf("a", "b"))
+        )
+        assertEquals(
+            Relations.PeerConvState.NOT_FRIEND,
+            Relations.peerConvState("gone", setOf("a", "b"))
+        )
+        // The list has not loaded yet: never claim "not a friend".
+        assertEquals(
+            Relations.PeerConvState.UNKNOWN,
+            Relations.peerConvState("a", null)
         )
     }
 }

@@ -114,6 +114,7 @@ fun ChatScreen(
     onOpenEncryptionInfo: () -> Unit,
     onOpenPeerProfile: () -> Unit,
     onOpenImage: () -> Unit,
+    onOpenVideo: () -> Unit,
     onOpenForward: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -125,6 +126,10 @@ fun ChatScreen(
     var relation by remember { mutableStateOf<RelationState?>(null) }
     var peerKey by remember { mutableStateOf<ByteArray?>(null) }
     var headerLoaded by remember { mutableStateOf(false) }
+
+    // My local remark for this friend drives every name on this page (§13.2).
+    val remarks by app.remarks.remarks.collectAsState()
+    val peerDisplay = remember(peer, remarks) { peer?.let { app.displayProfile(it) } }
 
     val allMessages by app.chatStore.messages.collectAsState()
     val storeLoaded by app.chatStore.loaded.collectAsState()
@@ -168,6 +173,33 @@ fun ChatScreen(
         mutableStateOf<com.tuxunchat.android.data.QuoteData?>(null)
     }
 
+    // ---- draft (§13.4): restore once, debounce-save, clear on send ----
+    val draftKey = remember(peerId) {
+        com.tuxunchat.android.data.DraftLogic.peerKey(peerId)
+    }
+    val draftsLoaded by app.drafts.loaded.collectAsState()
+    var draftRestored by remember { mutableStateOf(false) }
+    LaunchedEffect(draftsLoaded) {
+        if (draftsLoaded && !draftRestored) {
+            draftRestored = true
+            val saved = app.drafts.draftFor(draftKey)
+            if (saved != null && input.text.isEmpty()) {
+                input = TextFieldValue(saved, TextRange(saved.length))
+            }
+        }
+    }
+    LaunchedEffect(input.text) {
+        if (!draftRestored) return@LaunchedEffect
+        kotlinx.coroutines.delay(500)
+        app.drafts.setDraft(draftKey, input.text)
+    }
+    DisposableEffect(draftKey) {
+        onDispose {
+            // Leaving the page keeps whatever is still in the box (§13.4).
+            app.drafts.setDraft(draftKey, input.text)
+        }
+    }
+
     fun reportSendFailure() {
         app.haptics.perform(HapticLevel.L4)
         scope.launch { snackbar.showSnackbar("没发出去，检查一下网络再试") }
@@ -177,6 +209,7 @@ fun ChatScreen(
         val text = input.text.trim()
         if (text.isEmpty()) return
         input = TextFieldValue("")
+        app.drafts.setDraft(draftKey, "")
         attachOpen = false
         emojiOpen = false
         val quote = quoteTarget
@@ -189,97 +222,113 @@ fun ChatScreen(
 
     // ---- quote / forward / favorite (§12) ----
 
+    fun forwardSourceOf(message: LocalMessage) =
+        com.tuxunchat.android.data.ForwardSource.Peer(
+            message = message,
+            peerId = peerId,
+            peerName = peerDisplay?.shownName ?: "好友",
+            senderName = if (message.isMine(myProfile.id)) {
+                myProfile.shownName
+            } else {
+                peerDisplay?.shownName ?: "对方"
+            }
+        )
+
     fun forwardMessage(message: LocalMessage) {
-        com.tuxunchat.android.data.ForwardBus.source =
-            com.tuxunchat.android.data.ForwardSource.Peer(
-                message = message,
-                peerId = peerId,
-                peerName = peer?.shownName ?: "好友",
-                senderName = if (message.isMine(myProfile.id)) {
-                    myProfile.shownName
-                } else {
-                    peer?.shownName ?: "对方"
-                }
-            )
+        val source = forwardSourceOf(message)
+        com.tuxunchat.android.data.ForwardBus.source = source
+        com.tuxunchat.android.data.ForwardBus.sources = listOf(source)
         app.haptics.perform(HapticLevel.L1)
         onOpenForward()
     }
 
-    fun favoriteMessage(message: LocalMessage) {
+    suspend fun favoriteOne(message: LocalMessage): FavOutcome {
+        if (message.isVideo()) return FavOutcome.SKIPPED
         val key = peerKey
-        scope.launch {
-            val favId = java.util.UUID.randomUUID().toString()
-            val base = com.tuxunchat.android.data.FavoriteEntry(
-                id = favId,
-                kind = com.tuxunchat.android.data.FavoriteEntry.KIND_TEXT,
-                sourceKind = com.tuxunchat.android.data.FavoriteEntry.SOURCE_PEER,
-                sourceId = peerId,
-                sourceName = peer?.shownName ?: "好友",
-                senderName = if (message.isMine(myProfile.id)) {
-                    myProfile.shownName
-                } else {
-                    peer?.shownName ?: "对方"
-                },
-                originalMessageId = message.id,
-                originalCreatedMs = message.createdMs,
-                savedMs = System.currentTimeMillis()
-            )
-            val prepared: Pair<com.tuxunchat.android.data.FavoriteEntry, ByteArray?>? =
-                when {
-                    message.isVoice() -> {
-                        val bytes = if (key != null) {
-                            app.chat.voicePlainBytes(message, key)
-                        } else {
-                            null
-                        }
-                        val duration = app.messageCrypto
-                            .parseVoicePayload(message.ciphertext)?.durationSec
-                        if (bytes == null || duration == null) {
-                            null
-                        } else {
-                            base.copy(
-                                kind = com.tuxunchat.android.data.FavoriteEntry.KIND_VOICE,
-                                fileName = "fav-$favId.m4a",
-                                durationSec = duration
-                            ) to bytes
-                        }
+        val favId = java.util.UUID.randomUUID().toString()
+        val base = com.tuxunchat.android.data.FavoriteEntry(
+            id = favId,
+            kind = com.tuxunchat.android.data.FavoriteEntry.KIND_TEXT,
+            sourceKind = com.tuxunchat.android.data.FavoriteEntry.SOURCE_PEER,
+            sourceId = peerId,
+            sourceName = peerDisplay?.shownName ?: "好友",
+            senderName = if (message.isMine(myProfile.id)) {
+                myProfile.shownName
+            } else {
+                peerDisplay?.shownName ?: "对方"
+            },
+            originalMessageId = message.id,
+            originalCreatedMs = message.createdMs,
+            savedMs = System.currentTimeMillis()
+        )
+        val prepared: Pair<com.tuxunchat.android.data.FavoriteEntry, ByteArray?>? =
+            when {
+                message.isVoice() -> {
+                    val bytes = if (key != null) {
+                        app.chat.voicePlainBytes(message, key)
+                    } else {
+                        null
                     }
-                    message.isImage() -> {
-                        val bytes = if (key != null) {
-                            app.chat.imagePlainBytes(message, key)
-                        } else {
-                            null
-                        }
-                        if (bytes == null) {
-                            null
-                        } else {
-                            base.copy(
-                                kind = com.tuxunchat.android.data.FavoriteEntry.KIND_IMAGE,
-                                fileName = "fav-$favId.jpg"
-                            ) to bytes
-                        }
-                    }
-                    else -> {
-                        val body = if (key != null) {
-                            app.chat.decryptEnvelope(message, key)?.body
-                        } else {
-                            null
-                        }
-                        if (body == null) {
-                            null
-                        } else {
-                            base.copy(body = body) to null
-                        }
+                    val duration = app.messageCrypto
+                        .parseVoicePayload(message.ciphertext)?.durationSec
+                    if (bytes == null || duration == null) {
+                        null
+                    } else {
+                        base.copy(
+                            kind = com.tuxunchat.android.data.FavoriteEntry.KIND_VOICE,
+                            fileName = "fav-$favId.m4a",
+                            durationSec = duration
+                        ) to bytes
                     }
                 }
-            if (prepared == null) {
-                app.haptics.perform(HapticLevel.L4)
-                snackbar.showSnackbar("这条消息现在收藏不了")
-            } else if (app.favorites.add(prepared.first, prepared.second)) {
-                app.haptics.perform(HapticLevel.L2)
-                snackbar.showSnackbar("已收藏")
-            } else {
-                snackbar.showSnackbar("已经收藏过了")
+                message.isImage() -> {
+                    val bytes = if (key != null) {
+                        app.chat.imagePlainBytes(message, key)
+                    } else {
+                        null
+                    }
+                    if (bytes == null) {
+                        null
+                    } else {
+                        base.copy(
+                            kind = com.tuxunchat.android.data.FavoriteEntry.KIND_IMAGE,
+                            fileName = "fav-$favId.jpg"
+                        ) to bytes
+                    }
+                }
+                else -> {
+                    val body = if (key != null) {
+                        app.chat.decryptEnvelope(message, key)?.body
+                    } else {
+                        null
+                    }
+                    if (body == null) {
+                        null
+                    } else {
+                        base.copy(body = body) to null
+                    }
+                }
+            }
+        if (prepared == null) return FavOutcome.FAILED
+        return if (app.favorites.add(prepared.first, prepared.second)) {
+            FavOutcome.ADDED
+        } else {
+            FavOutcome.DUPLICATE
+        }
+    }
+
+    fun favoriteMessage(message: LocalMessage) {
+        scope.launch {
+            when (favoriteOne(message)) {
+                FavOutcome.ADDED -> {
+                    app.haptics.perform(HapticLevel.L2)
+                    snackbar.showSnackbar("已收藏")
+                }
+                FavOutcome.DUPLICATE -> snackbar.showSnackbar("已经收藏过了")
+                FavOutcome.FAILED, FavOutcome.SKIPPED -> {
+                    app.haptics.perform(HapticLevel.L4)
+                    snackbar.showSnackbar("这条消息现在收藏不了")
+                }
             }
         }
     }
@@ -344,10 +393,157 @@ fun ChatScreen(
         takePicture.launch(uri)
     }
 
+    // ---- video (§13.1): pick from album or record with the system camera ----
+
+    fun sendVideoBytes(bytes: ByteArray, thumbBytes: ByteArray, durationSec: Int) {
+        app.haptics.perform(HapticLevel.L2)
+        scope.launch {
+            if (!app.chat.sendVideo(peerId, bytes, thumbBytes, durationSec)) {
+                reportSendFailure()
+            }
+        }
+    }
+
+    fun handleVideoUri(uri: android.net.Uri, deleteAfter: File? = null) {
+        scope.launch {
+            when (val result = com.tuxunchat.android.util.VideoIntake.load(context, uri)) {
+                is com.tuxunchat.android.util.VideoIntake.Result.Ok ->
+                    sendVideoBytes(
+                        result.loaded.bytes,
+                        result.loaded.thumbJpeg,
+                        result.loaded.durationSec
+                    )
+                is com.tuxunchat.android.util.VideoIntake.Result.Rejected -> {
+                    app.haptics.perform(HapticLevel.L4)
+                    snackbar.showSnackbar(result.reason)
+                }
+                com.tuxunchat.android.util.VideoIntake.Result.Failed -> {
+                    app.haptics.perform(HapticLevel.L4)
+                    snackbar.showSnackbar("这个视频读不出来，换一个试试")
+                }
+            }
+            deleteAfter?.let { runCatching { it.delete() } }
+        }
+    }
+
+    val pickVideo = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        attachOpen = false
+        if (uri != null) handleVideoUri(uri)
+    }
+
+    var recordFile by remember { mutableStateOf<File?>(null) }
+    var recordUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    val recordVideo = rememberLauncherForActivityResult(
+        ActivityResultContracts.CaptureVideo()
+    ) { ok ->
+        attachOpen = false
+        val file = recordFile
+        val uri = recordUri
+        if (ok && uri != null && file != null && file.exists()) {
+            handleVideoUri(uri, deleteAfter = file)
+        }
+    }
+
+    fun launchRecordVideo() {
+        val dir = File(context.cacheDir, "videos").apply { mkdirs() }
+        val file = File(dir, "record-${System.currentTimeMillis()}.mp4")
+        recordFile = file
+        val uri = FileProvider.getUriForFile(
+            context, "${context.packageName}.fileprovider", file
+        )
+        recordUri = uri
+        recordVideo.launch(uri)
+    }
+
+    // ---- multi-select (§13.5) ----
+
+    var multiSelect by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var confirmMultiDelete by remember { mutableStateOf(false) }
+
+    fun exitMultiSelect() {
+        multiSelect = false
+        selectedIds = emptySet()
+    }
+
+    fun enterMultiSelect(message: LocalMessage) {
+        multiSelect = true
+        selectedIds = setOf(message.id)
+        app.haptics.perform(HapticLevel.L1)
+    }
+
+    fun toggleSelect(message: LocalMessage) {
+        selectedIds = com.tuxunchat.android.data.MultiSelectLogic.toggle(
+            selectedIds, message.id
+        )
+        app.haptics.perform(HapticLevel.L1)
+    }
+
+    fun selectedMessages(): List<LocalMessage> =
+        messages.filter { it.id in selectedIds }
+            .sortedWith(compareBy<LocalMessage> { it.createdMs }.thenBy { it.id })
+
+    fun multiForward() {
+        val picked = selectedMessages()
+        if (picked.isEmpty()) return
+        val sources = picked.map { forwardSourceOf(it) }
+        com.tuxunchat.android.data.ForwardBus.sources = sources
+        com.tuxunchat.android.data.ForwardBus.source = sources.first()
+        exitMultiSelect()
+        app.haptics.perform(HapticLevel.L1)
+        onOpenForward()
+    }
+
+    fun multiFavorite() {
+        val picked = selectedMessages()
+        if (picked.isEmpty()) return
+        scope.launch {
+            var added = 0
+            var skipped = 0
+            for (message in picked) {
+                when (favoriteOne(message)) {
+                    FavOutcome.ADDED -> added++
+                    else -> skipped++
+                }
+            }
+            exitMultiSelect()
+            if (added > 0) app.haptics.perform(HapticLevel.L2)
+            snackbar.showSnackbar(
+                when {
+                    skipped == 0 -> "已收藏 $added 条"
+                    added == 0 -> "选中的都没收藏成（已收藏过或暂不支持）"
+                    else -> "已收藏 $added 条，$skipped 条已收藏过或跳过"
+                }
+            )
+        }
+    }
+
+    fun multiDelete() {
+        val picked = selectedMessages()
+        scope.launch {
+            for (message in picked) {
+                app.chatStore.deleteLocal(message.id)
+            }
+            exitMultiSelect()
+            app.haptics.perform(HapticLevel.L2)
+            snackbar.showSnackbar("已在这台手机上删除，对方那边还在")
+        }
+    }
+
+    androidx.activity.compose.BackHandler(enabled = multiSelect) {
+        exitMultiSelect()
+    }
+
     val isFriend = relation == RelationState.FRIEND
     val inputBlockedReason = when {
         relation == null -> null
-        !isFriend -> "你们还不是好友，暂时不能发消息"
+        !isFriend -> when (relation) {
+            // Deleted-friend wording (§13.3): records stay, sending is blocked.
+            RelationState.NONE -> "你们已不是好友，发不出新消息；想聊天先重新加好友"
+            else -> "你们还不是好友，暂时不能发消息"
+        }
         peerKey == null && headerLoaded -> "对方还没有加密密钥，暂时不能发消息"
         else -> null
     }
@@ -355,10 +551,23 @@ fun ChatScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
+            if (multiSelect) {
+                TopAppBar(
+                    title = { Text("已选 ${selectedIds.size} 条") },
+                    navigationIcon = {
+                        IconButton(onClick = { exitMultiSelect() }) {
+                            Icon(
+                                androidx.compose.material.icons.Icons.Filled.Close,
+                                contentDescription = "退出多选"
+                            )
+                        }
+                    }
+                )
+            } else {
             TopAppBar(
                 title = {
                     Column {
-                        Text(peer?.shownName ?: "聊天")
+                        Text(peerDisplay?.shownName ?: "聊天")
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.combinedClickable(
@@ -397,8 +606,17 @@ fun ChatScreen(
                     }
                 }
             )
+            }
         },
         bottomBar = {
+            if (multiSelect) {
+                MultiSelectBar(
+                    count = selectedIds.size,
+                    onForward = { multiForward() },
+                    onFavorite = { multiFavorite() },
+                    onDelete = { confirmMultiDelete = true }
+                )
+            } else {
             ChatInputBar(
                 input = input,
                 onInputChange = { input = it },
@@ -422,6 +640,14 @@ fun ChatScreen(
                     )
                 },
                 onTakePhoto = { launchCamera() },
+                onPickVideo = {
+                    pickVideo.launch(
+                        PickVisualMediaRequest(
+                            ActivityResultContracts.PickVisualMedia.VideoOnly
+                        )
+                    )
+                },
+                onRecordVideo = { launchRecordVideo() },
                 onPickEmoji = { emoji ->
                     val selection = input.selection
                     val newText = input.text.replaceRange(
@@ -444,6 +670,7 @@ fun ChatScreen(
                     app.haptics.perform(HapticLevel.L1)
                 }
             )
+            }
         }
     ) { padding ->
         Box(
@@ -500,9 +727,14 @@ fun ChatScreen(
                     app = app,
                     myId = myProfile.id,
                     myName = myProfile.shownName,
-                    peer = peer,
+                    peer = peerDisplay,
                     peerKey = peerKey,
                     messages = messages,
+                    multiSelect = multiSelect,
+                    selectedIds = selectedIds,
+                    onToggleSelect = { message -> toggleSelect(message) },
+                    onMultiSelect = { message -> enterMultiSelect(message) },
+                    onOpenVideo = onOpenVideo,
                     onRetry = { message ->
                         scope.launch {
                             if (!app.chat.retrySend(message)) reportSendFailure()
@@ -529,7 +761,36 @@ fun ChatScreen(
             }
         }
     }
+
+    if (confirmMultiDelete) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmMultiDelete = false },
+            title = { Text("删除选中的消息") },
+            text = {
+                Text("删掉选中的 ${selectedIds.size} 条？只删这台手机上的，对方那边还在。")
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        confirmMultiDelete = false
+                        multiDelete()
+                    },
+                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    )
+                ) { Text("删除") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { confirmMultiDelete = false }
+                ) { Text("取消") }
+            }
+        )
+    }
 }
+
+/** Outcome of one favorite attempt, shared by single and multi-select (§13.5). */
+enum class FavOutcome { ADDED, DUPLICATE, FAILED, SKIPPED }
 
 @Composable
 private fun MessageList(
@@ -539,6 +800,11 @@ private fun MessageList(
     peer: Profile?,
     peerKey: ByteArray?,
     messages: List<LocalMessage>,
+    multiSelect: Boolean,
+    selectedIds: Set<String>,
+    onToggleSelect: (LocalMessage) -> Unit,
+    onMultiSelect: (LocalMessage) -> Unit,
+    onOpenVideo: () -> Unit,
     onRetry: (LocalMessage) -> Unit,
     onDelete: (LocalMessage) -> Unit,
     onOpenImage: () -> Unit,
@@ -609,24 +875,32 @@ private fun MessageList(
                         )
                     }
                 }
-                is ChatLogic.TimelineItem.Entry -> MessageBubble(
-                    app = app,
-                    message = item.message,
-                    mine = item.message.isMine(myId),
-                    peer = peer,
-                    peerKey = peerKey,
-                    fresh = seen != null && item.message.isMine(myId) &&
-                        item.message.id !in seen,
-                    myName = myName,
-                    highlighted = item.message.id == highlightId,
-                    onRetry = { onRetry(item.message) },
-                    onDelete = { onDelete(item.message) },
-                    onOpenImage = onOpenImage,
-                    onQuote = onQuote,
-                    onLocateQuote = { quotedId -> locateQuote(quotedId) },
-                    onForward = onForward,
-                    onFavorite = onFavorite
-                )
+                is ChatLogic.TimelineItem.Entry -> SelectableRow(
+                    active = multiSelect,
+                    selected = item.message.id in selectedIds,
+                    onToggle = { onToggleSelect(item.message) }
+                ) {
+                    MessageBubble(
+                        app = app,
+                        message = item.message,
+                        mine = item.message.isMine(myId),
+                        peer = peer,
+                        peerKey = peerKey,
+                        fresh = seen != null && item.message.isMine(myId) &&
+                            item.message.id !in seen,
+                        myName = myName,
+                        highlighted = item.message.id == highlightId,
+                        onRetry = { onRetry(item.message) },
+                        onDelete = { onDelete(item.message) },
+                        onOpenImage = onOpenImage,
+                        onQuote = onQuote,
+                        onLocateQuote = { quotedId -> locateQuote(quotedId) },
+                        onForward = onForward,
+                        onFavorite = onFavorite,
+                        onOpenVideo = onOpenVideo,
+                        onMultiSelect = onMultiSelect
+                    )
+                }
             }
         }
     }

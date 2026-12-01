@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Keyboard
@@ -41,6 +42,9 @@ import androidx.compose.material.icons.filled.Mood
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -166,12 +170,14 @@ fun MessageBubble(
     onQuote: (com.tuxunchat.android.data.QuoteData) -> Unit = {},
     onLocateQuote: (String) -> Unit = {},
     onForward: (LocalMessage) -> Unit = {},
-    onFavorite: (LocalMessage) -> Unit = {}
+    onFavorite: (LocalMessage) -> Unit = {},
+    onOpenVideo: () -> Unit = {},
+    onMultiSelect: (LocalMessage) -> Unit = {}
 ) {
     val clipboard = LocalClipboardManager.current
     var menuOpen by remember { mutableStateOf(false) }
     val decoded: com.tuxunchat.android.data.TextEnvelope.Decoded? =
-        if (!message.isImage() && !message.isVoice() && peerKey != null) {
+        if (!message.isImage() && !message.isVoice() && !message.isVideo() && peerKey != null) {
             remember(message.id, message.ciphertext, peerKey) {
                 app.chat.decryptEnvelope(message, peerKey)
             }
@@ -180,19 +186,23 @@ fun MessageBubble(
         }
     val plain: String? = decoded?.body
     val forwarded = when {
+        message.isVideo() ->
+            app.messageCrypto.parseVideoPayload(message.ciphertext)?.forwarded == true
         message.isVoice() ->
             app.messageCrypto.parseVoicePayload(message.ciphertext)?.forwarded == true
         message.isImage() ->
             app.messageCrypto.parseImagePayload(message.ciphertext)?.forwarded == true
         else -> decoded?.forwarded == true
     }
-    // Quote/forward/favorite need a settled message whose content is
-    // readable; images and voice quote by fixed summaries, text needs
-    // a successful decode.
+    // Quote/forward need a settled message whose content is readable;
+    // media quote by fixed summaries, text needs a successful decode.
+    // Favorites have no video kind (§13.1), so video is forward-only.
     val actionable = !message.pending && !message.failed
     val canQuote = actionable &&
-        (message.isImage() || message.isVoice() || decoded != null)
-    val canForwardOrFavorite = actionable &&
+        (message.isImage() || message.isVoice() || message.isVideo() || decoded != null)
+    val canForward = actionable &&
+        (message.isImage() || message.isVoice() || message.isVideo() || decoded != null)
+    val canFavorite = actionable &&
         (message.isImage() || message.isVoice() || decoded != null)
 
     fun quoteData(): com.tuxunchat.android.data.QuoteData =
@@ -202,7 +212,8 @@ fun MessageBubble(
             summary = com.tuxunchat.android.data.TextEnvelope.summarize(
                 isVoice = message.isVoice(),
                 isImage = message.isImage(),
-                textBody = decoded?.body
+                textBody = decoded?.body,
+                isVideo = message.isVideo()
             )
         )
 
@@ -259,7 +270,15 @@ fun MessageBubble(
                         )
                 ) {
                     Column {
-                        if (message.isVoice()) {
+                        if (message.isVideo()) {
+                            VideoBubbleContent(
+                                app = app,
+                                message = message,
+                                peerKey = peerKey,
+                                onOpenVideo = onOpenVideo,
+                                onLongPress = { menuOpen = true }
+                            )
+                        } else if (message.isVoice()) {
                             VoiceBubbleContent(
                                 app = app,
                                 message = message,
@@ -306,7 +325,7 @@ fun MessageBubble(
                     }
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    if (!message.isImage() && !message.isVoice() && plain != null) {
+                    if (!message.isImage() && !message.isVoice() && !message.isVideo() && plain != null) {
                         DropdownMenuItem(
                             text = { Text("复制") },
                             onClick = {
@@ -324,7 +343,7 @@ fun MessageBubble(
                             }
                         )
                     }
-                    if (canForwardOrFavorite) {
+                    if (canForward) {
                         DropdownMenuItem(
                             text = { Text("转发") },
                             onClick = {
@@ -332,11 +351,22 @@ fun MessageBubble(
                                 onForward(message)
                             }
                         )
+                    }
+                    if (canFavorite) {
                         DropdownMenuItem(
                             text = { Text("收藏") },
                             onClick = {
                                 menuOpen = false
                                 onFavorite(message)
+                            }
+                        )
+                    }
+                    if (actionable) {
+                        DropdownMenuItem(
+                            text = { Text("多选") },
+                            onClick = {
+                                menuOpen = false
+                                onMultiSelect(message)
                             }
                         )
                     }
@@ -473,6 +503,312 @@ private fun ImageBubbleContent(
                 )
             }
             else -> CircularProgressIndicator(modifier = Modifier.size(24.dp))
+        }
+    }
+}
+
+/**
+ * Video bubble body (design card §13.1): the first-frame thumbnail
+ * (its own small sealed attachment, so it renders without fetching
+ * the whole video), a centre play button and a duration badge.
+ * Tapping downloads + decrypts the video in memory, then hands the
+ * bytes to the full-screen player; while that runs the bubble shows
+ * a progress spinner over the thumbnail.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun VideoBubbleContent(
+    app: TuxunChatApp,
+    message: LocalMessage,
+    peerKey: ByteArray?,
+    onOpenVideo: () -> Unit,
+    onLongPress: () -> Unit = {}
+) {
+    val scope = rememberCoroutineScope()
+    var retryTick by remember(message.id) { mutableIntStateOf(0) }
+    var thumbBytes by remember(message.id) { mutableStateOf<ByteArray?>(null) }
+    var thumbFailed by remember(message.id) { mutableStateOf(false) }
+    var opening by remember(message.id) { mutableStateOf(false) }
+    var openFailed by remember(message.id) { mutableStateOf(false) }
+    val durationSec = remember(message.ciphertext) {
+        app.messageCrypto.parseVideoPayload(message.ciphertext)?.durationSec ?: 1
+    }
+
+    LaunchedEffect(message.id, retryTick, peerKey) {
+        if (peerKey == null) {
+            thumbFailed = true
+            return@LaunchedEffect
+        }
+        thumbFailed = false
+        val loaded = app.chat.videoThumbBytes(message, peerKey)
+        if (loaded == null) {
+            thumbFailed = true
+        } else {
+            thumbBytes = loaded
+        }
+    }
+
+    val bitmap = remember(thumbBytes) {
+        thumbBytes?.let {
+            try {
+                BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap()
+            } catch (e: Exception) {
+                null
+            }
+        }
+    }
+
+    fun open() {
+        if (opening) return
+        val key = peerKey
+        if (key == null) {
+            openFailed = true
+            return
+        }
+        opening = true
+        openFailed = false
+        scope.launch {
+            val bytes = app.chat.videoPlainBytes(message, key)
+            opening = false
+            if (bytes == null) {
+                openFailed = true
+            } else {
+                VideoPlayerState.bytes = bytes
+                onOpenVideo()
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .size(width = 220.dp, height = 165.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .combinedClickable(
+                onClick = {
+                    when {
+                        thumbFailed -> retryTick++
+                        bitmap != null -> open()
+                    }
+                },
+                onLongClick = onLongPress
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        when {
+            bitmap != null -> Image(
+                bitmap = bitmap,
+                contentDescription = "视频消息",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxWidth().height(165.dp)
+            )
+            thumbFailed -> Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(16.dp)
+            ) {
+                Icon(
+                    Icons.Filled.BrokenImage,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    "视频没加载出来，点一下重试",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
+            else -> CircularProgressIndicator(modifier = Modifier.size(24.dp))
+        }
+        if (bitmap != null) {
+            // Centre play button.
+            Surface(
+                shape = RoundedCornerShape(percent = 50),
+                color = Color.Black.copy(alpha = 0.45f),
+                modifier = Modifier.size(48.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    if (opening) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            strokeWidth = 2.dp,
+                            color = Color.White
+                        )
+                    } else {
+                        Icon(
+                            Icons.Filled.PlayArrow,
+                            contentDescription = "播放视频",
+                            tint = Color.White,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                }
+            }
+            // Duration badge, bottom end.
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = Color.Black.copy(alpha = 0.55f),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(8.dp)
+            ) {
+                Text(
+                    com.tuxunchat.android.util.VideoLimits.durationLabel(durationSec),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+            if (openFailed) {
+                Text(
+                    "视频解不开",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(8.dp)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Multi-select row wrapper (design card §13.5), shared by the
+ * one-to-one and group message lists: outside multi-select mode it
+ * is transparent; inside, a checkbox circle springs in at the start
+ * and a full-row tap target toggles the selection (inner bubble
+ * taps — image viewer, voice play — are covered on purpose).
+ */
+@Composable
+fun SelectableRow(
+    active: Boolean,
+    selected: Boolean,
+    onToggle: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    if (!active) {
+        content()
+        return
+    }
+    val indicatorScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = 1f,
+        animationSpec = spring(dampingRatio = 0.55f),
+        label = "selectIndicator"
+    )
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                if (selected) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+                } else {
+                    Color.Transparent
+                }
+            )
+    ) {
+        Box(
+            modifier = Modifier
+                .padding(start = 12.dp, end = 4.dp)
+                .size(24.dp)
+                .graphicsLayer {
+                    scaleX = indicatorScale
+                    scaleY = indicatorScale
+                }
+                .clip(RoundedCornerShape(percent = 50))
+                .background(
+                    if (selected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        Color.Transparent
+                    }
+                )
+                .then(
+                    if (selected) {
+                        Modifier
+                    } else {
+                        Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                    }
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            if (selected) {
+                Icon(
+                    Icons.Filled.Check,
+                    contentDescription = "已选",
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+        Box(modifier = Modifier.weight(1f)) {
+            content()
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .combinedClickable(onClick = onToggle)
+            )
+        }
+    }
+}
+
+/**
+ * The multi-select bottom action bar (design card §13.5): replaces
+ * the input bar while selecting; all three actions grey out on an
+ * empty selection.
+ */
+@Composable
+fun MultiSelectBar(
+    count: Int,
+    onForward: () -> Unit,
+    onFavorite: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Surface(tonalElevation = 2.dp) {
+        Column(modifier = Modifier.imePadding()) {
+            Text(
+                "已选 $count 条",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp)
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                val enabled = count > 0
+                androidx.compose.material3.TextButton(
+                    onClick = onForward,
+                    enabled = enabled
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null)
+                    Text("转发", modifier = Modifier.padding(start = 6.dp))
+                }
+                androidx.compose.material3.TextButton(
+                    onClick = onFavorite,
+                    enabled = enabled
+                ) {
+                    Icon(Icons.Filled.Star, contentDescription = null)
+                    Text("收藏", modifier = Modifier.padding(start = 6.dp))
+                }
+                androidx.compose.material3.TextButton(
+                    onClick = onDelete,
+                    enabled = enabled,
+                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    )
+                ) {
+                    Icon(Icons.Filled.Delete, contentDescription = null)
+                    Text("删除", modifier = Modifier.padding(start = 6.dp))
+                }
+            }
         }
     }
 }
@@ -687,6 +1023,8 @@ fun ChatInputBar(
     onSend: () -> Unit,
     onPickAlbum: () -> Unit,
     onTakePhoto: () -> Unit,
+    onPickVideo: () -> Unit = {},
+    onRecordVideo: () -> Unit = {},
     onPickEmoji: (String) -> Unit,
     onSendVoice: (audioBytes: ByteArray, durationSec: Int) -> Unit,
     onTooShortVoice: () -> Unit,
@@ -1057,6 +1395,16 @@ fun ChatInputBar(
                         icon = { Icon(Icons.Filled.CameraAlt, contentDescription = null, modifier = Modifier.size(28.dp)) },
                         label = "拍摄",
                         onClick = onTakePhoto
+                    )
+                    AttachItem(
+                        icon = { Icon(Icons.Filled.VideoLibrary, contentDescription = null, modifier = Modifier.size(28.dp)) },
+                        label = "视频",
+                        onClick = onPickVideo
+                    )
+                    AttachItem(
+                        icon = { Icon(Icons.Filled.Videocam, contentDescription = null, modifier = Modifier.size(28.dp)) },
+                        label = "拍视频",
+                        onClick = onRecordVideo
                     )
                 }
             }

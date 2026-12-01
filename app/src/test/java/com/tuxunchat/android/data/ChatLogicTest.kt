@@ -288,4 +288,46 @@ class ChatLogicTest {
             )
         )
     }
+
+    // ---- media classification (§13.1): video/voice/image are mutually exclusive ----
+
+    @Test
+    fun mediaKinds_areMutuallyExclusive() {
+        val base = msg("m", me, peer, 1_000)
+        val video = base.copy(
+            msgType = MessageRow.TYPE_IMAGE,
+            ciphertext = "vid1:bn:kw:me/peer/v.mp4.bin:12:me/peer/v.thumb.bin"
+        )
+        assertTrue(video.isVideo())
+        assertTrue(!video.isImage())
+        assertTrue(!video.isVoice())
+
+        val forwardedVideo = video.copy(
+            ciphertext = "vid2:bn:kw:me/peer/v.mp4.bin:12:me/peer/v.thumb.bin"
+        )
+        assertTrue(forwardedVideo.isVideo())
+        assertTrue(!forwardedVideo.isImage())
+
+        val voice = base.copy(
+            msgType = MessageRow.TYPE_IMAGE,
+            ciphertext = "aud1:bn:kw:me/peer/a.bin:5"
+        )
+        assertTrue(voice.isVoice())
+        assertTrue(!voice.isVideo())
+        assertTrue(!voice.isImage())
+
+        val image = base.copy(
+            msgType = MessageRow.TYPE_IMAGE,
+            ciphertext = "img1:bn:kw:me/peer/i.bin"
+        )
+        assertTrue(image.isImage())
+        assertTrue(!image.isVideo())
+        assertTrue(!image.isVoice())
+
+        // A video pointer on a text row does not classify as video.
+        val textRow = base.copy(
+            ciphertext = "vid1:bn:kw:me/peer/v.mp4.bin:12:me/peer/v.thumb.bin"
+        )
+        assertTrue(!textRow.isVideo())
+    }
 }

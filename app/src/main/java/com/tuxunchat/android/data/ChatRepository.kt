@@ -41,6 +41,7 @@ class ChatRepository(
     context: Context,
     private val notifier: com.tuxunchat.android.util.MessageNotifier? = null,
     private val settings: com.tuxunchat.android.settings.SettingsStore? = null,
+    private val remarksProvider: () -> Map<String, String> = { emptyMap() },
     private val isForeground: () -> Boolean = { true }
 ) {
 
@@ -60,6 +61,8 @@ class ChatRepository(
     private val plainCache = ConcurrentHashMap<String, String>()
     private val pendingImageBytes = ConcurrentHashMap<String, ByteArray>()
     private val pendingVoiceBytes = ConcurrentHashMap<String, ByteArray>()
+    private val pendingVideoBytes = ConcurrentHashMap<String, ByteArray>()
+    private val pendingVideoThumbBytes = ConcurrentHashMap<String, ByteArray>()
 
     @Volatile
     private var syncStartedFor: String? = null
@@ -229,11 +232,17 @@ class ChatRepository(
             conversationMuted = store.convStates.value[row.senderId]?.muted == true
         )
         if (!should) return
-        val name = senderNames[row.senderId] ?: run {
+        val rawName = senderNames[row.senderId] ?: run {
             val outcome = friends.profileById(row.senderId)
             val shown = (outcome as? RepoOutcome.Ok)?.value?.shownName
             if (shown != null) senderNames[row.senderId] = shown
             shown
+        }
+        // My local remark wins over the nickname here too (§13.2);
+        // resolved per notification so a remark edit takes effect
+        // immediately instead of sticking to the cached nickname.
+        val name = rawName?.let {
+            DisplayNames.resolveName(it, remarksProvider()[row.senderId])
         }
         notifier.notifyIncoming(row.senderId, name)
     }
@@ -445,6 +454,80 @@ class ChatRepository(
         return swapped
     }
 
+    /**
+     * Sends a video (§13.1): the video file and its first-frame
+     * thumbnail share one one-time secretbox key, box-wrapped for the
+     * peer (same wrapping as images); the row is msg_type 'image'
+     * with a vid1: pointer carrying duration and both paths. Both
+     * files go to the same bucket path convention as images.
+     */
+    suspend fun sendVideo(
+        peerId: String,
+        videoBytes: ByteArray,
+        thumbBytes: ByteArray,
+        durationSec: Int,
+        forwarded: Boolean = false
+    ): Boolean {
+        val client = Backend.client ?: return false
+        val me = myId() ?: return false
+        val keys = myKeyPair() ?: return false
+        val peerKey = peerPublicKey(peerId) ?: return false
+        val stem = UUID.randomUUID().toString()
+        val videoFileName = "$stem.mp4.bin"
+        val thumbFileName = "$stem.thumb.bin"
+        val videoPath = "$me/$peerId/$videoFileName"
+        val thumbPath = "$me/$peerId/$thumbFileName"
+        val sealed = try {
+            crypto.encryptVideo(
+                videoBytes, thumbBytes, videoPath, thumbPath, durationSec,
+                keys.secretKey, peerKey, forwarded
+            )
+        } catch (e: Exception) {
+            return false
+        }
+        runCatching { File(imageCacheDir, videoFileName).writeBytes(sealed.fileBytes) }
+        runCatching { File(imageCacheDir, thumbFileName).writeBytes(sealed.thumbFileBytes) }
+        val now = System.currentTimeMillis()
+        val tempId = LocalChatStore.LOCAL_ID_PREFIX + UUID.randomUUID().toString()
+        val local = LocalMessage(
+            id = tempId,
+            senderId = me,
+            recipientId = peerId,
+            msgType = MessageRow.TYPE_IMAGE,
+            ciphertext = sealed.payload,
+            createdAt = ChatLogic.isoOf(now),
+            createdMs = now,
+            pending = true
+        )
+        pendingVideoBytes[tempId] = videoBytes
+        pendingVideoThumbBytes[tempId] = thumbBytes
+        store.addLocal(local)
+        val uploaded = runCatching {
+            client.storage.from(BUCKET).upload(videoPath, sealed.fileBytes)
+            client.storage.from(BUCKET).upload(thumbPath, sealed.thumbFileBytes)
+            true
+        }.getOrDefault(false)
+        if (!uploaded) {
+            store.updateLocal(tempId) { it.copy(pending = false, failed = true) }
+            return false
+        }
+        val swapped = insertAndSwap(client, local)
+        pendingVideoBytes.remove(tempId)
+        pendingVideoThumbBytes.remove(tempId)
+        if (swapped) {
+            // Keep the plaintext under the server id too, so the sender
+            // can play their own video without a download round-trip.
+            val serverRow = store.messages.value.firstOrNull {
+                it.ciphertext == sealed.payload && !it.id.startsWith(LocalChatStore.LOCAL_ID_PREFIX)
+            }
+            if (serverRow != null) {
+                pendingVideoBytes[serverRow.id] = videoBytes
+                pendingVideoThumbBytes[serverRow.id] = thumbBytes
+            }
+        }
+        return swapped
+    }
+
     /** Retries a failed bubble. Text re-inserts its stored ciphertext; images too (the file is already up when the payload exists). */
     suspend fun retrySend(local: LocalMessage): Boolean {
         val client = Backend.client ?: return false
@@ -539,6 +622,47 @@ class ChatRepository(
             downloaded
         }
         return crypto.decryptVoice(fileBytes, message.ciphertext, secret, peerKey)
+    }
+
+    /**
+     * Plaintext bytes of a video message: same pipeline as images
+     * (send buffer, on-device cipher cache, or the bucket), decrypted
+     * in memory only.
+     */
+    suspend fun videoPlainBytes(message: LocalMessage, peerKey: ByteArray): ByteArray? {
+        pendingVideoBytes[message.id]?.let { return it }
+        val pointer = crypto.parseVideoPayload(message.ciphertext) ?: return null
+        val secret = myKeyPair()?.secretKey ?: return null
+        val sealedBytes = loadSealedFile(pointer.videoPath) ?: return null
+        return crypto.decryptVideoFile(sealedBytes, message.ciphertext, secret, peerKey)
+    }
+
+    /**
+     * Plaintext bytes of a video message's first-frame thumbnail:
+     * same pipeline, so the bubble can render before (and without)
+     * downloading the whole video.
+     */
+    suspend fun videoThumbBytes(message: LocalMessage, peerKey: ByteArray): ByteArray? {
+        pendingVideoThumbBytes[message.id]?.let { return it }
+        val pointer = crypto.parseVideoPayload(message.ciphertext) ?: return null
+        val secret = myKeyPair()?.secretKey ?: return null
+        val sealedBytes = loadSealedFile(pointer.thumbPath) ?: return null
+        return crypto.decryptVideoFile(sealedBytes, message.ciphertext, secret, peerKey)
+    }
+
+    /** A sealed attachment file: cipher cache first, then the bucket (cached on the way). */
+    private suspend fun loadSealedFile(path: String): ByteArray? {
+        val fileName = path.substringAfterLast('/')
+        val cacheFile = File(imageCacheDir, fileName)
+        if (cacheFile.exists()) {
+            runCatching { cacheFile.readBytes() }.getOrNull()?.let { return it }
+        }
+        val client = Backend.client ?: return null
+        val downloaded = runCatching {
+            client.storage.from(BUCKET).downloadAuthenticated(path)
+        }.getOrNull() ?: return null
+        runCatching { cacheFile.writeBytes(downloaded) }
+        return downloaded
     }
 
     companion object {

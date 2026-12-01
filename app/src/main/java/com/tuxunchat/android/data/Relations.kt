@@ -67,4 +67,25 @@ object Relations {
     /** How many requests are waiting for my answer (tab badge). */
     fun pendingIncomingCount(myId: String, friendships: List<Friendship>): Int =
         incomingRequests(myId, friendships).size
+
+    /**
+     * Only an accepted friendship may exchange messages (design card
+     * §13.3): after a friend is deleted the send path is blocked with
+     * an explanation, and the conversation row is annotated. Pure so
+     * the whole matrix is unit-tested.
+     */
+    fun canMessage(state: RelationState): Boolean = state == RelationState.FRIEND
+
+    /** Conversation-row peer state for the "已不是好友" annotation (§13.3). */
+    enum class PeerConvState { FRIEND, NOT_FRIEND, UNKNOWN }
+
+    /**
+     * [friendIds] null means the friendship list has not loaded yet —
+     * the row must not claim "not a friend" in that case.
+     */
+    fun peerConvState(peerId: String, friendIds: Set<String>?): PeerConvState = when {
+        friendIds == null -> PeerConvState.UNKNOWN
+        peerId in friendIds -> PeerConvState.FRIEND
+        else -> PeerConvState.NOT_FRIEND
+    }
 }

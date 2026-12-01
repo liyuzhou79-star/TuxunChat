@@ -96,12 +96,15 @@ fun SearchScreen(
     }
 
     val trimmed = query.trim()
-    val contactHits = remember(trimmed, friendsById) {
+    // Contacts are searched and shown under my remark when I set one (§13.2).
+    val remarksMap by app.remarks.remarks.collectAsState()
+    val contactHits = remember(trimmed, friendsById, remarksMap) {
         if (trimmed.isEmpty()) {
             emptyList()
         } else {
             friendsById.values
                 .filter { it.id != profile.id }
+                .map { app.displayProfile(it) }
                 .filter {
                     SearchLogic.matches(it.shownName, trimmed) ||
                         SearchLogic.matches(it.username, trimmed)
@@ -244,7 +247,7 @@ fun SearchScreen(
                             ListItem(
                                 headlineContent = {
                                     Text(
-                                        peer?.shownName ?: "好友",
+                                        peer?.let { app.displayName(it) } ?: "好友",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
@@ -260,7 +263,7 @@ fun SearchScreen(
                                 },
                                 leadingContent = {
                                     AvatarBlock(
-                                        displayName = peer?.shownName ?: "?",
+                                        displayName = peer?.let { app.displayName(it) } ?: "?",
                                         username = peer?.username ?: hit.message.peerId(profile.id),
                                         size = 44,
                                         avatarPath = peer?.avatarPath

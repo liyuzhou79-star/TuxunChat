@@ -36,6 +36,13 @@ class Forwarder(
         val message = source.message
         val peerKey = chat.peerPublicKey(source.peerId) ?: return false
         return when {
+            message.isVideo() -> {
+                val bytes = chat.videoPlainBytes(message, peerKey) ?: return false
+                val thumb = chat.videoThumbBytes(message, peerKey) ?: return false
+                val duration = crypto.parseVideoPayload(message.ciphertext)?.durationSec
+                    ?: return false
+                sendVideo(target, bytes, thumb, duration)
+            }
             message.isVoice() -> {
                 val bytes = chat.voicePlainBytes(message, peerKey) ?: return false
                 val duration = crypto.parseVoicePayload(message.ciphertext)?.durationSec
@@ -59,6 +66,13 @@ class Forwarder(
     ): Boolean {
         val message = source.message
         return when {
+            message.isVideo() -> {
+                val bytes = groups.videoPlainBytes(message) ?: return false
+                val thumb = groups.videoThumbBytes(message) ?: return false
+                val duration = crypto.parseGroupVideoPayload(message.ciphertext)?.durationSec
+                    ?: return false
+                sendVideo(target, bytes, thumb, duration)
+            }
             message.isVoice() -> {
                 val bytes = groups.voicePlainBytes(message) ?: return false
                 val duration = crypto.parseGroupVoicePayload(message.ciphertext)?.durationSec
@@ -97,5 +111,17 @@ class Forwarder(
             chat.sendVoice(target.peerId, bytes, durationSec, forwarded = true)
         is ForwardTarget.Group ->
             groups.sendVoice(target.groupId, bytes, durationSec, forwarded = true)
+    }
+
+    private suspend fun sendVideo(
+        target: ForwardTarget,
+        bytes: ByteArray,
+        thumbBytes: ByteArray,
+        durationSec: Int
+    ): Boolean = when (target) {
+        is ForwardTarget.Peer ->
+            chat.sendVideo(target.peerId, bytes, thumbBytes, durationSec, forwarded = true)
+        is ForwardTarget.Group ->
+            groups.sendVideo(target.groupId, bytes, thumbBytes, durationSec, forwarded = true)
     }
 }

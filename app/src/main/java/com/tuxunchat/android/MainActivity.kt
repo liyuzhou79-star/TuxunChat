@@ -348,6 +348,7 @@ private fun AppRoot(app: TuxunChatApp) {
                     onOpenEncryptionInfo = { navController.navigate("encryption_info") },
                     onOpenPeerProfile = { navController.navigate("friend_profile/$userId") },
                     onOpenImage = { navController.navigate("image_viewer") },
+                    onOpenVideo = { navController.navigate("video_player") },
                     onOpenForward = { navController.navigate("forward_picker") },
                     onBack = { navController.popBackStack() }
                 )
@@ -355,6 +356,11 @@ private fun AppRoot(app: TuxunChatApp) {
         }
         composable("image_viewer") {
             ImageViewerScreen(onBack = { navController.popBackStack() })
+        }
+        composable("video_player") {
+            com.tuxunchat.android.ui.chats.VideoPlayerScreen(
+                onBack = { navController.popBackStack() }
+            )
         }
         composable("create_group") {
             val current = profile
@@ -397,6 +403,7 @@ private fun AppRoot(app: TuxunChatApp) {
                     onOpenManage = { navController.navigate("group_manage/$groupId") },
                     onOpenEncryptionInfo = { navController.navigate("encryption_info") },
                     onOpenImage = { navController.navigate("image_viewer") },
+                    onOpenVideo = { navController.navigate("video_player") },
                     onOpenForward = { navController.navigate("forward_picker") },
                     onBack = { navController.popBackStack() }
                 )

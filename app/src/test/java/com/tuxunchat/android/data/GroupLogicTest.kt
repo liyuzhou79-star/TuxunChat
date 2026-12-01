@@ -248,4 +248,39 @@ class GroupLogicTest {
         assertEquals(2, separators.size)
         assertEquals(3, entries.size)
     }
+
+    // ---- media classification (§13.1) ----
+
+    @Test
+    fun groupMediaKinds_areMutuallyExclusive() {
+        val base = msg("1", sender = "alice", ms = 100)
+        val video = base.copy(
+            msgType = MessageRow.TYPE_IMAGE,
+            ciphertext = "gvid1:1:alice/group-g1/v.mp4.bin:9:alice/group-g1/v.thumb.bin"
+        )
+        assertTrue(video.isVideo())
+        assertTrue(!video.isImage())
+        assertTrue(!video.isVoice())
+
+        val forwardedVideo = video.copy(
+            ciphertext = "gvid2:1:alice/group-g1/v.mp4.bin:9:alice/group-g1/v.thumb.bin"
+        )
+        assertTrue(forwardedVideo.isVideo())
+
+        val voice = base.copy(
+            msgType = MessageRow.TYPE_IMAGE,
+            ciphertext = "gaud1:1:alice/group-g1/a.bin:4"
+        )
+        assertTrue(voice.isVoice())
+        assertTrue(!voice.isVideo())
+        assertTrue(!voice.isImage())
+
+        val image = base.copy(
+            msgType = MessageRow.TYPE_IMAGE,
+            ciphertext = "gimg1:1:alice/group-g1/i.bin"
+        )
+        assertTrue(image.isImage())
+        assertTrue(!image.isVideo())
+        assertTrue(!image.isVoice())
+    }
 }

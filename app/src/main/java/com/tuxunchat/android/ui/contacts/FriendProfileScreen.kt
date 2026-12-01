@@ -75,9 +75,12 @@ fun FriendProfileScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val convStates by app.chatStore.convStates.collectAsState()
+    val remarksMap by app.remarks.remarks.collectAsState()
     var ui by remember { mutableStateOf<FriendProfileUi>(FriendProfileUi.Loading) }
     var busy by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var editRemark by remember { mutableStateOf(false) }
+    var remarkInput by remember { mutableStateOf("") }
     var fingerprintExpanded by remember { mutableStateOf(false) }
 
     fun toast(text: String) {
@@ -157,6 +160,11 @@ fun FriendProfileScreen(
             }
             is FriendProfileUi.Loaded -> {
                 val profile = state.profile
+                val remark = remarksMap[userId]
+                // The big title honours my remark; the nickname stays
+                // visible underneath when a remark is set (§13.2).
+                val displayName = com.tuxunchat.android.data.DisplayNames
+                    .resolve(profile, remark)
                 val fingerprint = PublicKeyFingerprint.ofBase64(profile.publicKey)
                 ScrollPage(padding) {
                     Card(modifier = Modifier.fillMaxWidth()) {
@@ -165,15 +173,22 @@ fun FriendProfileScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             AvatarBlock(
-                                displayName = profile.shownName,
+                                displayName = displayName,
                                 username = profile.username,
                                 size = 72,
                                 avatarPath = profile.avatarPath
                             )
                             Text(
-                                profile.shownName,
+                                displayName,
                                 style = MaterialTheme.typography.headlineSmall
                             )
+                            if (remark != null) {
+                                Text(
+                                    "昵称：${profile.shownName}",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                             Text(
                                 "用户名：${profile.username}",
                                 style = MaterialTheme.typography.bodyLarge,
@@ -244,6 +259,34 @@ fun FriendProfileScreen(
                     AnimatedVisibility(visible = state.relation == RelationState.FRIEND) {
                         Card(modifier = Modifier.fillMaxWidth()) {
                             ListItem(
+                                headlineContent = { Text("备注名") },
+                                supportingContent = {
+                                    Text(
+                                        if (remark != null) {
+                                            "当前备注：$remark"
+                                        } else {
+                                            "未设置"
+                                        } +
+                                            "。备注只存在这台手机上，全 App 显示都以备注为准"
+                                    )
+                                },
+                                trailingContent = {
+                                    Icon(
+                                        androidx.compose.material.icons.Icons.Filled.Edit,
+                                        contentDescription = "编辑备注"
+                                    )
+                                },
+                                modifier = Modifier.clickableRow {
+                                    remarkInput = remark ?: ""
+                                    editRemark = true
+                                    app.haptics.perform(HapticLevel.L1)
+                                }
+                            )
+                        }
+                    }
+                    AnimatedVisibility(visible = state.relation == RelationState.FRIEND) {
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            ListItem(
                                 headlineContent = { Text("消息免打扰") },
                                 supportingContent = {
                                     Text("开了之后，他的新消息不弹通知，也不计入底部未读总数；列表里照常能看到")
@@ -273,13 +316,17 @@ fun FriendProfileScreen(
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) { Text("发消息") }
-                            OutlinedButton(
-                                onClick = { confirmDelete = true },
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    contentColor = MaterialTheme.colorScheme.error
-                                ),
-                                modifier = Modifier.fillMaxWidth()
-                            ) { Text("删除好友") }
+                            // Danger zone (§13.3): kept apart from the
+                            // primary action, red text, full width.
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                TextButton(
+                                    onClick = { confirmDelete = true },
+                                    colors = ButtonDefaults.textButtonColors(
+                                        contentColor = MaterialTheme.colorScheme.error
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("删除好友") }
+                            }
                         }
                     }
                     AnimatedVisibility(visible = state.relation == RelationState.NONE) {
@@ -355,14 +402,58 @@ fun FriendProfileScreen(
                         )
                     }
                 }
+                if (editRemark) {
+                    AlertDialog(
+                        onDismissRequest = { editRemark = false },
+                        title = { Text("备注名") },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                androidx.compose.material3.OutlinedTextField(
+                                    value = remarkInput,
+                                    onValueChange = { remarkInput = it },
+                                    label = { Text("备注名") },
+                                    singleLine = true,
+                                    supportingText = {
+                                        Text(
+                                            "${remarkInput.length}/" +
+                                                com.tuxunchat.android.data.DisplayNames.REMARK_MAX
+                                        )
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Text(
+                                    "备注只存在这台手机上，对方看不到；清空就是取消备注。",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    editRemark = false
+                                    app.remarks.setRemark(userId, remarkInput)
+                                    app.haptics.perform(HapticLevel.L2)
+                                    toast("备注已保存")
+                                }
+                            ) { Text("保存") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { editRemark = false }) { Text("取消") }
+                        }
+                    )
+                }
                 if (confirmDelete) {
                     AlertDialog(
                         onDismissRequest = { confirmDelete = false },
                         title = { Text("删除好友") },
                         text = {
                             Text(
-                                "把 ${profile.shownName} 从好友里删掉？删掉之后你们不能再互发消息，" +
-                                    "想恢复得重新加一次。"
+                                "把 $displayName 从好友里删掉？删掉之后：\n" +
+                                    "· 好友关系双向解除，对方那边也不再是好友；\n" +
+                                    "· 以前的聊天记录在这台手机上保留，还能翻看，" +
+                                    "但对方的新消息不会再送达，你也发不出新消息；\n" +
+                                    "· 想恢复只能重新发好友申请，对方同意才行。"
                             )
                         },
                         confirmButton = {

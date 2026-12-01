@@ -142,6 +142,15 @@ fun MomentsScreen(
     val listState = rememberLazyListState()
     val zone = remember { ZoneId.systemDefault() }
 
+    // Names in the feed honour my local remarks (§13.2): one resolved
+    // map feeds the author line, likes and comments alike.
+    val remarksMap by app.remarks.remarks.collectAsState()
+    val displayProfiles = remember(profiles, remarksMap) {
+        profiles.mapValues { (id, p) ->
+            com.tuxunchat.android.data.DisplayNames.withRemark(p, remarksMap[id])
+        }
+    }
+
     suspend fun load() {
         val fr = app.friends.loadFriendships()
         if (fr is RepoOutcome.Ok) friendships = fr.value
@@ -180,9 +189,9 @@ fun MomentsScreen(
             interactionSummary = when {
                 latest == null -> ""
                 latest.kind == MomentsLogic.Interaction.Kind.LIKE ->
-                    "${data.profiles[latest.actorId]?.shownName ?: "好友"} 赞了你的动态"
+                    "${data.profiles[latest.actorId]?.let { com.tuxunchat.android.data.DisplayNames.resolve(it, remarksMap[it.id]) } ?: "好友"} 赞了你的动态"
                 else ->
-                    "${data.profiles[latest.actorId]?.shownName ?: "好友"} 评论了你的动态"
+                    "${data.profiles[latest.actorId]?.let { com.tuxunchat.android.data.DisplayNames.resolve(it, remarksMap[it.id]) } ?: "好友"} 评论了你的动态"
             }
         }
     }
@@ -430,8 +439,8 @@ fun MomentsScreen(
                                 MomentCard(
                                     app = app,
                                     item = item,
-                                    author = profiles[item.moment.authorId],
-                                    profiles = profiles,
+                                    author = displayProfiles[item.moment.authorId],
+                                    profiles = displayProfiles,
                                     myId = profile.id,
                                     zone = zone,
                                     highlighted = item.moment.id == highlightId,

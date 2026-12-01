@@ -109,7 +109,7 @@ fun NewFriendsScreen(
             when (val outcome = app.friends.acceptRequest(row.other.id)) {
                 is RepoOutcome.Ok -> {
                     app.haptics.perform(HapticLevel.L3)
-                    toast("已和 ${row.other.shownName} 成为好友")
+                    toast("已和 ${app.displayName(row.other)} 成为好友")
                     justAccepted = justAccepted + row.other.id
                 }
                 is RepoOutcome.Failed -> {
@@ -237,7 +237,7 @@ private fun IncomingRow(
     modifier: Modifier = Modifier
 ) {
     ListItem(
-        headlineContent = { Text(row.other.shownName) },
+        headlineContent = { Text(app.displayName(row.other)) },
         supportingContent = {
             Text(
                 if (accepted) "你们已经是好友了" else "用户名：${row.other.username}"
@@ -245,7 +245,7 @@ private fun IncomingRow(
         },
         leadingContent = {
             AvatarBlock(
-                displayName = row.other.shownName,
+                displayName = app.displayName(row.other),
                 username = row.other.username,
                 size = 48,
                 avatarPath = row.other.avatarPath
@@ -291,11 +291,11 @@ private fun OutgoingRow(
     modifier: Modifier = Modifier
 ) {
     ListItem(
-        headlineContent = { Text(row.other.shownName) },
+        headlineContent = { Text(app.displayName(row.other)) },
         supportingContent = { Text("用户名：${row.other.username}") },
         leadingContent = {
             AvatarBlock(
-                displayName = row.other.shownName,
+                displayName = app.displayName(row.other),
                 username = row.other.username,
                 size = 48,
                 avatarPath = row.other.avatarPath

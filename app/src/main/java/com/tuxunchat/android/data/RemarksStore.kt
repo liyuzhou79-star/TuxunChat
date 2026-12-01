@@ -1,0 +1,82 @@
+package com.tuxunchat.android.data
+
+import android.content.Context
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
+
+/**
+ * My local remarks for friends (design card §13.2), one JSON file
+ * keyed by user id. Remarks never leave this device — no server
+ * column, no sync. All display surfaces resolve names through
+ * [DisplayNames] with the map this store publishes.
+ */
+class RemarksStore(context: Context) {
+
+    private val file = File(context.applicationContext.filesDir, "remarks.json")
+    private val json = Json { ignoreUnknownKeys = true }
+    private val mutex = Mutex()
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    val remarks = MutableStateFlow<Map<String, String>>(emptyMap())
+    val loaded = MutableStateFlow(false)
+
+    fun loadAsync() {
+        ioScope.launch {
+            mutex.withLock {
+                remarks.value = readFromDisk()
+                loaded.value = true
+            }
+        }
+    }
+
+    /** Sets (or, with blank text, clears) my remark for [userId]. */
+    fun setRemark(userId: String, raw: String?) {
+        val cleaned = DisplayNames.sanitize(raw)
+        ioScope.launch {
+            mutex.withLock {
+                val current = remarks.value
+                val next = if (cleaned == null) {
+                    if (userId !in current) return@withLock
+                    current - userId
+                } else {
+                    if (current[userId] == cleaned) return@withLock
+                    current + (userId to cleaned)
+                }
+                remarks.value = next
+                persist(next)
+            }
+        }
+    }
+
+    fun remarkFor(userId: String): String? = remarks.value[userId]
+
+    private fun readFromDisk(): Map<String, String> {
+        if (!file.exists()) return emptyMap()
+        return try {
+            json.decodeFromString<RemarksData>(file.readText()).remarks
+        } catch (e: Exception) {
+            emptyMap()
+        }
+    }
+
+    private fun persist(map: Map<String, String>) {
+        try {
+            file.writeText(json.encodeToString(RemarksData.serializer(), RemarksData(map)))
+        } catch (e: Exception) {
+            // Same stance as drafts: a lost remark write is not data loss.
+        }
+    }
+
+    @Serializable
+    private data class RemarksData(val remarks: Map<String, String> = emptyMap())
+}

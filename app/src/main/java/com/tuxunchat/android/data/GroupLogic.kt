@@ -29,7 +29,12 @@ data class LocalGroupMessage(
         msgType == MessageRow.TYPE_IMAGE &&
             com.tuxunchat.android.crypto.MessageCrypto.isGroupVoicePayload(ciphertext)
 
-    fun isImage(): Boolean = msgType == MessageRow.TYPE_IMAGE && !isVoice()
+    /** Video rows are msg_type 'image' with a gvid1:/gvid2: prefix (§13.1). */
+    fun isVideo(): Boolean =
+        msgType == MessageRow.TYPE_IMAGE &&
+            com.tuxunchat.android.crypto.MessageCrypto.isGroupVideoPayload(ciphertext)
+
+    fun isImage(): Boolean = msgType == MessageRow.TYPE_IMAGE && !isVoice() && !isVideo()
 }
 
 /**

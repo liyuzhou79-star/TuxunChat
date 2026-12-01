@@ -255,6 +255,133 @@ class MessageCrypto(private val sodium: Sodium) {
         return if (rc == 0) plain else null
     }
 
+    // ---- video (design card §13.1) ----
+    //
+    // Video rides in the messages table as msg_type 'image' too (same
+    // §11.3 trade-off as voice); the vid1: prefix marks a row as
+    // video. The video file and its first-frame thumbnail share ONE
+    // one-time secretbox key, box-wrapped for the peer; each file is
+    // nonce(24) || secretbox bytes. The pointer carries the duration
+    // in whole seconds and both storage paths so the receiver can
+    // show the thumbnail without downloading the whole video:
+    //   vid1:<base64 box nonce>:<base64 wrapped key>:<video path>:<duration sec>:<thumb path>
+
+    data class SealedVideo(
+        val fileBytes: ByteArray,
+        val thumbFileBytes: ByteArray,
+        val payload: String
+    ) {
+        override fun equals(other: Any?): Boolean =
+            other is SealedVideo && fileBytes.contentEquals(other.fileBytes) &&
+                thumbFileBytes.contentEquals(other.thumbFileBytes) && payload == other.payload
+
+        override fun hashCode(): Int =
+            31 * (31 * fileBytes.contentHashCode() + thumbFileBytes.contentHashCode()) +
+                payload.hashCode()
+    }
+
+    /**
+     * Encrypts [videoBytes] and its [thumbBytes] for the peer under
+     * one shared one-time key. Forwarded videos use the `vid2:`
+     * prefix (see §12.3).
+     */
+    fun encryptVideo(
+        videoBytes: ByteArray,
+        thumbBytes: ByteArray,
+        videoPath: String,
+        thumbPath: String,
+        durationSec: Int,
+        mySecret: ByteArray,
+        theirPublic: ByteArray,
+        forwarded: Boolean = false
+    ): SealedVideo {
+        val key = randomBytes(SECRETBOX_KEY_BYTES)
+        fun seal(plain: ByteArray): ByteArray {
+            val fileNonce = randomBytes(NONCE_BYTES)
+            val sealed = ByteArray(plain.size + MAC_BYTES)
+            val rc = sodium.crypto_secretbox_easy(
+                sealed, plain, plain.size.toLong(), fileNonce, key
+            )
+            check(rc == 0) { "crypto_secretbox_easy(video) failed" }
+            return fileNonce + sealed
+        }
+        val boxNonce = randomBytes(NONCE_BYTES)
+        val wrapped = ByteArray(key.size + MAC_BYTES)
+        val rc2 = sodium.crypto_box_easy(
+            wrapped, key, key.size.toLong(), boxNonce, theirPublic, mySecret
+        )
+        check(rc2 == 0) { "crypto_box_easy(video key wrap) failed" }
+        val prefix = if (forwarded) PREFIX_VIDEO_FORWARDED else PREFIX_VIDEO
+        val payload = prefix + encode(boxNonce) + ":" + encode(wrapped) +
+            ":" + videoPath + ":" + durationSec.coerceAtLeast(1) + ":" + thumbPath
+        return SealedVideo(
+            fileBytes = seal(videoBytes),
+            thumbFileBytes = seal(thumbBytes),
+            payload = payload
+        )
+    }
+
+    data class VideoPointer(
+        val boxNonce: ByteArray,
+        val wrappedKey: ByteArray,
+        val videoPath: String,
+        val durationSec: Int,
+        val thumbPath: String,
+        val forwarded: Boolean = false
+    ) {
+        override fun equals(other: Any?): Boolean =
+            other is VideoPointer && boxNonce.contentEquals(other.boxNonce) &&
+                wrappedKey.contentEquals(other.wrappedKey) && videoPath == other.videoPath &&
+                durationSec == other.durationSec && thumbPath == other.thumbPath &&
+                forwarded == other.forwarded
+
+        override fun hashCode(): Int =
+            31 * (31 * (31 * (31 * (31 * boxNonce.contentHashCode() +
+                wrappedKey.contentHashCode()) + videoPath.hashCode()) +
+                durationSec) + thumbPath.hashCode()) + forwarded.hashCode()
+    }
+
+    fun parseVideoPayload(payload: String): VideoPointer? {
+        val parts = payload.trim().split(":", limit = 6)
+        if (parts.size != 6 || (parts[0] != "vid1" && parts[0] != "vid2")) return null
+        val nonce = decode(parts[1]) ?: return null
+        val wrapped = decode(parts[2]) ?: return null
+        val videoPath = parts[3]
+        val duration = parts[4].toIntOrNull() ?: return null
+        val thumbPath = parts[5]
+        if (nonce.size != NONCE_BYTES || wrapped.size != SECRETBOX_KEY_BYTES + MAC_BYTES) return null
+        if (videoPath.isBlank() || !videoPath.contains("/")) return null
+        if (thumbPath.isBlank() || !thumbPath.contains("/")) return null
+        if (duration < 1) return null
+        return VideoPointer(
+            nonce, wrapped, videoPath, duration, thumbPath,
+            forwarded = parts[0] == "vid2"
+        )
+    }
+
+    /**
+     * Opens one file sealed under the video's shared one-time key —
+     * the video file itself or its thumbnail; both use this.
+     */
+    fun decryptVideoFile(
+        fileBytes: ByteArray,
+        payload: String,
+        mySecret: ByteArray,
+        theirPublic: ByteArray
+    ): ByteArray? {
+        val pointer = parseVideoPayload(payload) ?: return null
+        if (fileBytes.size < NONCE_BYTES + MAC_BYTES) return null
+        val key = openBox(pointer.wrappedKey, pointer.boxNonce, theirPublic, mySecret) ?: return null
+        if (key.size != SECRETBOX_KEY_BYTES) return null
+        val fileNonce = fileBytes.copyOfRange(0, NONCE_BYTES)
+        val sealed = fileBytes.copyOfRange(NONCE_BYTES, fileBytes.size)
+        val plain = ByteArray(sealed.size - MAC_BYTES)
+        val rc = sodium.crypto_secretbox_open_easy(
+            plain, sealed, sealed.size.toLong(), fileNonce, key
+        )
+        return if (rc == 0) plain else null
+    }
+
     // ---- groups (design card §10) ----
     //
     // A group has one random secretbox key per key_version. The key
@@ -452,6 +579,88 @@ class MessageCrypto(private val sodium: Sodium) {
     fun decryptGroupVoice(fileBytes: ByteArray, groupKey: ByteArray): ByteArray? =
         decryptGroupImage(fileBytes, groupKey)
 
+    // ---- group video (design card §13.1) ----
+    //
+    // Same story as one-to-one video: group_messages.msg_type stays
+    // 'image', the gvid1: prefix marks video. The video file and its
+    // thumbnail are both sealed directly under the group key:
+    //   gvid1:<key_version>:<video path>:<duration sec>:<thumb path>
+
+    data class SealedGroupVideo(
+        val fileBytes: ByteArray,
+        val thumbFileBytes: ByteArray,
+        val payload: String
+    ) {
+        override fun equals(other: Any?): Boolean =
+            other is SealedGroupVideo && fileBytes.contentEquals(other.fileBytes) &&
+                thumbFileBytes.contentEquals(other.thumbFileBytes) && payload == other.payload
+
+        override fun hashCode(): Int =
+            31 * (31 * fileBytes.contentHashCode() + thumbFileBytes.contentHashCode()) +
+                payload.hashCode()
+    }
+
+    /**
+     * Seals a video and its thumbnail directly under the group key.
+     * Forwarded videos use the `gvid2:` prefix (§12.3).
+     */
+    fun encryptGroupVideo(
+        videoBytes: ByteArray,
+        thumbBytes: ByteArray,
+        videoPath: String,
+        thumbPath: String,
+        durationSec: Int,
+        groupKey: ByteArray,
+        keyVersion: Int,
+        forwarded: Boolean = false
+    ): SealedGroupVideo {
+        fun seal(plain: ByteArray): ByteArray {
+            val nonce = randomBytes(NONCE_BYTES)
+            val sealed = ByteArray(plain.size + MAC_BYTES)
+            val rc = sodium.crypto_secretbox_easy(
+                sealed, plain, plain.size.toLong(), nonce, groupKey
+            )
+            check(rc == 0) { "crypto_secretbox_easy(group video) failed" }
+            return nonce + sealed
+        }
+        val prefix = if (forwarded) PREFIX_GROUP_VIDEO_FORWARDED else PREFIX_GROUP_VIDEO
+        return SealedGroupVideo(
+            fileBytes = seal(videoBytes),
+            thumbFileBytes = seal(thumbBytes),
+            payload = prefix + keyVersion + ":" + videoPath +
+                ":" + durationSec.coerceAtLeast(1) + ":" + thumbPath
+        )
+    }
+
+    data class GroupVideoPointer(
+        val keyVersion: Int,
+        val videoPath: String,
+        val durationSec: Int,
+        val thumbPath: String,
+        val forwarded: Boolean = false
+    )
+
+    fun parseGroupVideoPayload(payload: String): GroupVideoPointer? {
+        val parts = payload.trim().split(":", limit = 5)
+        if (parts.size != 5 || (parts[0] != "gvid1" && parts[0] != "gvid2")) return null
+        val version = parts[1].toIntOrNull() ?: return null
+        if (version < 1) return null
+        val videoPath = parts[2]
+        if (videoPath.isBlank() || !videoPath.contains("/")) return null
+        val duration = parts[3].toIntOrNull() ?: return null
+        if (duration < 1) return null
+        val thumbPath = parts[4]
+        if (thumbPath.isBlank() || !thumbPath.contains("/")) return null
+        return GroupVideoPointer(
+            version, videoPath, duration, thumbPath,
+            forwarded = parts[0] == "gvid2"
+        )
+    }
+
+    /** The plaintext video/thumb bytes, or null when the file does not open under [groupKey]. */
+    fun decryptGroupVideo(fileBytes: ByteArray, groupKey: ByteArray): ByteArray? =
+        decryptGroupImage(fileBytes, groupKey)
+
     /** The plaintext image bytes, or null when the file does not open under [groupKey]. */
     fun decryptGroupImage(fileBytes: ByteArray, groupKey: ByteArray): ByteArray? {
         if (fileBytes.size < NONCE_BYTES + MAC_BYTES) return null
@@ -503,18 +712,24 @@ class MessageCrypto(private val sodium: Sodium) {
         const val PREFIX_IMAGE_FORWARDED = "img2:"
         const val PREFIX_VOICE = "aud1:"
         const val PREFIX_VOICE_FORWARDED = "aud2:"
+        const val PREFIX_VIDEO = "vid1:"
+        const val PREFIX_VIDEO_FORWARDED = "vid2:"
         const val PREFIX_GROUP_WRAP = "gw1:"
         const val PREFIX_GROUP_TEXT = "gv1:"
         const val PREFIX_GROUP_IMAGE = "gimg1:"
         const val PREFIX_GROUP_IMAGE_FORWARDED = "gimg2:"
         const val PREFIX_GROUP_VOICE = "gaud1:"
         const val PREFIX_GROUP_VOICE_FORWARDED = "gaud2:"
+        const val PREFIX_GROUP_VIDEO = "gvid1:"
+        const val PREFIX_GROUP_VIDEO_FORWARDED = "gvid2:"
 
         fun isTextPayload(payload: String): Boolean = payload.startsWith(PREFIX_TEXT)
         fun isImagePayload(payload: String): Boolean =
             payload.startsWith(PREFIX_IMAGE) || payload.startsWith(PREFIX_IMAGE_FORWARDED)
         fun isVoicePayload(payload: String): Boolean =
             payload.startsWith(PREFIX_VOICE) || payload.startsWith(PREFIX_VOICE_FORWARDED)
+        fun isVideoPayload(payload: String): Boolean =
+            payload.startsWith(PREFIX_VIDEO) || payload.startsWith(PREFIX_VIDEO_FORWARDED)
         fun isGroupTextPayload(payload: String): Boolean = payload.startsWith(PREFIX_GROUP_TEXT)
         fun isGroupImagePayload(payload: String): Boolean =
             payload.startsWith(PREFIX_GROUP_IMAGE) ||
@@ -522,5 +737,8 @@ class MessageCrypto(private val sodium: Sodium) {
         fun isGroupVoicePayload(payload: String): Boolean =
             payload.startsWith(PREFIX_GROUP_VOICE) ||
                 payload.startsWith(PREFIX_GROUP_VOICE_FORWARDED)
+        fun isGroupVideoPayload(payload: String): Boolean =
+            payload.startsWith(PREFIX_GROUP_VIDEO) ||
+                payload.startsWith(PREFIX_GROUP_VIDEO_FORWARDED)
     }
 }

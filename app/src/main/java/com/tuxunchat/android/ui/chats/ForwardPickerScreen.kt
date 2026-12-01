@@ -76,7 +76,12 @@ fun ForwardPickerScreen(
 ) {
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
-    val source = remember { ForwardBus.source }
+    // Multi-select forwarding (§13.5) stashes a list; the long-press
+    // path stashes a single source. The list wins when present.
+    val sources = remember {
+        ForwardBus.sources.ifEmpty { listOfNotNull(ForwardBus.source) }
+    }
+    val source = sources.firstOrNull()
 
     var ui by remember { mutableStateOf<PickerUi>(PickerUi.Loading) }
     var friends by remember { mutableStateOf<List<Profile>>(emptyList()) }
@@ -99,6 +104,7 @@ fun ForwardPickerScreen(
                 val profiles = app.friends.loadProfiles(friendIds)
                 friends = if (profiles is RepoOutcome.Ok) {
                     friendIds.mapNotNull { profiles.value[it] }
+                        .map { app.displayProfile(it) }
                         .sortedBy { it.shownName }
                 } else {
                     emptyList()
@@ -143,23 +149,27 @@ fun ForwardPickerScreen(
     val selectedCount = selectedPeers.size + selectedGroups.size
 
     fun sendAll() {
-        val src = source ?: return
+        if (sources.isEmpty()) return
         sending = true
         scope.launch {
             var okCount = 0
             var failCount = 0
             for (peerId in selectedPeers) {
-                if (app.forwarder.forward(src, ForwardTarget.Peer(peerId))) {
-                    okCount++
-                } else {
-                    failCount++
+                for (src in sources) {
+                    if (app.forwarder.forward(src, ForwardTarget.Peer(peerId))) {
+                        okCount++
+                    } else {
+                        failCount++
+                    }
                 }
             }
             for (groupId in selectedGroups) {
-                if (app.forwarder.forward(src, ForwardTarget.Group(groupId))) {
-                    okCount++
-                } else {
-                    failCount++
+                for (src in sources) {
+                    if (app.forwarder.forward(src, ForwardTarget.Group(groupId))) {
+                        okCount++
+                    } else {
+                        failCount++
+                    }
                 }
             }
             sending = false
@@ -167,6 +177,7 @@ fun ForwardPickerScreen(
                 failCount == 0 -> {
                     app.haptics.perform(HapticLevel.L2)
                     ForwardBus.source = null
+                    ForwardBus.sources = emptyList()
                     onDone()
                 }
                 okCount == 0 -> {
@@ -175,7 +186,7 @@ fun ForwardPickerScreen(
                 }
                 else -> {
                     app.haptics.perform(HapticLevel.L4)
-                    snackbar.showSnackbar("已转发给 $okCount 个，$failCount 个没发出去")
+                    snackbar.showSnackbar("已转发 $okCount 条，$failCount 条没发出去")
                 }
             }
         }

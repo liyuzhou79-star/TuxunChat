@@ -320,7 +320,12 @@ private fun ChatsTab(
     val convStates by app.chatStore.convStates.collectAsState()
     val storeLoaded by app.chatStore.loaded.collectAsState()
     var profiles by remember { mutableStateOf<Map<String, Profile>>(emptyMap()) }
+    var friendIdSet by remember { mutableStateOf<Set<String>?>(null) }
     var refreshing by remember { mutableStateOf(false) }
+
+    // Drafts (§13.4) and remarks (§13.2) drive the row rendering.
+    val drafts by app.drafts.drafts.collectAsState()
+    val remarksMap by app.remarks.remarks.collectAsState()
 
     // Group side of the merged conversation list (design card §10).
     val groupMessages by app.groupStore.messages.collectAsState()
@@ -335,6 +340,7 @@ private fun ChatsTab(
         val outcome = app.friends.loadFriendships()
         if (outcome is RepoOutcome.Ok) {
             val ids = Relations.friendIds(profile.id, outcome.value)
+            friendIdSet = ids.toSet()
             val loaded = app.friends.loadProfiles(ids)
             if (loaded is RepoOutcome.Ok) profiles = loaded.value
         }
@@ -456,6 +462,14 @@ private fun ChatsTab(
                                 app = app,
                                 summary = row.summary,
                                 peerProfile = profiles[row.summary.peerId],
+                                remark = remarksMap[row.summary.peerId],
+                                draft = drafts[
+                                    com.tuxunchat.android.data.DraftLogic
+                                        .peerKey(row.summary.peerId)
+                                ],
+                                peerState = Relations.peerConvState(
+                                    row.summary.peerId, friendIdSet
+                                ),
                                 muted = convStates[row.summary.peerId]?.muted == true,
                                 zone = zone,
                                 onOpenChat = onOpenChat
@@ -468,6 +482,11 @@ private fun ChatsTab(
                                 group = myGroups.firstOrNull { it.id == row.summary.groupId },
                                 memberProfiles = groupProfiles[row.summary.groupId]
                                     ?: emptyMap(),
+                                remarksMap = remarksMap,
+                                draft = drafts[
+                                    com.tuxunchat.android.data.DraftLogic
+                                        .groupKey(row.summary.groupId)
+                                ],
                                 zone = zone,
                                 onOpenGroupChat = onOpenGroupChat
                             )
@@ -485,6 +504,9 @@ private fun ConversationRow(
     app: TuxunChatApp,
     summary: ChatLogic.ConversationSummary,
     peerProfile: Profile?,
+    remark: String?,
+    draft: String?,
+    peerState: Relations.PeerConvState,
     muted: Boolean,
     zone: ZoneId,
     onOpenChat: (String) -> Unit
@@ -500,6 +522,7 @@ private fun ConversationRow(
     }
     val summaryText = remember(last.id, last.ciphertext, peerKey) {
         when {
+            last.isVideo() -> "[视频]"
             last.isVoice() -> "[语音]"
             last.isImage() -> "[图片]"
             peerKey != null -> app.chat.decryptEnvelope(last, peerKey)?.body
@@ -507,7 +530,11 @@ private fun ConversationRow(
             else -> "这条消息解不开"
         }
     }
-    val shownName = peerProfile?.shownName ?: "好友"
+    // Remark wins over the nickname (§13.2).
+    val shownName = peerProfile?.let {
+        com.tuxunchat.android.data.DisplayNames.resolve(it, remark)
+    } ?: "好友"
+    val notFriend = peerState == Relations.PeerConvState.NOT_FRIEND
 
     LaunchedEffect(dismissState.currentValue) {
         when (dismissState.currentValue) {
@@ -577,7 +604,7 @@ private fun ConversationRow(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     AvatarBlock(
-                        displayName = peerProfile?.shownName ?: "?",
+                        displayName = shownName,
                         username = peerProfile?.username ?: summary.peerId,
                         size = 52,
                         avatarPath = peerProfile?.avatarPath
@@ -597,6 +624,22 @@ private fun ConversationRow(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            if (notFriend) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = MaterialTheme.colorScheme.errorContainer,
+                                    modifier = Modifier.padding(end = 8.dp)
+                                ) {
+                                    Text(
+                                        "已不是好友",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.padding(
+                                            horizontal = 6.dp, vertical = 2.dp
+                                        )
+                                    )
+                                }
+                            }
                             Text(
                                 ChatLogic.listTimeLabel(
                                     last.createdMs, zone, System.currentTimeMillis()
@@ -606,14 +649,27 @@ private fun ConversationRow(
                             )
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                summaryText,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
+                            if (draft != null) {
+                                // Draft marker wins over the last-message
+                                // summary (§13.4), in red like WeChat.
+                                Text(
+                                    "[草稿] $draft",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.error,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            } else {
+                                Text(
+                                    summaryText,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                             // Muted rows carry no red badge (§11.4): a
                             // quiet bell icon stands in its place.
                             if (muted) {
@@ -691,6 +747,8 @@ private fun GroupConversationRow(
     muted: Boolean,
     group: GroupRow?,
     memberProfiles: Map<String, Profile>,
+    remarksMap: Map<String, String>,
+    draft: String?,
     zone: ZoneId,
     onOpenGroupChat: (String) -> Unit
 ) {
@@ -702,6 +760,7 @@ private fun GroupConversationRow(
 
     val basePreview = remember(last.id, last.ciphertext) {
         when {
+            last.isVideo() -> "[视频]"
             last.isVoice() -> "[语音]"
             last.isImage() -> "[图片]"
             else -> app.groups.decryptEnvelope(last)?.body ?: "这条消息解不开"
@@ -709,7 +768,8 @@ private fun GroupConversationRow(
     }
     val sender = memberProfiles[last.senderId]
     val summaryText = if (last.senderId != myId && sender != null) {
-        "${sender.shownName}：$basePreview"
+        // Remark wins over the nickname (§13.2).
+        "${com.tuxunchat.android.data.DisplayNames.resolve(sender, remarksMap[sender.id])}：$basePreview"
     } else {
         basePreview
     }
@@ -810,14 +870,25 @@ private fun GroupConversationRow(
                             )
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                summaryText,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
+                            if (draft != null) {
+                                Text(
+                                    "[草稿] $draft",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.error,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            } else {
+                                Text(
+                                    summaryText,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                             if (muted) {
                                 Icon(
                                     Icons.Filled.NotificationsOff,
@@ -903,6 +974,8 @@ private fun ContactsTab(
 ) {
     val scope = rememberCoroutineScope()
     var ui by remember { mutableStateOf<ContactsUi>(ContactsUi.Loading) }
+    // Remarks rename + re-sort the contact list live (§13.2).
+    val remarksMap by app.remarks.remarks.collectAsState()
 
     suspend fun load() {
         when (val outcome = app.friends.loadFriendships()) {
@@ -911,7 +984,12 @@ private fun ContactsTab(
                 when (val profiles = app.friends.loadProfiles(ids)) {
                     is RepoOutcome.Ok -> {
                         ui = ContactsUi.Loaded(
-                            ContactGroups.group(profiles.value.values.toList())
+                            ContactGroups.group(
+                                profiles.value.values.map { p ->
+                                    com.tuxunchat.android.data.DisplayNames
+                                        .withRemark(p, remarksMap[p.id])
+                                }
+                            )
                         )
                     }
                     is RepoOutcome.Failed -> ui = ContactsUi.Failed(profiles.message)
@@ -925,7 +1003,7 @@ private fun ContactsTab(
         }
     }
 
-    LaunchedEffect(Unit) { load() }
+    LaunchedEffect(remarksMap) { load() }
 
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(title = { Text("通讯录") })
@@ -1188,7 +1266,7 @@ private fun DiscoverTab(
                             val author = latestAuthor
                             if (author != null) {
                                 AvatarBlock(
-                                    displayName = author.shownName,
+                                    displayName = app.displayName(author),
                                     username = author.username,
                                     size = 36,
                                     avatarPath = author.avatarPath,

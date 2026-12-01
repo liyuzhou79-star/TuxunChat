@@ -214,4 +214,79 @@ class GroupCryptoTest {
         assertTrue(voice.payload.startsWith("gaud1:"))
         assertTrue(crypto.parseGroupVoicePayload(voice.payload)?.forwarded == false)
     }
+
+    // ---- group video (§13.1) ----
+
+    @Test
+    fun groupVideo_roundtrip_videoAndThumbUnderGroupKey() {
+        val groupKey = crypto.generateGroupKey()
+        val video = ByteArray(4000) { (it % 251).toByte() }
+        val thumb = ByteArray(200) { (it % 241).toByte() }
+        val sealed = crypto.encryptGroupVideo(
+            video, thumb, "me/group-g1/v.mp4.bin", "me/group-g1/v.thumb.bin",
+            15, groupKey, 2
+        )
+        assertTrue(sealed.payload.startsWith("gvid1:"))
+        assertTrue(MessageCrypto.isGroupVideoPayload(sealed.payload))
+        assertTrue(!MessageCrypto.isGroupImagePayload(sealed.payload))
+        assertTrue(!MessageCrypto.isGroupVoicePayload(sealed.payload))
+        val pointer = crypto.parseGroupVideoPayload(sealed.payload)
+        assertTrue(pointer != null)
+        assertEquals(2, pointer!!.keyVersion)
+        assertEquals(15, pointer.durationSec)
+        assertEquals("me/group-g1/v.mp4.bin", pointer.videoPath)
+        assertEquals("me/group-g1/v.thumb.bin", pointer.thumbPath)
+        assertTrue(!pointer.forwarded)
+        assertArrayEquals(video, crypto.decryptGroupVideo(sealed.fileBytes, groupKey))
+        assertArrayEquals(
+            thumb, crypto.decryptGroupVideo(sealed.thumbFileBytes, groupKey)
+        )
+    }
+
+    @Test
+    fun groupVideo_wrongKeyVersionKeyCannotOpen() {
+        val groupKey = crypto.generateGroupKey()
+        val otherKey = crypto.generateGroupKey()
+        val sealed = crypto.encryptGroupVideo(
+            ByteArray(100) { 1 }, ByteArray(40) { 2 },
+            "me/group-g1/v.mp4.bin", "me/group-g1/v.thumb.bin", 4, groupKey, 1
+        )
+        assertNull(crypto.decryptGroupVideo(sealed.fileBytes, otherKey))
+        assertNull(crypto.decryptGroupVideo(sealed.thumbFileBytes, otherKey))
+    }
+
+    @Test
+    fun forwardedGroupVideo_usesGvid2AndRoundtrips() {
+        val groupKey = crypto.generateGroupKey()
+        val sealed = crypto.encryptGroupVideo(
+            ByteArray(150) { 5 }, ByteArray(50) { 6 },
+            "me/group-g1/v.mp4.bin", "me/group-g1/v.thumb.bin", 8,
+            groupKey, 3, forwarded = true
+        )
+        assertTrue(sealed.payload.startsWith("gvid2:"))
+        val pointer = crypto.parseGroupVideoPayload(sealed.payload)
+        assertTrue(pointer != null && pointer.forwarded)
+        assertEquals(3, pointer!!.keyVersion)
+        assertArrayEquals(
+            ByteArray(150) { 5 }, crypto.decryptGroupVideo(sealed.fileBytes, groupKey)
+        )
+    }
+
+    @Test
+    fun groupVideo_malformedAndCrossParseReturnNull() {
+        assertNull(crypto.parseGroupVideoPayload("gvid1:1:nopath:5:a/b/t.bin"))
+        assertNull(crypto.parseGroupVideoPayload("gvid1:x:a/b/v.bin:5:a/b/t.bin"))
+        assertNull(crypto.parseGroupVideoPayload("gvid1:1:a/b/v.bin:0:a/b/t.bin"))
+        val groupKey = crypto.generateGroupKey()
+        val image = crypto.encryptGroupImage(
+            byteArrayOf(1, 2, 3), "a/group-g/f.bin", groupKey, 1
+        )
+        assertNull(crypto.parseGroupVideoPayload(image.payload))
+        val video = crypto.encryptGroupVideo(
+            byteArrayOf(1, 2, 3), byteArrayOf(4, 5),
+            "a/group-g/v.bin", "a/group-g/t.bin", 2, groupKey, 1
+        )
+        assertNull(crypto.parseGroupImagePayload(video.payload))
+        assertNull(crypto.parseGroupVoicePayload(video.payload))
+    }
 }

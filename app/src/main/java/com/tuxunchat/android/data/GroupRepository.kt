@@ -55,6 +55,7 @@ class GroupRepository(
     context: Context,
     private val notifier: com.tuxunchat.android.util.MessageNotifier? = null,
     private val settings: com.tuxunchat.android.settings.SettingsStore? = null,
+    private val remarksProvider: () -> Map<String, String> = { emptyMap() },
     private val isForeground: () -> Boolean = { true }
 ) {
 
@@ -77,6 +78,8 @@ class GroupRepository(
     private val plainCache = ConcurrentHashMap<String, String>()
     private val pendingImageBytes = ConcurrentHashMap<String, ByteArray>()
     private val pendingVoiceBytes = ConcurrentHashMap<String, ByteArray>()
+    private val pendingVideoBytes = ConcurrentHashMap<String, ByteArray>()
+    private val pendingVideoThumbBytes = ConcurrentHashMap<String, ByteArray>()
     private val membersCache = ConcurrentHashMap<String, List<GroupMemberRow>>()
 
     @Volatile
@@ -544,11 +547,15 @@ class GroupRepository(
             groupMuted = store.convStates.value[row.groupId]?.muted == true
         )
         if (!should) return
-        val senderName = senderNames[row.senderId] ?: run {
+        val rawSenderName = senderNames[row.senderId] ?: run {
             val outcome = friends.profileById(row.senderId)
             val shown = (outcome as? RepoOutcome.Ok)?.value?.shownName
             if (shown != null) senderNames[row.senderId] = shown
             shown
+        }
+        // My local remark wins over the nickname here too (§13.2).
+        val senderName = rawSenderName?.let {
+            DisplayNames.resolveName(it, remarksProvider()[row.senderId])
         }
         val groupName = _myGroups.value.firstOrNull { it.id == row.groupId }?.name
         notifier.notifyGroupIncoming(row.groupId, groupName, senderName)
@@ -737,6 +744,72 @@ class GroupRepository(
         return sent
     }
 
+    /**
+     * Sends a group video (§13.1): the video file and its thumbnail
+     * are both sealed directly under the group key; the row stays
+     * msg_type 'image' with a gvid1: pointer, files under
+     * `<me>/group-<groupId>/`.
+     */
+    suspend fun sendVideo(
+        groupId: String,
+        videoBytes: ByteArray,
+        thumbBytes: ByteArray,
+        durationSec: Int,
+        forwarded: Boolean = false
+    ): Boolean {
+        val client = Backend.client ?: return false
+        val me = myId() ?: return false
+        val held = ensureMyKeys(groupId)
+        val version = GroupLogic.pickEncryptVersion(held) ?: return false
+        val key = keyVault.keyFor(groupId, version) ?: return false
+        val stem = UUID.randomUUID().toString()
+        val videoFileName = "$stem.mp4.bin"
+        val thumbFileName = "$stem.thumb.bin"
+        val videoPath = "$me/group-$groupId/$videoFileName"
+        val thumbPath = "$me/group-$groupId/$thumbFileName"
+        val sealed = try {
+            crypto.encryptGroupVideo(
+                videoBytes, thumbBytes, videoPath, thumbPath, durationSec,
+                key, version, forwarded
+            )
+        } catch (e: Exception) {
+            return false
+        }
+        runCatching { File(imageCacheDir, videoFileName).writeBytes(sealed.fileBytes) }
+        runCatching { File(imageCacheDir, thumbFileName).writeBytes(sealed.thumbFileBytes) }
+        val now = System.currentTimeMillis()
+        val local = LocalGroupMessage(
+            id = UUID.randomUUID().toString(),
+            groupId = groupId,
+            senderId = me,
+            msgType = MessageRow.TYPE_IMAGE,
+            ciphertext = sealed.payload,
+            createdAt = ChatLogic.isoOf(now),
+            createdMs = now,
+            pending = true
+        )
+        pendingVideoBytes[local.id] = videoBytes
+        pendingVideoThumbBytes[local.id] = thumbBytes
+        store.addLocal(local)
+        val uploaded = runCatching {
+            client.storage.from(ChatRepository.BUCKET).upload(videoPath, sealed.fileBytes)
+            client.storage.from(ChatRepository.BUCKET).upload(thumbPath, sealed.thumbFileBytes)
+            true
+        }.getOrDefault(false)
+        if (!uploaded) {
+            store.updateLocal(local.id) { it.copy(pending = false, failed = true) }
+            pendingVideoBytes.remove(local.id)
+            pendingVideoThumbBytes.remove(local.id)
+            return false
+        }
+        val sent = insertGroupMessage(client, local)
+        if (!sent) {
+            pendingVideoBytes.remove(local.id)
+            pendingVideoThumbBytes.remove(local.id)
+        }
+        return sent
+    }
+
     /** Retries a failed bubble; the client-generated id makes a duplicate insert detectable. */
     suspend fun retrySend(local: LocalGroupMessage): Boolean {
         val client = Backend.client ?: return false
@@ -827,6 +900,39 @@ class GroupRepository(
             downloaded
         }
         return crypto.decryptGroupVoice(fileBytes, key)
+    }
+
+    /** Plaintext bytes of a group video message: same pipeline as group images. */
+    suspend fun videoPlainBytes(message: LocalGroupMessage): ByteArray? {
+        pendingVideoBytes[message.id]?.let { return it }
+        val pointer = crypto.parseGroupVideoPayload(message.ciphertext) ?: return null
+        val key = keyVault.keyFor(message.groupId, pointer.keyVersion) ?: return null
+        val sealedBytes = loadGroupSealedFile(pointer.videoPath) ?: return null
+        return crypto.decryptGroupVideo(sealedBytes, key)
+    }
+
+    /** Plaintext bytes of a group video's first-frame thumbnail: same pipeline. */
+    suspend fun videoThumbBytes(message: LocalGroupMessage): ByteArray? {
+        pendingVideoThumbBytes[message.id]?.let { return it }
+        val pointer = crypto.parseGroupVideoPayload(message.ciphertext) ?: return null
+        val key = keyVault.keyFor(message.groupId, pointer.keyVersion) ?: return null
+        val sealedBytes = loadGroupSealedFile(pointer.thumbPath) ?: return null
+        return crypto.decryptGroupVideo(sealedBytes, key)
+    }
+
+    /** A sealed group attachment file: cipher cache first, then the bucket (cached on the way). */
+    private suspend fun loadGroupSealedFile(path: String): ByteArray? {
+        val fileName = path.substringAfterLast('/')
+        val cacheFile = File(imageCacheDir, fileName)
+        if (cacheFile.exists()) {
+            runCatching { cacheFile.readBytes() }.getOrNull()?.let { return it }
+        }
+        val client = Backend.client ?: return null
+        val downloaded = runCatching {
+            client.storage.from(ChatRepository.BUCKET).downloadAuthenticated(path)
+        }.getOrNull() ?: return null
+        runCatching { cacheFile.writeBytes(downloaded) }
+        return downloaded
     }
 
     // ---- error classification (same口径 as Moments) ----

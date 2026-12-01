@@ -643,6 +643,7 @@ private fun ChangelogEntry(
 @Composable
 fun AboutScreen(onBack: () -> Unit) {
     var expanded by remember { mutableStateOf(true) }
+    var expanded170 by remember { mutableStateOf(false) }
     var expanded160 by remember { mutableStateOf(false) }
     var expanded150 by remember { mutableStateOf(false) }
     var expanded140 by remember { mutableStateOf(false) }
@@ -667,10 +668,22 @@ fun AboutScreen(onBack: () -> Unit) {
             }
             Text("更新记录", style = MaterialTheme.typography.titleMedium)
             ChangelogEntry(
-                version = "v1.7.0",
+                version = "v1.8.0",
                 current = true,
                 expanded = expanded,
                 onToggle = { expanded = !expanded },
+                lines = "· 视频消息来了：一对一和群聊都能发，附件里选「视频」从相册挑，或者「拍视频」现拍；最长 60 秒、最大 25 MB，超了会当场拦下说明\n" +
+                    "· 视频和图片一样是端到端加密的：画面先在手机上锁好再上传，服务器只存密文；气泡上先看到第一帧画面和时长，点开才下载播放\n" +
+                    "· 能给好友加备注了：好友资料页里写个你顺手的名字，会话列表、通讯录、聊天、朋友圈、通知里全都按备注显示；备注只存在这台手机上\n" +
+                    "· 删除好友补完了：确认时会把后果逐条说清；删完会话还在列表里并标着「已不是好友」，聊天记录能翻看，但发不出新消息了\n" +
+                    "· 草稿来了：消息没写完退出聊天页，会自动存成草稿，会话列表上红字标着，重进聊天页接着写；发出去或者清空就没了\n" +
+                    "· 能多选消息了：长按选「多选」，勾上几条一起转发、收藏或者删除；删除只删这台手机上的，对方那边还在，确认时会写明"
+            )
+            ChangelogEntry(
+                version = "v1.7.0",
+                current = false,
+                expanded = expanded170,
+                onToggle = { expanded170 = !expanded170 },
                 lines = "· 引用回复来了：长按一条消息选「引用」，输入框上方会出现引用预览，发送后对方气泡上方带着引用小块，点一下就能跳回原消息\n" +
                     "· 转发来了：长按消息选「转发」，可以一次发给多个好友或群；内容在本机解密后按目标会话重新加密，转发来的消息会带一个小小的「转发」字样\n" +
                     "· 收藏来了：在「我」里点开，长按消息就能把文字、图片、语音存下来，原消息删了也不影响；先说清：收藏是明文只存在这台手机上的，不上传\n" +

@@ -49,6 +49,10 @@ class TuxunChatApp : Application() {
         private set
     lateinit var favorites: com.tuxunchat.android.data.FavoritesStore
         private set
+    lateinit var drafts: com.tuxunchat.android.data.DraftsStore
+        private set
+    lateinit var remarks: com.tuxunchat.android.data.RemarksStore
+        private set
     lateinit var forwarder: com.tuxunchat.android.data.Forwarder
         private set
     lateinit var profileRepo: ProfileRepository
@@ -70,6 +74,18 @@ class TuxunChatApp : Application() {
     /** Where the on-device-only avatar photo lives (upload fallback). */
     fun localAvatarFile(): File = File(filesDir, "local_avatar.jpg")
 
+    /** The name to show for [profile] anywhere in the app (§13.2: remark > nickname). */
+    fun displayName(profile: com.tuxunchat.android.data.Profile): String =
+        com.tuxunchat.android.data.DisplayNames.resolve(
+            profile, remarks.remarks.value[profile.id]
+        )
+
+    /** A copy of [profile] carrying my remark as its display name, for name-driven UI. */
+    fun displayProfile(profile: com.tuxunchat.android.data.Profile): com.tuxunchat.android.data.Profile =
+        com.tuxunchat.android.data.DisplayNames.withRemark(
+            profile, remarks.remarks.value[profile.id]
+        )
+
     override fun onCreate() {
         super.onCreate()
         settings = SettingsStore(this)
@@ -87,6 +103,7 @@ class TuxunChatApp : Application() {
             chatStore, keyVault, messageCrypto, friends, this,
             notifier = notifier,
             settings = settings,
+            remarksProvider = { remarks.remarks.value },
             isForeground = { inForeground }
         )
         voicePlayer = com.tuxunchat.android.util.VoicePlayer()
@@ -97,10 +114,15 @@ class TuxunChatApp : Application() {
             groupStore, groupKeyVault, keyVault, messageCrypto, friends, this,
             notifier = notifier,
             settings = settings,
+            remarksProvider = { remarks.remarks.value },
             isForeground = { inForeground }
         )
         favorites = com.tuxunchat.android.data.FavoritesStore(this)
         favorites.loadAsync()
+        drafts = com.tuxunchat.android.data.DraftsStore(this)
+        drafts.loadAsync()
+        remarks = com.tuxunchat.android.data.RemarksStore(this)
+        remarks.loadAsync()
         forwarder = com.tuxunchat.android.data.Forwarder(chat, groups, messageCrypto)
         RemoteImageCache.init(this) { path -> profileRepo.downloadPublicImage(path) }
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {

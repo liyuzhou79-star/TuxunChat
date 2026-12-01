@@ -42,6 +42,7 @@ object TextEnvelope {
     const val SUMMARY_MAX = 60
     const val IMAGE_SUMMARY = "[图片]"
     const val VOICE_SUMMARY = "[语音]"
+    const val VIDEO_SUMMARY = "[视频]"
 
     data class Decoded(
         val body: String,
@@ -94,7 +95,13 @@ object TextEnvelope {
     }
 
     /** Summary for quoting any message kind. */
-    fun summarize(isVoice: Boolean, isImage: Boolean, textBody: String?): String = when {
+    fun summarize(
+        isVoice: Boolean,
+        isImage: Boolean,
+        textBody: String?,
+        isVideo: Boolean = false
+    ): String = when {
+        isVideo -> VIDEO_SUMMARY
         isVoice -> VOICE_SUMMARY
         isImage -> IMAGE_SUMMARY
         textBody != null -> summarizeText(textBody)

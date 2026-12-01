@@ -42,7 +42,12 @@ data class LocalMessage(
         msgType == MessageRow.TYPE_IMAGE &&
             com.tuxunchat.android.crypto.MessageCrypto.isVoicePayload(ciphertext)
 
-    fun isImage(): Boolean = msgType == MessageRow.TYPE_IMAGE && !isVoice()
+    /** Video rows also ride as msg_type 'image', marked by vid1:/vid2: (§13.1). */
+    fun isVideo(): Boolean =
+        msgType == MessageRow.TYPE_IMAGE &&
+            com.tuxunchat.android.crypto.MessageCrypto.isVideoPayload(ciphertext)
+
+    fun isImage(): Boolean = msgType == MessageRow.TYPE_IMAGE && !isVoice() && !isVideo()
 }
 
 /** Per-conversation local preferences. */

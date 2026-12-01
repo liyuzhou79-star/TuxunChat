@@ -41,6 +41,13 @@ sealed interface ForwardSource {
 
 object ForwardBus {
     var source: ForwardSource? = null
+
+    /**
+     * Multi-select forwarding (§13.5): several sources forwarded in
+     * order to every picked target. The picker prefers this list and
+     * falls back to the single [source] for the long-press path.
+     */
+    var sources: List<ForwardSource> = emptyList()
 }
 
 /**
