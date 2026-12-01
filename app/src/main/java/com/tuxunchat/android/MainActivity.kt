@@ -40,7 +40,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.fragment.app.FragmentActivity
+import androidx.activity.ComponentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.navigation.NavType
@@ -112,7 +112,13 @@ import kotlinx.coroutines.launch
 
 private enum class Gate { Loading, Auth, Activation, Recovery, Main }
 
-class MainActivity : FragmentActivity() {
+// ComponentActivity, deliberately NOT FragmentActivity: the activity
+// result registry generates request codes above 0xFFFF by design, and
+// FragmentActivity.startActivityForResult rejects those with
+// "Can only use lower 16 bits for requestCode" (real-device crash on
+// v2.0.1, fixed in v2.0.2). Biometric unlock uses the framework
+// BiometricPrompt, which needs no FragmentActivity.
+class MainActivity : ComponentActivity() {
 
     companion object {
         /** Intent extra carrying the peer id a notification tap wants opened. */

@@ -113,7 +113,18 @@ fun AvatarBlock(
     }
 }
 
-/** Proper empty state: icon in a container blob + one line + one action. */
+/**
+ * Proper empty state: icon in a container blob + one line + one action.
+ *
+ * This full-page variant fills the screen and scrolls itself, so it may
+ * only be used where the parent hands it a bounded height (a Scaffold
+ * body, a fillMaxSize Box/Column, ...). NEVER place it inside a
+ * LazyColumn/LazyVerticalGrid item or inside another scroll container:
+ * lazy items are measured with an infinite max height and a vertical
+ * scrollable measured that way throws IllegalStateException on the
+ * first frame (the v2.0.0/v2.0.1 Moments crash, fixed in v2.0.2).
+ * Inside lazy items use [EmptyStateContent] instead.
+ */
 @Composable
 fun EmptyState(
     icon: ImageVector,
@@ -130,6 +141,34 @@ fun EmptyState(
             .padding(horizontal = 32.dp, vertical = 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
+    ) {
+        EmptyStateContent(
+            icon = icon,
+            title = title,
+            subtitle = subtitle,
+            buttonText = buttonText,
+            onButton = onButton
+        )
+    }
+}
+
+/**
+ * The non-scrollable core of [EmptyState]: same visuals, no fillMaxSize
+ * and no verticalScroll, so it is safe inside a LazyColumn item or any
+ * other unbounded-height parent. The caller owns sizing/padding.
+ */
+@Composable
+fun EmptyStateContent(
+    icon: ImageVector,
+    title: String,
+    subtitle: String? = null,
+    buttonText: String? = null,
+    onButton: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
             modifier = Modifier

@@ -1,7 +1,9 @@
 package com.tuxunchat.android.ui.me
 
+import android.app.Activity
+import android.hardware.biometrics.BiometricPrompt
+import android.os.CancellationSignal
 import androidx.biometric.BiometricManager
-import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,7 +49,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.fragment.app.FragmentActivity
 import com.tuxunchat.android.R
 import com.tuxunchat.android.TuxunChatApp
 import com.tuxunchat.android.ui.common.DetailScaffold
@@ -385,14 +386,29 @@ fun AppLockUnlockScreen(app: TuxunChatApp, onUnlocked: () -> Unit) {
     }
 
     fun showBiometric() {
-        val activity = context as? FragmentActivity ?: return
+        val activity = context as? Activity ?: return
         runCatching {
-            val prompt = BiometricPrompt(
-                activity,
-                ContextCompat.getMainExecutor(activity),
+            // Framework BiometricPrompt (API 28+; minSdk is 29) instead
+            // of the androidx one: the androidx prompt needs a
+            // FragmentActivity host, and hosting MainActivity as a
+            // FragmentActivity made every activity-result launch crash
+            // with "Can only use lower 16 bits for requestCode"
+            // (v2.0.2 fix). The capability check above still uses the
+            // androidx BiometricManager, which needs no activity.
+            val executor = ContextCompat.getMainExecutor(activity)
+            val prompt = BiometricPrompt.Builder(activity)
+                .setTitle(promptTitle)
+                .setSubtitle(promptSubtitle)
+                .setNegativeButton(cancelText, executor) { _, _ ->
+                    // Cancelled: stay on PIN entry.
+                }
+                .build()
+            prompt.authenticate(
+                CancellationSignal(),
+                executor,
                 object : BiometricPrompt.AuthenticationCallback() {
                     override fun onAuthenticationSucceeded(
-                        result: BiometricPrompt.AuthenticationResult
+                        result: BiometricPrompt.AuthenticationResult?
                     ) {
                         app.haptics.perform(HapticLevel.L2)
                         onUnlocked()
@@ -400,7 +416,7 @@ fun AppLockUnlockScreen(app: TuxunChatApp, onUnlocked: () -> Unit) {
 
                     override fun onAuthenticationError(
                         errorCode: Int,
-                        errString: CharSequence
+                        errString: CharSequence?
                     ) {
                         // Cancelled or unavailable: stay on PIN entry.
                     }
@@ -410,13 +426,6 @@ fun AppLockUnlockScreen(app: TuxunChatApp, onUnlocked: () -> Unit) {
                     }
                 }
             )
-            val info = BiometricPrompt.PromptInfo.Builder()
-                .setTitle(promptTitle)
-                .setSubtitle(promptSubtitle)
-                .setNegativeButtonText(cancelText)
-                .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
-                .build()
-            prompt.authenticate(info)
         }
     }
 

@@ -1,0 +1,227 @@
+package com.tuxunchat.android.ui
+
+import java.io.File
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+
+/**
+ * Static structure guards for two real-device crash classes that unit
+ * logic tests cannot see (both first-frame crashes, found on v2.0.1):
+ *
+ * 1. A vertically scrollable composable measured with an infinite max
+ *    height throws IllegalStateException. That happens when a
+ *    scrollable (the full-page EmptyState, a verticalScroll column, a
+ *    nested lazy list) is placed inside a LazyColumn/LazyVerticalGrid
+ *    item, because lazy items are measured with unbounded height.
+ *    Guard: scan every lazy item/items/itemsIndexed block in the main
+ *    sources and forbid scrollable or lazy children inside it.
+ *
+ * 2. "Can only use lower 16 bits for requestCode": the activity
+ *    result registry generates request codes above 0xFFFF by design,
+ *    and a FragmentActivity host rejects them in
+ *    startActivityForResult. Guard: no direct startActivityForResult
+ *    call sites anywhere (everything goes through launchers), and
+ *    MainActivity must stay a plain ComponentActivity.
+ */
+class StructureGuardTest {
+
+    private fun mainSourceRoot(): File {
+        var dir: File? = File(System.getProperty("user.dir")).absoluteFile
+        repeat(9) {
+            val current = dir ?: return@repeat
+            for (candidate in listOf(
+                File(current, "app/src/main/java/com/tuxunchat/android"),
+                File(current, "src/main/java/com/tuxunchat/android")
+            )) {
+                if (candidate.isDirectory) return candidate
+            }
+            dir = current.parentFile
+        }
+        fail("could not locate main source root from ${System.getProperty("user.dir")}")
+        error("unreachable")
+    }
+
+    private fun mainKotlinFiles(): List<File> =
+        mainSourceRoot().walkTopDown().filter { it.isFile && it.name.endsWith(".kt") }.toList()
+
+    /** Removes comments and string/char literal contents so brace matching and token search see code only. */
+    private fun stripCommentsAndStrings(src: String): String {
+        val out = StringBuilder(src.length)
+        var i = 0
+        val n = src.length
+        fun blank(c: Char) {
+            out.append(if (c == '\n') '\n' else ' ')
+        }
+        while (i < n) {
+            val c = src[i]
+            when {
+                c == '/' && i + 1 < n && src[i + 1] == '/' -> {
+                    while (i < n && src[i] != '\n') {
+                        blank(src[i])
+                        i++
+                    }
+                }
+                c == '/' && i + 1 < n && src[i + 1] == '*' -> {
+                    blank(src[i]); blank(src[i + 1]); i += 2
+                    var depth = 1
+                    while (i < n && depth > 0) {
+                        if (src[i] == '/' && i + 1 < n && src[i + 1] == '*') {
+                            blank(src[i]); blank(src[i + 1]); i += 2; depth++
+                        } else if (src[i] == '*' && i + 1 < n && src[i + 1] == '/') {
+                            blank(src[i]); blank(src[i + 1]); i += 2; depth--
+                        } else {
+                            blank(src[i]); i++
+                        }
+                    }
+                }
+                c == '"' && i + 2 < n && src[i + 1] == '"' && src[i + 2] == '"' -> {
+                    blank(src[i]); blank(src[i + 1]); blank(src[i + 2]); i += 3
+                    while (i < n && !(src[i] == '"' && i + 2 < n && src[i + 1] == '"' && src[i + 2] == '"')) {
+                        blank(src[i]); i++
+                    }
+                    if (i < n) {
+                        blank(src[i]); blank(src[i + 1]); blank(src[i + 2]); i += 3
+                    }
+                }
+                c == '"' -> {
+                    blank(src[i]); i++
+                    while (i < n && src[i] != '"') {
+                        if (src[i] == '\\' && i + 1 < n) {
+                            blank(src[i]); blank(src[i + 1]); i += 2
+                        } else {
+                            blank(src[i]); i++
+                        }
+                    }
+                    if (i < n) {
+                        blank(src[i]); i++
+                    }
+                }
+                c == '\'' -> {
+                    blank(src[i]); i++
+                    while (i < n && src[i] != '\'') {
+                        if (src[i] == '\\' && i + 1 < n) {
+                            blank(src[i]); blank(src[i + 1]); i += 2
+                        } else {
+                            blank(src[i]); i++
+                        }
+                    }
+                    if (i < n) {
+                        blank(src[i]); i++
+                    }
+                }
+                else -> {
+                    out.append(c)
+                    i++
+                }
+            }
+        }
+        return out.toString()
+    }
+
+    /** Index of the closing delimiter matching the opener at [openIndex], or -1. */
+    private fun matchDelimiter(text: String, openIndex: Int, open: Char, close: Char): Int {
+        var depth = 0
+        var i = openIndex
+        while (i < text.length) {
+            when (text[i]) {
+                open -> depth++
+                close -> {
+                    depth--
+                    if (depth == 0) return i
+                }
+            }
+            i++
+        }
+        return -1
+    }
+
+    /** All brace blocks belonging to lazy item/items/itemsIndexed calls in [cleaned]. */
+    private fun lazyItemBlocks(cleaned: String): List<IntRange> {
+        val blocks = mutableListOf<IntRange>()
+        val token = Regex("""\bitemsIndexed\b|\bitems\b|\bitem\b""")
+        for (match in token.findAll(cleaned)) {
+            var i = match.range.last + 1
+            while (i < cleaned.length && cleaned[i].isWhitespace()) i++
+            if (i < cleaned.length && cleaned[i] == '(') {
+                val closeParen = matchDelimiter(cleaned, i, '(', ')')
+                if (closeParen < 0) continue
+                i = closeParen + 1
+                while (i < cleaned.length && cleaned[i].isWhitespace()) i++
+            }
+            if (i < cleaned.length && cleaned[i] == '{') {
+                val closeBrace = matchDelimiter(cleaned, i, '{', '}')
+                if (closeBrace > 0) blocks.add(i..closeBrace)
+            }
+        }
+        return blocks
+    }
+
+    @Test
+    fun noScrollableOrLazyInsideLazyItems() {
+        val forbidden = listOf(
+            "EmptyState(", "verticalScroll", "horizontalScroll",
+            "LazyColumn(", "LazyVerticalGrid(", "LazyRow(", "LazyHorizontalGrid(",
+            "ScrollPage("
+        )
+        val violations = mutableListOf<String>()
+        for (file in mainKotlinFiles()) {
+            val cleaned = stripCommentsAndStrings(file.readText())
+            for (block in lazyItemBlocks(cleaned)) {
+                val body = cleaned.substring(block)
+                for (token in forbidden) {
+                    if (body.contains(token)) {
+                        violations.add(
+                            "${file.name}: lazy item block contains '$token' " +
+                                "(scrollable inside a lazy item crashes with infinite-height constraints)"
+                        )
+                    }
+                }
+            }
+        }
+        assertTrue(violations.joinToString("\n"), violations.isEmpty())
+    }
+
+    @Test
+    fun emptyStateContentStaysNonScrollable() {
+        val common = mainKotlinFiles().firstOrNull { it.name == "Common.kt" }
+            ?: fail("Common.kt not found").let { error("unreachable") }
+        val cleaned = stripCommentsAndStrings(common.readText())
+        val funStart = cleaned.indexOf("fun EmptyStateContent")
+        assertTrue("EmptyStateContent must exist in Common.kt", funStart >= 0)
+        val brace = cleaned.indexOf('{', funStart)
+        val end = matchDelimiter(cleaned, brace, '{', '}')
+        val body = cleaned.substring(brace, end + 1)
+        assertTrue(
+            "EmptyStateContent must not scroll or host a lazy list",
+            !body.contains("verticalScroll") && !body.contains("LazyColumn")
+        )
+    }
+
+    @Test
+    fun noDirectStartActivityForResult() {
+        val offenders = mainKotlinFiles()
+            .filter { stripCommentsAndStrings(it.readText()).contains("startActivityForResult") }
+            .map { it.name }
+        assertTrue(
+            "direct startActivityForResult call sites (use ActivityResultLauncher): $offenders",
+            offenders.isEmpty()
+        )
+    }
+
+    @Test
+    fun mainActivityStaysComponentActivity() {
+        val main = mainKotlinFiles().firstOrNull { it.name == "MainActivity.kt" }
+            ?: fail("MainActivity.kt not found").let { error("unreachable") }
+        val cleaned = stripCommentsAndStrings(main.readText())
+        assertTrue(
+            "MainActivity must extend ComponentActivity",
+            cleaned.contains("class MainActivity : ComponentActivity()")
+        )
+        assertTrue(
+            "MainActivity must not extend FragmentActivity/AppCompatActivity " +
+                "(their startActivityForResult rejects registry request codes above 0xFFFF)",
+            !cleaned.contains(": FragmentActivity()") && !cleaned.contains(": AppCompatActivity()")
+        )
+    }
+}

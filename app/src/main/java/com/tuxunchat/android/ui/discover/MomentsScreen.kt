@@ -96,6 +96,7 @@ import com.tuxunchat.android.data.RepoOutcome
 import com.tuxunchat.android.ui.chats.ImageViewerState
 import com.tuxunchat.android.ui.common.AvatarBlock
 import com.tuxunchat.android.ui.common.EmptyState
+import com.tuxunchat.android.ui.common.EmptyStateContent
 import com.tuxunchat.android.ui.common.clickableRow
 import com.tuxunchat.android.util.HapticLevel
 import java.time.ZoneId
@@ -448,7 +449,11 @@ fun MomentsScreen(
                         }
                         if (feedItems.isEmpty()) {
                             item(key = "empty") {
-                                EmptyState(
+                                // Non-scrollable core only: a lazy item is
+                                // measured with infinite height, so the
+                                // full-page EmptyState (which scrolls
+                                // itself) crashes here — v2.0.2 fix.
+                                EmptyStateContent(
                                     icon = Icons.Filled.PhotoLibrary,
                                     title = "还没有动态",
                                     subtitle = "发第一条吧，或者等朋友们先热闹起来",
@@ -456,7 +461,8 @@ fun MomentsScreen(
                                     onButton = {
                                         app.haptics.perform(HapticLevel.L1)
                                         onOpenCompose()
-                                    }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                             }
                         } else {

@@ -265,6 +265,10 @@
     <string name="about_history">Earlier version</string>
     <string name="about_expand">Expand</string>
     <string name="about_collapse">Collapse</string>
+    <string name="about_log_202">Fixes: Moments crash on open, and a crash when opening system screens
+· Moments: opening Moments while the feed was still empty crashed the app — the empty state clashed with the list layout; restructured, Moments opens cleanly now
+· System screens: actions that open a system screen — picking a picture, exporting a file — could crash; fixed, picking and export/import work again
+· App-lock fingerprint unlock works as before</string>
     <string name="about_log_201">Hotfix: Moments crash and self-chat sending
 · Moments: the crash-on-entry path is hardened end to end — a bad local cache or watermark can no longer take the whole app down; you get a could-not-load state with a retry instead
 · New "Last crash record" under Settings → About: the full record of the last unexpected exit, one tap to copy — send it to the admin and the problem can be pinpointed
