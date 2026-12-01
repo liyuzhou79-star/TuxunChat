@@ -1286,9 +1286,11 @@ class StructureGuardTest {
             screen.contains("verifyLoginPassword")
         )
         assertTrue(
-            "ServerCleanupScreen: the password gate must run before " +
-                "any deletion call",
-            screen.indexOf("verifyLoginPassword") <
+            "ServerCleanupScreen: deletion must only be reachable " +
+                "from the password dialog's verified callback",
+            screen.contains("CleanupPasswordDialog(") &&
+                screen.indexOf("onVerified = {") >= 0 &&
+                screen.indexOf("onVerified = {") <
                 screen.indexOf("repository.deleteFiles")
         )
         assertTrue(
