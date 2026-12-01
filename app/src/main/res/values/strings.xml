@@ -169,7 +169,6 @@
     <string name="profile_delete_cancel">先不删</string>
     <string name="profile_deleted">已删除好友</string>
 
-    <string name="common_back">返回</string>
     <!-- My QR (qr_) -->
     <string name="qr_title">我的二维码</string>
     <string name="qr_hint">让对方打开 TuxunChat 扫一扫，就能直接加你为好友。</string>

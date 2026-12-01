@@ -152,7 +152,6 @@
     <string name="profile_delete_body">Remove %1$s from your friends? After that:\n· The friendship ends both ways — you stop being friends on their side too;\n· Your past chats stay on this phone and you can still read them, but their new messages won\'t reach you and you can\'t send new ones;\n· To restore it, you\'d have to send a new request and they\'d have to accept.</string>
     <string name="profile_delete_cancel">Not now</string>
     <string name="profile_deleted">Friend deleted</string>
-    <string name="common_back">Back</string>
     <string name="qr_title">My QR code</string>
     <string name="qr_hint">Ask them to open Scan in TuxunChat — scanning this adds you as a friend.</string>
     <string name="qr_card_username">Username: %1$s</string>
