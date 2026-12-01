@@ -52,12 +52,14 @@ object ContactGroups {
 
     private fun hanInitial(name: String): String {
         val collator = Collator.getInstance(Locale.CHINA)
+        // Full scan, no early exit: a few rare boundary characters
+        // carry implicit collation weights instead of their pinyin
+        // weight, so the comparisons are not monotonic — the last
+        // boundary the name still sorts at or after is the answer.
         var letter = FALLBACK
         for ((initial, boundary) in BOUNDARIES) {
             if (collator.compare(name, boundary) >= 0) {
                 letter = initial
-            } else {
-                break
             }
         }
         return letter
