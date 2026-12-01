@@ -138,6 +138,7 @@ fun MessageBubble(
                 displayName = peer.shownName,
                 username = peer.username,
                 size = 32,
+                avatarPath = peer.avatarPath,
                 modifier = Modifier.padding(end = 8.dp)
             )
         }
@@ -385,12 +386,16 @@ fun ChatInputBar(
                 )
                 Spacer(Modifier.width(4.dp))
                 if (input.text.isNotBlank() && blockedReason == null) {
-                    IconButton(onClick = onSend) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.Send,
-                            contentDescription = "发送",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
+                    // WeChat-style send affordance, as a real M3 pill
+                    // button: it only appears (lit) when there is text.
+                    androidx.compose.material3.Button(
+                        onClick = onSend,
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                            horizontal = 18.dp, vertical = 0.dp
+                        ),
+                        modifier = Modifier.height(40.dp)
+                    ) {
+                        Text("发送")
                     }
                 } else {
                     IconButton(

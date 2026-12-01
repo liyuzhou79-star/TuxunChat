@@ -33,6 +33,37 @@ class SettingsStore(context: Context) {
         store.edit { it[KEY_DYNAMIC_COLOR] = value }
     }
 
+    // ---- message notifications ----
+
+    val notificationsEnabled: Flow<Boolean> =
+        store.data.map { it[KEY_NOTIFICATIONS] ?: true }
+
+    suspend fun setNotificationsEnabled(value: Boolean) {
+        store.edit { it[KEY_NOTIFICATIONS] = value }
+    }
+
+    /** The runtime permission prompt is shown at most once, ever. */
+    val notifPermissionAsked: Flow<Boolean> =
+        store.data.map { it[KEY_NOTIF_ASKED] ?: false }
+
+    suspend fun setNotifPermissionAsked() {
+        store.edit { it[KEY_NOTIF_ASKED] = true }
+    }
+
+    // ---- local-only avatar fallback ----
+
+    /**
+     * True when the newest avatar only exists on this device because
+     * its upload failed (bucket not open yet, or no network). The
+     * profile page says so in plain words while this is set.
+     */
+    val avatarLocalOnly: Flow<Boolean> =
+        store.data.map { it[KEY_AVATAR_LOCAL_ONLY] ?: false }
+
+    suspend fun setAvatarLocalOnly(value: Boolean) {
+        store.edit { it[KEY_AVATAR_LOCAL_ONLY] = value }
+    }
+
     // ---- moments unread watermark (design card §5) ----
 
     val momentsLastSeenMs: Flow<Long> =
@@ -67,6 +98,9 @@ class SettingsStore(context: Context) {
     private companion object {
         val KEY_VIBRATION = booleanPreferencesKey("vibration_enabled")
         val KEY_DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
+        val KEY_NOTIFICATIONS = booleanPreferencesKey("notifications_enabled")
+        val KEY_NOTIF_ASKED = booleanPreferencesKey("notif_permission_asked")
+        val KEY_AVATAR_LOCAL_ONLY = booleanPreferencesKey("avatar_local_only")
         val KEY_MOMENTS_SEEN = longPreferencesKey("moments_last_seen_ms")
         val KEY_RECENT_SEARCHES = stringPreferencesKey("recent_searches")
         const val MAX_RECENT_SEARCHES = 8

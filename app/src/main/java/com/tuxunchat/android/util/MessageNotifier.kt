@@ -1,0 +1,101 @@
+package com.tuxunchat.android.util
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.tuxunchat.android.MainActivity
+import kotlinx.coroutines.flow.MutableStateFlow
+
+/**
+ * Carries "open this conversation" from a notification tap (or any
+ * external intent) into the Compose navigation once it is ready.
+ */
+object OpenPeerBus {
+    val pending = MutableStateFlow<String?>(null)
+}
+
+/**
+ * Local notifications for incoming messages. Privacy rule: the
+ * notification only ever names the sender — message content is
+ * end-to-end encrypted and never appears here (see NotifyRules).
+ *
+ * Delivery only works while the app process is alive (the Realtime
+ * socket is what hears about new messages); the settings page says
+ * so in plain words.
+ */
+class MessageNotifier(private val context: Context) {
+
+    private val appContext = context.applicationContext
+
+    fun ensureChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = appContext.getSystemService(NotificationManager::class.java)
+            if (manager.getNotificationChannel(CHANNEL_ID) == null) {
+                manager.createNotificationChannel(
+                    NotificationChannel(
+                        CHANNEL_ID,
+                        "消息提醒",
+                        NotificationManager.IMPORTANCE_HIGH
+                    ).apply {
+                        description = "有新消息时提醒你，只显示是谁发来的"
+                    }
+                )
+            }
+        }
+    }
+
+    fun permissionGranted(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
+        return ContextCompat.checkSelfPermission(
+            appContext, Manifest.permission.POST_NOTIFICATIONS
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    /** Posts (or refreshes) the notification for one conversation. */
+    fun notifyIncoming(peerId: String, senderShownName: String?) {
+        if (!permissionGranted()) return
+        ensureChannel()
+        val intent = Intent(appContext, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(MainActivity.EXTRA_OPEN_PEER, peerId)
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            appContext,
+            peerId.hashCode(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(appContext, CHANNEL_ID)
+            .setSmallIcon(appContext.applicationInfo.icon)
+            .setContentTitle(NotifyRules.titleFor(senderShownName))
+            .setContentText(NotifyRules.BODY_TEXT)
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .build()
+        runCatching {
+            NotificationManagerCompat.from(appContext)
+                .notify(peerId.hashCode(), notification)
+        }
+    }
+
+    /** Clears a conversation's notification once it is on screen. */
+    fun cancelFor(peerId: String) {
+        runCatching {
+            NotificationManagerCompat.from(appContext).cancel(peerId.hashCode())
+        }
+    }
+
+    companion object {
+        const val CHANNEL_ID = "messages"
+    }
+}

@@ -75,7 +75,13 @@ fun MyQrScreen(
                     AvatarBlock(
                         displayName = profile.shownName,
                         username = profile.username,
-                        size = 64
+                        size = 64,
+                        avatarPath = profile.avatarPath,
+                        localAvatarFile = if (profile.avatarPath == null) {
+                            app.localAvatarFile()
+                        } else {
+                            null
+                        }
                     )
                     Text(profile.shownName, style = MaterialTheme.typography.titleLarge)
                     Text(

@@ -163,7 +163,8 @@ fun FriendProfileScreen(
                             AvatarBlock(
                                 displayName = profile.shownName,
                                 username = profile.username,
-                                size = 72
+                                size = 72,
+                                avatarPath = profile.avatarPath
                             )
                             Text(
                                 profile.shownName,

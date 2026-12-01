@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Base64
@@ -37,7 +38,10 @@ class ChatRepository(
     private val vault: KeyVault,
     private val crypto: MessageCrypto,
     private val friends: FriendsRepository,
-    context: Context
+    context: Context,
+    private val notifier: com.tuxunchat.android.util.MessageNotifier? = null,
+    private val settings: com.tuxunchat.android.settings.SettingsStore? = null,
+    private val isForeground: () -> Boolean = { true }
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -172,6 +176,8 @@ class ChatRepository(
         }
     }
 
+    private val senderNames = ConcurrentHashMap<String, String>()
+
     private suspend fun onIncomingRow(row: MessageRow) {
         store.mergeServerRows(listOf(row))
         val me = myId() ?: return
@@ -180,12 +186,46 @@ class ChatRepository(
         if (openPeerId == row.senderId) {
             markRead(row.senderId)
         }
+        maybeNotify(row, me)
+    }
+
+    /**
+     * Posts the local notification for a fresh incoming row when the
+     * rules say so (see NotifyRules): never for the conversation that
+     * is on screen in the foreground, never with any content in it.
+     */
+    private suspend fun maybeNotify(row: MessageRow, me: String) {
+        val notifier = notifier ?: return
+        val enabled = settings?.let {
+            runCatching { it.notificationsEnabled.first() }.getOrDefault(true)
+        } ?: true
+        val should = com.tuxunchat.android.util.NotifyRules.shouldNotify(
+            appInForeground = isForeground(),
+            openPeerId = openPeerId,
+            senderId = row.senderId,
+            recipientId = row.recipientId,
+            myId = me,
+            alreadyRead = row.readAt != null,
+            createdMs = ChatLogic.parseIsoMs(row.createdAt),
+            nowMs = System.currentTimeMillis(),
+            notificationsEnabled = enabled,
+            permissionGranted = notifier.permissionGranted()
+        )
+        if (!should) return
+        val name = senderNames[row.senderId] ?: run {
+            val outcome = friends.profileById(row.senderId)
+            val shown = (outcome as? RepoOutcome.Ok)?.value?.shownName
+            if (shown != null) senderNames[row.senderId] = shown
+            shown
+        }
+        notifier.notifyIncoming(row.senderId, name)
     }
 
     // ---- opening a conversation ----
 
     suspend fun openConversation(peerId: String) {
         openPeerId = peerId
+        notifier?.cancelFor(peerId)
         val client = Backend.client ?: return
         val me = myId() ?: return
         val rows = mutableListOf<MessageRow>()

@@ -1,6 +1,8 @@
 package com.tuxunchat.android
 
+import android.app.Activity
 import android.app.Application
+import android.os.Bundle
 import com.tuxunchat.android.crypto.KeyVault
 import com.tuxunchat.android.crypto.LazysodiumIdentityKeyGenerator
 import com.tuxunchat.android.crypto.MessageCrypto
@@ -10,8 +12,12 @@ import com.tuxunchat.android.data.ChatRepository
 import com.tuxunchat.android.data.FriendsRepository
 import com.tuxunchat.android.data.LocalChatStore
 import com.tuxunchat.android.data.MomentsRepository
+import com.tuxunchat.android.data.ProfileRepository
 import com.tuxunchat.android.settings.SettingsStore
+import com.tuxunchat.android.ui.common.RemoteImageCache
 import com.tuxunchat.android.util.Haptics
+import com.tuxunchat.android.util.MessageNotifier
+import java.io.File
 
 /** Tiny hand-wired container; the app is small enough to not need a DI framework. */
 class TuxunChatApp : Application() {
@@ -32,8 +38,22 @@ class TuxunChatApp : Application() {
         private set
     lateinit var moments: MomentsRepository
         private set
+    lateinit var profileRepo: ProfileRepository
+        private set
+    lateinit var notifier: MessageNotifier
+        private set
+
+    /** True while any activity of this app is started (foreground). */
+    @Volatile
+    var inForeground: Boolean = false
+        private set
+
+    private var startedActivities = 0
 
     val messageCrypto: MessageCrypto by lazy { MessageCryptoFactory.create() }
+
+    /** Where the on-device-only avatar photo lives (upload fallback). */
+    fun localAvatarFile(): File = File(filesDir, "local_avatar.jpg")
 
     override fun onCreate() {
         super.onCreate()
@@ -44,7 +64,36 @@ class TuxunChatApp : Application() {
         friends = FriendsRepository()
         chatStore = LocalChatStore(this)
         chatStore.loadAsync()
-        chat = ChatRepository(chatStore, keyVault, messageCrypto, friends, this)
         moments = MomentsRepository()
+        profileRepo = ProfileRepository()
+        notifier = MessageNotifier(this)
+        notifier.ensureChannel()
+        chat = ChatRepository(
+            chatStore, keyVault, messageCrypto, friends, this,
+            notifier = notifier,
+            settings = settings,
+            isForeground = { inForeground }
+        )
+        RemoteImageCache.init(this) { path -> profileRepo.downloadPublicImage(path) }
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityStarted(activity: Activity) {
+                startedActivities++
+                inForeground = true
+            }
+
+            override fun onActivityStopped(activity: Activity) {
+                startedActivities--
+                if (startedActivities <= 0) {
+                    startedActivities = 0
+                    inForeground = false
+                }
+            }
+
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        })
     }
 }

@@ -1,5 +1,6 @@
 package com.tuxunchat.android.ui.common
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -25,10 +26,16 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.tuxunchat.android.ui.theme.AvatarPalette
@@ -38,14 +45,51 @@ import com.tuxunchat.android.util.AvatarStyle
 fun Modifier.clickableRow(onClick: () -> Unit): Modifier =
     this.clickable(onClick = onClick)
 
-/** Squircle placeholder avatar: first letter on a stable per-user colour. */
+/**
+ * Squircle avatar: the user's photo when [avatarPath] resolves
+ * (downloaded and cached via [RemoteImageCache]), a local-only photo
+ * via [localAvatarFile] when there is no remote path yet, and the
+ * first-letter colour block as the fallback for every failure.
+ */
 @Composable
 fun AvatarBlock(
     displayName: String,
     username: String,
     size: Int = 48,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    avatarPath: String? = null,
+    localAvatarFile: java.io.File? = null
 ) {
+    var bitmap by remember(avatarPath, localAvatarFile) {
+        mutableStateOf(
+            when {
+                avatarPath != null -> RemoteImageCache.cached(avatarPath)
+                localAvatarFile != null -> RemoteImageCache.decodeLocal(localAvatarFile)
+                else -> null
+            }
+        )
+    }
+    LaunchedEffect(avatarPath, localAvatarFile) {
+        if (bitmap == null) {
+            bitmap = when {
+                avatarPath != null -> RemoteImageCache.load(avatarPath)
+                localAvatarFile != null -> RemoteImageCache.decodeLocal(localAvatarFile)
+                else -> null
+            }
+        }
+    }
+    val shown = bitmap
+    if (shown != null) {
+        Image(
+            bitmap = shown,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = modifier
+                .size(size.dp)
+                .clip(RoundedCornerShape(12.dp))
+        )
+        return
+    }
     val dark = isSystemInDarkTheme()
     val containers = if (dark) AvatarPalette.darkContainers else AvatarPalette.lightContainers
     val contents = if (dark) AvatarPalette.darkContent else AvatarPalette.lightContent

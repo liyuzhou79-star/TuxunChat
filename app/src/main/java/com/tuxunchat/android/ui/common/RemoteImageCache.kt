@@ -1,0 +1,73 @@
+package com.tuxunchat.android.ui.common
+
+import android.content.Context
+import android.graphics.BitmapFactory
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import java.io.File
+import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Downloads and caches the small public-to-friends images (avatars
+ * and covers) that live in the moments bucket. Memory first, then a
+ * disk cache under filesDir/mediacache, then the network through the
+ * downloader wired up by the Application class. Chat photos do NOT
+ * go through here — those are ciphertext and handled by the chat
+ * layer.
+ */
+object RemoteImageCache {
+
+    private val memory = ConcurrentHashMap<String, ImageBitmap>()
+    @Volatile
+    private var cacheDir: File? = null
+    @Volatile
+    private var downloader: (suspend (String) -> ByteArray?)? = null
+
+    fun init(context: Context, downloader: suspend (String) -> ByteArray?) {
+        cacheDir = File(context.applicationContext.filesDir, "mediacache").apply { mkdirs() }
+        this.downloader = downloader
+    }
+
+    fun cached(path: String): ImageBitmap? = memory[path]
+
+    suspend fun load(path: String): ImageBitmap? {
+        memory[path]?.let { return it }
+        val file = cacheDir?.let { File(it, fileNameFor(path)) }
+        if (file != null && file.exists()) {
+            decode(file.readBytes())?.let {
+                memory[path] = it
+                return it
+            }
+        }
+        val bytes = downloader?.invoke(path) ?: return null
+        if (file != null) {
+            runCatching { file.writeBytes(bytes) }
+        }
+        return decode(bytes)?.also { memory[path] = it }
+    }
+
+    /** Drops every cached copy of [path] (after it was re-uploaded). */
+    fun evict(path: String) {
+        memory.remove(path)
+        cacheDir?.let { runCatching { File(it, fileNameFor(path)).delete() } }
+    }
+
+    /** Decodes a local file (the on-device-only avatar fallback). */
+    fun decodeLocal(file: File): ImageBitmap? {
+        if (!file.exists()) return null
+        return runCatching { decode(file.readBytes()) }.getOrNull()
+    }
+
+    private fun decode(bytes: ByteArray): ImageBitmap? = try {
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun fileNameFor(path: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(path.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) } + ".jpg"
+    }
+}

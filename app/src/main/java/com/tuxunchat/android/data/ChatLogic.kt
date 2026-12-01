@@ -224,6 +224,18 @@ object ChatLogic {
     private val monthDayFormat = DateTimeFormatter.ofPattern("M月d日 HH:mm", Locale.CHINA)
     private val fullFormat = DateTimeFormatter.ofPattern("yyyy年M月d日 HH:mm", Locale.CHINA)
 
+    private val WEEKDAY_NAMES = listOf(
+        "星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日"
+    )
+
+    /** Weekday name for a date inside the last week (WeChat-style labels). */
+    private fun weekdayName(day: LocalDate): String =
+        WEEKDAY_NAMES[day.dayOfWeek.value - 1]
+
+    /** True for dates 2–6 days before [today]: recent enough for a weekday label. */
+    private fun isRecentWeekday(day: LocalDate, today: LocalDate): Boolean =
+        day.isAfter(today.minusDays(7)) && day.isBefore(today.minusDays(1))
+
     fun separatorLabel(epochMs: Long, zone: ZoneId, nowMs: Long): String {
         val dateTime = Instant.ofEpochMilli(epochMs).atZone(zone)
         val today = dayOf(nowMs, zone)
@@ -231,6 +243,8 @@ object ChatLogic {
         return when {
             day == today -> dateTime.format(timeFormat)
             day == today.minusDays(1) -> "昨天 " + dateTime.format(timeFormat)
+            isRecentWeekday(day, today) ->
+                weekdayName(day) + " " + dateTime.format(timeFormat)
             day.year == today.year -> dateTime.format(monthDayFormat)
             else -> dateTime.format(fullFormat)
         }
@@ -245,6 +259,7 @@ object ChatLogic {
         return when {
             day == today -> dateTime.format(timeFormat)
             day == today.minusDays(1) -> "昨天"
+            isRecentWeekday(day, today) -> weekdayName(day)
             day.year == today.year -> dateTime.format(
                 DateTimeFormatter.ofPattern("M月d日", Locale.CHINA)
             )

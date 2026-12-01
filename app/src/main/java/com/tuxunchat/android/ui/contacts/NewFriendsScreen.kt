@@ -247,7 +247,8 @@ private fun IncomingRow(
             AvatarBlock(
                 displayName = row.other.shownName,
                 username = row.other.username,
-                size = 48
+                size = 48,
+                avatarPath = row.other.avatarPath
             )
         },
         trailingContent = {
@@ -296,7 +297,8 @@ private fun OutgoingRow(
             AvatarBlock(
                 displayName = row.other.shownName,
                 username = row.other.username,
-                size = 48
+                size = 48,
+                avatarPath = row.other.avatarPath
             )
         },
         trailingContent = {

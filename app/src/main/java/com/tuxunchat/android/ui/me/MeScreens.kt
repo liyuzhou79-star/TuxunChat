@@ -3,9 +3,13 @@ package com.tuxunchat.android.ui.me
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -17,6 +21,7 @@ import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Vibration
@@ -27,34 +32,109 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.tuxunchat.android.BuildConfig
 import com.tuxunchat.android.TuxunChatApp
 import com.tuxunchat.android.crypto.PublicKeyFingerprint
+import com.tuxunchat.android.data.MomentsOutcome
 import com.tuxunchat.android.data.Profile
 import com.tuxunchat.android.ui.auth.BackupStep
 import com.tuxunchat.android.ui.common.AvatarBlock
 import com.tuxunchat.android.ui.common.DetailScaffold
+import com.tuxunchat.android.ui.common.RemoteImageCache
 import com.tuxunchat.android.ui.common.ScrollPage
 import com.tuxunchat.android.ui.common.clickableRow
+import com.tuxunchat.android.util.DisplayNameRules
 import com.tuxunchat.android.util.HapticLevel
+import com.tuxunchat.android.util.ImageShrink
 import java.io.File
 import kotlinx.coroutines.launch
 
 @Composable
-fun ProfileScreen(profile: Profile, onBack: () -> Unit) {
+fun ProfileScreen(
+    app: TuxunChatApp,
+    profile: Profile,
+    onProfileUpdated: (Profile) -> Unit,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val localOnly by app.settings.avatarLocalOnly.collectAsState(initial = false)
+
+    var nameInput by remember(profile.id) { mutableStateOf(profile.displayName) }
+    var nameError by remember { mutableStateOf<String?>(null) }
+    var savingName by remember { mutableStateOf(false) }
+    var savingAvatar by remember { mutableStateOf(false) }
+    var avatarError by remember { mutableStateOf<String?>(null) }
+    // Bumped after every local avatar write so the block re-reads the file.
+    var avatarTick by remember { mutableIntStateOf(0) }
+
+    fun toast(text: String) {
+        android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    val pickAvatar = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        savingAvatar = true
+        avatarError = null
+        scope.launch {
+            val jpeg = ImageShrink.readAndMakeAvatar(context, uri)
+            if (jpeg == null) {
+                savingAvatar = false
+                avatarError = "这张图读不出来，换一张试试"
+                app.haptics.perform(HapticLevel.L4)
+                return@launch
+            }
+            // The processed photo lands on this device first, so the
+            // new avatar shows instantly whatever the upload does.
+            runCatching { app.localAvatarFile().writeBytes(jpeg) }
+            avatarTick++
+            when (val outcome = app.profileRepo.uploadAvatar(jpeg, profile.avatarPath)) {
+                is MomentsOutcome.Ok -> {
+                    app.settings.setAvatarLocalOnly(false)
+                    RemoteImageCache.evict(profile.avatarPath ?: "")
+                    onProfileUpdated(profile.copy(avatarPath = outcome.value))
+                    app.haptics.perform(HapticLevel.L2)
+                    toast("头像换好了")
+                }
+                MomentsOutcome.NeedsUpgrade -> {
+                    app.settings.setAvatarLocalOnly(true)
+                    avatarError = "服务器的图片空间还没开，这张头像先只存在这台手机上，好友还看不到"
+                    app.haptics.perform(HapticLevel.L2)
+                }
+                MomentsOutcome.NotConfigured -> {
+                    app.settings.setAvatarLocalOnly(true)
+                    avatarError = "服务器还没配置好，这张头像先只存在这台手机上，好友还看不到"
+                    app.haptics.perform(HapticLevel.L2)
+                }
+                is MomentsOutcome.Failed -> {
+                    app.settings.setAvatarLocalOnly(true)
+                    avatarError = "头像没传上去（${outcome.message}），先只存在这台手机上，好友还看不到"
+                    app.haptics.perform(HapticLevel.L4)
+                }
+            }
+            savingAvatar = false
+        }
+    }
+
     DetailScaffold(title = "个人资料", onBack = onBack) { padding ->
         ScrollPage(padding) {
             Card {
@@ -62,15 +142,130 @@ fun ProfileScreen(profile: Profile, onBack: () -> Unit) {
                     modifier = Modifier.padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    AvatarBlock(
-                        displayName = profile.shownName,
-                        username = profile.username,
-                        size = 72
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        key(avatarTick) {
+                            AvatarBlock(
+                                displayName = profile.shownName,
+                                username = profile.username,
+                                size = 72,
+                                avatarPath = profile.avatarPath,
+                                localAvatarFile = if (profile.avatarPath == null) {
+                                    app.localAvatarFile()
+                                } else {
+                                    null
+                                },
+                                modifier = Modifier.padding(end = 16.dp)
+                            )
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    app.haptics.perform(HapticLevel.L1)
+                                    pickAvatar.launch(
+                                        PickVisualMediaRequest(
+                                            ActivityResultContracts.PickVisualMedia.ImageOnly
+                                        )
+                                    )
+                                },
+                                enabled = !savingAvatar
+                            ) {
+                                Text(if (savingAvatar) "正在保存…" else "更换头像")
+                            }
+                            Text(
+                                "选一张图，会自动裁成方形",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    if (localOnly) {
+                        Text(
+                            "当前头像只存在这台手机上，好友还看不到；等服务器图片空间开了，重新保存一次就能传上去。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    if (avatarError != null) {
+                        Text(
+                            avatarError!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
+            Card {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text("昵称", style = MaterialTheme.typography.titleMedium)
+                    OutlinedTextField(
+                        value = nameInput,
+                        onValueChange = {
+                            nameInput = it
+                            nameError = null
+                        },
+                        label = { Text("昵称") },
+                        singleLine = true,
+                        isError = nameError != null,
+                        supportingText = {
+                            Text(nameError ?: "最多 ${DisplayNameRules.MAX_LENGTH} 个字，好友看到的就是它")
+                        },
+                        modifier = Modifier.fillMaxWidth()
                     )
-                    Text(profile.shownName, style = MaterialTheme.typography.headlineSmall)
+                    Button(
+                        onClick = {
+                            when (val result = DisplayNameRules.validate(nameInput)) {
+                                is DisplayNameRules.Result.Error -> {
+                                    nameError = result.message
+                                    app.haptics.perform(HapticLevel.L4)
+                                }
+                                is DisplayNameRules.Result.Ok -> {
+                                    savingName = true
+                                    scope.launch {
+                                        when (val outcome =
+                                            app.profileRepo.updateDisplayName(result.name)) {
+                                            is MomentsOutcome.Ok -> {
+                                                onProfileUpdated(
+                                                    profile.copy(displayName = result.name)
+                                                )
+                                                app.haptics.perform(HapticLevel.L2)
+                                                toast("昵称保存好了")
+                                            }
+                                            is MomentsOutcome.Failed -> {
+                                                nameError = outcome.message
+                                                app.haptics.perform(HapticLevel.L4)
+                                            }
+                                            else -> {
+                                                nameError = "服务器还没配置好，暂时存不了"
+                                                app.haptics.perform(HapticLevel.L4)
+                                            }
+                                        }
+                                        savingName = false
+                                    }
+                                }
+                            }
+                        },
+                        enabled = !savingName && nameInput.trim() != profile.displayName,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (savingName) "正在保存…" else "保存昵称")
+                    }
+                }
+            }
+            Card {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Text(
                         "用户名：${profile.username}",
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                    Text(
+                        "用户名是登录用的账号，注册之后不能改。",
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
@@ -87,11 +282,6 @@ fun ProfileScreen(profile: Profile, onBack: () -> Unit) {
                     }
                 }
             }
-            Text(
-                "改昵称和头像马上就来，这一版先把账号地基打好。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
 }
@@ -110,11 +300,35 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val vibration by app.settings.vibrationEnabled.collectAsState(initial = true)
     val dynamicColor by app.settings.dynamicColor.collectAsState(initial = false)
+    val notifications by app.settings.notificationsEnabled.collectAsState(initial = true)
     var cacheSize by remember { mutableStateOf(storageText(context)) }
     var showLogoutDialog by remember { mutableStateOf(false) }
 
     DetailScaffold(title = "设置", onBack = onBack) { padding ->
         ScrollPage(padding) {
+            Card {
+                Column {
+                    ListItem(
+                        headlineContent = { Text("消息通知") },
+                        supportingContent = {
+                            Text(
+                                "有新消息时在通知栏提醒你，只显示是谁发来的，不显示内容。" +
+                                    "App 在后台被系统杀掉后就收不到提醒了，重新打开会自动补齐。"
+                            )
+                        },
+                        leadingContent = { Icon(Icons.Filled.Notifications, contentDescription = null) },
+                        trailingContent = {
+                            Switch(
+                                checked = notifications,
+                                onCheckedChange = { value ->
+                                    scope.launch { app.settings.setNotificationsEnabled(value) }
+                                    app.haptics.perform(HapticLevel.L2)
+                                }
+                            )
+                        }
+                    )
+                }
+            }
             Card {
                 Column {
                     ListItem(
@@ -399,6 +613,7 @@ private fun ChangelogEntry(
 @Composable
 fun AboutScreen(onBack: () -> Unit) {
     var expanded by remember { mutableStateOf(true) }
+    var expanded130 by remember { mutableStateOf(false) }
     var expanded120 by remember { mutableStateOf(false) }
     var expanded110 by remember { mutableStateOf(false) }
     var expandedOld by remember { mutableStateOf(false) }
@@ -419,10 +634,21 @@ fun AboutScreen(onBack: () -> Unit) {
             }
             Text("更新记录", style = MaterialTheme.typography.titleMedium)
             ChangelogEntry(
-                version = "v1.3.0",
+                version = "v1.4.0",
                 current = true,
                 expanded = expanded,
                 onToggle = { expanded = !expanded },
+                lines = "· 能改昵称和头像了：个人资料里换头像会自动裁成方形，好友那边看到的就是新样子；用户名是登录账号，注册后不能改\n" +
+                    "· 朋友圈能换封面了：点封面就能选一张自己的图\n" +
+                    "· 照片方向修好了：竖着拍、横着拍，发出去都不会再躺着显示\n" +
+                    "· 新消息有通知了：App 不在前台时，通知栏会提醒你是谁发来的——只显示名字，不显示内容；点通知直接进聊天\n" +
+                    "· 时间显示跟微信对齐了：今天只显示时间，昨天显示「昨天」，最近几天显示星期几"
+            )
+            ChangelogEntry(
+                version = "v1.3.0",
+                current = false,
+                expanded = expanded130,
+                onToggle = { expanded130 = !expanded130 },
                 lines = "· 朋友圈来了：能发文字和图片动态，好友之间点赞、评论都齐了\n" +
                     "· 先说清：朋友圈是给好友看的，内容存在服务器上，没有私聊那样的端到端加密，发表页也会再提醒你一次\n" +
                     "· 换手机不怕丢密钥了：注册时的密钥备份会同步到服务器，新手机登录输恢复密码就能把原来的密钥找回来，老消息照样能解开\n" +
@@ -488,7 +714,8 @@ private fun sizeLabel(bytes: Long): String = when {
  */
 private fun storageText(context: Context): String {
     val storeBytes = dirSize(File(context.filesDir, "chat_store.json"))
-    val imageBytes = dirSize(File(context.filesDir, "imgcache"))
+    val imageBytes = dirSize(File(context.filesDir, "imgcache")) +
+        dirSize(File(context.filesDir, "mediacache"))
     val cacheBytes = dirSize(context.cacheDir)
     return "消息库 ${sizeLabel(storeBytes)} · 图片缓存 ${sizeLabel(imageBytes)}" +
         " · 临时缓存 ${sizeLabel(cacheBytes)}"
@@ -497,4 +724,5 @@ private fun storageText(context: Context): String {
 private fun clearCache(context: Context) {
     context.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
     File(context.filesDir, "imgcache").listFiles()?.forEach { it.deleteRecursively() }
+    File(context.filesDir, "mediacache").listFiles()?.forEach { it.deleteRecursively() }
 }

@@ -223,7 +223,8 @@ fun SearchScreen(
                                     AvatarBlock(
                                         displayName = friend.shownName,
                                         username = friend.username,
-                                        size = 44
+                                        size = 44,
+                                        avatarPath = friend.avatarPath
                                     )
                                 },
                                 modifier = Modifier
@@ -261,7 +262,8 @@ fun SearchScreen(
                                     AvatarBlock(
                                         displayName = peer?.shownName ?: "?",
                                         username = peer?.username ?: hit.message.peerId(profile.id),
-                                        size = 44
+                                        size = 44,
+                                        avatarPath = peer?.avatarPath
                                     )
                                 },
                                 trailingContent = {

@@ -57,6 +57,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -312,7 +313,7 @@ fun MomentsScreen(
                         state = listState,
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        item(key = "cover") { MomentsCover(profile = profile) }
+                        item(key = "cover") { MomentsCover(app = app, profile = profile) }
                         if (feedItems.isEmpty()) {
                             item(key = "empty") {
                                 EmptyState(
@@ -414,21 +415,103 @@ fun MomentsScreen(
 }
 
 @Composable
-private fun MomentsCover(profile: Profile) {
+private fun MomentsCover(app: TuxunChatApp, profile: Profile) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    val coverPath = remember(profile.id) {
+        com.tuxunchat.android.util.ProfileMediaPaths.coverPath(profile.id)
+    }
+    var coverBitmap by remember(coverPath) {
+        mutableStateOf(com.tuxunchat.android.ui.common.RemoteImageCache.cached(coverPath))
+    }
+    var coverTick by remember { mutableIntStateOf(0) }
+    var coverBusy by remember { mutableStateOf(false) }
+    var coverNote by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(coverPath, coverTick) {
+        if (coverBitmap == null || coverTick > 0) {
+            coverBitmap = com.tuxunchat.android.ui.common.RemoteImageCache.load(coverPath)
+        }
+    }
+
+    val pickCover = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        coverBusy = true
+        coverNote = null
+        scope.launch {
+            val jpeg = com.tuxunchat.android.util.ImageShrink.readAndShrink(context, uri)
+            if (jpeg == null) {
+                coverBusy = false
+                coverNote = "这张图读不出来，换一张试试"
+                app.haptics.perform(HapticLevel.L4)
+                return@launch
+            }
+            when (val outcome = app.profileRepo.uploadCover(jpeg)) {
+                is MomentsOutcome.Ok -> {
+                    com.tuxunchat.android.ui.common.RemoteImageCache.evict(coverPath)
+                    coverBitmap = null
+                    coverTick++
+                    app.haptics.perform(HapticLevel.L2)
+                    coverNote = "封面换好了"
+                }
+                MomentsOutcome.NeedsUpgrade ->
+                    coverNote = "服务器的图片空间还没开，封面暂时换不了"
+                MomentsOutcome.NotConfigured ->
+                    coverNote = "服务器还没配置好，封面暂时换不了"
+                is MomentsOutcome.Failed -> {
+                    coverNote = outcome.message
+                    app.haptics.perform(HapticLevel.L4)
+                }
+            }
+            coverBusy = false
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(180.dp)
             .background(MaterialTheme.colorScheme.primaryContainer)
+            .clickable {
+                app.haptics.perform(HapticLevel.L1)
+                pickCover.launch(
+                    androidx.activity.result.PickVisualMediaRequest(
+                        androidx.activity.result.contract.ActivityResultContracts
+                            .PickVisualMedia.ImageOnly
+                    )
+                )
+            }
     ) {
-        Text(
-            text = "封面先用主题色顶着，换封面的功能下一版就来",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
+        val shownCover = coverBitmap
+        if (shownCover != null) {
+            Image(
+                bitmap = shownCover,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .padding(16.dp)
-        )
+        ) {
+            Text(
+                text = when {
+                    coverBusy -> "正在上传…"
+                    coverNote != null -> coverNote!!
+                    shownCover == null -> "点这里换一张封面"
+                    else -> "换封面"
+                },
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+            )
+        }
         Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
@@ -438,12 +521,22 @@ private fun MomentsCover(profile: Profile) {
             AvatarBlock(
                 displayName = profile.shownName,
                 username = profile.username,
-                size = 64
+                size = 64,
+                avatarPath = profile.avatarPath,
+                localAvatarFile = if (profile.avatarPath == null) {
+                    app.localAvatarFile()
+                } else {
+                    null
+                }
             )
             Text(
                 text = profile.shownName,
                 style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                color = if (shownCover != null) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                },
                 modifier = Modifier.padding(top = 6.dp)
             )
         }
@@ -529,7 +622,12 @@ private fun MomentCard(
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row {
-                AvatarBlock(displayName = authorName, username = authorUsername, size = 48)
+                AvatarBlock(
+                    displayName = authorName,
+                    username = authorUsername,
+                    size = 48,
+                    avatarPath = author?.avatarPath
+                )
                 Column(modifier = Modifier.padding(start = 12.dp)) {
                     Text(
                         text = authorName,

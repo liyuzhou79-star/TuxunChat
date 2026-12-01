@@ -122,6 +122,21 @@ fun MainScreen(
     // Chat sync (initial pull + realtime) starts with the main UI.
     LaunchedEffect(Unit) { app.chat.startSync() }
 
+    // Notification permission (Android 13+): asked exactly once —
+    // a refusal is respected and never re-prompted.
+    val notifPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { }
+    LaunchedEffect(Unit) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+            !app.notifier.permissionGranted() &&
+            !app.settings.notifPermissionAsked.first()
+        ) {
+            app.settings.setNotifPermissionAsked()
+            notifPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
     // Moments unread dot: someone else's newest moment is newer than
     // the last time the user opened the feed.
     LaunchedEffect(Unit) {
@@ -443,7 +458,8 @@ private fun ConversationRow(
                     AvatarBlock(
                         displayName = peerProfile?.shownName ?: "?",
                         username = peerProfile?.username ?: summary.peerId,
-                        size = 52
+                        size = 52,
+                        avatarPath = peerProfile?.avatarPath
                     )
                     Column(
                         modifier = Modifier
@@ -696,7 +712,8 @@ private fun GroupedFriendList(
                             AvatarBlock(
                                 displayName = friend.shownName,
                                 username = friend.username,
-                                size = 48
+                                size = 48,
+                                avatarPath = friend.avatarPath
                             )
                         },
                         modifier = Modifier
@@ -817,6 +834,7 @@ private fun DiscoverTab(
                                     displayName = author.shownName,
                                     username = author.username,
                                     size = 36,
+                                    avatarPath = author.avatarPath,
                                     modifier = Modifier.padding(start = 8.dp)
                                 )
                             }
@@ -884,7 +902,13 @@ private fun MeTab(
                         AvatarBlock(
                             displayName = profile.shownName,
                             username = profile.username,
-                            size = 56
+                            size = 56,
+                            avatarPath = profile.avatarPath,
+                            localAvatarFile = if (profile.avatarPath == null) {
+                                app.localAvatarFile()
+                            } else {
+                                null
+                            }
                         )
                     },
                     trailingContent = {

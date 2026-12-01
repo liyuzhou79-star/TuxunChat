@@ -57,8 +57,16 @@ private enum class Gate { Loading, Auth, Activation, Recovery, Main }
 
 class MainActivity : ComponentActivity() {
 
+    companion object {
+        /** Intent extra carrying the peer id a notification tap wants opened. */
+        const val EXTRA_OPEN_PEER = "open_peer_id"
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        intent?.getStringExtra(EXTRA_OPEN_PEER)?.let {
+            com.tuxunchat.android.util.OpenPeerBus.pending.value = it
+        }
         enableEdgeToEdge()
         val app = application as TuxunChatApp
         setContent {
@@ -70,6 +78,14 @@ class MainActivity : ComponentActivity() {
                     AppRoot(app)
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra(EXTRA_OPEN_PEER)?.let {
+            com.tuxunchat.android.util.OpenPeerBus.pending.value = it
         }
     }
 }
@@ -108,6 +124,18 @@ private fun AppRoot(app: TuxunChatApp) {
     }
 
     val navController = rememberNavController()
+
+    // A notification tap lands here: once the main UI is up, jump
+    // straight into that conversation.
+    val pendingPeer by com.tuxunchat.android.util.OpenPeerBus.pending.collectAsState()
+    LaunchedEffect(gate, pendingPeer) {
+        val peer = pendingPeer
+        if (gate == Gate.Main && peer != null) {
+            com.tuxunchat.android.util.OpenPeerBus.pending.value = null
+            navController.navigate("chat/$peer")
+        }
+    }
+
     val start = when (gate) {
         Gate.Main -> "main"
         Gate.Activation -> "activation"
@@ -332,7 +360,9 @@ private fun AppRoot(app: TuxunChatApp) {
             val current = profile
             if (current != null) {
                 ProfileScreen(
+                    app = app,
                     profile = current,
+                    onProfileUpdated = { updated -> profile = updated },
                     onBack = { navController.popBackStack() }
                 )
             }

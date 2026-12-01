@@ -212,4 +212,42 @@ class ChatLogicTest {
         )
         assertEquals("", ChatLogic.listTimeLabel(0, zone, now))
     }
+
+    @Test
+    fun listTimeLabel_weekdayWithinLastWeek() {
+        // now = Tuesday 2026-12-01; 2026-11-27 is the Friday before.
+        val now = ChatLogic.parseIsoMs("2026-12-01T15:00:00+08:00")
+        assertEquals(
+            "星期五",
+            ChatLogic.listTimeLabel(ChatLogic.parseIsoMs("2026-11-27T10:00:00+08:00"), zone, now)
+        )
+        // 2026-11-25 (Wednesday, 6 days back) still gets a weekday.
+        assertEquals(
+            "星期三",
+            ChatLogic.listTimeLabel(ChatLogic.parseIsoMs("2026-11-25T10:00:00+08:00"), zone, now)
+        )
+        // 2026-11-24 is 7 days back: back to a plain date.
+        assertEquals(
+            "11月24日",
+            ChatLogic.listTimeLabel(ChatLogic.parseIsoMs("2026-11-24T10:00:00+08:00"), zone, now)
+        )
+    }
+
+    @Test
+    fun separatorLabel_weekdayWithinLastWeek() {
+        val now = ChatLogic.parseIsoMs("2026-12-01T15:00:00+08:00")
+        assertEquals(
+            "星期五 10:30",
+            ChatLogic.separatorLabel(
+                ChatLogic.parseIsoMs("2026-11-27T10:30:00+08:00"), zone, now
+            )
+        )
+        // Older than a week keeps the month-day form.
+        assertEquals(
+            "11月5日 10:30",
+            ChatLogic.separatorLabel(
+                ChatLogic.parseIsoMs("2026-11-05T10:30:00+08:00"), zone, now
+            )
+        )
+    }
 }

@@ -1,0 +1,203 @@
+package com.tuxunchat.android.util
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ProfileLogicTest {
+
+    // ---- display name rules ----
+
+    @Test
+    fun displayName_trimsAndAccepts() {
+        val result = DisplayNameRules.validate("  小明  ")
+        assertTrue(result is DisplayNameRules.Result.Ok)
+        assertEquals("小明", (result as DisplayNameRules.Result.Ok).name)
+    }
+
+    @Test
+    fun displayName_rejectsEmptyAndBlank() {
+        assertTrue(DisplayNameRules.validate("") is DisplayNameRules.Result.Error)
+        assertTrue(DisplayNameRules.validate("   ") is DisplayNameRules.Result.Error)
+    }
+
+    @Test
+    fun displayName_lengthBoundaries() {
+        val twenty = "a".repeat(20)
+        val twentyOne = "a".repeat(21)
+        assertTrue(DisplayNameRules.validate(twenty) is DisplayNameRules.Result.Ok)
+        assertTrue(DisplayNameRules.validate(twentyOne) is DisplayNameRules.Result.Error)
+        // CJK chars count as one char each.
+        assertTrue(
+            DisplayNameRules.validate("龙".repeat(20)) is DisplayNameRules.Result.Ok
+        )
+        assertTrue(
+            DisplayNameRules.validate("x") is DisplayNameRules.Result.Ok
+        )
+    }
+
+    @Test
+    fun displayName_rejectsNewlines() {
+        assertTrue(DisplayNameRules.validate("a\nb") is DisplayNameRules.Result.Error)
+    }
+
+    // ---- avatar / cover path conventions ----
+
+    @Test
+    fun avatarPath_livesUnderOwnFolder() {
+        val path = ProfileMediaPaths.avatarPath("user-1", 1700000000000L)
+        assertEquals("user-1/avatar-1700000000000.jpg", path)
+        assertTrue(ProfileMediaPaths.isAvatarFileOf(path, "user-1"))
+    }
+
+    @Test
+    fun avatarPath_uniquePerUpload() {
+        val a = ProfileMediaPaths.avatarPath("user-1", 1000L)
+        val b = ProfileMediaPaths.avatarPath("user-1", 1001L)
+        assertTrue(a != b)
+    }
+
+    @Test
+    fun isAvatarFileOf_rejectsForeignAndNonAvatar() {
+        assertFalse(
+            ProfileMediaPaths.isAvatarFileOf("user-2/avatar-1.jpg", "user-1")
+        )
+        assertFalse(
+            ProfileMediaPaths.isAvatarFileOf("user-1/cover.jpg", "user-1")
+        )
+        assertFalse(
+            ProfileMediaPaths.isAvatarFileOf("user-1/moment-photo.jpg", "user-1")
+        )
+        assertFalse(ProfileMediaPaths.isAvatarFileOf(null, "user-1"))
+    }
+
+    @Test
+    fun coverPath_isFixed() {
+        assertEquals("user-1/cover.jpg", ProfileMediaPaths.coverPath("user-1"))
+        assertEquals(
+            ProfileMediaPaths.coverPath("user-1"),
+            ProfileMediaPaths.coverPath("user-1")
+        )
+    }
+
+    // ---- EXIF orientation mapping ----
+
+    @Test
+    fun exif_normalAndUnknownAreUpright() {
+        assertTrue(ExifOrientation.isUpright(1))
+        assertTrue(ExifOrientation.isUpright(0))
+        assertTrue(ExifOrientation.isUpright(99))
+        assertEquals(
+            ExifOrientation.Transform(0, false, false),
+            ExifOrientation.transformFor(1)
+        )
+    }
+
+    @Test
+    fun exif_rotations() {
+        assertEquals(
+            ExifOrientation.Transform(90, false, false),
+            ExifOrientation.transformFor(6)
+        )
+        assertEquals(
+            ExifOrientation.Transform(180, false, false),
+            ExifOrientation.transformFor(3)
+        )
+        assertEquals(
+            ExifOrientation.Transform(270, false, false),
+            ExifOrientation.transformFor(8)
+        )
+    }
+
+    @Test
+    fun exif_flipsAndTransposes() {
+        assertEquals(
+            ExifOrientation.Transform(0, true, false),
+            ExifOrientation.transformFor(2)
+        )
+        assertEquals(
+            ExifOrientation.Transform(0, false, true),
+            ExifOrientation.transformFor(4)
+        )
+        assertEquals(
+            ExifOrientation.Transform(90, true, false),
+            ExifOrientation.transformFor(5)
+        )
+        assertEquals(
+            ExifOrientation.Transform(270, true, false),
+            ExifOrientation.transformFor(7)
+        )
+    }
+
+    // ---- notification rules ----
+
+    private fun notify(
+        foreground: Boolean = false,
+        openPeer: String? = null,
+        sender: String = "peer-1",
+        recipient: String = "me",
+        me: String? = "me",
+        read: Boolean = false,
+        createdMs: Long = 1_000_000L,
+        nowMs: Long = 1_000_000L + 30_000L,
+        enabled: Boolean = true,
+        granted: Boolean = true
+    ): Boolean = NotifyRules.shouldNotify(
+        appInForeground = foreground,
+        openPeerId = openPeer,
+        senderId = sender,
+        recipientId = recipient,
+        myId = me,
+        alreadyRead = read,
+        createdMs = createdMs,
+        nowMs = nowMs,
+        notificationsEnabled = enabled,
+        permissionGranted = granted
+    )
+
+    @Test
+    fun notify_backgroundIncoming_fires() {
+        assertTrue(notify())
+    }
+
+    @Test
+    fun notify_foregroundOtherChat_fires() {
+        assertTrue(notify(foreground = true, openPeer = "someone-else"))
+    }
+
+    @Test
+    fun notify_foregroundSameChat_suppressed() {
+        assertFalse(notify(foreground = true, openPeer = "peer-1"))
+    }
+
+    @Test
+    fun notify_backgroundSameChatOpen_fires() {
+        // The chat page is composed but the app is backgrounded:
+        // the user cannot see the message, so it must notify.
+        assertTrue(notify(foreground = false, openPeer = "peer-1"))
+    }
+
+    @Test
+    fun notify_switchOffOrNoPermission_suppressed() {
+        assertFalse(notify(enabled = false))
+        assertFalse(notify(granted = false))
+    }
+
+    @Test
+    fun notify_ownEchoReadAndStale_suppressed() {
+        assertFalse(notify(sender = "me"))
+        assertFalse(notify(read = true))
+        assertFalse(notify(nowMs = 1_000_000L + NotifyRules.FRESH_WINDOW_MS + 1))
+        assertFalse(notify(recipient = "someone-else"))
+        assertFalse(notify(me = null))
+    }
+
+    @Test
+    fun notify_textNeverContainsContent() {
+        assertEquals("发来一条消息", NotifyRules.BODY_TEXT)
+        assertEquals("阿龙", NotifyRules.titleFor("阿龙"))
+        assertEquals("好友", NotifyRules.titleFor(null))
+        assertEquals("好友", NotifyRules.titleFor("  "))
+    }
+}
