@@ -220,4 +220,33 @@ class MomentsLogicTest {
         assertEquals(2, MomentsLogic.unreadInteractions(items, 100L))
         assertEquals(0, MomentsLogic.unreadInteractions(items, 300L))
     }
+
+    // ---- permission-denied classification (audit C4) ----
+
+    @Test
+    fun permissionDenied_detects42501Code() {
+        assertTrue(MomentsLogic.isPermissionDenied("42501", null))
+        assertTrue(MomentsLogic.isPermissionDenied("42501", "anything"))
+    }
+
+    @Test
+    fun permissionDenied_detectsMessageText() {
+        assertTrue(
+            MomentsLogic.isPermissionDenied(
+                null, "permission denied for table profiles"
+            )
+        )
+        assertTrue(
+            MomentsLogic.isPermissionDenied(
+                "401", "Permission Denied for schema public"
+            )
+        )
+    }
+
+    @Test
+    fun permissionDenied_ignoresOtherErrors() {
+        assertFalse(MomentsLogic.isPermissionDenied(null, null))
+        assertFalse(MomentsLogic.isPermissionDenied("42P01", "relation x does not exist"))
+        assertFalse(MomentsLogic.isPermissionDenied(null, "network timeout"))
+    }
 }

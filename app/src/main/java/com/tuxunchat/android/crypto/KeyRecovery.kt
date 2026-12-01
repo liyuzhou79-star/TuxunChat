@@ -16,6 +16,36 @@ object RecoveryLogic {
     fun needsRecovery(hasLocalIdentity: Boolean, serverBackup: String?): Boolean =
         !hasLocalIdentity && !serverBackup.isNullOrBlank()
 
+    /** What login should do about the local identity vs the profile (audit C3). */
+    enum class IdentityDecision {
+        /** No local key: mint one and publish its public key. */
+        GENERATE_AND_PUBLISH,
+
+        /** Local key exists, profile has none: publish the local public key. */
+        PUBLISH_LOCAL,
+
+        /** Local public key matches the profile: nothing to do. */
+        CONSISTENT,
+
+        /**
+         * Local key exists but the profile advertises a different
+         * public key: neither side can decrypt the other — route to
+         * the recovery flow instead of sailing on silently.
+         */
+        MISMATCH
+    }
+
+    fun identityDecision(
+        hasLocalIdentity: Boolean,
+        localPublicKey: String?,
+        profilePublicKey: String
+    ): IdentityDecision = when {
+        !hasLocalIdentity -> IdentityDecision.GENERATE_AND_PUBLISH
+        profilePublicKey.isBlank() -> IdentityDecision.PUBLISH_LOCAL
+        localPublicKey != null && localPublicKey == profilePublicKey -> IdentityDecision.CONSISTENT
+        else -> IdentityDecision.MISMATCH
+    }
+
     /** Plain-language hint shown after a failed restore attempt. */
     fun failureHint(failedAttempts: Int): String =
         if (failedAttempts <= 1) {

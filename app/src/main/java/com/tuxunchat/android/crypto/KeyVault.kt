@@ -16,14 +16,40 @@ import javax.crypto.spec.GCMParameterSpec
  * lives in the Android Keystore and never leaves secure storage.
  * On-disk format: one text file with the public key (not secret) plus
  * Base64(iv) : Base64(wrapped secret).
+ *
+ * The file is per-account since 1.9.2 (audit A1): [bindAccount]
+ * points the vault at `identity_key_<uid>.txt` (and the backup blob
+ * at `identity_backup_<uid>.txt`); while unbound the vault reports
+ * no identity, so one account's key can never be picked up as
+ * another account's.
  */
 class KeyVault(context: Context) {
 
     private val appContext = context.applicationContext
-    private val file = File(appContext.filesDir, "identity_key.txt")
-    private val backupFile = File(appContext.filesDir, "identity_backup.txt")
 
-    fun hasIdentity(): Boolean = readLines() != null
+    @Volatile
+    private var boundUid: String? = null
+
+    /** Switches the vault to [uid]'s files (null = no account). */
+    fun bindAccount(uid: String?) {
+        boundUid = uid
+    }
+
+    private val file: File
+        get() = boundUid?.let {
+            com.tuxunchat.android.data.AccountScope.scopedFile(
+                appContext.filesDir, "identity_key.txt", "identity_key_$it.txt"
+            )
+        } ?: File(appContext.filesDir, "identity_key.txt")
+
+    private val backupFile: File
+        get() = boundUid?.let {
+            com.tuxunchat.android.data.AccountScope.scopedFile(
+                appContext.filesDir, "identity_backup.txt", "identity_backup_$it.txt"
+            )
+        } ?: File(appContext.filesDir, "identity_backup.txt")
+
+    fun hasIdentity(): Boolean = boundUid != null && readLines() != null
 
     fun publicKeyBase64(): String? = readLines()?.getOrNull(0)?.takeIf { it.isNotBlank() }
 

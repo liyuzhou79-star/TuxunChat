@@ -1,6 +1,7 @@
 package com.tuxunchat.android.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -173,5 +174,28 @@ class ChatExportLogicTest {
         )
         assertEquals(2, added)
         assertEquals(setOf("a", "b", "c", "d"), merged)
+    }
+
+    // ---- export owner check (audit C8) ----
+
+    @Test
+    fun ownerAccepted_matchingOwner() {
+        assertTrue(ChatExportLogic.ownerAccepted("uid-1", "uid-1"))
+    }
+
+    @Test
+    fun ownerAccepted_differentOwnerRejected() {
+        assertFalse(ChatExportLogic.ownerAccepted("uid-1", "uid-2"))
+    }
+
+    @Test
+    fun ownerAccepted_blankOwnerIsLegacyAccepted() {
+        assertTrue(ChatExportLogic.ownerAccepted("", "uid-2"))
+    }
+
+    @Test
+    fun ownerAccepted_noCurrentAccountAccepted() {
+        assertTrue(ChatExportLogic.ownerAccepted("uid-1", null))
+        assertTrue(ChatExportLogic.ownerAccepted("uid-1", ""))
     }
 }

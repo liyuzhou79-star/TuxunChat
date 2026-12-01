@@ -190,6 +190,17 @@ fun MainScreen(
         }
     }
 
+    // C11: a friend request that arrives while the app is open bumps
+    // the badge right away instead of waiting for a tab switch.
+    val friendshipChanges by app.chat.friendshipChanges.collectAsState()
+    LaunchedEffect(friendshipChanges) {
+        if (friendshipChanges == 0) return@LaunchedEffect
+        val outcome = app.friends.loadFriendships()
+        if (outcome is RepoOutcome.Ok) {
+            pendingCount = Relations.pendingIncomingCount(profile.id, outcome.value)
+        }
+    }
+
     Scaffold(
         bottomBar = {
             NavigationBar {
@@ -347,6 +358,14 @@ private fun ChatsTab(
         }
     }
     LaunchedEffect(Unit) { loadProfiles() }
+
+    // C11: a friendship change (new request accepted elsewhere, a
+    // friend added from another surface) refreshes the friend set
+    // behind the conversation list too.
+    val chatFriendshipChanges by app.chat.friendshipChanges.collectAsState()
+    LaunchedEffect(chatFriendshipChanges) {
+        if (chatFriendshipChanges > 0) loadProfiles()
+    }
 
     // Member profiles per group, for the collage avatars and the
     // "sender: preview" prefix on group rows.

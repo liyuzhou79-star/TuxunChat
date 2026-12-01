@@ -46,6 +46,12 @@ import kotlinx.coroutines.launch
  * with the recovery password. Restoring brings back the ORIGINAL
  * keypair (public key unchanged), so old messages decrypt again.
  * The escape hatch — minting a new key — sits behind a plain warning.
+ *
+ * Since 1.9.2 this screen also serves the mismatch case (audit C3):
+ * the device DOES hold an identity, but not the one the profile
+ * advertises. The copy branches on which situation brought the user
+ * here, and when there is no backup at all the password card is
+ * hidden (there is nothing it could open).
  */
 @Composable
 fun KeyRecoveryScreen(
@@ -61,6 +67,9 @@ fun KeyRecoveryScreen(
     var showNewKeyDialog by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
+    val hasBackup = !profile.keyBackup.isNullOrBlank()
+    val mismatch = app.auth.identityMismatch(profile)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -69,81 +78,99 @@ fun KeyRecoveryScreen(
     ) {
         Text(text = "找回你的加密密钥", style = MaterialTheme.typography.headlineSmall)
         Text(
-            text = "这台手机上还没有你的加密密钥。好消息是：服务器上存着一份你以前用" +
-                "恢复密码锁好的密钥备份。把恢复密码输进来，就能把原来的密钥找回来，" +
-                "以前的聊天记录也能重新解开。",
+            text = when {
+                mismatch && hasBackup ->
+                    "这台手机上的密钥，和你账号现在用的对不上（可能是在另一台手机上" +
+                        "生成过新密钥）。服务器上存着一份用恢复密码锁好的备份，" +
+                        "把恢复密码输进来，就能换回账号现在用的那把，聊天记录也能解开。"
+                mismatch ->
+                    "这台手机上的密钥，和你账号现在用的对不上（可能是在另一台手机上" +
+                        "生成过新密钥），而且服务器上没有密钥备份，没法从备份找回。" +
+                        "只能在本机生成新密钥，或者先去那台手机上做一次备份再回来。"
+                hasBackup ->
+                    "这台手机上还没有你的加密密钥。好消息是：服务器上存着一份你以前用" +
+                        "恢复密码锁好的密钥备份。把恢复密码输进来，就能把原来的密钥找回来，" +
+                        "以前的聊天记录也能重新解开。"
+                else ->
+                    "这台手机上还没有你的加密密钥，服务器上也没有密钥备份。" +
+                        "只能生成一把新密钥继续用。"
+            },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 8.dp)
         )
-        Card(
-            shape = RoundedCornerShape(28.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 20.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+        if (hasBackup) {
+            Card(
+                shape = RoundedCornerShape(28.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 20.dp)
             ) {
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = {
-                        password = it
-                        error = null
-                    },
-                    label = { Text("恢复密码") },
-                    leadingIcon = { Icon(Icons.Filled.Key, contentDescription = null) },
-                    singleLine = true,
-                    isError = error != null,
-                    supportingText = error?.let { err -> { Text(err) } },
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    shape = RoundedCornerShape(24.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
-        Button(
-            onClick = {
-                if (password.isEmpty() || working) return@Button
-                working = true
-                error = null
-                scope.launch {
-                    val ok = app.auth.tryRestoreFromBackup(profile, password)
-                    working = false
-                    if (ok) {
-                        app.haptics.perform(HapticLevel.L3)
-                        onRecovered(profile)
-                    } else {
-                        failedAttempts += 1
-                        error = RecoveryLogic.failureHint(failedAttempts)
-                        app.haptics.perform(HapticLevel.L4)
-                    }
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = {
+                            password = it
+                            error = null
+                        },
+                        label = { Text("恢复密码") },
+                        leadingIcon = { Icon(Icons.Filled.Key, contentDescription = null) },
+                        singleLine = true,
+                        isError = error != null,
+                        supportingText = error?.let { err -> { Text(err) } },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        shape = RoundedCornerShape(24.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
-            },
-            enabled = password.isNotEmpty() && !working,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 24.dp)
-                .height(56.dp)
-        ) {
-            if (working) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    strokeWidth = 2.dp
-                )
-                Text("正在找回…", modifier = Modifier.padding(start = 12.dp))
-            } else {
-                Text("用这个密码找回密钥")
+            }
+            Button(
+                onClick = {
+                    if (password.isEmpty() || working) return@Button
+                    working = true
+                    error = null
+                    scope.launch {
+                        val ok = app.auth.tryRestoreFromBackup(profile, password)
+                        working = false
+                        if (ok) {
+                            app.haptics.perform(HapticLevel.L3)
+                            onRecovered(profile)
+                        } else {
+                            failedAttempts += 1
+                            error = RecoveryLogic.failureHint(failedAttempts)
+                            app.haptics.perform(HapticLevel.L4)
+                        }
+                    }
+                },
+                enabled = password.isNotEmpty() && !working,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 24.dp)
+                    .height(56.dp)
+            ) {
+                if (working) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        strokeWidth = 2.dp
+                    )
+                    Text("正在找回…", modifier = Modifier.padding(start = 12.dp))
+                } else {
+                    Text("用这个密码找回密钥")
+                }
             }
         }
         TextButton(
             onClick = { showNewKeyDialog = true },
             modifier = Modifier.padding(top = 8.dp)
         ) {
-            Text("恢复密码想不起来了，生成新密钥")
+            Text(
+                if (hasBackup) "恢复密码想不起来了，生成新密钥" else "生成新密钥，继续使用"
+            )
         }
         TextButton(onClick = onLogout) {
             Text("换个账号登录")

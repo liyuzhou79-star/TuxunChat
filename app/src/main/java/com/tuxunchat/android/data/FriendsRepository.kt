@@ -177,8 +177,17 @@ class FriendsRepository {
 
     // ---- plain-language error mapping ----
 
-    private fun errorMessage(e: Exception, fallback: String): String =
-        if (isNetwork(e)) "网络连不上，检查一下网络再试" else fallback
+    private fun errorMessage(e: Exception, fallback: String): String {
+        val raw = rawMessage(e)
+        return when {
+            // C4: missing table grants (42501) are an admin-side fix;
+            // say so instead of blaming the network or the user.
+            raw.contains("42501") || raw.contains("permission denied") ->
+                "服务器还差一个授权补丁没跑，请联系管理员"
+            isNetwork(e) -> "网络连不上，检查一下网络再试"
+            else -> fallback
+        }
+    }
 
     private fun rawMessage(e: Exception): String =
         ((e as? RestException)?.description ?: e.message ?: "").lowercase()

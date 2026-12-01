@@ -31,13 +31,23 @@ private data class GroupStoreData(
  * only (same discipline as the one-to-one store), per-group read
  * watermarks and conversation prefs. Group keys live separately in
  * the Keystore-wrapped [com.tuxunchat.android.crypto.GroupKeyVault].
+ *
+ * The file is per-account since 1.9.2 (audit A1): [bindAccount]
+ * points the store at `group_store_<uid>.json`; while unbound the
+ * store stays empty and writes nothing.
  */
 class GroupStore(context: Context) {
 
-    private val file = File(context.applicationContext.filesDir, "group_store.json")
+    private val filesDir = context.applicationContext.filesDir
     private val json = Json { ignoreUnknownKeys = true }
     private val mutex = Mutex()
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @Volatile
+    private var boundUid: String? = null
+
+    @Volatile
+    private var activeFile: File? = null
 
     private var data = GroupStoreData()
 
@@ -50,10 +60,32 @@ class GroupStore(context: Context) {
     /** Point-in-time copy of the locally-deleted id set (for exports). */
     fun deletedIdsSnapshot(): Set<String> = data.deletedIds
 
+    /**
+     * Points the store at [uid]'s file (adopting the legacy global
+     * file for the first account bound after the upgrade) and loads
+     * it. A null [uid] unbinds and clears in-memory state.
+     */
+    fun bindAccount(uid: String?) {
+        if (uid == boundUid && (uid == null || loaded.value)) return
+        boundUid = uid
+        loaded.value = false
+        ioScope.launch {
+            mutex.withLock {
+                activeFile = uid?.let {
+                    AccountScope.scopedFile(filesDir, "group_store.json", "group_store_$it.json")
+                }
+                data = activeFile?.let { readFromDisk(it) } ?: GroupStoreData()
+                publish()
+                loaded.value = true
+            }
+        }
+    }
+
+    /** Reloads the currently bound account's file from disk. */
     fun loadAsync() {
         ioScope.launch {
             mutex.withLock {
-                data = readFromDisk()
+                data = activeFile?.let { readFromDisk(it) } ?: GroupStoreData()
                 publish()
                 loaded.value = true
             }
@@ -211,15 +243,16 @@ class GroupStore(context: Context) {
 
     private fun persist() {
         publish()
+        val target = activeFile ?: return
         try {
-            file.writeText(json.encodeToString(data))
+            target.writeText(json.encodeToString(data))
         } catch (e: Exception) {
             // Same rule as the one-to-one store: a failed cache write
             // must never break chatting; the server copy refills us.
         }
     }
 
-    private fun readFromDisk(): GroupStoreData {
+    private fun readFromDisk(file: File): GroupStoreData {
         if (!file.exists()) return GroupStoreData()
         return try {
             val decoded = json.decodeFromString<GroupStoreData>(file.readText())

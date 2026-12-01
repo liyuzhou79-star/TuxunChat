@@ -89,6 +89,7 @@ import com.tuxunchat.android.data.Backend
 import com.tuxunchat.android.data.BubbleState
 import com.tuxunchat.android.data.ChatLogic
 import com.tuxunchat.android.data.LocalMessage
+import com.tuxunchat.android.data.MessageRow
 import com.tuxunchat.android.data.Profile
 import com.tuxunchat.android.data.RelationState
 import com.tuxunchat.android.data.Relations
@@ -154,6 +155,24 @@ fun ChatScreen(
         onDispose {
             app.chat.closeConversation()
             app.voicePlayer.stop()
+        }
+    }
+    // C2: if the peer adopted a new identity, the cached public key
+    // opens nothing they sent since. When incoming text rows exist
+    // but none of them decrypt, fetch the peer's current key once
+    // and swap it in instead of showing "cannot decrypt" forever.
+    var keyRefreshed by remember { mutableStateOf(false) }
+    LaunchedEffect(messages, peerKey) {
+        val key = peerKey ?: return@LaunchedEffect
+        if (keyRefreshed) return@LaunchedEffect
+        val incoming = messages.filter {
+            it.senderId == peerId && it.msgType == MessageRow.TYPE_TEXT
+        }
+        if (incoming.isEmpty()) return@LaunchedEffect
+        val anyOpens = incoming.any { app.chat.decryptText(it, key) != null }
+        if (!anyOpens) {
+            keyRefreshed = true
+            app.chat.peerPublicKey(peerId, forceRefresh = true)?.let { peerKey = it }
         }
     }
     // Anything arriving while this page is open counts as read.

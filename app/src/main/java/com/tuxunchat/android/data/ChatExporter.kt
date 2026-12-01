@@ -19,7 +19,9 @@ class ChatExporter(
     private val favorites: FavoritesStore,
     private val drafts: DraftsStore,
     private val remarks: RemarksStore,
-    private val crypto: ChatExportCrypto
+    private val crypto: ChatExportCrypto,
+    /** The account an export belongs to (audit C8); null = unbound. */
+    private val ownerId: () -> String? = { null }
 ) {
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -35,6 +37,7 @@ class ChatExporter(
         return ChatExportPayload(
             version = ChatExportPayload.CURRENT_VERSION,
             exportedAtMs = nowMs,
+            owner = ownerId().orEmpty(),
             chatMessages = chatStore.messages.value,
             chatConvStates = chatStore.convStates.value,
             chatDeletedIds = chatStore.deletedIdsSnapshot(),
@@ -57,19 +60,31 @@ class ChatExporter(
         return crypto.seal(payloadJson.toByteArray(Charsets.UTF_8), password)
     }
 
+    /** Why an import ended the way it did (audit C8: a wrong-owner file is its own answer). */
+    sealed interface ImportResult {
+        data class Done(val stats: ImportStats) : ImportResult
+        data object Unreadable : ImportResult
+        data object WrongOwner : ImportResult
+    }
+
     /**
      * Opens a sealed export and merges it into the local stores.
-     * Returns null when the password is wrong or the file is not a
-     * readable export — in that case nothing was written anywhere.
+     * [ImportResult.Unreadable] when the password is wrong or the
+     * file is not a readable export — nothing was written anywhere.
+     * [ImportResult.WrongOwner] when the file names a different
+     * account (audit C8) — again, nothing was written.
      */
-    suspend fun importText(sealedText: String, password: String): ImportStats? {
-        val plain = crypto.open(sealedText, password) ?: return null
+    suspend fun importText(sealedText: String, password: String): ImportResult {
+        val plain = crypto.open(sealedText, password) ?: return ImportResult.Unreadable
         val payload = try {
             json.decodeFromString<ChatExportPayload>(String(plain, Charsets.UTF_8))
         } catch (e: Exception) {
-            return null
+            return ImportResult.Unreadable
         }
-        if (payload.version > ChatExportPayload.CURRENT_VERSION) return null
+        if (payload.version > ChatExportPayload.CURRENT_VERSION) return ImportResult.Unreadable
+        if (!ChatExportLogic.ownerAccepted(payload.owner, ownerId())) {
+            return ImportResult.WrongOwner
+        }
         val chatAdded = chatStore.importData(
             payload.chatMessages, payload.chatConvStates,
             payload.chatDeletedIds, payload.chatPlayedVoiceIds
@@ -88,12 +103,14 @@ class ChatExporter(
         val favoritesAdded = favorites.importEntries(payload.favorites, favoriteBytes)
         val draftsAdded = drafts.importAll(payload.drafts)
         val remarksAdded = remarks.importAll(payload.remarks)
-        return ImportStats(
-            chatAdded = chatAdded,
-            groupAdded = groupAdded,
-            favoritesAdded = favoritesAdded,
-            draftsAdded = draftsAdded,
-            remarksAdded = remarksAdded
+        return ImportResult.Done(
+            ImportStats(
+                chatAdded = chatAdded,
+                groupAdded = groupAdded,
+                favoritesAdded = favoritesAdded,
+                draftsAdded = draftsAdded,
+                remarksAdded = remarksAdded
+            )
         )
     }
 }

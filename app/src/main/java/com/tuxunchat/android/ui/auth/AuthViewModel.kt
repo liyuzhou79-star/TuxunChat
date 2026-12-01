@@ -28,6 +28,8 @@ data class AuthUiState(
     val error: String? = null,
     val submitAttempted: Boolean = false,
     val pendingProfile: Profile? = null,
+    /** A non-fatal heads-up from registration (e.g. the invite code failed to redeem, C6). */
+    val notice: String? = null,
     val serverNotConfigured: Boolean = !SupabaseConfig.isConfigured
 ) {
     val usernameError: String?
@@ -91,7 +93,8 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                             it.copy(
                                 submitting = false,
                                 phase = AuthPhase.Backup,
-                                pendingProfile = outcome.profile
+                                pendingProfile = outcome.profile,
+                                notice = outcome.notice
                             )
                         }
                     } else {

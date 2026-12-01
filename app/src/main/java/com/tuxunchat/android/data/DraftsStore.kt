@@ -31,25 +31,53 @@ object DraftLogic {
 
 /**
  * Unsent input text, kept per conversation in its own local file
- * (drafts.json). Drafts are plaintext the user typed but never sent,
- * so they deliberately do NOT live in the ciphertext-only chat
- * store; they never leave the device. Writes are fire-and-forget
- * from the UI (debounced by the caller); reads come from the flow.
+ * (per-account since 1.9.2, audit A1: `drafts_<uid>.json`). Drafts
+ * are plaintext the user typed but never sent, so they deliberately
+ * do NOT live in the ciphertext-only chat store; they never leave
+ * the device. Writes are fire-and-forget from the UI (debounced by
+ * the caller); reads come from the flow.
  */
 class DraftsStore(context: Context) {
 
-    private val file = File(context.applicationContext.filesDir, "drafts.json")
+    private val filesDir = context.applicationContext.filesDir
     private val json = Json { ignoreUnknownKeys = true }
     private val mutex = Mutex()
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    @Volatile
+    private var boundUid: String? = null
+
+    @Volatile
+    private var activeFile: File? = null
+
     val drafts = MutableStateFlow<Map<String, String>>(emptyMap())
     val loaded = MutableStateFlow(false)
 
+    /**
+     * Points the store at [uid]'s file (adopting the legacy global
+     * file for the first account bound after the upgrade) and loads
+     * it. A null [uid] unbinds and clears in-memory state.
+     */
+    fun bindAccount(uid: String?) {
+        if (uid == boundUid && (uid == null || loaded.value)) return
+        boundUid = uid
+        loaded.value = false
+        ioScope.launch {
+            mutex.withLock {
+                activeFile = uid?.let {
+                    AccountScope.scopedFile(filesDir, "drafts.json", "drafts_$it.json")
+                }
+                drafts.value = activeFile?.let { readFromDisk(it) } ?: emptyMap()
+                loaded.value = true
+            }
+        }
+    }
+
+    /** Reloads the currently bound account's file from disk. */
     fun loadAsync() {
         ioScope.launch {
             mutex.withLock {
-                drafts.value = readFromDisk()
+                drafts.value = activeFile?.let { readFromDisk(it) } ?: emptyMap()
                 loaded.value = true
             }
         }
@@ -92,7 +120,7 @@ class DraftsStore(context: Context) {
         }
     }
 
-    private fun readFromDisk(): Map<String, String> {
+    private fun readFromDisk(file: File): Map<String, String> {
         if (!file.exists()) return emptyMap()
         return try {
             json.decodeFromString<DraftsData>(file.readText()).drafts
@@ -102,8 +130,9 @@ class DraftsStore(context: Context) {
     }
 
     private fun persist(map: Map<String, String>) {
+        val target = activeFile ?: return
         try {
-            file.writeText(json.encodeToString(DraftsData.serializer(), DraftsData(map)))
+            target.writeText(json.encodeToString(DraftsData.serializer(), DraftsData(map)))
         } catch (e: Exception) {
             // A draft that fails to persist is a lost convenience, not data loss.
         }

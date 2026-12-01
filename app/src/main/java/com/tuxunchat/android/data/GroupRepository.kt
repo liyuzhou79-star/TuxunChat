@@ -7,6 +7,7 @@ import com.tuxunchat.android.crypto.MessageCrypto
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.exceptions.RestException
 import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.postgrest.query.filter.FilterOperator
 import io.github.jan.supabase.realtime.PostgresAction
 import io.github.jan.supabase.realtime.channel
@@ -113,17 +114,22 @@ class GroupRepository(
 
     // ---- public keys ----
 
-    suspend fun publicKeyOf(userId: String): ByteArray? {
-        pubKeyCache[userId]?.let { return it }
+    /**
+     * A member's public key. Cached after the first fetch; wrap
+     * operations pass [forceRefresh] because sealing a group key to
+     * a STALE public key locks that member out silently (audit C2).
+     */
+    suspend fun publicKeyOf(userId: String, forceRefresh: Boolean = false): ByteArray? {
+        if (!forceRefresh) pubKeyCache[userId]?.let { return it }
         val outcome = friends.profileById(userId)
-        val profile = (outcome as? RepoOutcome.Ok)?.value ?: return null
-        if (profile.publicKey.isBlank()) return null
+        val profile = (outcome as? RepoOutcome.Ok)?.value ?: return pubKeyCache[userId]
+        if (profile.publicKey.isBlank()) return pubKeyCache[userId]
         val decoded = try {
             Base64.getDecoder().decode(profile.publicKey)
         } catch (e: IllegalArgumentException) {
-            return null
+            return pubKeyCache[userId]
         }
-        if (decoded.size != 32) return null
+        if (decoded.size != 32) return pubKeyCache[userId]
         pubKeyCache[userId] = decoded
         return decoded
     }
@@ -200,8 +206,14 @@ class GroupRepository(
         val rows = loadKeyRows(groupId).filter { it.userId == me }
         for (row in rows) {
             if (row.keyVersion in held) continue
-            val wrapperKey = publicKeyOf(row.wrappedBy) ?: continue
-            val key = crypto.unwrapGroupKey(row.wrappedKey, mySecret, wrapperKey) ?: continue
+            var wrapperKey = publicKeyOf(row.wrappedBy) ?: continue
+            var key = crypto.unwrapGroupKey(row.wrappedKey, mySecret, wrapperKey)
+            if (key == null) {
+                // C2: the wrapper may have rotated keys since the
+                // cache filled — one fresh fetch before giving up.
+                wrapperKey = publicKeyOf(row.wrappedBy, forceRefresh = true) ?: continue
+                key = crypto.unwrapGroupKey(row.wrappedKey, mySecret, wrapperKey) ?: continue
+            }
             keyVault.putKey(groupId, row.keyVersion, key)
             held += row.keyVersion
         }
@@ -228,7 +240,7 @@ class GroupRepository(
                 members.map { it.userId }, rows, version
             )
             for (memberId in missing) {
-                val pub = publicKeyOf(memberId) ?: continue
+                val pub = publicKeyOf(memberId, forceRefresh = true) ?: continue
                 val wrapped = try {
                     crypto.wrapGroupKey(key, mySecret, pub)
                 } catch (e: Exception) {
@@ -280,7 +292,7 @@ class GroupRepository(
                 val pub = if (memberId == me) {
                     keys.publicKey
                 } else {
-                    publicKeyOf(memberId)
+                    publicKeyOf(memberId, forceRefresh = true)
                 } ?: continue
                 keyRows += GroupKeyRow(
                     groupId = groupId,
@@ -331,7 +343,7 @@ class GroupRepository(
             for (version in GroupLogic.versionsToWrapForNewMember(held)) {
                 val key = keyVault.keyFor(groupId, version) ?: continue
                 for (memberId in fresh) {
-                    val pub = publicKeyOf(memberId) ?: continue
+                    val pub = publicKeyOf(memberId, forceRefresh = true) ?: continue
                     keyRows += GroupKeyRow(
                         groupId = groupId,
                         userId = memberId,
@@ -391,7 +403,7 @@ class GroupRepository(
             val remaining = members.filter { it.userId != targetId }
             val keyRows = mutableListOf<GroupKeyRow>()
             for (member in remaining) {
-                val pub = publicKeyOf(member.userId) ?: continue
+                val pub = publicKeyOf(member.userId, forceRefresh = true) ?: continue
                 keyRows += GroupKeyRow(
                     groupId = groupId,
                     userId = member.userId,
@@ -566,6 +578,10 @@ class GroupRepository(
         val rows = try {
             client.from("group_messages").select {
                 filter { eq("group_id", groupId) }
+                // B3: newest first, same reasoning as the 1:1 pull —
+                // a bare limit can return the oldest rows and drop
+                // the newest group messages past the cap.
+                order("created_at", Order.DESCENDING)
                 limit(FETCH_LIMIT)
             }.decodeList<GroupMessageRow>()
         } catch (e: Exception) {
@@ -604,6 +620,8 @@ class GroupRepository(
         val parsed = crypto.parseGroupTextPayload(message.ciphertext) ?: return null
         val key = keyVault.keyFor(message.groupId, parsed.keyVersion) ?: return null
         val plain = crypto.decryptGroupText(message.ciphertext, key) ?: return null
+        // C10: cap the memory-only plaintext cache like the 1:1 side.
+        if (plainCache.size >= PLAIN_CACHE_MAX) plainCache.clear()
         plainCache[message.id] = plain
         return plain
     }
@@ -810,11 +828,52 @@ class GroupRepository(
         return sent
     }
 
-    /** Retries a failed bubble; the client-generated id makes a duplicate insert detectable. */
+    /**
+     * Retries a failed bubble; the client-generated id makes a
+     * duplicate insert detectable. Attachments first make sure the
+     * sealed file is actually in the bucket (audit C1, same fix as
+     * the one-to-one side): when the original failure was the
+     * UPLOAD, re-inserting the row alone sends a dead pointer.
+     */
     suspend fun retrySend(local: LocalGroupMessage): Boolean {
         val client = Backend.client ?: return false
         store.updateLocal(local.id) { it.copy(pending = true, failed = false) }
+        if (local.msgType == MessageRow.TYPE_IMAGE && !ensureAttachmentUploaded(client, local)) {
+            store.updateLocal(local.id) { it.copy(pending = false, failed = true) }
+            return false
+        }
         return insertGroupMessage(client, local.copy(pending = true, failed = false))
+    }
+
+    /** Bucket paths a group attachment row points at (empty for text rows). */
+    private fun groupAttachmentPaths(ciphertext: String): List<String> {
+        crypto.parseGroupImagePayload(ciphertext)?.let { return listOf(it.path) }
+        crypto.parseGroupVoicePayload(ciphertext)?.let { return listOf(it.path) }
+        crypto.parseGroupVideoPayload(ciphertext)?.let { return listOf(it.videoPath, it.thumbPath) }
+        return emptyList()
+    }
+
+    /** Group twin of the one-to-one ensure-uploaded check (audit C1). */
+    private suspend fun ensureAttachmentUploaded(
+        client: io.github.jan.supabase.SupabaseClient,
+        local: LocalGroupMessage
+    ): Boolean {
+        for (path in groupAttachmentPaths(local.ciphertext)) {
+            val present = runCatching {
+                client.storage.from(ChatRepository.BUCKET).downloadAuthenticated(path)
+                true
+            }.getOrDefault(false)
+            if (present) continue
+            val cacheFile = File(imageCacheDir, path.substringAfterLast('/'))
+            if (!cacheFile.exists()) return false
+            val bytes = runCatching { cacheFile.readBytes() }.getOrNull() ?: return false
+            val uploaded = runCatching {
+                client.storage.from(ChatRepository.BUCKET).upload(path, bytes) { upsert = true }
+                true
+            }.getOrDefault(false)
+            if (!uploaded) return false
+        }
+        return true
     }
 
     private suspend fun insertGroupMessage(
@@ -943,6 +1002,9 @@ class GroupRepository(
         val text = ((rest?.description ?: e.message) ?: "")
         return when {
             MomentsLogic.isSchemaMissing(code, text) -> GroupsOutcome.NeedsUpgrade
+            // C4: missing table grants (42501) map to the same
+            // "server needs a patch" state as a missing table.
+            MomentsLogic.isPermissionDenied(code, text) -> GroupsOutcome.NeedsUpgrade
             isNetwork(e) -> GroupsOutcome.Failed("网络连不上，检查一下网络再试")
             else -> GroupsOutcome.Failed(fallback)
         }
@@ -960,5 +1022,6 @@ class GroupRepository(
 
     companion object {
         const val FETCH_LIMIT = 300L
+        const val PLAIN_CACHE_MAX = 512
     }
 }

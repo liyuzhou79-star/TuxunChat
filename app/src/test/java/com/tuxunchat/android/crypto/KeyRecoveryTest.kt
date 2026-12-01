@@ -116,4 +116,49 @@ class KeyRecoveryTest {
             crypto.decryptText(payload, restored.secretKey, friend.publicKey)
         )
     }
+
+    // ---- identity decision (audit C3) ----
+
+    @Test
+    fun identityDecision_noLocalKey_generatesAndPublishes() {
+        assertEquals(
+            RecoveryLogic.IdentityDecision.GENERATE_AND_PUBLISH,
+            RecoveryLogic.identityDecision(false, null, "cHVi")
+        )
+    }
+
+    @Test
+    fun identityDecision_localKeyProfileBlank_publishesLocal() {
+        assertEquals(
+            RecoveryLogic.IdentityDecision.PUBLISH_LOCAL,
+            RecoveryLogic.identityDecision(true, "cHVi", "")
+        )
+    }
+
+    @Test
+    fun identityDecision_matchingKeys_consistent() {
+        assertEquals(
+            RecoveryLogic.IdentityDecision.CONSISTENT,
+            RecoveryLogic.identityDecision(true, "cHVi", "cHVi")
+        )
+    }
+
+    @Test
+    fun identityDecision_differentKeys_mismatch() {
+        assertEquals(
+            RecoveryLogic.IdentityDecision.MISMATCH,
+            RecoveryLogic.identityDecision(true, "b2xk", "bmV3")
+        )
+    }
+
+    @Test
+    fun identityDecision_localKeyUnreadable_mismatchNotConsistent() {
+        // A local key exists but its public half cannot be read: that
+        // must never be treated as "consistent" with a non-blank
+        // profile key.
+        assertEquals(
+            RecoveryLogic.IdentityDecision.MISMATCH,
+            RecoveryLogic.identityDecision(true, null, "cHVi")
+        )
+    }
 }

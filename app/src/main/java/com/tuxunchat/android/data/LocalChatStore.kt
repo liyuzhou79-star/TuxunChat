@@ -29,13 +29,23 @@ private data class StoreData(
  * only — plaintext is never written to disk), per-conversation prefs
  * and the locally-deleted id set. Small-circle volumes make a plain
  * file the lightest correct choice; every mutation rewrites it.
+ *
+ * The file is per-account since 1.9.2 (audit A1): [bindAccount]
+ * points the store at `chat_store_<uid>.json`; while unbound the
+ * store stays empty and writes nothing.
  */
 class LocalChatStore(context: Context) {
 
-    private val file = File(context.applicationContext.filesDir, "chat_store.json")
+    private val filesDir = context.applicationContext.filesDir
     private val json = Json { ignoreUnknownKeys = true }
     private val mutex = Mutex()
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @Volatile
+    private var boundUid: String? = null
+
+    @Volatile
+    private var activeFile: File? = null
 
     private var data = StoreData()
 
@@ -47,10 +57,33 @@ class LocalChatStore(context: Context) {
     /** Point-in-time copy of the locally-deleted id set (for exports). */
     fun deletedIdsSnapshot(): Set<String> = data.deletedIds
 
+    /**
+     * Points the store at [uid]'s file (adopting the legacy global
+     * file for the first account bound after the upgrade) and loads
+     * it. A null [uid] unbinds: in-memory state is cleared so the
+     * previous account's rows are never shown to the next one.
+     */
+    fun bindAccount(uid: String?) {
+        if (uid == boundUid && (uid == null || loaded.value)) return
+        boundUid = uid
+        loaded.value = false
+        ioScope.launch {
+            mutex.withLock {
+                activeFile = uid?.let {
+                    AccountScope.scopedFile(filesDir, "chat_store.json", "chat_store_$it.json")
+                }
+                data = activeFile?.let { readFromDisk(it) } ?: StoreData()
+                publish()
+                loaded.value = true
+            }
+        }
+    }
+
+    /** Reloads the currently bound account's file from disk. */
     fun loadAsync() {
         ioScope.launch {
             mutex.withLock {
-                data = readFromDisk()
+                data = activeFile?.let { readFromDisk(it) } ?: StoreData()
                 publish()
                 loaded.value = true
             }
@@ -190,15 +223,16 @@ class LocalChatStore(context: Context) {
 
     private fun persist() {
         publish()
+        val target = activeFile ?: return
         try {
-            file.writeText(json.encodeToString(data))
+            target.writeText(json.encodeToString(data))
         } catch (e: Exception) {
             // A failed cache write must never break chatting; the
             // server still holds the ciphertext and re-sync refills.
         }
     }
 
-    private fun readFromDisk(): StoreData {
+    private fun readFromDisk(file: File): StoreData {
         if (!file.exists()) return StoreData()
         return try {
             val decoded = json.decodeFromString<StoreData>(file.readText())

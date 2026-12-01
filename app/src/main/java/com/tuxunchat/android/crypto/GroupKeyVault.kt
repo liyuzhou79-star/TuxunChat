@@ -31,7 +31,25 @@ private data class GroupKeyFile(
  */
 class GroupKeyVault(context: Context) {
 
-    private val file = File(context.applicationContext.filesDir, "group_keys_vault.txt")
+    private val filesDir = context.applicationContext.filesDir
+
+    @Volatile
+    private var boundUid: String? = null
+
+    private val file: File
+        get() = boundUid?.let {
+            com.tuxunchat.android.data.AccountScope.scopedFile(
+                filesDir, "group_keys_vault.txt", "group_keys_vault_$it.txt"
+            )
+        } ?: File(filesDir, "group_keys_vault.txt")
+
+    /** Switches the vault to [uid]'s file (null = no account); drops the in-memory cache. */
+    fun bindAccount(uid: String?) {
+        synchronized(lock) {
+            boundUid = uid
+            cache = null
+        }
+    }
     private val json = Json { ignoreUnknownKeys = true }
     private val lock = Any()
 

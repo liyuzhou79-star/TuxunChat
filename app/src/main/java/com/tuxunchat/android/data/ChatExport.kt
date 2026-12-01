@@ -16,6 +16,14 @@ import kotlinx.serialization.Serializable
 data class ChatExportPayload(
     val version: Int = CURRENT_VERSION,
     val exportedAtMs: Long = 0L,
+    /**
+     * The account id that made this export (audit C8). Rows are
+     * ciphertext under that account's identity — importing them
+     * under a different account only plants undecryptable rows.
+     * Blank on exports written before 1.9.2; those are still
+     * accepted (there was nothing to check against).
+     */
+    val owner: String = "",
     val chatMessages: List<LocalMessage> = emptyList(),
     val chatConvStates: Map<String, ConvState> = emptyMap(),
     val chatDeletedIds: Set<String> = emptySet(),
@@ -53,6 +61,17 @@ data class ImportStats(
 object ChatExportLogic {
 
     const val MIN_PASSWORD_LENGTH = 6
+
+    /**
+     * Whether an export may be imported under the current account
+     * (audit C8): a blank owner (pre-1.9.2 file, or no account
+     * bound) is accepted; a named owner must match exactly.
+     */
+    fun ownerAccepted(exportOwner: String, currentUid: String?): Boolean {
+        if (exportOwner.isBlank()) return true
+        if (currentUid.isNullOrBlank()) return true
+        return exportOwner == currentUid
+    }
 
     /** Error message for the export password form, or null when it passes. */
     fun validateExportPassword(password: String, confirm: String): String? = when {

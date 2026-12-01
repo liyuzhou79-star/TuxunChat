@@ -75,12 +75,37 @@ class TuxunChatApp : Application() {
     val chatExporter: com.tuxunchat.android.data.ChatExporter by lazy {
         com.tuxunchat.android.data.ChatExporter(
             chatStore, groupStore, favorites, drafts, remarks,
-            MessageCryptoFactory.createExportCrypto()
+            MessageCryptoFactory.createExportCrypto(),
+            ownerId = { com.tuxunchat.android.data.AccountScope.currentUid }
         )
     }
 
-    /** Where the on-device-only avatar photo lives (upload fallback). */
-    fun localAvatarFile(): File = File(filesDir, "local_avatar.jpg")
+    /** Where the on-device-only avatar photo lives (upload fallback). Per-account since 1.9.2. */
+    fun localAvatarFile(): File {
+        val uid = com.tuxunchat.android.data.AccountScope.currentUid
+            ?: return File(filesDir, "local_avatar.jpg")
+        return com.tuxunchat.android.data.AccountScope.scopedFile(
+            filesDir, "local_avatar.jpg", "local_avatar_$uid.jpg"
+        )
+    }
+
+    /**
+     * Binds every on-device store and vault to [uid] (audit A1):
+     * called when an account becomes active (cold-start restore,
+     * login, registration) and with null on logout, so a different
+     * account on the same phone starts from its own empty stores
+     * and can never touch the previous account's rows or keys.
+     */
+    fun bindAccount(uid: String?) {
+        com.tuxunchat.android.data.AccountScope.set(uid)
+        keyVault.bindAccount(uid)
+        groupKeyVault.bindAccount(uid)
+        chatStore.bindAccount(uid)
+        groupStore.bindAccount(uid)
+        favorites.bindAccount(uid)
+        drafts.bindAccount(uid)
+        remarks.bindAccount(uid)
+    }
 
     /** The name to show for [profile] anywhere in the app (§13.2: remark > nickname). */
     fun displayName(profile: com.tuxunchat.android.data.Profile): String =
@@ -102,7 +127,6 @@ class TuxunChatApp : Application() {
         auth = AuthRepository(LazysodiumIdentityKeyGenerator(), keyVault)
         friends = FriendsRepository()
         chatStore = LocalChatStore(this)
-        chatStore.loadAsync()
         moments = MomentsRepository()
         profileRepo = ProfileRepository()
         notifier = MessageNotifier(this)
@@ -116,7 +140,6 @@ class TuxunChatApp : Application() {
         )
         voicePlayer = com.tuxunchat.android.util.VoicePlayer()
         groupStore = GroupStore(this)
-        groupStore.loadAsync()
         groupKeyVault = GroupKeyVault(this)
         groups = GroupRepository(
             groupStore, groupKeyVault, keyVault, messageCrypto, friends, this,
@@ -126,11 +149,8 @@ class TuxunChatApp : Application() {
             isForeground = { inForeground }
         )
         favorites = com.tuxunchat.android.data.FavoritesStore(this)
-        favorites.loadAsync()
         drafts = com.tuxunchat.android.data.DraftsStore(this)
-        drafts.loadAsync()
         remarks = com.tuxunchat.android.data.RemarksStore(this)
-        remarks.loadAsync()
         forwarder = com.tuxunchat.android.data.Forwarder(chat, groups, messageCrypto)
         RemoteImageCache.init(this) { path -> profileRepo.downloadPublicImage(path) }
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {

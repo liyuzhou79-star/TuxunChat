@@ -10,9 +10,18 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -27,8 +36,11 @@ import androidx.compose.ui.Modifier
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.tuxunchat.android.data.Backend
 import com.tuxunchat.android.data.MomentJumpBus
 import com.tuxunchat.android.data.Profile
+import com.tuxunchat.android.data.ProfileLookup
+import io.github.jan.supabase.auth.status.SessionStatus
 import com.tuxunchat.android.ui.auth.ActivationScreen
 import com.tuxunchat.android.ui.auth.AuthScreen
 import com.tuxunchat.android.ui.auth.KeyRecoveryScreen
@@ -113,31 +125,73 @@ class MainActivity : ComponentActivity() {
 private fun AppRoot(app: TuxunChatApp) {
     var gate by remember { mutableStateOf(Gate.Loading) }
     var profile by remember { mutableStateOf<Profile?>(null) }
+    var gateError by remember { mutableStateOf<String?>(null) }
+    var gateAttempt by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(Unit) {
-        gate = if (app.auth.hasSession()) {
-            val loaded = app.auth.currentProfile()
-            if (loaded != null) {
+    // C9: the gate must wait until the persisted session has been
+    // restored from storage — deciding on hasSession() alone races
+    // the async restore and can throw a signed-in user back to the
+    // login page on a cold start.
+    val sessionStatusState = Backend.client?.auth?.sessionStatus?.collectAsState()
+    val sessionStatus = sessionStatusState?.value
+
+    LaunchedEffect(sessionStatus, gateAttempt) {
+        if (Backend.client == null) {
+            gate = Gate.Auth
+            return@LaunchedEffect
+        }
+        if (sessionStatus is SessionStatus.Initializing) return@LaunchedEffect
+        if (!app.auth.hasSession()) {
+            gate = Gate.Auth
+            return@LaunchedEffect
+        }
+        when (val lookup = app.auth.currentProfileOutcome()) {
+            is ProfileLookup.Found -> {
+                val loaded = lookup.profile
+                app.bindAccount(loaded.id)
                 profile = loaded
-                when {
+                gateError = null
+                gate = when {
                     // Session restored on a device without the identity
                     // but with a server backup: recover the key first.
-                    app.auth.recoveryNeeded(loaded) -> Gate.Recovery
+                    // A local key that no longer matches the profile
+                    // (C3) goes through the same door.
+                    app.auth.recoveryNeeded(loaded) || app.auth.identityMismatch(loaded) ->
+                        Gate.Recovery
                     loaded.activated -> Gate.Main
                     else -> Gate.Activation
                 }
-            } else {
-                Gate.Auth
             }
-        } else {
-            Gate.Auth
+            // B5: a failed lookup is NOT "signed out" — stay on the
+            // loading gate and offer a retry instead of dropping to
+            // the login page with a misleading message.
+            is ProfileLookup.Failed -> gateError = lookup.message
+            ProfileLookup.NotFound -> gate = Gate.Auth
         }
     }
 
     if (gate == Gate.Loading) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
+            val error = gateError
+            if (error == null) {
+                CircularProgressIndicator()
+            } else {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(32.dp)
+                ) {
+                    Text(
+                        text = error,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Button(onClick = { gateError = null; gateAttempt++ }) {
+                        Text("重试")
+                    }
+                }
+            }
         }
         return
     }
@@ -173,6 +227,9 @@ private fun AppRoot(app: TuxunChatApp) {
     }
 
     fun onSignedIn(signedIn: Profile) {
+        // A1: bind every local store/vault to this account before the
+        // main UI reads any of them.
+        app.bindAccount(signedIn.id)
         profile = signedIn
         val target = if (signedIn.activated) "main" else "activation"
         navController.navigate(target) {
@@ -182,6 +239,8 @@ private fun AppRoot(app: TuxunChatApp) {
 
     fun onLogout() {
         scope.launch { app.auth.signOut() }
+        // A1: unbind so the next account never sees this one's rows.
+        app.bindAccount(null)
         profile = null
         navController.navigate("auth") {
             popUpTo(0) { inclusive = true }
@@ -189,6 +248,7 @@ private fun AppRoot(app: TuxunChatApp) {
     }
 
     fun onNeedsRecovery(recover: Profile) {
+        app.bindAccount(recover.id)
         profile = recover
         navController.navigate("key_recovery") {
             popUpTo(0) { inclusive = true }

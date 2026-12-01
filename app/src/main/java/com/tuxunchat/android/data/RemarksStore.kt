@@ -16,24 +16,52 @@ import java.io.File
 
 /**
  * My local remarks for friends (design card §13.2), one JSON file
- * keyed by user id. Remarks never leave this device — no server
+ * keyed by user id (per-account since 1.9.2, audit A1:
+ * `remarks_<uid>.json`). Remarks never leave this device — no server
  * column, no sync. All display surfaces resolve names through
  * [DisplayNames] with the map this store publishes.
  */
 class RemarksStore(context: Context) {
 
-    private val file = File(context.applicationContext.filesDir, "remarks.json")
+    private val filesDir = context.applicationContext.filesDir
     private val json = Json { ignoreUnknownKeys = true }
     private val mutex = Mutex()
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    @Volatile
+    private var boundUid: String? = null
+
+    @Volatile
+    private var activeFile: File? = null
+
     val remarks = MutableStateFlow<Map<String, String>>(emptyMap())
     val loaded = MutableStateFlow(false)
 
+    /**
+     * Points the store at [uid]'s file (adopting the legacy global
+     * file for the first account bound after the upgrade) and loads
+     * it. A null [uid] unbinds and clears in-memory state.
+     */
+    fun bindAccount(uid: String?) {
+        if (uid == boundUid && (uid == null || loaded.value)) return
+        boundUid = uid
+        loaded.value = false
+        ioScope.launch {
+            mutex.withLock {
+                activeFile = uid?.let {
+                    AccountScope.scopedFile(filesDir, "remarks.json", "remarks_$it.json")
+                }
+                remarks.value = activeFile?.let { readFromDisk(it) } ?: emptyMap()
+                loaded.value = true
+            }
+        }
+    }
+
+    /** Reloads the currently bound account's file from disk. */
     fun loadAsync() {
         ioScope.launch {
             mutex.withLock {
-                remarks.value = readFromDisk()
+                remarks.value = activeFile?.let { readFromDisk(it) } ?: emptyMap()
                 loaded.value = true
             }
         }
@@ -76,7 +104,7 @@ class RemarksStore(context: Context) {
         }
     }
 
-    private fun readFromDisk(): Map<String, String> {
+    private fun readFromDisk(file: File): Map<String, String> {
         if (!file.exists()) return emptyMap()
         return try {
             json.decodeFromString<RemarksData>(file.readText()).remarks
@@ -86,8 +114,9 @@ class RemarksStore(context: Context) {
     }
 
     private fun persist(map: Map<String, String>) {
+        val target = activeFile ?: return
         try {
-            file.writeText(json.encodeToString(RemarksData.serializer(), RemarksData(map)))
+            target.writeText(json.encodeToString(RemarksData.serializer(), RemarksData(map)))
         } catch (e: Exception) {
             // Same stance as drafts: a lost remark write is not data loss.
         }

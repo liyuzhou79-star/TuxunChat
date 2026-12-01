@@ -6,6 +6,7 @@ import com.tuxunchat.android.crypto.KeyVault
 import com.tuxunchat.android.crypto.MessageCrypto
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.postgrest.query.filter.FilterOperator
 import io.github.jan.supabase.realtime.PostgresAction
 import io.github.jan.supabase.realtime.channel
@@ -52,6 +53,13 @@ class ChatRepository(
     private val _totalUnread = MutableStateFlow(0)
     val totalUnread: StateFlow<Int> = _totalUnread
 
+    /**
+     * Bumped whenever a friendship row addressed to me lands
+     * server-side (audit C11): the main screen observes it to refresh
+     * the contacts badge and lists without waiting for a tab switch.
+     */
+    val friendshipChanges = MutableStateFlow(0)
+
     /** Peer whose conversation is on screen right now, if any. */
     @Volatile
     var openPeerId: String? = null
@@ -89,17 +97,23 @@ class ChatRepository(
 
     // ---- peer keys & decryption (memory only) ----
 
-    suspend fun peerPublicKey(peerId: String): ByteArray? {
-        peerKeys[peerId]?.let { return it }
+    /**
+     * The peer's current public key. Cached after the first fetch;
+     * pass [forceRefresh] after a decrypt failure — the peer may
+     * have adopted a new identity since the cache filled (audit C2),
+     * and a stale key otherwise fails silently forever.
+     */
+    suspend fun peerPublicKey(peerId: String, forceRefresh: Boolean = false): ByteArray? {
+        if (!forceRefresh) peerKeys[peerId]?.let { return it }
         val outcome = friends.profileById(peerId)
-        val profile = (outcome as? RepoOutcome.Ok)?.value ?: return null
-        if (profile.publicKey.isBlank()) return null
+        val profile = (outcome as? RepoOutcome.Ok)?.value ?: return peerKeys[peerId]
+        if (profile.publicKey.isBlank()) return peerKeys[peerId]
         val decoded = try {
             Base64.getDecoder().decode(profile.publicKey)
         } catch (e: IllegalArgumentException) {
-            return null
+            return peerKeys[peerId]
         }
-        if (decoded.size != 32) return null
+        if (decoded.size != 32) return peerKeys[peerId]
         peerKeys[peerId] = decoded
         return decoded
     }
@@ -109,6 +123,9 @@ class ChatRepository(
         plainCache[message.id]?.let { return it }
         val secret = myKeyPair()?.secretKey ?: return null
         val plain = crypto.decryptText(message.ciphertext, secret, peerKey) ?: return null
+        // C10: the cache is memory-only convenience; cap it so a long
+        // session cannot grow it without bound.
+        if (plainCache.size >= PLAIN_CACHE_MAX) plainCache.clear()
         plainCache[message.id] = plain
         return plain
     }
@@ -160,6 +177,10 @@ class ChatRepository(
     ): List<MessageRow> = try {
         client.from("messages").select {
             filter(buildFilter)
+            // B3: newest first. With a bare limit the database is
+            // free to return the OLDEST rows, silently dropping the
+            // newest messages once a pair passes the cap.
+            order("created_at", Order.DESCENDING)
             limit(FETCH_LIMIT)
         }.decodeList<MessageRow>()
     } catch (e: Exception) {
@@ -192,6 +213,20 @@ class ChatRepository(
                     store.mergeServerRows(listOf(it))
                 }
             }
+        }
+        // C11: friend requests had no realtime path at all — a new
+        // request only surfaced on the next manual refresh. The
+        // friendships table joins the realtime publication in
+        // schema-v5; until it runs, this subscription simply never
+        // fires and the tab-switch refresh still covers it.
+        val friendChannel = client.channel("friendships-$me")
+        val friendInserts = friendChannel.postgresChangeFlow<PostgresAction.Insert>("public") {
+            table = "friendships"
+            filter("addressee_id", FilterOperator.EQ, me)
+        }
+        runCatching { friendChannel.subscribe() }
+        scope.launch {
+            friendInserts.collect { friendshipChanges.value += 1 }
         }
     }
 
@@ -528,11 +563,57 @@ class ChatRepository(
         return swapped
     }
 
-    /** Retries a failed bubble. Text re-inserts its stored ciphertext; images too (the file is already up when the payload exists). */
+    /**
+     * Retries a failed bubble. Text re-inserts its stored ciphertext.
+     * Attachments first make sure the sealed file is actually in the
+     * bucket (audit C1): when the original failure was the UPLOAD,
+     * re-inserting the row alone would hand the recipient a pointer
+     * to a file that does not exist.
+     */
     suspend fun retrySend(local: LocalMessage): Boolean {
         val client = Backend.client ?: return false
         store.updateLocal(local.id) { it.copy(pending = true, failed = false) }
+        if (local.msgType == MessageRow.TYPE_IMAGE && !ensureAttachmentUploaded(client, local)) {
+            store.updateLocal(local.id) { it.copy(pending = false, failed = true) }
+            return false
+        }
         return insertAndSwap(client, local.copy(pending = true, failed = false))
+    }
+
+    /** Bucket paths an attachment row points at (empty for text rows). */
+    private fun attachmentPaths(ciphertext: String): List<String> {
+        crypto.parseImagePayload(ciphertext)?.let { return listOf(it.path) }
+        crypto.parseVoicePayload(ciphertext)?.let { return listOf(it.path) }
+        crypto.parseVideoPayload(ciphertext)?.let { return listOf(it.videoPath, it.thumbPath) }
+        return emptyList()
+    }
+
+    /**
+     * True when every file [local] points at is present in the
+     * bucket, re-uploading from the on-device cipher cache when it
+     * is missing. False when a file is gone from both places — the
+     * bubble then stays failed instead of sending a dead pointer.
+     */
+    private suspend fun ensureAttachmentUploaded(
+        client: io.github.jan.supabase.SupabaseClient,
+        local: LocalMessage
+    ): Boolean {
+        for (path in attachmentPaths(local.ciphertext)) {
+            val present = runCatching {
+                client.storage.from(BUCKET).downloadAuthenticated(path)
+                true
+            }.getOrDefault(false)
+            if (present) continue
+            val cacheFile = File(imageCacheDir, path.substringAfterLast('/'))
+            if (!cacheFile.exists()) return false
+            val bytes = runCatching { cacheFile.readBytes() }.getOrNull() ?: return false
+            val uploaded = runCatching {
+                client.storage.from(BUCKET).upload(path, bytes) { upsert = true }
+                true
+            }.getOrDefault(false)
+            if (!uploaded) return false
+        }
+        return true
     }
 
     private suspend fun insertAndSwap(
@@ -668,5 +749,6 @@ class ChatRepository(
     companion object {
         const val BUCKET = "chat-images"
         const val FETCH_LIMIT = 300L
+        const val PLAIN_CACHE_MAX = 512
     }
 }

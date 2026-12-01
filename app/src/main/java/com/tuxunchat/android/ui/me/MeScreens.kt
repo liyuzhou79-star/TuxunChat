@@ -456,7 +456,11 @@ fun SettingsScreen(
             onDismissRequest = { showLogoutDialog = false },
             title = { Text("退出登录？") },
             text = {
-                Text("退出后，这台手机里的加密密钥会保留，下次登录还能接着用，不用重新备份。")
+                Text(
+                    "退出后，这个账号的聊天记录、收藏、草稿和加密密钥会留在这台手机上" +
+                        "（按账号单独存放），下次用这个账号登录还能接着用；" +
+                        "换另一个账号登录，看不到这个账号的任何东西。"
+                )
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -644,6 +648,7 @@ private fun ChangelogEntry(
 @Composable
 fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
     var expanded by remember { mutableStateOf(true) }
+    var expanded191 by remember { mutableStateOf(false) }
     var expanded190 by remember { mutableStateOf(false) }
     var expanded180 by remember { mutableStateOf(false) }
     var expanded170 by remember { mutableStateOf(false) }
@@ -672,10 +677,26 @@ fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
             UpdateCheckCard(app = app)
             Text("更新记录", style = MaterialTheme.typography.titleMedium)
             ChangelogEntry(
-                version = "v1.9.1",
+                version = "v1.9.2",
                 current = true,
                 expanded = expanded,
                 onToggle = { expanded = !expanded },
+                lines = "· 安全大修：本机数据按账号单独存放——同一台手机换账号登录，聊天、收藏、草稿和密钥各归各的账号，互相看不到；以前共用一份，换号会串\n" +
+                    "· 服务器规则同步收紧：好友关系只能由被申请的一方同意，邀请码激活没法绕过，密钥备份改成只有自己能读，别人发给你的消息内容谁也改不了；需要服务器再跑一次补丁脚本 schema-v5-policies.sql\n" +
+                    "· 修了消息补拉可能漏掉最新消息的问题：拉取改成从新到旧，超过上限时丢的是旧消息而不是新消息\n" +
+                    "· 注册走到一半失败不再卡死：账号建好了但资料没写完时，再注册或登录会自动把剩下的步骤补完，不会再出现「名字被占用又登不进去」\n" +
+                    "· 网络或服务器出错时不再误判成「没登录」：冷启动恢复登录会等会话真正恢复好，资料没加载出来会留在原地让你重试\n" +
+                    "· 附件发送失败后点重试，会先确认文件真的传上去了再发消息，不会再出现对方点开是一片空白\n" +
+                    "· 对方换过密钥时能自动察觉：解不开消息时自动去拿最新公钥重试一次；本机密钥和账号对不上时，会明确带你去恢复页，不再默默发不出去、收不下来\n" +
+                    "· 导出的聊天记录文件现在记着是哪个账号导的，导错账号会直接拦下并说明，不会把解不开的记录塞进来\n" +
+                    "· 好友申请有实时提醒了：应用开着时有人申请，通讯录角标马上亮，不用再切页刷新\n" +
+                    "· 一批小修：服务器少跑授权补丁时提示会写明原因；邀请码核销失败会把原因带到备份页；内存里的解密缓存加了上限，长聊不涨内存"
+            )
+            ChangelogEntry(
+                version = "v1.9.1",
+                current = false,
+                expanded = expanded191,
+                onToggle = { expanded191 = !expanded191 },
                 lines = "· 紧急修复注册失败：账号邮箱的域名配置有误，服务器不认，导致注册一直走不通；这一版换成了正式域名，可以正常注册、登录了\n" +
                     "· 注册、登录失败时的提示更准确了：服务器发信太频繁、账号邮箱不被服务器接受等情况，都会直接说清是哪种，不再只是一句「稍后再试」"
             )

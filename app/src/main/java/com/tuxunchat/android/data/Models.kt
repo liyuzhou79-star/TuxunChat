@@ -38,6 +38,17 @@ data class ProfileInsert(
     @SerialName("public_key") val publicKey: String = ""
 )
 
+/**
+ * Row of profile_secrets (schema-v5, audit B1): the recovery backup
+ * blob, readable only by its owner. Deliberately NOT part of the
+ * public [Profile] reads — other users' secrets are never selectable.
+ */
+@Serializable
+data class ProfileSecret(
+    @SerialName("user_id") val userId: String,
+    @SerialName("key_backup") val keyBackup: String? = null
+)
+
 /** Parameters of the redeem_invite_code RPC. */
 @Serializable
 data class RedeemInviteParams(

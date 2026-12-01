@@ -196,20 +196,29 @@ fun DataTransferCard(app: TuxunChatApp) {
             onConfirm = { password, reportError ->
                 busy = true
                 scope.launch {
-                    val stats = withContext(Dispatchers.IO) {
+                    val result = withContext(Dispatchers.IO) {
                         runCatching {
                             app.chatExporter.importText(importText!!, password)
                         }.getOrNull()
                     }
                     busy = false
-                    if (stats == null) {
-                        app.haptics.perform(HapticLevel.L4)
-                        reportError()
-                    } else {
-                        app.haptics.perform(HapticLevel.L3)
-                        showImportDialog = false
-                        importText = null
-                        resultStats = stats
+                    when (result) {
+                        is com.tuxunchat.android.data.ChatExporter.ImportResult.Done -> {
+                            app.haptics.perform(HapticLevel.L3)
+                            showImportDialog = false
+                            importText = null
+                            resultStats = result.stats
+                        }
+                        // C8: the file belongs to another account —
+                        // say exactly that instead of "wrong password".
+                        com.tuxunchat.android.data.ChatExporter.ImportResult.WrongOwner -> {
+                            app.haptics.perform(HapticLevel.L4)
+                            reportError("这是另一个账号导出的文件，不能导入到当前账号")
+                        }
+                        else -> {
+                            app.haptics.perform(HapticLevel.L4)
+                            reportError("口令不对，或者文件坏了")
+                        }
                     }
                 }
             }
@@ -296,7 +305,7 @@ private fun ExportPasswordDialog(
 @Composable
 private fun ImportPasswordDialog(
     onDismiss: () -> Unit,
-    onConfirm: (String, () -> Unit) -> Unit
+    onConfirm: (String, (String) -> Unit) -> Unit
 ) {
     var password by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -329,9 +338,9 @@ private fun ImportPasswordDialog(
                 onClick = {
                     if (password.isEmpty() || checking) return@TextButton
                     checking = true
-                    onConfirm(password) {
+                    onConfirm(password) { message ->
                         checking = false
-                        error = "口令不对，或者文件坏了"
+                        error = message
                     }
                 },
                 enabled = !checking

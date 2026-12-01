@@ -153,4 +153,16 @@ object MomentsLogic {
             (text.contains("relation") && text.contains("does not exist")) ||
             text.contains("column") && text.contains("key_backup") && text.contains("does not exist")
     }
+
+    /**
+     * Detects "the table-level grants are missing" backend errors
+     * (audit C4): the schemas originally shipped RLS policies only,
+     * and without the grant patch (schema-v4/v5) every authenticated
+     * request fails with Postgres 42501 / "permission denied". The
+     * UI should say exactly that instead of a generic "try later".
+     */
+    fun isPermissionDenied(errorCode: String?, errorText: String?): Boolean {
+        if (errorCode.orEmpty() == "42501") return true
+        return errorText.orEmpty().lowercase().contains("permission denied")
+    }
 }

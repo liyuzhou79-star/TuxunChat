@@ -21,27 +21,60 @@ private data class FavoritesData(
 
 /**
  * On-device favorites store (design card §12.4): one JSON index plus
- * one plaintext attachment file per image/voice favorite under
- * filesDir/favorites/. Plaintext is the documented design (see
- * [FavoriteEntry]); nothing here is ever uploaded.
+ * one plaintext attachment file per image/voice favorite under a
+ * per-account directory (audit A1: `favorites_<uid>/` since 1.9.2).
+ * Plaintext is the documented design (see [FavoriteEntry]); nothing
+ * here is ever uploaded.
  */
 class FavoritesStore(context: Context) {
 
-    private val dir = File(context.applicationContext.filesDir, "favorites").apply { mkdirs() }
-    private val indexFile = File(dir, "favorites.json")
+    private val filesDir = context.applicationContext.filesDir
     private val json = Json { ignoreUnknownKeys = true }
     private val mutex = Mutex()
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @Volatile
+    private var boundUid: String? = null
+
+    /** The active account's favorites directory (legacy dir while unbound). */
+    @Volatile
+    private var dir = File(filesDir, "favorites").apply { mkdirs() }
+
+    private val indexFile: File get() = File(dir, "favorites.json")
 
     private var data = FavoritesData()
 
     val entries = MutableStateFlow<List<FavoriteEntry>>(emptyList())
     val loaded = MutableStateFlow(false)
 
+    /**
+     * Points the store at [uid]'s directory (adopting the legacy
+     * `favorites/` directory for the first account bound after the
+     * upgrade) and loads it. A null [uid] unbinds and clears state.
+     */
+    fun bindAccount(uid: String?) {
+        if (uid == boundUid && (uid == null || loaded.value)) return
+        boundUid = uid
+        loaded.value = false
+        ioScope.launch {
+            mutex.withLock {
+                dir = if (uid == null) {
+                    File(filesDir, "favorites").apply { mkdirs() }
+                } else {
+                    AccountScope.scopedDir(filesDir, "favorites", "favorites_$uid")
+                }
+                data = if (uid == null) FavoritesData() else readFromDisk()
+                publish()
+                loaded.value = true
+            }
+        }
+    }
+
+    /** Reloads the currently bound account's index from disk. */
     fun loadAsync() {
         ioScope.launch {
             mutex.withLock {
-                data = readFromDisk()
+                data = if (boundUid == null) FavoritesData() else readFromDisk()
                 publish()
                 loaded.value = true
             }
@@ -117,6 +150,7 @@ class FavoritesStore(context: Context) {
 
     private fun persist() {
         publish()
+        if (boundUid == null) return
         try {
             indexFile.writeText(json.encodeToString(data))
         } catch (e: Exception) {

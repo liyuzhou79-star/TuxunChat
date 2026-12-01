@@ -287,6 +287,10 @@ class MomentsRepository {
         val text = ((rest?.description ?: e.message) ?: "")
         return when {
             MomentsLogic.isSchemaMissing(code, text) -> MomentsOutcome.NeedsUpgrade
+            // C4: missing table grants (42501) get their own message,
+            // not a generic "try later" — only the admin can fix it.
+            MomentsLogic.isPermissionDenied(code, text) ->
+                MomentsOutcome.NeedsUpgrade
             isNetwork(e) -> MomentsOutcome.Failed("网络连不上，检查一下网络再试")
             else -> MomentsOutcome.Failed(fallback)
         }

@@ -85,6 +85,7 @@ fun AuthScreen(
             )
             AuthPhase.Backup -> BackupStep(
                 app = app,
+                notice = state.notice,
                 onDone = { viewModel.backupDone(onRegistered) }
             )
         }
@@ -268,6 +269,7 @@ private fun AuthForm(
 fun BackupStep(
     app: TuxunChatApp,
     finishLabel: String = "完成，进入 TuxunChat",
+    notice: String? = null,
     onDone: () -> Unit
 ) {
     var recoveryPassword by remember { mutableStateOf("") }
@@ -298,6 +300,26 @@ fun BackupStep(
             .padding(horizontal = 24.dp, vertical = 32.dp)
     ) {
         Text(text = "备份你的密钥", style = MaterialTheme.typography.headlineSmall)
+        if (notice != null) {
+            // C6: registration succeeded but something non-fatal needs
+            // saying out loud (e.g. the invite code did not redeem).
+            Card(
+                shape = RoundedCornerShape(28.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 16.dp)
+            ) {
+                Text(
+                    text = notice,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.padding(16.dp)
+                )
+            }
+        }
         Text(
             text = "你的加密密钥只存在这台手机里。设一个恢复密码，密钥会被它加密备份；" +
                 "以后换手机，靠这个密码就能把密钥找回来。密码丢了，备份就解不开，谁也帮不了你。",
