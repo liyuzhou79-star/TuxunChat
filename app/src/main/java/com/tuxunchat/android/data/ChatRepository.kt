@@ -645,7 +645,7 @@ class ChatRepository(
                     // yet — a second device (or a replayed realtime
                     // event) must not push delivered_at backwards or
                     // forwards over the first device's stamp.
-                    isNull("delivered_at")
+                    filter("delivered_at", FilterOperator.IS, "null")
                 }
             }
         }
@@ -685,8 +685,8 @@ class ChatRepository(
                         // Audit D18 (same rule as markDelivered):
                         // never overwrite a stamp another device
                         // already wrote.
-                        if (receiptsOn) isNull("read_at")
-                        if (target.deliveredAt == null) isNull("delivered_at")
+                        if (receiptsOn) filter("read_at", FilterOperator.IS, "null")
+                        if (target.deliveredAt == null) filter("delivered_at", FilterOperator.IS, "null")
                     }
                 }
             }
@@ -890,13 +890,12 @@ class ChatRepository(
     }
 
     /** Plaintext bytes of a sticker message: same pipeline as images. */
-    suspend fun stickerPlainBytes(message: LocalMessage, peerKey: ByteArray): ByteArray? = withContext(Dispatchers.Default) {
-        pendingImageBytes[message.id]?.let { return it }
-        val pointer = crypto.parseStickerPayload(message.ciphertext) ?: return null
-        val secret = myKeyPair()?.secretKey ?: return null
-        val sealedBytes = loadSealedFile(pointer.path) ?: return null
-        return crypto.decryptSticker(sealedBytes, message.ciphertext, secret, peerKey)
-    }
+    suspend fun stickerPlainBytes(message: LocalMessage, peerKey: ByteArray): ByteArray? = withContext(Dispatchers.Default) plainBytes@{
+        pendingImageBytes[message.id]?.let { return@plainBytes it }
+        val pointer = crypto.parseStickerPayload(message.ciphertext) ?: return@plainBytes null
+        val secret = myKeyPair()?.secretKey ?: return@plainBytes null
+        val sealedBytes = loadSealedFile(pointer.path) ?: return@plainBytes null
+        return@plainBytes crypto.decryptSticker(sealedBytes, message.ciphertext, secret, peerKey)
     }
 
     suspend fun sendImage(
@@ -1177,10 +1176,10 @@ class ChatRepository(
      * buffer, the on-device cipher cache, or the bucket — decrypted in
      * memory, never written to disk in the clear.
      */
-    suspend fun imagePlainBytes(message: LocalMessage, peerKey: ByteArray): ByteArray? = withContext(Dispatchers.Default) {
-        pendingImageBytes[message.id]?.let { return it }
-        val pointer = crypto.parseImagePayload(message.ciphertext) ?: return null
-        val secret = myKeyPair()?.secretKey ?: return null
+    suspend fun imagePlainBytes(message: LocalMessage, peerKey: ByteArray): ByteArray? = withContext(Dispatchers.Default) plainBytes@{
+        pendingImageBytes[message.id]?.let { return@plainBytes it }
+        val pointer = crypto.parseImagePayload(message.ciphertext) ?: return@plainBytes null
+        val secret = myKeyPair()?.secretKey ?: return@plainBytes null
         val fileName = pointer.path.substringAfterLast('/')
         val cacheFile = File(imageCacheDir, fileName)
         val fileBytes: ByteArray = if (cacheFile.exists()) {
@@ -1188,15 +1187,14 @@ class ChatRepository(
         } else {
             null
         } ?: run {
-            val client = Backend.client ?: return null
+            val client = Backend.client ?: return@plainBytes null
             val downloaded = runCatching {
                 client.storage.from(BUCKET).downloadAuthenticated(pointer.path)
-            }.getOrNull() ?: return null
+            }.getOrNull() ?: return@plainBytes null
             runCatching { cacheFile.writeBytes(downloaded) }
             downloaded
         }
-        return crypto.decryptImage(fileBytes, message.ciphertext, secret, peerKey)
-    }
+        return@plainBytes crypto.decryptImage(fileBytes, message.ciphertext, secret, peerKey)
     }
 
     /**
@@ -1204,10 +1202,10 @@ class ChatRepository(
      * (send buffer, on-device cipher cache, or the bucket), decrypted
      * in memory only.
      */
-    suspend fun voicePlainBytes(message: LocalMessage, peerKey: ByteArray): ByteArray? = withContext(Dispatchers.Default) {
-        pendingVoiceBytes[message.id]?.let { return it }
-        val pointer = crypto.parseVoicePayload(message.ciphertext) ?: return null
-        val secret = myKeyPair()?.secretKey ?: return null
+    suspend fun voicePlainBytes(message: LocalMessage, peerKey: ByteArray): ByteArray? = withContext(Dispatchers.Default) plainBytes@{
+        pendingVoiceBytes[message.id]?.let { return@plainBytes it }
+        val pointer = crypto.parseVoicePayload(message.ciphertext) ?: return@plainBytes null
+        val secret = myKeyPair()?.secretKey ?: return@plainBytes null
         val fileName = pointer.path.substringAfterLast('/')
         val cacheFile = File(imageCacheDir, fileName)
         val fileBytes: ByteArray = if (cacheFile.exists()) {
@@ -1215,15 +1213,14 @@ class ChatRepository(
         } else {
             null
         } ?: run {
-            val client = Backend.client ?: return null
+            val client = Backend.client ?: return@plainBytes null
             val downloaded = runCatching {
                 client.storage.from(BUCKET).downloadAuthenticated(pointer.path)
-            }.getOrNull() ?: return null
+            }.getOrNull() ?: return@plainBytes null
             runCatching { cacheFile.writeBytes(downloaded) }
             downloaded
         }
-        return crypto.decryptVoice(fileBytes, message.ciphertext, secret, peerKey)
-    }
+        return@plainBytes crypto.decryptVoice(fileBytes, message.ciphertext, secret, peerKey)
     }
 
     /**
@@ -1231,13 +1228,12 @@ class ChatRepository(
      * (send buffer, on-device cipher cache, or the bucket), decrypted
      * in memory only.
      */
-    suspend fun videoPlainBytes(message: LocalMessage, peerKey: ByteArray): ByteArray? = withContext(Dispatchers.Default) {
-        pendingVideoBytes[message.id]?.let { return it }
-        val pointer = crypto.parseVideoPayload(message.ciphertext) ?: return null
-        val secret = myKeyPair()?.secretKey ?: return null
-        val sealedBytes = loadSealedFile(pointer.videoPath) ?: return null
-        return crypto.decryptVideoFile(sealedBytes, message.ciphertext, secret, peerKey)
-    }
+    suspend fun videoPlainBytes(message: LocalMessage, peerKey: ByteArray): ByteArray? = withContext(Dispatchers.Default) plainBytes@{
+        pendingVideoBytes[message.id]?.let { return@plainBytes it }
+        val pointer = crypto.parseVideoPayload(message.ciphertext) ?: return@plainBytes null
+        val secret = myKeyPair()?.secretKey ?: return@plainBytes null
+        val sealedBytes = loadSealedFile(pointer.videoPath) ?: return@plainBytes null
+        return@plainBytes crypto.decryptVideoFile(sealedBytes, message.ciphertext, secret, peerKey)
     }
 
     /**
@@ -1245,13 +1241,12 @@ class ChatRepository(
      * same pipeline, so the bubble can render before (and without)
      * downloading the whole video.
      */
-    suspend fun videoThumbBytes(message: LocalMessage, peerKey: ByteArray): ByteArray? = withContext(Dispatchers.Default) {
-        pendingVideoThumbBytes[message.id]?.let { return it }
-        val pointer = crypto.parseVideoPayload(message.ciphertext) ?: return null
-        val secret = myKeyPair()?.secretKey ?: return null
-        val sealedBytes = loadSealedFile(pointer.thumbPath) ?: return null
-        return crypto.decryptVideoFile(sealedBytes, message.ciphertext, secret, peerKey)
-    }
+    suspend fun videoThumbBytes(message: LocalMessage, peerKey: ByteArray): ByteArray? = withContext(Dispatchers.Default) plainBytes@{
+        pendingVideoThumbBytes[message.id]?.let { return@plainBytes it }
+        val pointer = crypto.parseVideoPayload(message.ciphertext) ?: return@plainBytes null
+        val secret = myKeyPair()?.secretKey ?: return@plainBytes null
+        val sealedBytes = loadSealedFile(pointer.thumbPath) ?: return@plainBytes null
+        return@plainBytes crypto.decryptVideoFile(sealedBytes, message.ciphertext, secret, peerKey)
     }
 
     /** A sealed attachment file: cipher cache first, then the bucket (cached on the way). */
