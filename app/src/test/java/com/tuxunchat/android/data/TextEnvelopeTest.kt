@@ -21,7 +21,7 @@ class TextEnvelopeTest {
 
     @Test
     fun quote_roundtrip() {
-        val quote = TextEnvelope.Quote(
+        val quote = QuoteData(
             messageId = "msg-1",
             senderName = "小明",
             summary = "明天见"
@@ -45,7 +45,7 @@ class TextEnvelopeTest {
 
     @Test
     fun quoteAndForwarded_together() {
-        val quote = TextEnvelope.Quote("m9", "阿华", "[图片]")
+        val quote = QuoteData("m9", "阿华", "[图片]")
         val decoded = TextEnvelope.decode(
             TextEnvelope.encode("看这个", quote = quote, forwarded = true)
         )
@@ -65,7 +65,7 @@ class TextEnvelopeTest {
 
     @Test
     fun emptyBodyWithQuote_stillEncodes() {
-        val quote = TextEnvelope.Quote("m1", "我", "第一句")
+        val quote = QuoteData("m1", "我", "第一句")
         val decoded = TextEnvelope.decode(TextEnvelope.encode("", quote = quote))
         assertEquals("", decoded.body)
         assertEquals(quote, decoded.quote)
