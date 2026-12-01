@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -1069,7 +1070,7 @@ fun GroupChatScreen(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(400.dp)
+                        .heightIn(max = 400.dp)
                 ) {
                     // Audit U9: nobody else in the group — say so
                     // instead of showing a blank dialog.
@@ -1145,7 +1146,7 @@ fun GroupChatScreen(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(400.dp)
+                        .heightIn(max = 400.dp)
                 ) {
                     // Audit U9: empty friend list gets words, not a blank dialog.
                     if (cardFriends.isEmpty()) {
@@ -2351,7 +2352,9 @@ private fun GroupStickerBubbleContent(
         if (bitmap != null) {
             Image(
                 bitmap = bitmap,
-                contentDescription = null,
+                // §39.6: match the one-to-one sticker bubble,
+                // which already describes itself with this string.
+                contentDescription = stringResource(R.string.main_summary_sticker),
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize()
             )

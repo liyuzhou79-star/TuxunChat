@@ -1898,7 +1898,13 @@ fun ChatInputBar(
                     columns = GridCells.Fixed(4),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(190.dp)
+                        // §39.3: at fontScale 1.3 a cell is 83dp
+                        // (56 icon + 6 gap + scaled label), so two
+                        // rows + gap + padding need 194dp — 190
+                        // clipped the second row's labels. 202
+                        // leaves margin; at 1.0 it is just a bit
+                        // of same-colour space at the bottom.
+                        .height(202.dp)
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)

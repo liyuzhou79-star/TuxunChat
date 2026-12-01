@@ -205,7 +205,10 @@ fun AppLockSettingsScreen(app: TuxunChatApp, onBack: () -> Unit) {
             onDismissRequest = { showSetPin = false },
             title = { Text(stringResource(R.string.lock_set_pin_title)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     PinField(
                         value = pin1,
                         onValueChange = { pin1 = it; error = null },
@@ -258,7 +261,10 @@ fun AppLockSettingsScreen(app: TuxunChatApp, onBack: () -> Unit) {
             onDismissRequest = { showDisable = false },
             title = { Text(stringResource(R.string.lock_disable_title)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Text(
                         stringResource(R.string.lock_disable_body),
                         style = MaterialTheme.typography.bodyMedium
@@ -313,7 +319,10 @@ fun AppLockSettingsScreen(app: TuxunChatApp, onBack: () -> Unit) {
             onDismissRequest = { showChangePin = false },
             title = { Text(stringResource(R.string.lock_change_pin)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     PinField(
                         value = oldPin,
                         onValueChange = { oldPin = it; error = null },

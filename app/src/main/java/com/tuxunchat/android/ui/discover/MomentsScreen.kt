@@ -77,6 +77,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -457,7 +458,10 @@ fun MomentsScreen(
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme
                                                     .colorScheme.onSurfaceVariant,
-                                                maxLines = 1
+                                                maxLines = 1,
+                                                // §39.7: ellipsis, not a
+                                                // hard clip mid-character.
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }

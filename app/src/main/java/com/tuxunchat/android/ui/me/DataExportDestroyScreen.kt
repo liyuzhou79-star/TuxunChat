@@ -4,6 +4,8 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -127,7 +129,14 @@ private fun WipePasswordDialog(
         onDismissRequest = { if (!checking) onDismiss() },
         title = { Text(stringResource(R.string.wipe_password_title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // §39.5: the tallest dialogs get a scrollable text
+            // area so the buttons stay reachable at fontScale
+            // 1.3 on short screens (M3 AlertDialog never scrolls
+            // its text slot by itself).
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Text(description, style = MaterialTheme.typography.bodyMedium)
                 OutlinedTextField(
                     value = password,
@@ -198,7 +207,10 @@ private fun WipeReceiptDialog(record: DestroyRecord, onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.wipe_receipt_title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text(
                     stringResource(
                         R.string.wipe_receipt_body,

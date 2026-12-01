@@ -544,7 +544,12 @@ fun ProfileScreen(
             onDismissRequest = { if (!tchatSaving) tchatDialogOpen = false },
             title = { Text(stringResource(R.string.me_tchatid_dialog_title)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // §39.5: scrollable dialog text — buttons stay
+                // reachable at fontScale 1.3 on short screens.
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Text(
                         stringResource(R.string.me_tchatid_rule),
                         style = MaterialTheme.typography.bodyMedium
@@ -1288,7 +1293,9 @@ private fun ChoiceDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState())
+            ) {
                 options.forEachIndexed { index, label ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -2147,7 +2154,8 @@ private fun ChangelogEntry(
 @Composable
 fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
     val entries = listOf(
-        Triple("v2.2.7", true, R.string.about_log_227),
+        Triple("v2.2.8", true, R.string.about_log_228),
+        Triple("v2.2.7", false, R.string.about_log_227),
         Triple("v2.2.6", false, R.string.about_log_226),
         Triple("v2.2.5", false, R.string.about_log_225),
         Triple("v2.2.4", false, R.string.about_log_224),

@@ -1059,4 +1059,108 @@ class StructureGuardTest {
             logic.contains("effectiveCustomUri") && logic.contains("storedResolvable")
         )
     }
+
+    /**
+     * §39 guards (large-font / small-screen patrol): the auth
+     * flow's primary buttons size with heightIn — a fixed height
+     * can clip the label at fontScale 1.3; the tallest dialogs
+     * keep a scrollable text area so their confirm buttons stay
+     * reachable on short screens (M3 AlertDialog never scrolls
+     * its text slot by itself); the member-picker dialogs cap
+     * their lists with heightIn instead of forcing 400dp; the
+     * attach panel is tall enough for both rows at fontScale 1.3.
+     */
+    @Test
+    fun largeFontPatrolFixesStay() {
+        val root = mainSourceRoot()
+        for (rel in listOf(
+            "ui/auth/AuthScreen.kt",
+            "ui/auth/ActivationScreen.kt",
+            "ui/auth/KeyRecoveryScreen.kt"
+        )) {
+            val src = File(root, rel).readText()
+            assertTrue(
+                "$rel: primary buttons must not go back to a fixed 56.dp height",
+                !src.contains(".height(56.dp)")
+            )
+            assertTrue(
+                "$rel: primary buttons must keep heightIn(min = 56.dp)",
+                src.contains("heightIn(min = 56.dp)")
+            )
+        }
+        for (rel in listOf(
+            "ui/discover/MomentsComposeScreen.kt",
+            "ui/groups/GroupChatScreen.kt"
+        )) {
+            val src = File(root, rel).readText()
+            assertTrue(
+                "$rel: picker dialogs must cap lists with heightIn, " +
+                    "not a fixed 400.dp",
+                !src.contains(".height(400.dp)")
+            )
+        }
+        val bubbles = File(root, "ui/chats/ChatBubbles.kt").readText()
+        val attachAt = bubbles.indexOf("visible = attachOpen")
+        assertTrue("ChatBubbles: the attach panel must exist", attachAt >= 0)
+        assertTrue(
+            "ChatBubbles: the attach grid must keep the §39.3 height " +
+                "so the second row's labels are not clipped at fontScale 1.3",
+            bubbles.substring(attachAt, minOf(attachAt + 800, bubbles.length))
+                .contains(".height(202.dp)")
+        )
+        val destroy = stripCommentsAndStrings(
+            File(root, "ui/me/DataExportDestroyScreen.kt").readText()
+        )
+        for (funName in listOf("fun WipePasswordDialog", "fun WipeReceiptDialog")) {
+            val start = destroy.indexOf(funName)
+            assertTrue(
+                "DataExportDestroyScreen: $funName must exist", start >= 0
+            )
+            assertTrue(
+                "DataExportDestroyScreen: $funName text area must scroll",
+                functionBody(destroy, start).contains("verticalScroll")
+            )
+        }
+        val transfer = stripCommentsAndStrings(
+            File(root, "ui/me/DataTransfer.kt").readText()
+        )
+        for (funName in listOf("fun ExportPasswordDialog", "fun ImportPasswordDialog")) {
+            val start = transfer.indexOf(funName)
+            assertTrue("DataTransfer: $funName must exist", start >= 0)
+            assertTrue(
+                "DataTransfer: $funName text area must scroll",
+                functionBody(transfer, start).contains("verticalScroll")
+            )
+        }
+        val me = stripCommentsAndStrings(
+            File(root, "ui/me/MeScreens.kt").readText()
+        )
+        val choiceStart = me.indexOf("fun ChoiceDialog")
+        assertTrue("MeScreens: ChoiceDialog must exist", choiceStart >= 0)
+        assertTrue(
+            "MeScreens: ChoiceDialog options must scroll",
+            functionBody(me, choiceStart).contains("verticalScroll")
+        )
+        // The rule string is referenced twice; the dialog's own
+        // reference is the last one (the first is a form hint).
+        val tchatAt = me.lastIndexOf("me_tchatid_rule")
+        assertTrue("MeScreens: the TChatID dialog must exist", tchatAt >= 0)
+        assertTrue(
+            "MeScreens: the TChatID dialog text area must scroll",
+            me.substring(maxOf(0, tchatAt - 700), tchatAt)
+                .contains("verticalScroll")
+        )
+        val lock = stripCommentsAndStrings(
+            File(root, "ui/me/AppLockScreens.kt").readText()
+        )
+        val settingsStart = lock.indexOf("fun AppLockSettingsScreen")
+        assertTrue(
+            "AppLockScreens: AppLockSettingsScreen must exist", settingsStart >= 0
+        )
+        val settingsBody = functionBody(lock, settingsStart)
+        assertTrue(
+            "AppLockScreens: all three PIN dialogs keep scrollable text",
+            Regex("verticalScroll").findAll(settingsBody).count() >= 3
+        )
+    }
 }

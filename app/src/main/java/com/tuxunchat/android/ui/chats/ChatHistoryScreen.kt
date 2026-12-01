@@ -752,7 +752,15 @@ private fun MediaCell(
         if (bitmap != null) {
             Image(
                 bitmap = bitmap,
-                contentDescription = null,
+                // §39.6: the cell is an image-only tap target;
+                // give it the same description the bubbles use.
+                contentDescription = stringResource(
+                    if (item.entry.isVideo) {
+                        R.string.chat_video_desc
+                    } else {
+                        R.string.chat_image_desc
+                    }
+                ),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )

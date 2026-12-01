@@ -4,6 +4,8 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -311,7 +313,12 @@ private fun ExportPasswordDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.transfer_export_dialog_title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // §39.5: scrollable dialog text — buttons stay
+            // reachable at fontScale 1.3 on short screens.
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Text(
                     stringResource(
                         R.string.transfer_export_dialog_desc,
@@ -371,7 +378,10 @@ private fun ImportPasswordDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.transfer_import_dialog_title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 PasswordField(
                     value = password,
                     onValueChange = { password = it; error = null },
