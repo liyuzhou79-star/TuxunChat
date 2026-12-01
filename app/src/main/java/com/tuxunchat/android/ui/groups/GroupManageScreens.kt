@@ -111,6 +111,15 @@ fun GroupManageScreen(
     var dissolveConfirmOpen by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
 
+    val notConfiguredText = stringResource(com.tuxunchat.android.R.string.gmanage_not_configured)
+    val onlyOwnerRenameText = stringResource(com.tuxunchat.android.R.string.gmanage_only_owner_rename)
+    val nameSavedText2 = stringResource(com.tuxunchat.android.R.string.gmanage_name_saved)
+    val kickedText = stringResource(com.tuxunchat.android.R.string.gmanage_kicked)
+    val announcementSavedText = stringResource(com.tuxunchat.android.R.string.gmanage_announcement_saved)
+    val nicknameSavedText = stringResource(com.tuxunchat.android.R.string.gmanage_nickname_saved)
+    val transferredText = stringResource(com.tuxunchat.android.R.string.gmanage_transferred)
+    val clearedText = stringResource(com.tuxunchat.android.R.string.gmanage_cleared)
+
     suspend fun load() {
         loading = true
         failed = null
@@ -148,7 +157,6 @@ fun GroupManageScreen(
         if (fresh != null) group = fresh
     }
 
-    val notConfiguredText = stringResource(com.tuxunchat.android.R.string.gmanage_not_configured)
     val needsUpgradeText = stringResource(com.tuxunchat.android.R.string.gmanage_needs_upgrade)
     val updatedText = stringResource(com.tuxunchat.android.R.string.gmanage_updated)
     val actionFailedText = stringResource(com.tuxunchat.android.R.string.gmanage_action_failed)
@@ -218,7 +226,7 @@ fun GroupManageScreen(
                                     renameOpen = true
                                 } else {
                                     scope.launch {
-                                        snackbar.showSnackbar(stringResource(com.tuxunchat.android.R.string.gmanage_only_owner_rename))
+                                        snackbar.showSnackbar(onlyOwnerRenameText)
                                     }
                                 }
                             },
@@ -316,7 +324,7 @@ fun GroupManageScreen(
                                 is GroupsOutcome.Ok -> {
                                     app.haptics.perform(HapticLevel.L2)
                                     renameOpen = false
-                                    snackbar.showSnackbar(stringResource(com.tuxunchat.android.R.string.gmanage_name_saved))
+                                    snackbar.showSnackbar(nameSavedText2)
                                 }
                                 is GroupsOutcome.Failed -> reportFailed(outcome.message)
                                 GroupsOutcome.NotConfigured -> reportFailed(notConfiguredText)
@@ -351,7 +359,7 @@ fun GroupManageScreen(
                                 is GroupsOutcome.Ok -> {
                                     app.haptics.perform(HapticLevel.L2)
                                     kickTarget = null
-                                    snackbar.showSnackbar(stringResource(com.tuxunchat.android.R.string.gmanage_kicked))
+                                    snackbar.showSnackbar(kickedText)
                                     load()
                                 }
                                 is GroupsOutcome.Failed -> reportFailed(outcome.message)
@@ -492,9 +500,7 @@ fun GroupManageScreen(
                                 is GroupsOutcome.Ok -> {
                                     app.haptics.perform(HapticLevel.L2)
                                     announcementOpen = false
-                                    snackbar.showSnackbar(
-                                        stringResource(com.tuxunchat.android.R.string.gmanage_announcement_saved)
-                                    )
+                                    snackbar.showSnackbar(announcementSavedText)
                                 }
                                 is GroupsOutcome.Failed -> reportFailed(outcome.message)
                                 GroupsOutcome.NotConfigured ->
@@ -552,9 +558,7 @@ fun GroupManageScreen(
                                 is GroupsOutcome.Ok -> {
                                     app.haptics.perform(HapticLevel.L2)
                                     nicknameOpen = false
-                                    snackbar.showSnackbar(
-                                        stringResource(com.tuxunchat.android.R.string.gmanage_nickname_saved)
-                                    )
+                                    snackbar.showSnackbar(nicknameSavedText)
                                     load()
                                 }
                                 is GroupsOutcome.Failed -> reportFailed(outcome.message)
@@ -600,9 +604,7 @@ fun GroupManageScreen(
                             ) {
                                 app.haptics.perform(HapticLevel.L2)
                                 transferTarget = null
-                                snackbar.showSnackbar(
-                                    stringResource(com.tuxunchat.android.R.string.gmanage_transferred)
-                                )
+                                snackbar.showSnackbar(transferredText)
                                 app.groups.refreshMyGroups()
                                 load()
                             } else {
@@ -632,9 +634,7 @@ fun GroupManageScreen(
                         clearOpen = false
                         scope.launch {
                             app.groupStore.clearGroupMessages(groupId)
-                            snackbar.showSnackbar(
-                                stringResource(com.tuxunchat.android.R.string.gmanage_cleared)
-                            )
+                            snackbar.showSnackbar(clearedText)
                             app.haptics.perform(HapticLevel.L2)
                         }
                     },

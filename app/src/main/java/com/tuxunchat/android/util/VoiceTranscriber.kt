@@ -57,7 +57,7 @@ object VoiceTranscriber {
             if (!SpeechRecognizer.isRecognitionAvailable(context)) {
                 return@withContext Outcome.Unavailable
             }
-            suspendCancellableCoroutine { cont ->
+            suspendCancellableCoroutine<Outcome> { cont ->
                 val recognizer = try {
                     if (android.os.Build.VERSION.SDK_INT >=
                         android.os.Build.VERSION_CODES.S &&

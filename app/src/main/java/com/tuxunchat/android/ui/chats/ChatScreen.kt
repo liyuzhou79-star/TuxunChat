@@ -261,15 +261,15 @@ fun ChatScreen(
             com.tuxunchat.android.R.string.chat_location_failed
         )
 
-    val sendFailedSnackText = stringResource(R.string.chat_send_failed_snack)
-    val favAddedSnackText = stringResource(R.string.chat_fav_added)
-    val favDuplicateSnackText = stringResource(R.string.chat_fav_duplicate)
-    val favFailedSnackText = stringResource(R.string.chat_fav_failed)
-    val videoUnreadableSnackText = stringResource(R.string.chat_video_unreadable)
-    val deletedLocalSnackText = stringResource(R.string.chat_deleted_local)
-    val tooShortSnackText = stringResource(R.string.chat_too_short)
-    val operationFailedSnackText = stringResource(R.string.common_operation_failed)
-    val quoteMissingSnackText = stringResource(R.string.chat_quote_missing)
+    val sendFailedSnackText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_send_failed_snack)
+    val favAddedSnackText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_fav_added)
+    val favDuplicateSnackText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_fav_duplicate)
+    val favFailedSnackText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_fav_failed)
+    val videoUnreadableSnackText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_video_unreadable)
+    val deletedLocalSnackText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_deleted_local)
+    val tooShortSnackText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_too_short)
+    val operationFailedSnackText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.common_operation_failed)
+    val quoteMissingSnackText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_quote_missing)
 
     fun reportSendFailure() {
         app.haptics.perform(HapticLevel.L4)

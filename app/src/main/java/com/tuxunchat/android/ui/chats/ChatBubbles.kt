@@ -896,8 +896,8 @@ private fun ImageBubbleContent(
     peerKey: ByteArray?,
     onOpenImage: () -> Unit,
     onLongPress: () -> Unit = {}
-    val imageDescText = stringResource(com.tuxunchat.android.R.string.chat_image_desc)
 ) {
+    val imageDescText = stringResource(com.tuxunchat.android.R.string.chat_image_desc)
     var retryTick by remember(message.id) { mutableIntStateOf(0) }
     var bytes by remember(message.id) { mutableStateOf<ByteArray?>(null) }
     var failed by remember(message.id) { mutableStateOf(false) }
