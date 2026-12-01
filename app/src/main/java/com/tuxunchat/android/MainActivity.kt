@@ -843,6 +843,12 @@ private fun AppRoot(app: TuxunChatApp) {
                         onOpenPermissions = {
                             navController.navigate("friend_permissions/$userId")
                         },
+                        onOpenCommonGroups = {
+                            navController.navigate("common_groups/$userId")
+                        },
+                        onOpenFriendMoments = {
+                            navController.navigate("friend_moments/$userId")
+                        },
                         onStartCall = { peerId, video ->
                             if (!app.siteConfig.current.callsEnabled) {
                                 android.widget.Toast.makeText(
@@ -867,6 +873,45 @@ private fun AppRoot(app: TuxunChatApp) {
                                 )
                             }
                         },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable(
+                route = "common_groups/{userId}",
+                arguments = listOf(navArgument("userId") { type = NavType.StringType })
+            ) { entry ->
+                val current = profile
+                val userId = entry.arguments?.getString("userId")
+                if (current != null && userId != null) {
+                    com.tuxunchat.android.ui.contacts.CommonGroupsScreen(
+                        app = app,
+                        userId = userId,
+                        onOpenGroupChat = { navController.navigate("group_chat/$it") },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable(
+                route = "friend_moments/{userId}",
+                arguments = listOf(navArgument("userId") { type = NavType.StringType })
+            ) { entry ->
+                val current = profile
+                val userId = entry.arguments?.getString("userId")
+                val siteConfig by app.siteConfig.state.collectAsState()
+                if (current != null && userId != null && !siteConfig.momentsEnabled) {
+                    com.tuxunchat.android.ui.FeatureOffScreen(
+                        titleRes = R.string.main_moments,
+                        messageRes = R.string.feature_moments_off,
+                        onBack = { navController.popBackStack() }
+                    )
+                } else if (current != null && userId != null) {
+                    com.tuxunchat.android.ui.contacts.FriendMomentsScreen(
+                        app = app,
+                        myProfile = current,
+                        userId = userId,
+                        onOpenImage = { navController.navigate("image_viewer") },
+                        onOpenVideo = { navController.navigate("video_player") },
                         onBack = { navController.popBackStack() }
                     )
                 }

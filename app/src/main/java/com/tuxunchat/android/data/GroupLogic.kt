@@ -281,4 +281,40 @@ object GroupLogic {
                 .thenBy { it.groupId }
         )
     }
+
+    /** One group two people share, with its member count and member ids (§37.2). */
+    data class CommonGroup(
+        val group: GroupRow,
+        val memberCount: Int,
+        val memberIds: List<String>
+    )
+
+    /**
+     * Common groups of me and one peer (§37.2), assembled locally
+     * from three already-fetched inputs — my group list, the peer's
+     * group ids (one batched query upstream), and the member rows
+     * of the shared groups (one batched query upstream). Keeps the
+     * order of [myGroups] (name order). The intersection is capped
+     * at [limit] as a defensive bound; the member count is the
+     * number of fetched rows for that group.
+     */
+    fun commonGroups(
+        myGroups: List<GroupRow>,
+        peerGroupIds: Set<String>,
+        memberRows: List<GroupMemberRow>,
+        limit: Int = 100
+    ): List<CommonGroup> {
+        val rowsByGroup = memberRows.groupBy { it.groupId }
+        return myGroups
+            .filter { it.id in peerGroupIds }
+            .take(limit)
+            .map { group ->
+                val rows = rowsByGroup[group.id].orEmpty()
+                CommonGroup(
+                    group = group,
+                    memberCount = rows.size,
+                    memberIds = rows.map { it.userId }
+                )
+            }
+    }
 }

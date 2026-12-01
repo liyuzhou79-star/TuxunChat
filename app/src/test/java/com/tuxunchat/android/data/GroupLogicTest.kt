@@ -40,6 +40,60 @@ class GroupLogicTest {
         assertFalse(GroupLogic.canInvite(members, "mallory"))
     }
 
+    // ---- common groups (§37.2) ----
+
+    @Test
+    fun commonGroups_intersectsCountsAndKeepsMyOrder() {
+        val mine = listOf(
+            GroupRow(id = "g2", name = "B 群", ownerId = "owner"),
+            GroupRow(id = "g1", name = "A 群", ownerId = "owner"),
+            GroupRow(id = "g3", name = "C 群", ownerId = "owner")
+        )
+        val peerGroups = setOf("g1", "g3", "gX")
+        val rows = listOf(
+            GroupMemberRow(groupId = "g1", userId = "me"),
+            GroupMemberRow(groupId = "g1", userId = "peer"),
+            GroupMemberRow(groupId = "g1", userId = "alice"),
+            GroupMemberRow(groupId = "g3", userId = "me"),
+            GroupMemberRow(groupId = "g3", userId = "peer")
+        )
+        val common = GroupLogic.commonGroups(mine, peerGroups, rows)
+        // g2 is mine but the peer is not in it; gX is the peer's but
+        // not mine. Order follows my list (g1 before g3 here is the
+        // input order, not the name order of the rows).
+        assertEquals(listOf("g1", "g3"), common.map { it.group.id })
+        assertEquals(3, common[0].memberCount)
+        assertEquals(listOf("me", "peer", "alice"), common[0].memberIds)
+        assertEquals(2, common[1].memberCount)
+    }
+
+    @Test
+    fun commonGroups_emptyWhenNoOverlap() {
+        val mine = listOf(GroupRow(id = "g1", name = "A", ownerId = "owner"))
+        assertTrue(GroupLogic.commonGroups(mine, emptySet(), emptyList()).isEmpty())
+        assertTrue(
+            GroupLogic.commonGroups(mine, setOf("g9"), emptyList()).isEmpty()
+        )
+        assertTrue(
+            GroupLogic.commonGroups(emptyList(), setOf("g1"), emptyList()).isEmpty()
+        )
+    }
+
+    @Test
+    fun commonGroups_respectsLimit() {
+        val mine = (1..5).map { GroupRow(id = "g$it", name = "G$it", ownerId = "o") }
+        val rows = mine.flatMap { g ->
+            listOf(
+                GroupMemberRow(groupId = g.id, userId = "me"),
+                GroupMemberRow(groupId = g.id, userId = "peer")
+            )
+        }
+        val common = GroupLogic.commonGroups(
+            mine, mine.map { it.id }.toSet(), rows, limit = 2
+        )
+        assertEquals(listOf("g1", "g2"), common.map { it.group.id })
+    }
+
     // ---- key version bookkeeping ----
 
     @Test

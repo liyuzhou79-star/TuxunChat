@@ -920,4 +920,93 @@ class StructureGuardTest {
             literals.none { it.contains('，') }
         )
     }
+
+    /**
+     * §37 guards: the friend-moments gate must run before any
+     * moments query (a blocked page must not even fetch), the
+     * common-groups assembly must never fan out per group, the new
+     * screens must not grow hardcoded Chinese, and the profile page
+     * must keep both new entries wired.
+     */
+    @Test
+    fun friendMomentsGateRunsBeforeAnyMomentsQuery() {
+        val root = mainSourceRoot()
+        val repo = stripCommentsAndStrings(
+            File(root, "data/MomentsRepository.kt").readText()
+        )
+        val loadStart = repo.indexOf("fun loadAuthorMoments")
+        val thumbsStart = repo.indexOf("fun authorThumbPaths")
+        val inboxStart = repo.indexOf("fun loadInteractions")
+        assertTrue(
+            "MomentsRepository: loadAuthorMoments/authorThumbPaths must exist",
+            loadStart >= 0 && thumbsStart > loadStart && inboxStart > thumbsStart
+        )
+        val loadRegion = repo.substring(loadStart, thumbsStart)
+        val gateAt = loadRegion.indexOf("canSeeMoment")
+        val queryAt = loadRegion.indexOf(".from(")
+        assertTrue(
+            "loadAuthorMoments: the canSeeMoment gate must run before " +
+                "the first moments query (blocked means never fetched)",
+            gateAt >= 0 && queryAt > gateAt
+        )
+        val thumbsRegion = repo.substring(thumbsStart, inboxStart)
+        val thumbsGateAt = thumbsRegion.indexOf("canSeeMoment")
+        val thumbsQueryAt = thumbsRegion.indexOf(".from(")
+        assertTrue(
+            "authorThumbPaths: thumbnails pass the same gate first — " +
+                "no side door around the permission check",
+            thumbsGateAt >= 0 && thumbsQueryAt > thumbsGateAt
+        )
+    }
+
+    @Test
+    fun commonGroupsAssemblyNeverFansOut() {
+        val root = mainSourceRoot()
+        val repo = stripCommentsAndStrings(
+            File(root, "data/GroupRepository.kt").readText()
+        )
+        val start = repo.indexOf("fun commonGroupsWith")
+        assertTrue("GroupRepository: commonGroupsWith must exist", start >= 0)
+        val sectionEnd = repo.indexOf("fun loadKeyRows", start)
+        val region = repo.substring(start, if (sectionEnd > start) sectionEnd else repo.length)
+        assertTrue(
+            "commonGroupsWith: assembly is batched (peer ids + one " +
+                "member query); a per-group loadMembers loop is the " +
+                "fan-out this page was designed against",
+            !region.contains("loadMembers(")
+        )
+        assertTrue(
+            "commonGroupsWith: must assemble through GroupLogic.commonGroups",
+            region.contains("GroupLogic.commonGroups(")
+        )
+    }
+
+    @Test
+    fun friendProfileExtrasHaveNoHardcodedChinese() {
+        val root = mainSourceRoot()
+        val cjk = Regex("[\\u4e00-\\u9fff]")
+        val literals = stringLiterals(
+            File(root, "ui/contacts/FriendProfileExtras.kt").readText()
+        )
+        val offenders = literals.filter { cjk.containsMatchIn(it) }
+        assertTrue(
+            "FriendProfileExtras.kt: hardcoded Chinese literals must " +
+                "live in string resources instead: $offenders",
+            offenders.isEmpty()
+        )
+    }
+
+    @Test
+    fun friendProfileKeepsBothNewEntriesWired() {
+        val root = mainSourceRoot()
+        val screen = File(root, "ui/contacts/FriendProfileScreen.kt").readText()
+        assertTrue(
+            "FriendProfileScreen: the mutual-groups entry must stay wired",
+            screen.contains("onOpenCommonGroups") && screen.contains("commonGroupsWith")
+        )
+        assertTrue(
+            "FriendProfileScreen: the moments entry must stay wired",
+            screen.contains("onOpenFriendMoments") && screen.contains("authorThumbPaths")
+        )
+    }
 }

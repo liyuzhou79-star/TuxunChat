@@ -144,6 +144,12 @@
     <string name="profile_mute_desc">When on, their new messages don\'t pop notifications and don\'t count toward the total unread badge; you still see them in the list</string>
     <string name="profile_send_message">Message</string>
     <string name="profile_friend_since">Friends since</string>
+    <string name="profile_common_groups">Mutual groups</string>
+    <string name="common_groups_empty_title">No mutual groups yet</string>
+    <string name="common_groups_empty_sub">Once you are both in the same group, it will show up here</string>
+    <string name="friend_moments_blocked_title">You can\'t see their moments</string>
+    <string name="friend_moments_blocked_sub">That is decided by the Moments permissions between you two</string>
+    <string name="friend_moments_empty_title">No moments yet</string>
     <string name="profile_delete_friend">Delete friend</string>
     <string name="profile_add_friend">Add friend</string>
     <string name="profile_accepted">You\'re now friends</string>
@@ -593,6 +599,7 @@
     <string name="friends_perm_failed">Permissions were not saved. Check your connection and try again.</string>
     <string name="friends_perm_needs_upgrade">The server needs one more step before this can be saved</string>
     <string name="friends_perm_no_relation">You are not friends yet, so this setting does not apply</string>
+        <string name="about_log_226">The friend profile gained two entries: mutual groups — see the groups you share and tap one to jump into the group chat — and a Moments entry that opens just that friend\'s posts. Permissions still apply in full: when either of you has turned the other\'s moments off, the page opens but shows nothing</string>
         <string name="about_log_225">Conversation previews now decrypt in the background: the list scrolls more smoothly, previews fill in one by one when you open the app instead of flashing a "cannot decrypt" line first; you can start a voice or video call right from a friend\'s profile, and the profile shows the day you became friends; group messages whose key arrives late get their preview filled in automatically</string>
         <string name="about_log_224">A polish pass: the little labels shown when you quote an image, a voice message or a video now follow the language you picked, and English punctuation and fallback names are aligned too; cold start and the long lists were checked once more, with no new source of jank found</string>
         <string name="about_log_223">Invite codes now pause after too many wrong tries, so they can\'t be guessed by trial and error; the Moments choices you set — not letting someone see yours, not seeing theirs — are now enforced by the server too, so a blocked person can\'t pull your posts from any app; the group invite page is fully translated, and your saved QR card now follows the language you picked</string>

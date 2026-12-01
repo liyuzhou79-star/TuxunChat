@@ -208,6 +208,63 @@ class GroupRepository(
 
     fun cachedMembers(groupId: String): List<GroupMemberRow>? = membersCache[groupId]
 
+    /**
+     * Every group [peerId] belongs to, as one batched query (§37.2)
+     * — the common-groups assembly never fans out per group.
+     */
+    suspend fun peerGroupIds(peerId: String): GroupsOutcome<Set<String>> {
+        val client = Backend.client ?: return GroupsOutcome.NotConfigured
+        return try {
+            val rows = client.from("group_members").select {
+                filter { eq("user_id", peerId) }
+            }.decodeList<GroupMemberRow>()
+            GroupsOutcome.Ok(rows.map { it.groupId }.toSet())
+        } catch (e: Exception) {
+            classify(e, Str.get(R.string.groups_load_failed))
+        }
+    }
+
+    /**
+     * The groups I share with [peerId] (§37.2): my group list comes
+     * from the in-memory state (refreshed once when it was never
+     * loaded), the peer's membership and the shared groups' member
+     * rows are ONE batched query each — the request count never
+     * grows with the number of groups.
+     */
+    suspend fun commonGroupsWith(peerId: String): GroupsOutcome<List<GroupLogic.CommonGroup>> {
+        val client = Backend.client ?: return GroupsOutcome.NotConfigured
+        myId() ?: return GroupsOutcome.Failed(Str.get(R.string.repo_session_lost))
+        return try {
+            if (_myGroups.value.isEmpty()) {
+                val refreshed = refreshMyGroups()
+                if (refreshed !is GroupsOutcome.Ok) return refreshed.mapCommonFailure()
+            }
+            val mine = _myGroups.value
+            if (mine.isEmpty()) return GroupsOutcome.Ok(emptyList())
+            val peerIds = when (val outcome = peerGroupIds(peerId)) {
+                is GroupsOutcome.Ok -> outcome.value
+                else -> return outcome.mapCommonFailure()
+            }
+            val sharedIds = mine.map { it.id }.filter { it in peerIds }.take(100)
+            if (sharedIds.isEmpty()) return GroupsOutcome.Ok(emptyList())
+            val memberRows = client.from("group_members").select {
+                filter { isIn("group_id", sharedIds) }
+            }.decodeList<GroupMemberRow>()
+            GroupsOutcome.Ok(GroupLogic.commonGroups(mine, peerIds, memberRows))
+        } catch (e: Exception) {
+            classify(e, Str.get(R.string.groups_load_failed))
+        }
+    }
+
+    /** Narrows a failed groups outcome to the common-groups result type. */
+    private fun GroupsOutcome<*>.mapCommonFailure(): GroupsOutcome<List<GroupLogic.CommonGroup>> =
+        when (this) {
+            is GroupsOutcome.Failed -> GroupsOutcome.Failed(message)
+            GroupsOutcome.NotConfigured -> GroupsOutcome.NotConfigured
+            GroupsOutcome.NeedsUpgrade -> GroupsOutcome.NeedsUpgrade
+            is GroupsOutcome.Ok -> GroupsOutcome.Ok(emptyList())
+        }
+
     // ---- keys: fetch mine, unwrap, heal gaps ----
 
     private suspend fun loadKeyRows(groupId: String): List<GroupKeyRow> {

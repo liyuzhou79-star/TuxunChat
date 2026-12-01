@@ -715,7 +715,7 @@ private fun MomentsCover(app: TuxunChatApp, profile: Profile) {
 }
 
 @Composable
-private fun MomentsSkeleton() {
+internal fun MomentsSkeleton() {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -755,7 +755,7 @@ private fun MomentsSkeleton() {
 }
 
 @Composable
-private fun MomentCard(
+internal fun MomentCard(
     app: TuxunChatApp,
     item: MomentsLogic.FeedItem,
     author: Profile?,

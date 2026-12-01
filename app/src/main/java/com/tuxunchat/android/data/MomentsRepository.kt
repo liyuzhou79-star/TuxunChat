@@ -43,6 +43,21 @@ data class MomentsInteractionsData(
 )
 
 /**
+ * Result of the single-author moments load (§37.3). A separate
+ * type from [MomentsOutcome] so the permission gate gets its own
+ * [Blocked] state without touching the exhaustive `when`s the rest
+ * of the app already has over [MomentsOutcome].
+ */
+sealed interface AuthorMomentsOutcome {
+    /** The permission gate said no — no moments query was issued at all. */
+    data object Blocked : AuthorMomentsOutcome
+    data class Ready(val data: MomentsFeedData) : AuthorMomentsOutcome
+    data class Failed(val message: String) : AuthorMomentsOutcome
+    data object NotConfigured : AuthorMomentsOutcome
+    data object NeedsUpgrade : AuthorMomentsOutcome
+}
+
+/**
  * Moments (朋友圈) on top of the schema-v2 tables. Bodies are
  * plaintext on the server by design — visibility is enforced by the
  * RLS rules in schema-v2.sql (author + accepted friends only).
@@ -163,6 +178,98 @@ class MomentsRepository {
             )
         } catch (e: Exception) {
             classify(e, Str.get(R.string.moments_load_failed))
+        }
+    }
+
+    /**
+     * One author's moments for the friend-moments page (§37.3).
+     * The permission gate runs FIRST: when
+     * [MomentsLogic.canSeeMoment] says no, this returns
+     * [AuthorMomentsOutcome.Blocked] without issuing a single
+     * moments query — the blocked page cannot leak whether the
+     * author ever posted. The v14 RLS policies gate the same reads
+     * server-side, and [MomentsLogic.buildFeed] filters once more
+     * while assembling.
+     */
+    suspend fun loadAuthorMoments(
+        authorId: String,
+        friendships: List<Friendship>
+    ): AuthorMomentsOutcome {
+        val client = Backend.client ?: return AuthorMomentsOutcome.NotConfigured
+        val me = myId() ?: return AuthorMomentsOutcome.Failed(
+            Str.get(R.string.repo_session_lost)
+        )
+        // §37.4: the client gate decides before any moments query.
+        if (!MomentsLogic.canSeeMoment(me, authorId, friendships)) {
+            return AuthorMomentsOutcome.Blocked
+        }
+        return try {
+            val moments = client.from("moments").select {
+                filter { eq("author_id", authorId) }
+                order("created_at", Order.DESCENDING)
+                limit(FEED_LIMIT)
+            }.decodeList<Moment>()
+            if (moments.isEmpty()) {
+                return AuthorMomentsOutcome.Ready(
+                    MomentsFeedData(emptyList(), emptyMap())
+                )
+            }
+            val ids = moments.map { it.id }
+            val likes = client.from("moment_likes").select {
+                filter { isIn("moment_id", ids) }
+            }.decodeList<MomentLike>()
+            val comments = client.from("moment_comments").select {
+                filter { isIn("moment_id", ids) }
+            }.decodeList<MomentComment>()
+            val actorIds = MomentsLogic.feedActorIds(moments, likes, comments)
+            val profiles = client.from("profiles").select {
+                filter { isIn("id", actorIds.toList()) }
+            }.decodeList<Profile>().associateBy { it.id }
+            AuthorMomentsOutcome.Ready(
+                MomentsFeedData(
+                    items = MomentsLogic.buildFeed(me, friendships, moments, likes, comments),
+                    profiles = profiles
+                )
+            )
+        } catch (e: Exception) {
+            when (val classified = classify<MomentsFeedData>(
+                e, Str.get(R.string.moments_load_failed)
+            )) {
+                is MomentsOutcome.Failed -> AuthorMomentsOutcome.Failed(classified.message)
+                MomentsOutcome.NotConfigured -> AuthorMomentsOutcome.NotConfigured
+                MomentsOutcome.NeedsUpgrade -> AuthorMomentsOutcome.NeedsUpgrade
+                is MomentsOutcome.Ok -> AuthorMomentsOutcome.NeedsUpgrade
+            }
+        }
+    }
+
+    /**
+     * Up to [limit] image paths from the author's newest moments,
+     * for the profile page's moments row (§37.1). Decorative and
+     * best-effort: the same permission gate runs first, and any
+     * failure simply yields no thumbnails — the row never invents
+     * placeholders.
+     */
+    suspend fun authorThumbPaths(
+        authorId: String,
+        friendships: List<Friendship>,
+        limit: Int = 4
+    ): List<String> {
+        val client = Backend.client ?: return emptyList()
+        val me = myId() ?: return emptyList()
+        // §37.4: thumbnails pass the same gate — no side door.
+        if (!MomentsLogic.canSeeMoment(me, authorId, friendships)) {
+            return emptyList()
+        }
+        return try {
+            val moments = client.from("moments").select {
+                filter { eq("author_id", authorId) }
+                order("created_at", Order.DESCENDING)
+                limit(limit.toLong())
+            }.decodeList<Moment>()
+            moments.flatMap { it.imagePaths }.take(limit)
+        } catch (e: Exception) {
+            emptyList()
         }
     }
 

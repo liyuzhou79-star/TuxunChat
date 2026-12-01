@@ -49,6 +49,8 @@ import androidx.compose.ui.res.stringResource
 import com.tuxunchat.android.R
 import com.tuxunchat.android.TuxunChatApp
 import com.tuxunchat.android.crypto.PublicKeyFingerprint
+import com.tuxunchat.android.data.Friendship
+import com.tuxunchat.android.data.GroupsOutcome
 import com.tuxunchat.android.data.Profile
 import com.tuxunchat.android.data.RelationState
 import com.tuxunchat.android.data.Relations
@@ -56,6 +58,7 @@ import com.tuxunchat.android.data.RepoOutcome
 import com.tuxunchat.android.ui.common.AvatarBlock
 import com.tuxunchat.android.ui.common.DetailScaffold
 import com.tuxunchat.android.ui.common.EmptyState
+import com.tuxunchat.android.ui.common.GroupDivider
 import com.tuxunchat.android.ui.common.ScrollPage
 import com.tuxunchat.android.ui.common.clickableRow
 import com.tuxunchat.android.ui.common.CardRowColors
@@ -85,6 +88,10 @@ fun FriendProfileScreen(
     userId: String,
     onOpenChat: (String) -> Unit,
     onOpenPermissions: () -> Unit = {},
+    /** Mutual-groups page (§37.2), wired by the nav host. */
+    onOpenCommonGroups: () -> Unit = {},
+    /** This friend's moments page (§37.3), wired by the nav host. */
+    onOpenFriendMoments: () -> Unit = {},
     /** Voice/video call entry (§36.2), wired by the nav host with the same permission gate as the chat page. */
     onStartCall: (peerId: String, video: Boolean) -> Unit = { _, _ -> },
     onBack: () -> Unit
@@ -105,6 +112,10 @@ fun FriendProfileScreen(
     var newTagInput by remember { mutableStateOf("") }
     var newTagError by remember { mutableStateOf(false) }
     var fingerprintExpanded by remember { mutableStateOf(false) }
+    // §37.1: the two new rows' assembly, keyed by user so one
+    // friend's count/thumbnails never bleed into the next profile.
+    var commonGroupCount by remember(userId) { mutableStateOf<Int?>(null) }
+    var momentThumbs by remember(userId) { mutableStateOf<List<String>>(emptyList()) }
 
     fun toast(text: String) {
         Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
@@ -142,8 +153,10 @@ fun FriendProfileScreen(
         }
         var relation = RelationState.NONE
         var friendSinceMs: Long? = null
+        var friendships: List<Friendship> = emptyList()
         when (val rel = app.friends.loadFriendships()) {
             is RepoOutcome.Ok -> {
+                friendships = rel.value
                 relation = Relations.stateBetween(myProfile.id, userId, rel.value)
                 // §36.2: the accepted row's creation stamp is the
                 // "friends since" date; a missing or unparseable
@@ -160,6 +173,22 @@ fun FriendProfileScreen(
             else -> Unit
         }
         ui = FriendProfileUi.Loaded(profile, relation, friendSinceMs)
+        // §37.1: the moments/common-groups rows assemble best-effort
+        // in the same load. Any failure leaves the rows plain (no
+        // count, no thumbnails) and never blocks the profile itself.
+        if (relation == RelationState.FRIEND) {
+            runCatching {
+                val common = app.groups.commonGroupsWith(userId)
+                if (common is GroupsOutcome.Ok) {
+                    commonGroupCount = common.value.size
+                }
+            }
+            if (siteConfig.momentsEnabled) {
+                momentThumbs = runCatching {
+                    app.moments.authorThumbPaths(userId, friendships)
+                }.getOrDefault(emptyList())
+            }
+        }
     }
 
     // Audit U11: an Error (not just an Exception) escaping an entry
@@ -467,6 +496,73 @@ fun FriendProfileScreen(
                                     )
                                 }
                             )
+                        }
+                    }
+                    // §37.1: moments + mutual groups, one card with
+                    // two rows (WeChat profile rhythm). The moments
+                    // row follows the site-wide moments flag; the
+                    // thumbnails and the group count only appear
+                    // once assembly produced real values.
+                    AnimatedVisibility(visible = state.relation == RelationState.FRIEND) {
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column {
+                                if (siteConfig.momentsEnabled) {
+                                    ListItem(
+                                        colors = CardRowColors(),
+                                        headlineContent = {
+                                            Text(stringResource(R.string.main_moments))
+                                        },
+                                        trailingContent = {
+                                            androidx.compose.foundation.layout.Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                momentThumbs.forEach { path ->
+                                                    MomentThumb(path)
+                                                }
+                                                Icon(
+                                                    Icons.Filled.ChevronRight,
+                                                    contentDescription = null
+                                                )
+                                            }
+                                        },
+                                        modifier = Modifier.clickableRow {
+                                            app.haptics.perform(HapticLevel.L1)
+                                            onOpenFriendMoments()
+                                        }
+                                    )
+                                    GroupDivider()
+                                }
+                                ListItem(
+                                    colors = CardRowColors(),
+                                    headlineContent = {
+                                        Text(stringResource(R.string.profile_common_groups))
+                                    },
+                                    trailingContent = {
+                                        androidx.compose.foundation.layout.Row(
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            if (commonGroupCount != null) {
+                                                Text(
+                                                    commonGroupCount.toString(),
+                                                    style = MaterialTheme.typography.bodyLarge,
+                                                    color = MaterialTheme
+                                                        .colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.padding(end = 4.dp)
+                                                )
+                                            }
+                                            Icon(
+                                                Icons.Filled.ChevronRight,
+                                                contentDescription = null
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.clickableRow {
+                                        app.haptics.perform(HapticLevel.L1)
+                                        onOpenCommonGroups()
+                                    }
+                                )
+                            }
                         }
                     }
                     AnimatedVisibility(visible = state.relation == RelationState.FRIEND) {
