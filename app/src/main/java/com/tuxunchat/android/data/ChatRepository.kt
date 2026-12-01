@@ -5,6 +5,7 @@ import com.tuxunchat.android.crypto.IdentityKeyPair
 import com.tuxunchat.android.crypto.KeyVault
 import com.tuxunchat.android.crypto.MessageCrypto
 import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.exceptions.RestException
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.postgrest.query.filter.FilterOperator
@@ -94,6 +95,31 @@ class ChatRepository(
     fun myId(): String? = Backend.client?.auth?.currentUserOrNull()?.id
 
     private fun myKeyPair(): IdentityKeyPair? = vault.loadKeyPair()
+
+    /**
+     * Why the most recent send failed (§19.2); the chat page reads
+     * this right after a `false` return to pick its wording, so a
+     * server rejection no longer masquerades as a network problem.
+     * Reset at the top of every send entry point; null after a
+     * successful send.
+     */
+    @Volatile
+    var lastSendFailure: SendFailureKind? = null
+        private set
+
+    private fun sendFail(kind: SendFailureKind): Boolean {
+        lastSendFailure = kind
+        return false
+    }
+
+    private fun classifySendError(e: Throwable): SendFailureKind {
+        val rest = e as? RestException
+        return SendFailureLogic.classify(
+            errorCode = rest?.error,
+            errorText = rest?.description ?: e.message,
+            isIoError = e is java.io.IOException
+        )
+    }
 
     // ---- peer keys & decryption (memory only) ----
 
@@ -407,14 +433,15 @@ class ChatRepository(
 
     /** Shared body of every text-row send: seal [plaintext] (already enveloped) and insert. */
     private suspend fun sendEnvelopePlaintext(peerId: String, plaintext: String): Boolean {
+        lastSendFailure = null
         val client = Backend.client ?: return false
         val me = myId() ?: return false
-        val keys = myKeyPair() ?: return false
-        val peerKey = peerPublicKey(peerId) ?: return false
+        val keys = myKeyPair() ?: return sendFail(SendFailureKind.KEY)
+        val peerKey = peerPublicKey(peerId) ?: return sendFail(SendFailureKind.KEY)
         val payload = try {
             crypto.encryptText(plaintext, keys.secretKey, peerKey)
         } catch (e: Exception) {
-            return false
+            return sendFail(SendFailureKind.KEY)
         }
         val now = System.currentTimeMillis()
         val local = LocalMessage(
@@ -463,16 +490,17 @@ class ChatRepository(
      * to the same bucket path convention.
      */
     suspend fun sendSticker(peerId: String, imageBytes: ByteArray): Boolean {
+        lastSendFailure = null
         val client = Backend.client ?: return false
         val me = myId() ?: return false
-        val keys = myKeyPair() ?: return false
-        val peerKey = peerPublicKey(peerId) ?: return false
+        val keys = myKeyPair() ?: return sendFail(SendFailureKind.KEY)
+        val peerKey = peerPublicKey(peerId) ?: return sendFail(SendFailureKind.KEY)
         val fileName = UUID.randomUUID().toString() + ".bin"
         val path = "$me/$peerId/$fileName"
         val sealed = try {
             crypto.encryptSticker(imageBytes, path, keys.secretKey, peerKey)
         } catch (e: Exception) {
-            return false
+            return sendFail(SendFailureKind.KEY)
         }
         runCatching { File(imageCacheDir, fileName).writeBytes(sealed.fileBytes) }
         val now = System.currentTimeMillis()
@@ -489,11 +517,11 @@ class ChatRepository(
         )
         pendingImageBytes[tempId] = imageBytes
         store.addLocal(local)
-        val uploaded = runCatching {
+        val uploadError = runCatching {
             client.storage.from(BUCKET).upload(path, sealed.fileBytes)
-            true
-        }.getOrDefault(false)
-        if (!uploaded) {
+        }.exceptionOrNull()
+        if (uploadError != null) {
+            lastSendFailure = classifySendError(uploadError)
             store.updateLocal(tempId) { it.copy(pending = false, failed = true) }
             return false
         }
@@ -514,16 +542,17 @@ class ChatRepository(
         jpegBytes: ByteArray,
         forwarded: Boolean = false
     ): Boolean {
+        lastSendFailure = null
         val client = Backend.client ?: return false
         val me = myId() ?: return false
-        val keys = myKeyPair() ?: return false
-        val peerKey = peerPublicKey(peerId) ?: return false
+        val keys = myKeyPair() ?: return sendFail(SendFailureKind.KEY)
+        val peerKey = peerPublicKey(peerId) ?: return sendFail(SendFailureKind.KEY)
         val fileName = UUID.randomUUID().toString() + ".bin"
         val path = "$me/$peerId/$fileName"
         val sealed = try {
             crypto.encryptImage(jpegBytes, path, keys.secretKey, peerKey, forwarded)
         } catch (e: Exception) {
-            return false
+            return sendFail(SendFailureKind.KEY)
         }
         // Cipher cache first, so the bubble can render even before upload ends.
         runCatching { File(imageCacheDir, fileName).writeBytes(sealed.fileBytes) }
@@ -541,11 +570,11 @@ class ChatRepository(
         )
         pendingImageBytes[tempId] = jpegBytes
         store.addLocal(local)
-        val uploaded = runCatching {
+        val uploadError = runCatching {
             client.storage.from(BUCKET).upload(path, sealed.fileBytes)
-            true
-        }.getOrDefault(false)
-        if (!uploaded) {
+        }.exceptionOrNull()
+        if (uploadError != null) {
+            lastSendFailure = classifySendError(uploadError)
             store.updateLocal(tempId) { it.copy(pending = false, failed = true) }
             return false
         }
@@ -563,16 +592,17 @@ class ChatRepository(
         durationSec: Int,
         forwarded: Boolean = false
     ): Boolean {
+        lastSendFailure = null
         val client = Backend.client ?: return false
         val me = myId() ?: return false
-        val keys = myKeyPair() ?: return false
-        val peerKey = peerPublicKey(peerId) ?: return false
+        val keys = myKeyPair() ?: return sendFail(SendFailureKind.KEY)
+        val peerKey = peerPublicKey(peerId) ?: return sendFail(SendFailureKind.KEY)
         val fileName = UUID.randomUUID().toString() + ".bin"
         val path = "$me/$peerId/$fileName"
         val sealed = try {
             crypto.encryptVoice(audioBytes, path, durationSec, keys.secretKey, peerKey, forwarded)
         } catch (e: Exception) {
-            return false
+            return sendFail(SendFailureKind.KEY)
         }
         runCatching { File(imageCacheDir, fileName).writeBytes(sealed.fileBytes) }
         val now = System.currentTimeMillis()
@@ -589,11 +619,11 @@ class ChatRepository(
         )
         pendingVoiceBytes[tempId] = audioBytes
         store.addLocal(local)
-        val uploaded = runCatching {
+        val uploadError = runCatching {
             client.storage.from(BUCKET).upload(path, sealed.fileBytes)
-            true
-        }.getOrDefault(false)
-        if (!uploaded) {
+        }.exceptionOrNull()
+        if (uploadError != null) {
+            lastSendFailure = classifySendError(uploadError)
             store.updateLocal(tempId) { it.copy(pending = false, failed = true) }
             return false
         }
@@ -624,10 +654,11 @@ class ChatRepository(
         durationSec: Int,
         forwarded: Boolean = false
     ): Boolean {
+        lastSendFailure = null
         val client = Backend.client ?: return false
         val me = myId() ?: return false
-        val keys = myKeyPair() ?: return false
-        val peerKey = peerPublicKey(peerId) ?: return false
+        val keys = myKeyPair() ?: return sendFail(SendFailureKind.KEY)
+        val peerKey = peerPublicKey(peerId) ?: return sendFail(SendFailureKind.KEY)
         val stem = UUID.randomUUID().toString()
         val videoFileName = "$stem.mp4.bin"
         val thumbFileName = "$stem.thumb.bin"
@@ -639,7 +670,7 @@ class ChatRepository(
                 keys.secretKey, peerKey, forwarded
             )
         } catch (e: Exception) {
-            return false
+            return sendFail(SendFailureKind.KEY)
         }
         runCatching { File(imageCacheDir, videoFileName).writeBytes(sealed.fileBytes) }
         runCatching { File(imageCacheDir, thumbFileName).writeBytes(sealed.thumbFileBytes) }
@@ -658,12 +689,12 @@ class ChatRepository(
         pendingVideoBytes[tempId] = videoBytes
         pendingVideoThumbBytes[tempId] = thumbBytes
         store.addLocal(local)
-        val uploaded = runCatching {
+        val uploadError = runCatching {
             client.storage.from(BUCKET).upload(videoPath, sealed.fileBytes)
             client.storage.from(BUCKET).upload(thumbPath, sealed.thumbFileBytes)
-            true
-        }.getOrDefault(false)
-        if (!uploaded) {
+        }.exceptionOrNull()
+        if (uploadError != null) {
+            lastSendFailure = classifySendError(uploadError)
             store.updateLocal(tempId) { it.copy(pending = false, failed = true) }
             return false
         }
@@ -692,11 +723,12 @@ class ChatRepository(
      * to a file that does not exist.
      */
     suspend fun retrySend(local: LocalMessage): Boolean {
+        lastSendFailure = null
         val client = Backend.client ?: return false
         store.updateLocal(local.id) { it.copy(pending = true, failed = false) }
         if (local.msgType == MessageRow.TYPE_IMAGE && !ensureAttachmentUploaded(client, local)) {
             store.updateLocal(local.id) { it.copy(pending = false, failed = true) }
-            return false
+            return sendFail(SendFailureKind.UNKNOWN)
         }
         return insertAndSwap(client, local.copy(pending = true, failed = false))
     }
@@ -761,13 +793,16 @@ class ChatRepository(
             val serverRow = rows.maxByOrNull { ChatLogic.parseIsoMs(it.createdAt) }
             if (serverRow == null) {
                 store.updateLocal(local.id) { it.copy(pending = false, failed = true) }
+                lastSendFailure = SendFailureKind.UNKNOWN
                 false
             } else {
                 store.replaceLocal(local.id, ChatLogic.toLocal(serverRow))
+                lastSendFailure = null
                 pendingImageBytes.remove(local.id)
                 true
             }
         } catch (e: Exception) {
+            lastSendFailure = classifySendError(e)
             store.updateLocal(local.id) { it.copy(pending = false, failed = true) }
             false
         }

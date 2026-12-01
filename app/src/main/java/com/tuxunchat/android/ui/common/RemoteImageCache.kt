@@ -34,8 +34,16 @@ object RemoteImageCache {
     suspend fun load(path: String): ImageBitmap? {
         memory[path]?.let { return it }
         val file = cacheDir?.let { File(it, fileNameFor(path)) }
-        if (file != null && file.exists()) {
-            decode(file.readBytes())?.let {
+        // §19.1: a torn or unreadable cache file is a cache miss,
+        // never a crash — this read used to run unguarded, on the
+        // first-frame path of every avatar and the Moments cover.
+        val diskBytes = if (file != null && file.exists()) {
+            runCatching { file.readBytes() }.getOrNull()
+        } else {
+            null
+        }
+        if (diskBytes != null) {
+            decode(diskBytes)?.let {
                 memory[path] = it
                 return it
             }

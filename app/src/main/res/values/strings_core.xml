@@ -190,6 +190,8 @@
     <string name="chat_card_picker_title">发送名片</string>
     <string name="chat_info_title">聊天信息</string>
     <string name="chat_send_failed_snack">没发出去，检查一下网络再试</string>
+    <string name="chat_send_failed_server">没发出去，服务器把这条拦下了——多半是服务器规则还没升级好，联系站长处理</string>
+    <string name="chat_send_failed_key">没发出去，密钥对不上，退出重新登录一次再试</string>
     <string name="chat_info_dnd">消息免打扰</string>
     <string name="chat_info_background">聊天背景</string>
     <string name="chat_info_files">聊天文件</string>
@@ -337,7 +339,12 @@
     <string name="cloud_reminder_sub">超过 7 天没备份，就在这一页顶部提你一句</string>
     <string name="cloud_overdue">已经超过 7 天没有备份了</string>
     <string name="crash_title">上次打开时出了点问题</string>
-    <string name="crash_body">应用上次异常退出过。如果反复出现，把手机型号和刚才点的地方告诉站长就行。</string>
+    <string name="crash_body">应用上次异常退出过。详细记录在「设置 → 关于 → 上次崩溃记录」里，复制出来发给站长，就能对准问题。</string>
+    <string name="about_crash_title">上次崩溃记录</string>
+    <string name="about_crash_empty">暂时没有崩溃记录。以后再遇到闪退，详细记录会自动存到这里，复制出来就能定位问题。</string>
+    <string name="about_crash_copy">复制记录</string>
+    <string name="about_crash_clear">清除</string>
+    <string name="about_crash_copied">已复制，去粘贴发送就行</string>
     <string name="crash_ok">知道了</string>
     <string name="retry">重试</string>
     <string name="shortcut_scan">扫一扫</string>

@@ -15,10 +15,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
@@ -1541,7 +1544,8 @@ private fun ChangelogEntry(
 @Composable
 fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
     val entries = listOf(
-        Triple("v2.0.0", true, R.string.about_log_200),
+        Triple("v2.0.1", true, R.string.about_log_201),
+        Triple("v2.0.0", false, R.string.about_log_200),
         Triple("v1.9.2", false, R.string.about_log_192),
         Triple("v1.9.1", false, R.string.about_log_191),
         Triple("v1.9.0", false, R.string.about_log_190),
@@ -1555,7 +1559,7 @@ fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
         Triple("v1.1.0", false, R.string.about_log_110),
         Triple("v1.0.0", false, R.string.about_log_100)
     )
-    var expanded by remember { mutableStateOf(setOf("v2.0.0")) }
+    var expanded by remember { mutableStateOf(setOf("v2.0.1")) }
     DetailScaffold(title = stringResource(R.string.about_title), onBack = onBack) { padding ->
         ScrollPage(padding) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1572,6 +1576,7 @@ fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
                 )
             }
             UpdateCheckCard(app = app)
+            CrashRecordCard()
             Text(
                 stringResource(R.string.about_changelog_title),
                 style = MaterialTheme.typography.titleMedium
@@ -1590,6 +1595,76 @@ fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
                     },
                     lines = stringResource(linesRes)
                 )
+            }
+        }
+    }
+}
+
+/**
+ * Last-crash record (§19.1): the full stack CrashGuard saved, shown
+ * verbatim in a scrollable box, with copy and clear actions. This
+ * is the page a crash report should come from — no more "it just
+ * closed" with nothing to aim at.
+ */
+@Composable
+private fun CrashRecordCard() {
+    val context = LocalContext.current
+    var record by remember {
+        mutableStateOf(com.tuxunchat.android.util.CrashGuard.peek(context))
+    }
+    var copied by remember { mutableStateOf(false) }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                stringResource(R.string.about_crash_title),
+                style = MaterialTheme.typography.titleMedium
+            )
+            val current = record
+            if (current == null) {
+                Text(
+                    stringResource(R.string.about_crash_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 260.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Text(current, style = MaterialTheme.typography.bodySmall)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        val clipboard = context.getSystemService(
+                            Context.CLIPBOARD_SERVICE
+                        ) as ClipboardManager
+                        clipboard.setPrimaryClip(
+                            ClipData.newPlainText("TuxunChat crash record", current)
+                        )
+                        copied = true
+                    }) {
+                        Text(stringResource(R.string.about_crash_copy))
+                    }
+                    TextButton(onClick = {
+                        com.tuxunchat.android.util.CrashGuard.clear(context)
+                        record = null
+                        copied = false
+                    }) {
+                        Text(stringResource(R.string.about_crash_clear))
+                    }
+                }
+                if (copied) {
+                    Text(
+                        stringResource(R.string.about_crash_copied),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
         }
     }

@@ -189,6 +189,8 @@
     <string name="chat_card_picker_title">Send contact card</string>
     <string name="chat_info_title">Chat info</string>
     <string name="chat_send_failed_snack">Couldn\'t send — check your connection and try again</string>
+    <string name="chat_send_failed_server">Couldn\'t send — the server refused this message. Its rules may not be upgraded yet; ask the admin to take a look</string>
+    <string name="chat_send_failed_key">Couldn\'t send — the keys don\'t line up. Sign out and back in, then try again</string>
     <string name="chat_info_dnd">Mute notifications</string>
     <string name="chat_info_background">Chat background</string>
     <string name="chat_info_files">Chat files</string>
@@ -336,7 +338,12 @@
     <string name="cloud_reminder_sub">If more than 7 days pass without a backup, this page says so at the top</string>
     <string name="cloud_overdue">It has been over 7 days since the last backup</string>
     <string name="crash_title">Something went wrong last time</string>
-    <string name="crash_body">The app closed unexpectedly last time. If it keeps happening, tell the webmaster your phone model and what you tapped.</string>
+    <string name="crash_body">The app closed unexpectedly last time. The full record is under Settings → About → Last crash record — copy it and send it to the admin so the problem can be pinpointed.</string>
+    <string name="about_crash_title">Last crash record</string>
+    <string name="about_crash_empty">No crash record yet. If the app closes unexpectedly again, the details are saved here automatically — copy them out and the problem can be pinpointed.</string>
+    <string name="about_crash_copy">Copy record</string>
+    <string name="about_crash_clear">Clear</string>
+    <string name="about_crash_copied">Copied — paste it anywhere to send</string>
     <string name="crash_ok">Got it</string>
     <string name="retry">Retry</string>
     <string name="shortcut_scan">Scan</string>

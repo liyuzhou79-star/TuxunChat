@@ -71,11 +71,15 @@ fun AvatarBlock(
     }
     LaunchedEffect(avatarPath, localAvatarFile) {
         if (bitmap == null) {
-            bitmap = when {
-                avatarPath != null -> RemoteImageCache.load(avatarPath)
-                localAvatarFile != null -> RemoteImageCache.decodeLocal(localAvatarFile)
-                else -> null
-            }
+            // §19.1: avatars are decoration — a failed load falls
+            // back to the letter block, never to a crash.
+            bitmap = runCatching {
+                when {
+                    avatarPath != null -> RemoteImageCache.load(avatarPath)
+                    localAvatarFile != null -> RemoteImageCache.decodeLocal(localAvatarFile)
+                    else -> null
+                }
+            }.getOrNull()
         }
     }
     val shown = bitmap

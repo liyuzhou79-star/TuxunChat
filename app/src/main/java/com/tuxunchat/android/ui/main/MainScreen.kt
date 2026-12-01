@@ -167,7 +167,7 @@ fun MainScreen(
         if (outcome is MomentsOutcome.Ok) {
             val latest = outcome.value
             if (latest != null && latest.authorId != profile.id) {
-                val seen = app.settings.momentsLastSeenMs.first()
+                val seen = runCatching { app.settings.momentsLastSeenMs.first() }.getOrDefault(0L)
                 momentsUnseen = MomentsLogic.hasUnseen(latest.createdAt, seen)
             }
         }
@@ -179,7 +179,7 @@ fun MainScreen(
         app.moments.startWatching()
         app.moments.incomingMoments.collect { moment ->
             if (moment.authorId != profile.id) {
-                val seen = app.settings.momentsLastSeenMs.first()
+                val seen = runCatching { app.settings.momentsLastSeenMs.first() }.getOrDefault(0L)
                 if (MomentsLogic.hasUnseen(moment.createdAt, seen)) {
                     momentsUnseen = true
                 }

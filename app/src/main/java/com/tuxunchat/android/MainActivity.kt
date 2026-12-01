@@ -227,7 +227,7 @@ private fun AppRoot(app: TuxunChatApp) {
     LaunchedEffect(gate) {
         if (gate == Gate.Main && !crashShown) {
             crashShown = true
-            crashNote = CrashGuard.consume(context)
+            crashNote = CrashGuard.peek(context)
         }
     }
 

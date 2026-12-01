@@ -265,6 +265,11 @@
     <string name="about_history">Earlier version</string>
     <string name="about_expand">Expand</string>
     <string name="about_collapse">Collapse</string>
+    <string name="about_log_201">Hotfix: Moments crash and self-chat sending
+· Moments: the crash-on-entry path is hardened end to end — a bad local cache or watermark can no longer take the whole app down; you get a could-not-load state with a retry instead
+· New "Last crash record" under Settings → About: the full record of the last unexpected exit, one tap to copy — send it to the admin and the problem can be pinpointed
+· Messages to yourself: if they will not send, the server rules are probably not upgraded yet — the admin runs one upgrade script server-side; the failure message now says which case it is
+· Send failures are told apart now: network trouble, a server refusal and a key problem each get their own wording</string>
     <string name="about_log_200">The big one: everything filled in, everything tidied up
 · Voice and video calls: one-to-one calls are here, right from the chat page
 · Message recall: within 2 minutes, long-press a message to recall it

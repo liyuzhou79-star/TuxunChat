@@ -155,7 +155,7 @@ fun MomentsScreen(
         }
     }
 
-    suspend fun load() {
+    suspend fun loadInner() {
         val fr = app.friends.loadFriendships()
         if (fr is RepoOutcome.Ok) friendships = fr.value
         when (val outcome = app.moments.loadFeed(friendships)) {
@@ -163,7 +163,11 @@ fun MomentsScreen(
                 feedItems = outcome.value.items
                 profiles = outcome.value.profiles
                 ui = MomentsUi.Ready
-                app.settings.markMomentsSeen(System.currentTimeMillis())
+                // §19.1: a watermark write must never take the feed
+                // down with it — the store is best-effort here.
+                runCatching {
+                    app.settings.markMomentsSeen(System.currentTimeMillis())
+                }
                 val top = feedItems.firstOrNull()
                 if (top != null && previousTopId != null &&
                     top.moment.id != previousTopId && top.moment.authorId == profile.id
@@ -187,7 +191,9 @@ fun MomentsScreen(
         if (interactionsOutcome is MomentsOutcome.Ok) {
             val data = interactionsOutcome.value
             interactionCount = data.items.size
-            val seen = app.settings.momentsInteractionsSeenMs.first()
+            val seen = runCatching {
+                app.settings.momentsInteractionsSeenMs.first()
+            }.getOrDefault(0L)
             interactionUnread = MomentsLogic.unreadInteractions(data.items, seen)
             val latest = data.items.firstOrNull()
             interactionSummary = when {
@@ -197,6 +203,21 @@ fun MomentsScreen(
                 else ->
                     "${data.profiles[latest.actorId]?.let { com.tuxunchat.android.data.DisplayNames.resolve(it, remarksMap[it.id]) } ?: "好友"} 评论了你的动态"
             }
+        }
+    }
+
+    // §19.1: the entry load runs Throwable-guarded. The
+    // repositories classify Exception into outcomes, but an Error
+    // from below them (a decode OOM, a torn local store) used to
+    // sail straight past every outcome and kill the process on the
+    // way into Moments — the "tap Moments, land on the launcher"
+    // crash that two fix rounds missed. Now it lands on the Failed
+    // state with a retry button instead.
+    suspend fun load() {
+        try {
+            loadInner()
+        } catch (e: Throwable) {
+            ui = MomentsUi.Failed("动态没加载出来，稍后再试")
         }
     }
 
@@ -542,7 +563,11 @@ private fun MomentsCover(app: TuxunChatApp, profile: Profile) {
 
     LaunchedEffect(coverPath, coverTick) {
         if (coverBitmap == null || coverTick > 0) {
-            coverBitmap = com.tuxunchat.android.ui.common.RemoteImageCache.load(coverPath)
+            // §19.1: the cover load is best-effort decoration; any
+            // failure leaves the placeholder, never a crash.
+            runCatching {
+                com.tuxunchat.android.ui.common.RemoteImageCache.load(coverPath)
+            }.getOrNull()?.let { coverBitmap = it }
         }
     }
 

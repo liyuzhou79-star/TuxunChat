@@ -262,6 +262,8 @@ fun ChatScreen(
         )
 
     val sendFailedSnackText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_send_failed_snack)
+    val sendRejectedSnackText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_send_failed_server)
+    val sendKeyFailedSnackText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_send_failed_key)
     val favAddedSnackText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_fav_added)
     val favDuplicateSnackText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_fav_duplicate)
     val favFailedSnackText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_fav_failed)
@@ -273,7 +275,16 @@ fun ChatScreen(
 
     fun reportSendFailure() {
         app.haptics.perform(HapticLevel.L4)
-        scope.launch { snackbar.showSnackbar(sendFailedSnackText) }
+        // §19.2: the wording follows WHY the send failed — a server
+        // rejection must not be reported as a network problem.
+        val text = when (app.chat.lastSendFailure) {
+            com.tuxunchat.android.data.SendFailureKind.SERVER_REJECTED ->
+                sendRejectedSnackText
+            com.tuxunchat.android.data.SendFailureKind.KEY ->
+                sendKeyFailedSnackText
+            else -> sendFailedSnackText
+        }
+        scope.launch { snackbar.showSnackbar(text) }
     }
 
     fun sendText() {
