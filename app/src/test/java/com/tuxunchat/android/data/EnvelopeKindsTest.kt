@@ -83,10 +83,16 @@ class EnvelopeKindsTest {
     @Test
     fun recallWindowIsTwoMinutes() {
         val sent = 1_000_000L
-        assertTrue(RecallLogic.canRecall(sent, sent))
-        assertTrue(RecallLogic.canRecall(sent, sent + RecallLogic.WINDOW_MS))
-        assertFalse(RecallLogic.canRecall(sent, sent + RecallLogic.WINDOW_MS + 1))
-        assertFalse(RecallLogic.canRecall(sent, sent - 1))
+        assertTrue(RecallLogic.canRecall(true, sent, null, sent))
+        assertTrue(
+            RecallLogic.canRecall(true, sent, null, sent + RecallLogic.WINDOW_MS)
+        )
+        assertFalse(
+            RecallLogic.canRecall(true, sent, null, sent + RecallLogic.WINDOW_MS + 1)
+        )
+        assertFalse(RecallLogic.canRecall(true, sent, null, sent - 1))
+        assertFalse(RecallLogic.canRecall(false, sent, null, sent))
+        assertFalse(RecallLogic.canRecall(true, sent, "2026-12-01T00:00:00Z", sent))
     }
 
     @Test

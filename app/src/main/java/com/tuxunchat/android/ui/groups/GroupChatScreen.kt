@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.BrokenImage
+import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Error
@@ -232,6 +233,7 @@ fun GroupChatScreen(
     val favMultiNoneText = stringResource(com.tuxunchat.android.R.string.chat_fav_multi_none)
     val favMultiPartialText = stringResource(com.tuxunchat.android.R.string.chat_fav_multi_partial)
     val locationFailedText = stringResource(com.tuxunchat.android.R.string.chat_location_failed)
+    val tooShortText = stringResource(com.tuxunchat.android.R.string.group_voice_too_short)
 
     fun reportSendFailure() {
         app.haptics.perform(HapticLevel.L4)
@@ -384,12 +386,35 @@ fun GroupChatScreen(
         attachOpen = false
         if (uri != null) {
             scope.launch {
-                val bytes = ImageShrink.shrinkPickedImage(context, uri)
+                val bytes = ImageShrink.readAndShrink(context, uri)
                 val name = bytes?.let { app.stickers.add(it) }
                 if (name != null) {
                     snackbar.showSnackbar(stickerAddedText)
                 }
             }
+        }
+    }
+
+    val groupLocationPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        if (result.values.any { it }) {
+            scope.launch {
+                val fix = com.tuxunchat.android.util.LocationHelper.currentFix(context)
+                if (fix == null) {
+                    snackbar.showSnackbar(locationFailedText)
+                } else if (!app.groups.sendLocation(
+                        groupId,
+                        com.tuxunchat.android.data.LocationData(
+                            lat = fix.lat, lng = fix.lng, address = fix.address
+                        )
+                    )
+                ) {
+                    reportSendFailure()
+                }
+            }
+        } else {
+            scope.launch { snackbar.showSnackbar(locationFailedText) }
         }
     }
 
@@ -423,29 +448,6 @@ fun GroupChatScreen(
             ) {
                 reportSendFailure()
             }
-        }
-    }
-
-    val groupLocationPermission = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { result ->
-        if (result.values.any { it }) {
-            scope.launch {
-                val fix = com.tuxunchat.android.util.LocationHelper.currentFix(context)
-                if (fix == null) {
-                    snackbar.showSnackbar(locationFailedText)
-                } else if (!app.groups.sendLocation(
-                        groupId,
-                        com.tuxunchat.android.data.LocationData(
-                            lat = fix.lat, lng = fix.lng, address = fix.address
-                        )
-                    )
-                ) {
-                    reportSendFailure()
-                }
-            }
-        } else {
-            scope.launch { snackbar.showSnackbar(locationFailedText) }
         }
     }
 
@@ -777,7 +779,7 @@ fun GroupChatScreen(
                 },
                 onSendVoice = { bytes, durationSec -> sendVoiceBytes(bytes, durationSec) },
                 onTooShortVoice = {
-                    scope.launch { snackbar.showSnackbar(stringResource(com.tuxunchat.android.R.string.group_voice_too_short)) }
+                    scope.launch { snackbar.showSnackbar(tooShortText) }
                 },
                 haptics = app.haptics,
                 quoteSender = quoteTarget?.senderName,
@@ -942,7 +944,7 @@ fun GroupChatScreen(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Icon(
-                            androidx.compose.material.icons.Icons.Filled.Campaign,
+                            Icons.Filled.Campaign,
                             contentDescription = null,
                             modifier = Modifier.size(16.dp),
                             tint = MaterialTheme.colorScheme.onTertiaryContainer
@@ -1020,7 +1022,7 @@ fun GroupChatScreen(
                     friendships.value.map { it.otherId(myProfile.id) }
                 )
                 if (profiles is RepoOutcome.Ok) {
-                    cardFriends = profiles.value.map { app.displayProfile(it) }
+                    cardFriends = profiles.value.values.map { app.displayProfile(it) }
                 }
             }
         }
@@ -1336,7 +1338,7 @@ private fun GroupMessageBubble(
         )
 
     // System lines first (§17.6): recalls and pats are not bubbles.
-    if (message.isRecalled()) {
+    if (message.isRecalled) {
         Box(
             modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
             contentAlignment = Alignment.Center
@@ -1625,7 +1627,8 @@ private fun GroupMessageBubble(
                             )
                         }
                         if (mine && com.tuxunchat.android.data.RecallLogic.canRecall(
-                                message.createdMs, System.currentTimeMillis()
+                                true, message.createdMs, message.recalledAt,
+                                System.currentTimeMillis()
                             )
                         ) {
                             DropdownMenuItem(

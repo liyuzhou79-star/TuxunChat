@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Mood
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
@@ -77,6 +78,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -894,6 +896,7 @@ private fun ImageBubbleContent(
     peerKey: ByteArray?,
     onOpenImage: () -> Unit,
     onLongPress: () -> Unit = {}
+    val imageDescText = stringResource(com.tuxunchat.android.R.string.chat_image_desc)
 ) {
     var retryTick by remember(message.id) { mutableIntStateOf(0) }
     var bytes by remember(message.id) { mutableStateOf<ByteArray?>(null) }
@@ -931,7 +934,7 @@ private fun ImageBubbleContent(
                 onClick = {
                     if (bitmap != null) {
                         ImageViewerState.bitmap = bitmap
-                        ImageViewerState.title = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_image_desc)
+                        ImageViewerState.title = imageDescText
                         onOpenImage()
                     } else if (failed) {
                         retryTick++

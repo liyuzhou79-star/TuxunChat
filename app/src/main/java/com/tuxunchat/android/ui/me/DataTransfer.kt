@@ -469,7 +469,7 @@ fun CloudBackupCard(app: TuxunChatApp) {
                 headlineContent = { Text(stringResource(R.string.cloud_backup_now)) },
                 leadingContent = {
                     Icon(
-                        androidx.compose.material.icons.Icons.Filled.CloudUpload,
+                        Icons.Filled.Upload,
                         contentDescription = null
                     )
                 },
@@ -491,7 +491,7 @@ fun CloudBackupCard(app: TuxunChatApp) {
                 headlineContent = { Text(stringResource(R.string.cloud_restore)) },
                 leadingContent = {
                     Icon(
-                        androidx.compose.material.icons.Icons.Filled.CloudDownload,
+                        Icons.Filled.Download,
                         contentDescription = null
                     )
                 },

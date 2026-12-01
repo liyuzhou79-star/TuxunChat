@@ -506,6 +506,7 @@ private fun MessageCard(title: String, body: String, onResume: () -> Unit) {
 private fun ForeignContentCard(content: String, onResume: () -> Unit) {
     val context = LocalContext.current
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val copiedText = stringResource(com.tuxunchat.android.R.string.scan_copied)
     val trimmed = content.trim()
     val isUrl = trimmed.startsWith("http://", ignoreCase = true) ||
         trimmed.startsWith("https://", ignoreCase = true)
@@ -541,7 +542,7 @@ private fun ForeignContentCard(content: String, onResume: () -> Unit) {
                     )
                     Toast.makeText(
                         context,
-                        stringResource(com.tuxunchat.android.R.string.scan_copied),
+                        copiedText,
                         Toast.LENGTH_SHORT
                     ).show()
                 },

@@ -83,9 +83,9 @@ object VoiceTranscriber {
                             ?.takeIf { it.isNotBlank() }
                         runCatching { recognizer.destroy() }
                         if (cont.isActive) {
-                            cont.resume(
+                            val outcome: Outcome =
                                 if (text != null) Outcome.Ok(text) else Outcome.Unavailable
-                            )
+                            cont.resume(outcome)
                         }
                     }
 

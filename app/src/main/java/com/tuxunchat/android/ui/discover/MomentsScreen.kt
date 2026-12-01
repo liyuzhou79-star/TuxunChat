@@ -28,6 +28,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.BrokenImage
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.CloudOff
@@ -784,7 +786,7 @@ private fun MomentCard(
                     modifier = Modifier.padding(top = 8.dp)
                 ) {
                     Icon(
-                        androidx.compose.material.icons.Icons.Filled.Campaign,
+                        Icons.Filled.Campaign,
                         contentDescription = null,
                         modifier = Modifier.size(14.dp),
                         tint = MaterialTheme.colorScheme.primary
@@ -1091,7 +1093,7 @@ private fun MomentVideoTile(
                 color = MaterialTheme.colorScheme.error
             )
             else -> Icon(
-                androidx.compose.material.icons.Icons.Filled.PlayArrow,
+                Icons.Filled.PlayArrow,
                 contentDescription = null,
                 modifier = Modifier.size(44.dp),
                 tint = MaterialTheme.colorScheme.primary

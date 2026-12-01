@@ -458,7 +458,6 @@ fun GroupManageScreen(
             }
         )
     }
-}
 
     if (announcementOpen && group != null) {
         var text by remember { mutableStateOf(group!!.announcement) }

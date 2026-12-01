@@ -26,6 +26,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -290,7 +293,7 @@ fun MomentsComposeScreen(
                         )
                     }
                     Icon(
-                        androidx.compose.material.icons.Icons.Filled.PlayArrow,
+                        Icons.Filled.PlayArrow,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier
@@ -321,7 +324,7 @@ fun MomentsComposeScreen(
                     headlineContent = { Text(stringResource(com.tuxunchat.android.R.string.moments_add_video)) },
                     leadingContent = {
                         Icon(
-                            androidx.compose.material.icons.Icons.Filled.Videocam,
+                            Icons.Filled.Videocam,
                             contentDescription = null
                         )
                     },
@@ -376,7 +379,7 @@ fun MomentsComposeScreen(
                 },
                 trailingContent = {
                     Icon(
-                        androidx.compose.material.icons.Icons.Filled.ChevronRight,
+                        Icons.Filled.ChevronRight,
                         contentDescription = null
                     )
                 },
@@ -407,7 +410,7 @@ fun MomentsComposeScreen(
                     friendships.value.map { it.otherId(profile.id) }
                 )
                 if (loaded is RepoOutcome.Ok) {
-                    remindFriends = loaded.value.map { app.displayProfile(it) }
+                    remindFriends = loaded.value.values.map { app.displayProfile(it) }
                 }
             }
         }

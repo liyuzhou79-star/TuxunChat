@@ -221,7 +221,7 @@ fun ChatInfoScreen(
                     onClick = {
                         confirmClear = false
                         scope.launch {
-                            app.chatStore.clearConversation(peerId)
+                            app.chatStore.clearConversation(peerId, myProfile.id)
                             cleared = true
                             app.haptics.perform(HapticLevel.L2)
                         }

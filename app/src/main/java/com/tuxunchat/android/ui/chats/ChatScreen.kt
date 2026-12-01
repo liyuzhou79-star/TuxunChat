@@ -261,9 +261,19 @@ fun ChatScreen(
             com.tuxunchat.android.R.string.chat_location_failed
         )
 
+    val sendFailedSnackText = stringResource(R.string.chat_send_failed_snack)
+    val favAddedSnackText = stringResource(R.string.chat_fav_added)
+    val favDuplicateSnackText = stringResource(R.string.chat_fav_duplicate)
+    val favFailedSnackText = stringResource(R.string.chat_fav_failed)
+    val videoUnreadableSnackText = stringResource(R.string.chat_video_unreadable)
+    val deletedLocalSnackText = stringResource(R.string.chat_deleted_local)
+    val tooShortSnackText = stringResource(R.string.chat_too_short)
+    val operationFailedSnackText = stringResource(R.string.common_operation_failed)
+    val quoteMissingSnackText = stringResource(R.string.chat_quote_missing)
+
     fun reportSendFailure() {
         app.haptics.perform(HapticLevel.L4)
-        scope.launch { snackbar.showSnackbar(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_send_failed_snack)) }
+        scope.launch { snackbar.showSnackbar(sendFailedSnackText) }
     }
 
     fun sendText() {
@@ -383,12 +393,12 @@ fun ChatScreen(
             when (favoriteOne(message)) {
                 FavOutcome.ADDED -> {
                     app.haptics.perform(HapticLevel.L2)
-                    snackbar.showSnackbar(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_fav_added))
+                    snackbar.showSnackbar(favAddedSnackText)
                 }
-                FavOutcome.DUPLICATE -> snackbar.showSnackbar(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_fav_duplicate))
+                FavOutcome.DUPLICATE -> snackbar.showSnackbar(favDuplicateSnackText)
                 FavOutcome.FAILED, FavOutcome.SKIPPED -> {
                     app.haptics.perform(HapticLevel.L4)
-                    snackbar.showSnackbar(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_fav_failed))
+                    snackbar.showSnackbar(favFailedSnackText)
                 }
             }
         }
@@ -594,7 +604,7 @@ fun ChatScreen(
                 }
                 com.tuxunchat.android.util.VideoIntake.Result.Failed -> {
                     app.haptics.perform(HapticLevel.L4)
-                    snackbar.showSnackbar(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_video_unreadable))
+                    snackbar.showSnackbar(videoUnreadableSnackText)
                 }
             }
             deleteAfter?.let { runCatching { it.delete() } }
@@ -703,7 +713,7 @@ fun ChatScreen(
             }
             exitMultiSelect()
             app.haptics.perform(HapticLevel.L2)
-            snackbar.showSnackbar(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_deleted_local))
+            snackbar.showSnackbar(deletedLocalSnackText)
         }
     }
 
@@ -934,7 +944,7 @@ fun ChatScreen(
                 },
                 onSendVoice = { bytes, durationSec -> sendVoiceBytes(bytes, durationSec) },
                 onTooShortVoice = {
-                    scope.launch { snackbar.showSnackbar(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_too_short)) }
+                    scope.launch { snackbar.showSnackbar(tooShortSnackText) }
                 },
                 haptics = app.haptics,
                 quoteSender = quoteTarget?.senderName,
@@ -1017,7 +1027,7 @@ fun ChatScreen(
                     onDelete = { message ->
                         scope.launch {
                             app.chatStore.deleteLocal(message.id)
-                            snackbar.showSnackbar(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_deleted_local))
+                            snackbar.showSnackbar(deletedLocalSnackText)
                         }
                     },
                     onOpenImage = onOpenImage,
@@ -1032,10 +1042,7 @@ fun ChatScreen(
                             if (!app.chat.recall(message)) {
                                 app.haptics.perform(HapticLevel.L4)
                                 snackbar.showSnackbar(
-                                    androidx.compose.ui.res.stringResource(
-                                        com.tuxunchat.android.R
-                                            .string.common_operation_failed
-                                    )
+                                    operationFailedSnackText
                                 )
                             } else {
                                 app.haptics.perform(HapticLevel.L2)
@@ -1074,7 +1081,7 @@ fun ChatScreen(
                     selfProfile = myProfile,
                     onQuoteMissing = {
                         app.haptics.perform(HapticLevel.L4)
-                        scope.launch { snackbar.showSnackbar(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_quote_missing)) }
+                        scope.launch { snackbar.showSnackbar(quoteMissingSnackText) }
                     }
                 )
             }

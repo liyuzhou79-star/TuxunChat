@@ -378,8 +378,10 @@ private fun AppRoot(app: TuxunChatApp) {
         if (peerId !in callPeerProfiles) {
             val outcome = app.friends.profileById(peerId)
             if (outcome is RepoOutcome.Ok) {
-                callPeerProfiles = callPeerProfiles +
-                    (peerId to app.displayProfile(outcome.value))
+                outcome.value?.let { loadedProfile ->
+                    callPeerProfiles = callPeerProfiles +
+                        (peerId to app.displayProfile(loadedProfile))
+                }
             }
         }
     }
@@ -970,7 +972,7 @@ private fun AppRoot(app: TuxunChatApp) {
                             }
                             val loaded = app.friends.loadProfiles(ids)
                             if (loaded is RepoOutcome.Ok) {
-                                friends = loaded.value.map {
+                                friends = loaded.value.values.map {
                                     app.displayProfile(it)
                                 }
                             }
@@ -1000,7 +1002,7 @@ private fun AppRoot(app: TuxunChatApp) {
                             }
                             val loaded = app.friends.loadProfiles(ids)
                             if (loaded is RepoOutcome.Ok) {
-                                friends = loaded.value.map {
+                                friends = loaded.value.values.map {
                                     app.displayProfile(it)
                                 }
                             }
