@@ -110,6 +110,7 @@ fun FriendProfileScreen(
     val rejectedText = stringResource(R.string.contacts_rejected)
     val fingerprintCopiedText = stringResource(R.string.profile_fingerprint_copied)
     val remarkSavedText = stringResource(R.string.profile_remark_saved)
+    val loadFailedText = stringResource(R.string.common_load_failed)
     val deletedText = stringResource(R.string.profile_deleted)
     val acceptedText = stringResource(R.string.profile_accepted)
     val fingerprintClipLabel = stringResource(R.string.profile_clip_label)
@@ -138,7 +139,17 @@ fun FriendProfileScreen(
         ui = FriendProfileUi.Loaded(profile, relation)
     }
 
-    LaunchedEffect(userId) { load() }
+    // Audit U11: an Error (not just an Exception) escaping an entry
+    // load used to crash the whole page; land in the failed state
+    // with a retry instead (the moments page set this precedent).
+    LaunchedEffect(userId) {
+        try {
+            load()
+        } catch (e: Throwable) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            ui = FriendProfileUi.Failed(loadFailedText)
+        }
+    }
 
     fun afterAction(message: String, level: HapticLevel, reload: Boolean = true, pop: Boolean = false) {
         app.haptics.perform(level)

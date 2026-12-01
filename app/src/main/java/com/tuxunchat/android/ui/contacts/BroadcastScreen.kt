@@ -169,6 +169,15 @@ fun BroadcastScreen(
         }
     }
 
+    // Audit U2: the top-bar back button is disabled while sending,
+    // but the system back gesture was not — it destroyed the page
+    // and silently cancelled the rest of the broadcast. Intercept
+    // it with the same "wait until it finishes" rule.
+    val sendingBackHint = stringResource(R.string.broadcast_sending_back_hint)
+    androidx.activity.compose.BackHandler(enabled = sending) {
+        Toast.makeText(context, sendingBackHint, Toast.LENGTH_SHORT).show()
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(

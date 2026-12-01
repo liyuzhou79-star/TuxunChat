@@ -71,9 +71,15 @@ private sealed interface FriendsUi {
 
 /** Loads my accepted friends as profiles; shared by the create/invite pickers. */
 @Composable
-private fun rememberFriends(app: TuxunChatApp, myId: String): FriendsUi {
+private fun rememberFriends(
+    app: TuxunChatApp,
+    myId: String,
+    // Audit U17: bump to re-run the load (the Failed state's retry).
+    reloadToken: Int = 0
+): FriendsUi {
     var ui by remember { mutableStateOf<FriendsUi>(FriendsUi.Loading) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(reloadToken) {
+        ui = FriendsUi.Loading
         when (val outcome = app.friends.loadFriendships()) {
             is RepoOutcome.Ok -> {
                 val ids = Relations.friendIds(myId, outcome.value)
@@ -109,7 +115,8 @@ fun FriendMultiPicker(
     onConfirm: (List<String>) -> Unit,
     onBack: () -> Unit
 ) {
-    val ui = rememberFriends(app, myProfile.id)
+    var reloadToken by remember { mutableStateOf(0) }
+    val ui = rememberFriends(app, myProfile.id, reloadToken)
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     Scaffold(
@@ -159,7 +166,11 @@ fun FriendMultiPicker(
                 is FriendsUi.Failed -> EmptyState(
                     icon = Icons.Filled.WifiOff,
                     title = state.message,
-                    subtitle = stringResource(R.string.contacts_check_network)
+                    subtitle = stringResource(R.string.contacts_check_network),
+                    // Audit U17: a failed picker used to be a dead
+                    // end — back out or nothing. Offer the retry.
+                    buttonText = stringResource(R.string.common_retry),
+                    onButton = { reloadToken++ }
                 )
                 is FriendsUi.Loaded -> {
                     if (state.friends.isEmpty()) {

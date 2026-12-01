@@ -40,20 +40,41 @@ class KeyVault(context: Context) {
             com.tuxunchat.android.data.AccountScope.scopedFile(
                 appContext.filesDir, "identity_key.txt", "identity_key_$it.txt"
             )
-        } ?: File(appContext.filesDir, "identity_key.txt")
+        } ?: unboundPath("identity_key.txt")
 
     private val backupFile: File
         get() = boundUid?.let {
             com.tuxunchat.android.data.AccountScope.scopedFile(
                 appContext.filesDir, "identity_backup.txt", "identity_backup_$it.txt"
             )
-        } ?: File(appContext.filesDir, "identity_backup.txt")
+        } ?: unboundPath("identity_backup.txt")
 
-    fun hasIdentity(): Boolean = boundUid != null && readLines() != null
+    /**
+     * Audit D13: while no account is bound the vault must never
+     * resolve to the legacy global files — a stray write there
+     * would be "adopted" by whichever account binds next, handing
+     * one account's identity key to another. Unbound reads look in
+     * a scratch directory that nothing ever writes to, and unbound
+     * writes are refused outright ([store]/[saveBackupBlob]).
+     */
+    private fun unboundPath(name: String): File =
+        File(File(appContext.filesDir, ".unbound"), name)
+
+    /**
+     * Audit D11: an identity exists only when the full key pair
+     * loads — a file whose public line survived but whose wrapped
+     * secret is truncated must read as "no identity", so the
+     * recovery entry can trigger instead of a dead state that
+     * passes the gate yet decrypts nothing.
+     */
+    fun hasIdentity(): Boolean = boundUid != null && loadKeyPair() != null
 
     fun publicKeyBase64(): String? = readLines()?.getOrNull(0)?.takeIf { it.isNotBlank() }
 
     fun store(keyPair: IdentityKeyPair) {
+        // Audit D13: never write an identity while unbound (see
+        // [unboundPath]); every legitimate flow binds first.
+        check(boundUid != null) { "KeyVault.store called with no account bound" }
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, wrapKey())
         val wrapped = cipher.doFinal(keyPair.secretKey)
@@ -63,7 +84,8 @@ class KeyVault(context: Context) {
             encoder.encodeToString(cipher.iv),
             encoder.encodeToString(wrapped)
         ).joinToString("\n")
-        file.writeText(text)
+        // Audit D11: temp file + rename, never a half-written vault.
+        com.tuxunchat.android.util.AtomicFiles.writeTextAtomic(file, text)
     }
 
     fun loadSecretKey(): ByteArray? {
@@ -95,7 +117,9 @@ class KeyVault(context: Context) {
     // ---- recovery-password backup blob (stored locally in v1) ----
 
     fun saveBackupBlob(blob: String) {
-        backupFile.writeText(blob)
+        // Audit D13: same unbound refusal as [store].
+        check(boundUid != null) { "KeyVault.saveBackupBlob called with no account bound" }
+        com.tuxunchat.android.util.AtomicFiles.writeTextAtomic(backupFile, blob)
     }
 
     /**

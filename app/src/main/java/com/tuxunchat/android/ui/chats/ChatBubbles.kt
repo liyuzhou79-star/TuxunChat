@@ -1,5 +1,6 @@
 package com.tuxunchat.android.ui.chats
 
+import com.tuxunchat.android.util.ImageShrink
 import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -231,14 +232,19 @@ fun MessageBubble(
             null
         }
     val plain: String? = decoded?.body
-    val forwarded = when {
-        message.isVideo() ->
-            app.messageCrypto.parseVideoPayload(message.ciphertext)?.forwarded == true
-        message.isVoice() ->
-            app.messageCrypto.parseVoicePayload(message.ciphertext)?.forwarded == true
-        message.isImage() ->
-            app.messageCrypto.parseImagePayload(message.ciphertext)?.forwarded == true
-        else -> decoded?.forwarded == true
+    // Audit P11: the payload parses below used to re-run on every
+    // recomposition of every visible bubble; they only depend on
+    // the ciphertext (and the already-remembered decode).
+    val forwarded = remember(message.id, message.ciphertext, decoded) {
+        when {
+            message.isVideo() ->
+                app.messageCrypto.parseVideoPayload(message.ciphertext)?.forwarded == true
+            message.isVoice() ->
+                app.messageCrypto.parseVoicePayload(message.ciphertext)?.forwarded == true
+            message.isImage() ->
+                app.messageCrypto.parseImagePayload(message.ciphertext)?.forwarded == true
+            else -> decoded?.forwarded == true
+        }
     }
     // Quote/forward need a settled message whose content is readable;
     // media quote by fixed summaries, text needs a successful decode.
@@ -947,7 +953,9 @@ private fun ImageBubbleContent(
     val bitmap = remember(bytes) {
         bytes?.let {
             try {
-                BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap()
+                // Audit P4: bounded decode — a full-size sticker or
+                // photo in a 180dp bubble is pure memory pressure.
+                ImageShrink.decodeBounded(it, 512)?.asImageBitmap()
             } catch (e: Exception) {
                 null
             }
@@ -1045,7 +1053,8 @@ fun VideoBubbleContent(
     val bitmap = remember(thumbBytes) {
         thumbBytes?.let {
             try {
-                BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap()
+                // Audit P4: bounded decode for the video thumbnail.
+                ImageShrink.decodeBounded(it, 512)?.asImageBitmap()
             } catch (e: Exception) {
                 null
             }
@@ -2045,9 +2054,9 @@ fun ChatInputBar(
                                 val stickerBitmap = remember(stickerBytes) {
                                     stickerBytes?.let {
                                         runCatching {
-                                            BitmapFactory.decodeByteArray(
-                                                it, 0, it.size
-                                            )?.asImageBitmap()
+                                            // Audit P4: bounded decode for the 72dp picker cells.
+                                            ImageShrink.decodeBounded(it, 512)
+                                                ?.asImageBitmap()
                                         }.getOrNull()
                                     }
                                 }

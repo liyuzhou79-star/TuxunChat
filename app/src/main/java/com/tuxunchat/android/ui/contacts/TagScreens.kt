@@ -104,7 +104,11 @@ private fun TagNameDialog(
                 OutlinedTextField(
                     value = input,
                     onValueChange = {
-                        input = it
+                        // Audit U13: truncate at the logic layer's
+                        // cap so the field and the rule never disagree.
+                        input = it.take(
+                            com.tuxunchat.android.data.TagsLogic.MAX_NAME_LENGTH
+                        )
                         showError = false
                     },
                     label = { Text(stringResource(R.string.tags_name_label)) },

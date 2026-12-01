@@ -51,4 +51,5 @@
     <string name="broadcast_image_read_failed">Couldn\'t read that picture. Try another one.</string>
     <string name="broadcast_empty_content">Write some text or add a picture first.</string>
     <string name="broadcast_progress">%1$d of %2$d people done</string>
+    <string name="broadcast_sending_back_hint">Still sending — wait until it finishes before leaving</string>
 </resources>

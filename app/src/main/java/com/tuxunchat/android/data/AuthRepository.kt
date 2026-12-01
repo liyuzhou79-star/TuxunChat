@@ -1,6 +1,8 @@
 package com.tuxunchat.android.data
 
 import com.tuxunchat.android.crypto.IdentityKeyGenerator
+import com.tuxunchat.android.R
+import com.tuxunchat.android.util.Str
 import com.tuxunchat.android.crypto.IdentityKeyPair
 import com.tuxunchat.android.crypto.KeyRecoveryFactory
 import com.tuxunchat.android.crypto.KeyVault
@@ -159,16 +161,15 @@ class AuthRepository(
                 // answer earns that message.
                 return AuthOutcome.Failure(
                     when {
-                        isNetwork(e) -> "网络连不上，检查一下网络再试"
+                        isNetwork(e) -> Str.get(R.string.common_network_error)
                         isEmailNotConfirmed(e) ->
-                            "注册还差一步：服务器开着邮箱确认，这个账号暂时登不进去。" +
-                                "需要先在后台把邮箱确认关掉，再回来登录。"
-                        else -> "注册没完成，稍后再试一次"
+                            Str.get(R.string.auth_register_email_confirm)
+                        else -> Str.get(R.string.auth_register_incomplete)
                     }
                 )
             }
         }
-        val id = uid ?: return AuthOutcome.Failure("注册没成功，稍后再试一次")
+        val id = uid ?: return AuthOutcome.Failure(Str.get(R.string.auth_register_failed))
         return finishRegistration(
             client, id, name, inviteCode, resumed = false,
             requestedTChatId = requestedTChatId
@@ -199,15 +200,15 @@ class AuthRepository(
         } catch (e: Exception) {
             return AuthOutcome.Failure(
                 when {
-                    isNetwork(e) -> "网络连不上，检查一下网络再试"
+                    isNetwork(e) -> Str.get(R.string.common_network_error)
                     rawMessage(e).contains("invalid") && rawMessage(e).contains("credential") ->
-                        "这个用户名已经被注册了，换一个试试"
+                        Str.get(R.string.auth_username_taken)
                     else -> registerErrorMessage(e)
                 }
             )
         }
         val uid = client.auth.currentUserOrNull()?.id
-            ?: return AuthOutcome.Failure("注册没成功，稍后再试一次")
+            ?: return AuthOutcome.Failure(Str.get(R.string.auth_register_failed))
         vault.bindAccount(uid)
         return when (val lookup = fetchProfileOutcome(uid)) {
             is ProfileLookup.Found -> {
@@ -256,7 +257,7 @@ class AuthRepository(
             vault.loadKeyPair() ?: generateAndStore()
         } else {
             generateAndStore()
-        } ?: return AuthOutcome.Failure("加密密钥生成失败，重启应用再试一次")
+        } ?: return AuthOutcome.Failure(Str.get(R.string.auth_keygen_failed))
         // The account's starting TChatID (§21.2): the ID typed on
         // the form when valid, else the username when IT fits the
         // shape, else nothing (the column stays NULL = "not set").
@@ -307,7 +308,7 @@ class AuthRepository(
         val code = inviteCode?.let { Validation.normalizeInviteCode(it) }.orEmpty()
         val redeemed = code.isNotEmpty() && redeemInviteCode(code)
         val notice = if (code.isNotEmpty() && !redeemed && lastRedeemError != null) {
-            "邀请码这次没核销成功：$lastRedeemError。激活页可以重新输入一次。"
+            Str.get(R.string.auth_redeem_failed_arg, lastRedeemError.orEmpty())
         } else {
             null
         }
@@ -381,7 +382,7 @@ class AuthRepository(
         val name = when (val resolution = resolveLoginId(typed)) {
             is LoginResolution.Found -> resolution.username
             LoginResolution.NotFound ->
-                return AuthOutcome.Failure("用户名或密码不对，再检查一下")
+                return AuthOutcome.Failure(Str.get(R.string.auth_credentials_wrong))
             LoginResolution.Unavailable -> typed
         }
         try {
@@ -393,7 +394,7 @@ class AuthRepository(
             return AuthOutcome.Failure(loginErrorMessage(e))
         }
         val uid = client.auth.currentUserOrNull()?.id
-            ?: return AuthOutcome.Failure("登录没成功，稍后再试一次")
+            ?: return AuthOutcome.Failure(Str.get(R.string.auth_login_failed))
         // A1: from here on, every key/store operation belongs to
         // THIS account, never to whoever used the phone before.
         vault.bindAccount(uid)
@@ -502,11 +503,11 @@ class AuthRepository(
                     profile.copy(publicKey = outcome.keyPair.publicKeyBase64)
                 )
             IdentityAdoptionFlow.Outcome.GenerationFailed ->
-                AuthOutcome.Failure("加密密钥生成失败，重启应用再试一次")
+                AuthOutcome.Failure(Str.get(R.string.auth_keygen_failed))
             IdentityAdoptionFlow.Outcome.PublishFailed ->
-                AuthOutcome.Failure("新密钥没能同步到服务器，检查网络再试一次")
+                AuthOutcome.Failure(Str.get(R.string.auth_key_sync_failed))
             IdentityAdoptionFlow.Outcome.StoreFailed ->
-                AuthOutcome.Failure("新密钥已同步到服务器，本地保存出了问题，重启应用再试一次")
+                AuthOutcome.Failure(Str.get(R.string.auth_key_save_failed))
         }
     }
 
@@ -624,7 +625,7 @@ class AuthRepository(
     /** Three-state profile lookup (audit B5); see [ProfileLookup]. */
     suspend fun fetchProfileOutcome(userId: String): ProfileLookup {
         val client = Backend.client
-            ?: return ProfileLookup.Failed("服务器还没配置好，暂时用不了")
+            ?: return ProfileLookup.Failed(Str.get(R.string.admin_not_configured))
         return try {
             val row = client.from("profiles").select {
                 filter { eq("id", userId) }
@@ -673,7 +674,7 @@ class AuthRepository(
     /** Cold-start variant of [currentProfile] that keeps the error state (B5). */
     suspend fun currentProfileOutcome(): ProfileLookup {
         val client = Backend.client
-            ?: return ProfileLookup.Failed("服务器还没配置好，暂时用不了")
+            ?: return ProfileLookup.Failed(Str.get(R.string.admin_not_configured))
         val uid = client.auth.currentUserOrNull()?.id
             ?: return ProfileLookup.NotFound
         return fetchProfileOutcome(uid)
@@ -720,6 +721,11 @@ class AuthRepository(
                 emptyList()
             }
         } catch (e: Exception) {
+            // Audit D12: an undecodable registry used to fall back to
+            // empty and let the next persistRegistry silently wipe
+            // every saved account's session. Preserve the bad file
+            // first — the accounts stay recoverable by hand.
+            com.tuxunchat.android.util.AtomicFiles.preserveCorrupt(file)
             emptyList()
         }
         _savedAccounts.value = decoded
@@ -728,7 +734,10 @@ class AuthRepository(
     private fun persistRegistry() {
         val file = registryFile ?: return
         try {
-            file.writeText(registryJson.encodeToString(_savedAccounts.value))
+            // Audit D12: temp file + rename, never a half-written registry.
+            com.tuxunchat.android.util.AtomicFiles.writeTextAtomic(
+                file, registryJson.encodeToString(_savedAccounts.value)
+            )
         } catch (e: Exception) {
             // A failed registry write only loses the switch shortcut;
             // the live session and the account itself are unaffected.
@@ -770,17 +779,17 @@ class AuthRepository(
      */
     suspend fun switchToAccount(uid: String): SwitchResult {
         val client = Backend.client
-            ?: return SwitchResult.Failed("服务器还没配置好，暂时用不了")
+            ?: return SwitchResult.Failed(Str.get(R.string.admin_not_configured))
         loadRegistry()
         val entry = _savedAccounts.value.firstOrNull { it.uid == uid }
-            ?: return SwitchResult.Failed("这个帐号不在这台手机的列表里")
+            ?: return SwitchResult.Failed(Str.get(R.string.auth_account_not_listed))
         val session = try {
             registryJson.decodeFromString(UserSession.serializer(), entry.sessionJson)
         } catch (e: Exception) {
             null
         } ?: run {
             markAccountExpired(uid)
-            return SwitchResult.Failed("这个帐号的登录过期了，重新登录一次")
+            return SwitchResult.Failed(Str.get(R.string.auth_session_expired))
         }
         try {
             client.auth.importSession(session)
@@ -788,16 +797,16 @@ class AuthRepository(
             markAccountExpired(uid)
             return SwitchResult.Failed(
                 if (isNetwork(e)) {
-                    "网络连不上，没切换成功，检查一下网络再试"
+                    Str.get(R.string.auth_switch_network_failed)
                 } else {
-                    "这个帐号的登录过期了，重新登录一次"
+                    Str.get(R.string.auth_session_expired)
                 }
             )
         }
         val currentUid = client.auth.currentUserOrNull()?.id
         if (currentUid != uid) {
             markAccountExpired(uid)
-            return SwitchResult.Failed("这个帐号的登录过期了，重新登录一次")
+            return SwitchResult.Failed(Str.get(R.string.auth_session_expired))
         }
         vault.bindAccount(uid)
         return when (val lookup = fetchProfileOutcome(uid)) {
@@ -807,7 +816,7 @@ class AuthRepository(
             }
             is ProfileLookup.Failed -> SwitchResult.Failed(lookup.message)
             ProfileLookup.NotFound ->
-                SwitchResult.Failed("这个帐号的资料不见了，重新登录一次")
+                SwitchResult.Failed(Str.get(R.string.auth_profile_missing))
         }
     }
 
@@ -852,20 +861,20 @@ class AuthRepository(
             // §30.3: the server-side registration switch (schema-v11
             // trigger) refused the profile insert.
             raw.contains("registration closed") ->
-                "注册暂时关闭了，站长开放之后再来试试"
+                Str.get(R.string.auth_registration_closed)
             raw.contains("already registered") || raw.contains("already exists") ||
                 raw.contains("duplicate") || raw.contains("unique") ->
-                "这个用户名已经被注册了，换一个试试"
+                Str.get(R.string.auth_username_taken)
             raw.contains("42501") || raw.contains("permission denied") ->
-                "服务器还差一个授权补丁没跑，请联系管理员"
+                Str.get(R.string.auth_grant_patch_missing)
             raw.contains("over_email_send_rate_limit") || raw.contains("rate limit") ->
-                "注册太频繁，服务器的发信额度用完了，等一小时再试"
+                Str.get(R.string.auth_rate_limited)
             raw.contains("email_address_invalid") ->
-                "服务器不认这个账号邮箱（应用配置问题），请联系管理员"
+                Str.get(R.string.auth_email_rejected)
             raw.contains("email") && raw.contains("invalid") ->
-                "用户名里有不能用的字符，换一个试试"
-            isNetwork(e) -> "网络连不上，检查一下网络再试"
-            else -> "注册没成功，稍后再试一次"
+                Str.get(R.string.auth_username_chars)
+            isNetwork(e) -> Str.get(R.string.common_network_error)
+            else -> Str.get(R.string.auth_register_failed)
         }
     }
 
@@ -873,13 +882,13 @@ class AuthRepository(
         val raw = rawMessage(e)
         return when {
             raw.contains("invalid login credentials") || raw.contains("invalid credentials") ->
-                "用户名或密码不对，再检查一下"
+                Str.get(R.string.auth_credentials_wrong)
             raw.contains("email not confirmed") ->
-                "这个账号还没完成确认，暂时登不进去，联系管理员看看"
+                Str.get(R.string.auth_not_confirmed)
             raw.contains("42501") || raw.contains("permission denied") ->
-                "服务器还差一个授权补丁没跑，请联系管理员"
-            isNetwork(e) -> "网络连不上，检查一下网络再试"
-            else -> "登录没成功，稍后再试一次"
+                Str.get(R.string.auth_grant_patch_missing)
+            isNetwork(e) -> Str.get(R.string.common_network_error)
+            else -> Str.get(R.string.auth_login_failed)
         }
     }
 
@@ -888,9 +897,9 @@ class AuthRepository(
         val raw = rawMessage(e)
         return when {
             raw.contains("42501") || raw.contains("permission denied") ->
-                "服务器还差一个授权补丁没跑，请联系管理员"
-            isNetwork(e) -> "网络连不上，检查一下网络再试"
-            else -> "账号资料没加载出来，可能是服务器问题，稍后再试"
+                Str.get(R.string.auth_grant_patch_missing)
+            isNetwork(e) -> Str.get(R.string.common_network_error)
+            else -> Str.get(R.string.auth_profile_load_failed)
         }
     }
 
@@ -899,12 +908,12 @@ class AuthRepository(
         val raw = rawMessage(e)
         return when {
             raw.contains("42501") || raw.contains("permission denied") ->
-                "服务器还差一个授权补丁没跑"
+                Str.get(R.string.auth_grant_patch_missing_bare)
             raw.contains("pgrst202") || raw.contains("could not find the function") ||
                 raw.contains("404") ->
-                "服务器还没配好核销功能"
-            isNetwork(e) -> "网络连不上"
-            else -> "服务器那边出了点问题"
+                Str.get(R.string.auth_redeem_not_ready)
+            isNetwork(e) -> Str.get(R.string.auth_network_bare)
+            else -> Str.get(R.string.auth_server_problem)
         }
     }
 

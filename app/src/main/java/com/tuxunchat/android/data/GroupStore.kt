@@ -45,6 +45,8 @@ class GroupStore(context: Context) {
 
     @Volatile
     private var boundUid: String? = null
+    /** Audit D10: bumped on every (re)bind; a stale load checks it before publishing. */
+    private val bindGeneration = java.util.concurrent.atomic.AtomicInteger(0)
 
     @Volatile
     private var activeFile: File? = null
@@ -68,9 +70,11 @@ class GroupStore(context: Context) {
     fun bindAccount(uid: String?) {
         if (uid == boundUid && (uid == null || loaded.value)) return
         boundUid = uid
+        val generation = bindGeneration.incrementAndGet()
         loaded.value = false
         ioScope.launch {
             mutex.withLock {
+                if (generation != bindGeneration.get()) return@withLock
                 activeFile = uid?.let {
                     AccountScope.scopedFile(filesDir, "group_store.json", "group_store_$it.json")
                 }
@@ -262,7 +266,7 @@ class GroupStore(context: Context) {
         publish()
         val target = activeFile ?: return
         try {
-            target.writeText(json.encodeToString(data))
+            com.tuxunchat.android.util.AtomicFiles.writeTextAtomic(target, json.encodeToString(data))
         } catch (e: Exception) {
             // Same rule as the one-to-one store: a failed cache write
             // must never break chatting; the server copy refills us.
@@ -281,6 +285,8 @@ class GroupStore(context: Context) {
                 )
             )
         } catch (e: Exception) {
+            // Audit D15: keep the undecodable file as evidence instead of silently starting empty.
+            com.tuxunchat.android.util.AtomicFiles.preserveCorrupt(file)
             GroupStoreData()
         }
     }

@@ -109,7 +109,17 @@ fun ChatBackgroundScreen(app: TuxunChatApp, onBack: () -> Unit) {
                 app.haptics.perform(HapticLevel.L4)
                 return@launch
             }
-            val file = File(context.filesDir, "chat_bg.jpg")
+            // Audit D7: the background file is per-account
+            // (chat_bg_<uid>.jpg); the first save adopts the legacy
+            // global file for this account.
+            val uid = com.tuxunchat.android.data.AccountScope.currentUid
+            val file = if (uid != null) {
+                com.tuxunchat.android.data.AccountScope.scopedFile(
+                    context.filesDir, "chat_bg.jpg", "chat_bg_$uid.jpg"
+                )
+            } else {
+                File(context.filesDir, "chat_bg.jpg")
+            }
             runCatching { file.writeBytes(out.toByteArray()) }
             app.settings.setChatBackgroundPath(file.absolutePath)
             tick++
@@ -227,7 +237,13 @@ fun ChatBackgroundScreen(app: TuxunChatApp, onBack: () -> Unit) {
                     onClick = {
                         scope.launch {
                             runCatching {
-                                File(context.filesDir, "chat_bg.jpg").delete()
+                                val uid = com.tuxunchat.android.data.AccountScope.currentUid
+                                val file = if (uid != null) {
+                                    File(context.filesDir, "chat_bg_$uid.jpg")
+                                } else {
+                                    File(context.filesDir, "chat_bg.jpg")
+                                }
+                                file.delete()
                             }
                             app.settings.setChatBackgroundPath(null)
                             tick++

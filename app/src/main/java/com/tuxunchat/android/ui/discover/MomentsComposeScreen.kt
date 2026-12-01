@@ -273,9 +273,9 @@ fun MomentsComposeScreen(
                 val loadedVideo = video!!
                 val thumb = remember(loadedVideo) {
                     runCatching {
-                        BitmapFactory.decodeByteArray(
-                            loadedVideo.thumbJpeg, 0, loadedVideo.thumbJpeg.size
-                        )?.asImageBitmap()
+                        // Audit P4: bounded decode for the video tile.
+                        ImageShrink.decodeBounded(loadedVideo.thumbJpeg, 1024)
+                            ?.asImageBitmap()
                     }.getOrNull()
                 }
                 Box(
@@ -427,6 +427,17 @@ fun MomentsComposeScreen(
                         .fillMaxWidth()
                         .height(400.dp)
                 ) {
+                    // Audit U9: no friends to remind — words, not a blank dialog.
+                    if (remindFriends.isEmpty()) {
+                        item {
+                            Text(
+                                stringResource(com.tuxunchat.android.R.string.picker_no_friends),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 12.dp)
+                            )
+                        }
+                    }
                     items(remindFriends, key = { it.id }) { friend ->
                         androidx.compose.material3.ListItem(
                             headlineContent = { Text(friend.shownName) },
@@ -514,7 +525,8 @@ private fun SelectedImageCell(
 ) {
     val bitmap = remember(bytes) {
         runCatching {
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+            // Audit P4: bounded decode for the compose grid cell.
+            ImageShrink.decodeBounded(bytes, 512)?.asImageBitmap()
         }.getOrNull()
     }
     Box(

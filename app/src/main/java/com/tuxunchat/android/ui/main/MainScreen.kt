@@ -667,6 +667,7 @@ private fun SelfConversationRow(
     onOpenChat: (String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val timeLabels = com.tuxunchat.android.ui.common.rememberTimeLabels()
     var menuOpen by remember { mutableStateOf(false) }
     val last = summary?.lastMessage
     val myKey = remember(profile.publicKey) {
@@ -741,7 +742,8 @@ private fun SelfConversationRow(
                         if (last != null) {
                             Text(
                                 ChatLogic.listTimeLabel(
-                                    last.createdMs, zone, System.currentTimeMillis()
+                                    last.createdMs, zone, System.currentTimeMillis(),
+                                    timeLabels
                                 ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -796,6 +798,7 @@ private fun ConversationRow(
     onOpenChat: (String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val timeLabels = com.tuxunchat.android.ui.common.rememberTimeLabels()
     val dismissState = rememberSwipeToDismissBoxState()
     var menuOpen by remember { mutableStateOf(false) }
     val last = summary.lastMessage
@@ -934,7 +937,8 @@ private fun ConversationRow(
                             }
                             Text(
                                 ChatLogic.listTimeLabel(
-                                    last.createdMs, zone, System.currentTimeMillis()
+                                    last.createdMs, zone, System.currentTimeMillis(),
+                                    timeLabels
                                 ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1046,6 +1050,7 @@ private fun GroupConversationRow(
     onOpenGroupChat: (String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val timeLabels = com.tuxunchat.android.ui.common.rememberTimeLabels()
     val dismissState = rememberSwipeToDismissBoxState()
     var menuOpen by remember { mutableStateOf(false) }
     val last = summary.lastMessage
@@ -1159,7 +1164,8 @@ private fun GroupConversationRow(
                             )
                             Text(
                                 ChatLogic.listTimeLabel(
-                                    last.createdMs, zone, System.currentTimeMillis()
+                                    last.createdMs, zone, System.currentTimeMillis(),
+                                    timeLabels
                                 ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1483,19 +1489,44 @@ private fun ContactsTab(
                     is ContactsUi.Loaded -> {
                         if (visibleGroups.isEmpty()) {
                             item(key = "empty") {
-                                EmptyStateContent(
-                                    icon = Icons.Filled.Contacts,
-                                    title = stringResource(R.string.main_no_friends_title),
-                                    subtitle = stringResource(R.string.main_no_friends_sub),
-                                    buttonText = stringResource(R.string.main_scan_add_friend),
-                                    onButton = {
-                                        app.haptics.perform(HapticLevel.L1)
-                                        onOpenScan()
-                                    },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 32.dp, vertical = 48.dp)
-                                )
+                                // Audit U17: filtering by a tag with
+                                // no members showed the "you have no
+                                // friends at all" state — wrong words
+                                // and a wrong button. The tag state
+                                // says which tag and offers to clear.
+                                if (selectedTag != null) {
+                                    EmptyStateContent(
+                                        icon = Icons.Filled.Contacts,
+                                        title = stringResource(
+                                            R.string.contacts_tag_empty,
+                                            selectedTag!!
+                                        ),
+                                        buttonText = stringResource(
+                                            R.string.contacts_tag_clear
+                                        ),
+                                        onButton = {
+                                            app.haptics.perform(HapticLevel.L1)
+                                            selectedTag = null
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 32.dp, vertical = 48.dp)
+                                    )
+                                } else {
+                                    EmptyStateContent(
+                                        icon = Icons.Filled.Contacts,
+                                        title = stringResource(R.string.main_no_friends_title),
+                                        subtitle = stringResource(R.string.main_no_friends_sub),
+                                        buttonText = stringResource(R.string.main_scan_add_friend),
+                                        onButton = {
+                                            app.haptics.perform(HapticLevel.L1)
+                                            onOpenScan()
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 32.dp, vertical = 48.dp)
+                                    )
+                                }
                             }
                         } else {
                             for (group in visibleGroups) {

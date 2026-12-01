@@ -132,6 +132,10 @@ class TuxunChatApp : Application() {
             runCatching { RemoteImageCache.clearAll() }
         }
         com.tuxunchat.android.data.AccountScope.set(uid)
+        // Audit D7 (§33.2): the settings store scopes its five
+        // per-account values (moments watermarks, recent searches,
+        // avatar flag, chat background) to this account.
+        settings.bindAccount(uid)
         keyVault.bindAccount(uid)
         groupKeyVault.bindAccount(uid)
         chatStore.bindAccount(uid)

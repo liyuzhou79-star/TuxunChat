@@ -97,6 +97,7 @@ fun ForwardPickerScreen(
     val notConfiguredText = stringResource(R.string.contacts_not_configured)
     val noneFailedText = stringResource(R.string.picker_forward_none_failed)
     val partialText = stringResource(R.string.picker_forward_partial)
+    val loadFailedText = stringResource(R.string.common_load_failed)
 
     suspend fun load() {
         if (source == null) {
@@ -151,7 +152,17 @@ fun ForwardPickerScreen(
         ui = PickerUi.Ready
     }
 
-    LaunchedEffect(Unit) { load() }
+    // Audit U11: an Error (not just an Exception) escaping an entry
+    // load used to crash the whole page; land in the failed state
+    // with a retry instead (the moments page set this precedent).
+    LaunchedEffect(Unit) {
+        try {
+            load()
+        } catch (e: Throwable) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            ui = PickerUi.Failed(loadFailedText)
+        }
+    }
 
     val selectedCount = selectedPeers.size + selectedGroups.size
 

@@ -76,6 +76,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import com.tuxunchat.android.R
 import com.tuxunchat.android.TuxunChatApp
 import com.tuxunchat.android.data.Backend
 import com.tuxunchat.android.data.GroupLogic
@@ -305,7 +306,7 @@ fun GroupChatScreen(
             kind = com.tuxunchat.android.data.FavoriteEntry.KIND_TEXT,
             sourceKind = com.tuxunchat.android.data.FavoriteEntry.SOURCE_GROUP,
             sourceId = groupId,
-            sourceName = group?.name ?: "群聊",
+            sourceName = group?.name ?: com.tuxunchat.android.util.Str.get(R.string.group_title_default),
             senderName = senderNameOf(message),
             originalMessageId = message.id,
             originalCreatedMs = message.createdMs,
@@ -489,6 +490,11 @@ fun GroupChatScreen(
     ) { ok ->
         attachOpen = false
         val file = captureFile
+        if (!ok) {
+            // Audit P8: a cancelled capture used to leave its temp
+            // file in the cache forever.
+            file?.let { runCatching { it.delete() } }
+        }
         if (ok && file != null && file.exists()) {
             scope.launch {
                 val raw = runCatching { file.readBytes() }.getOrNull()
@@ -577,7 +583,7 @@ fun GroupChatScreen(
                 }
                 com.tuxunchat.android.util.VideoIntake.Result.Failed -> {
                     app.haptics.perform(HapticLevel.L4)
-                    snackbar.showSnackbar("这个视频读不出来，换一个试试")
+                    snackbar.showSnackbar(com.tuxunchat.android.util.Str.get(R.string.chat_video_unreadable))
                 }
             }
             deleteAfter?.let { runCatching { it.delete() } }
@@ -599,6 +605,10 @@ fun GroupChatScreen(
         attachOpen = false
         val file = recordFile
         val uri = recordUri
+        if (!ok) {
+            // Audit P8: same cancelled-capture cleanup as photos.
+            file?.let { runCatching { it.delete() } }
+        }
         if (ok && uri != null && file != null && file.exists()) {
             handleVideoUri(uri, deleteAfter = file)
         }
@@ -726,7 +736,7 @@ fun GroupChatScreen(
                         IconButton(onClick = { exitMultiSelect() }) {
                             Icon(
                                 Icons.Filled.Close,
-                                contentDescription = "退出多选"
+                                contentDescription = stringResource(R.string.chat_exit_multi)
                             )
                         }
                     }
@@ -735,7 +745,12 @@ fun GroupChatScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text(group?.name ?: "群聊")
+                        Text(
+                            group?.name ?: stringResource(R.string.group_title_default),
+                            // Audit U16: ellipsis, never push actions off.
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.combinedClickable(
@@ -930,7 +945,7 @@ fun GroupChatScreen(
                     onDelete = { message ->
                         scope.launch {
                             app.groupStore.deleteLocal(message.id)
-                            snackbar.showSnackbar("已在这台手机上删除，群里其他人那边还在")
+                            snackbar.showSnackbar(com.tuxunchat.android.util.Str.get(R.string.group_deleted_local))
                         }
                     },
                     onOpenImage = onOpenImage,
@@ -1053,6 +1068,18 @@ fun GroupChatScreen(
                         .fillMaxWidth()
                         .height(400.dp)
                 ) {
+                    // Audit U9: nobody else in the group — say so
+                    // instead of showing a blank dialog.
+                    if (members.none { it.userId != myProfile.id }) {
+                        item {
+                            Text(
+                                stringResource(R.string.picker_no_members),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 12.dp)
+                            )
+                        }
+                    }
                     items(
                         members.filter { it.userId != myProfile.id },
                         key = { it.userId }
@@ -1093,6 +1120,9 @@ fun GroupChatScreen(
             mutableStateOf<List<Profile>>(emptyList())
         }
         LaunchedEffect(cardPickerOpen) {
+            // Audit U10: gate on open like the one-to-one picker —
+            // without it the effect also fired on close.
+            if (!cardPickerOpen) return@LaunchedEffect
             val friendships = app.friends.loadFriendships()
             if (friendships is RepoOutcome.Ok) {
                 val profiles = app.friends.loadProfiles(
@@ -1114,6 +1144,17 @@ fun GroupChatScreen(
                         .fillMaxWidth()
                         .height(400.dp)
                 ) {
+                    // Audit U9: empty friend list gets words, not a blank dialog.
+                    if (cardFriends.isEmpty()) {
+                        item {
+                            Text(
+                                stringResource(R.string.picker_no_friends),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 12.dp)
+                            )
+                        }
+                    }
                     items(cardFriends, key = { it.id }) { friend ->
                         androidx.compose.material3.ListItem(
                             headlineContent = { Text(friend.shownName) },
@@ -1225,8 +1266,11 @@ private fun GroupMessageList(
     onJumpHandled: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
+    val timeLabels = com.tuxunchat.android.ui.common.rememberTimeLabels()
     val timeline = remember(messages) {
-        GroupLogic.buildTimeline(messages, ZoneId.systemDefault(), System.currentTimeMillis())
+        GroupLogic.buildTimeline(
+            messages, ZoneId.systemDefault(), System.currentTimeMillis(), timeLabels
+        )
     }
     val initialIds = remember { mutableStateOf<Set<String>?>(null) }
     LaunchedEffect(messages) {
@@ -1411,14 +1455,17 @@ private fun GroupMessageBubble(
             null
         }
     val plain: String? = decoded?.body
-    val forwarded = when {
-        message.isVideo() ->
-            app.messageCrypto.parseGroupVideoPayload(message.ciphertext)?.forwarded == true
-        message.isVoice() ->
-            app.messageCrypto.parseGroupVoicePayload(message.ciphertext)?.forwarded == true
-        message.isImage() ->
-            app.messageCrypto.parseGroupImagePayload(message.ciphertext)?.forwarded == true
-        else -> decoded?.forwarded == true
+    // Audit P11: same remember treatment as the one-to-one bubble.
+    val forwarded = remember(message.id, message.ciphertext, decoded) {
+        when {
+            message.isVideo() ->
+                app.messageCrypto.parseGroupVideoPayload(message.ciphertext)?.forwarded == true
+            message.isVoice() ->
+                app.messageCrypto.parseGroupVoicePayload(message.ciphertext)?.forwarded == true
+            message.isImage() ->
+                app.messageCrypto.parseGroupImagePayload(message.ciphertext)?.forwarded == true
+            else -> decoded?.forwarded == true
+        }
     }
     val actionable = !message.pending && !message.failed
     val canQuote = actionable &&
@@ -1867,7 +1914,7 @@ private fun GroupSendStateMark(
             ) {
                 Icon(
                     Icons.Filled.Error,
-                    contentDescription = "发送失败，点按重发",
+                    contentDescription = stringResource(R.string.chat_send_failed),
                     modifier = Modifier.size(16.dp),
                     tint = MaterialTheme.colorScheme.error
                 )
@@ -1964,13 +2011,13 @@ private fun GroupVoiceBubbleContent(
                 )
                 failed -> Icon(
                     Icons.Filled.Error,
-                    contentDescription = "语音没加载出来，点一下重试",
+                    contentDescription = stringResource(R.string.chat_voice_failed),
                     modifier = Modifier.size(20.dp),
                     tint = MaterialTheme.colorScheme.error
                 )
                 isCurrent && playback.playing -> Icon(
                     Icons.Filled.Pause,
-                    contentDescription = "暂停",
+                    contentDescription = stringResource(R.string.chat_pause),
                     modifier = Modifier.size(22.dp),
                     tint = MaterialTheme.colorScheme.primary
                 )
@@ -1984,7 +2031,7 @@ private fun GroupVoiceBubbleContent(
             Spacer(Modifier.width(8.dp))
             if (failed) {
                 Text(
-                    "语音解不开",
+                    stringResource(R.string.chat_voice_undecryptable),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -2045,6 +2092,7 @@ private fun GroupImageBubbleContent(
     var retryTick by remember(message.id) { mutableIntStateOf(0) }
     var bytes by remember(message.id) { mutableStateOf<ByteArray?>(null) }
     var failed by remember(message.id) { mutableStateOf(false) }
+    val imageDescText = stringResource(R.string.chat_image_desc)
 
     LaunchedEffect(message.id, retryTick) {
         failed = false
@@ -2059,7 +2107,9 @@ private fun GroupImageBubbleContent(
     val bitmap = remember(bytes) {
         bytes?.let {
             try {
-                BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap()
+                // Audit P4: bounded decode — a full-size sticker or
+                // photo in a 180dp bubble is pure memory pressure.
+                ImageShrink.decodeBounded(it, 512)?.asImageBitmap()
             } catch (e: Exception) {
                 null
             }
@@ -2074,7 +2124,7 @@ private fun GroupImageBubbleContent(
                 onClick = {
                     if (bitmap != null) {
                         ImageViewerState.bitmap = bitmap
-                        ImageViewerState.title = "图片"
+                        ImageViewerState.title = imageDescText
                         onOpenImage()
                     } else if (failed) {
                         retryTick++
@@ -2102,7 +2152,7 @@ private fun GroupImageBubbleContent(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    "图片没加载出来，点一下重试",
+                    stringResource(R.string.chat_image_failed),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
@@ -2149,7 +2199,8 @@ private fun GroupVideoBubbleContent(
     val bitmap = remember(thumbBytes) {
         thumbBytes?.let {
             try {
-                BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap()
+                // Audit P4: bounded decode for the video thumbnail.
+                ImageShrink.decodeBounded(it, 512)?.asImageBitmap()
             } catch (e: Exception) {
                 null
             }
@@ -2191,7 +2242,7 @@ private fun GroupVideoBubbleContent(
         when {
             bitmap != null -> Image(
                 bitmap = bitmap,
-                contentDescription = "视频消息",
+                contentDescription = stringResource(R.string.chat_video_desc),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxWidth().height(165.dp)
             )
@@ -2206,7 +2257,7 @@ private fun GroupVideoBubbleContent(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    "视频没加载出来，点一下重试",
+                    stringResource(R.string.chat_video_failed),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
@@ -2230,7 +2281,7 @@ private fun GroupVideoBubbleContent(
                     } else {
                         Icon(
                             Icons.Filled.PlayArrow,
-                            contentDescription = "播放视频",
+                            contentDescription = stringResource(R.string.chat_play_video),
                             tint = androidx.compose.ui.graphics.Color.White,
                             modifier = Modifier.size(28.dp)
                         )
@@ -2253,7 +2304,7 @@ private fun GroupVideoBubbleContent(
             }
             if (openFailed) {
                 Text(
-                    "视频解不开",
+                    stringResource(R.string.chat_video_undecryptable),
                     style = MaterialTheme.typography.bodySmall,
                     color = androidx.compose.ui.graphics.Color.White,
                     modifier = Modifier

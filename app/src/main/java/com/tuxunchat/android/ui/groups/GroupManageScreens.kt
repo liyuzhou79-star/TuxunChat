@@ -115,6 +115,7 @@ fun GroupManageScreen(
     var working by remember { mutableStateOf(false) }
 
     val notConfiguredText = stringResource(com.tuxunchat.android.R.string.gmanage_not_configured)
+    val loadFailedText = stringResource(com.tuxunchat.android.R.string.common_load_failed)
     val onlyOwnerRenameText = stringResource(com.tuxunchat.android.R.string.gmanage_only_owner_rename)
     val nameSavedText2 = stringResource(com.tuxunchat.android.R.string.gmanage_name_saved)
     val kickedText = stringResource(com.tuxunchat.android.R.string.gmanage_kicked)
@@ -153,7 +154,18 @@ fun GroupManageScreen(
         }
     }
 
-    LaunchedEffect(groupId) { load() }
+    // Audit U11: an Error (not just an Exception) escaping an entry
+    // load used to crash the whole page; land in the failed state
+    // with a retry instead (the moments page set this precedent).
+    LaunchedEffect(groupId) {
+        try {
+            load()
+        } catch (e: Throwable) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            failed = loadFailedText
+            loading = false
+        }
+    }
     // Keep the header name fresh after a rename.
     LaunchedEffect(groupsFlow) {
         val fresh = groupsFlow.firstOrNull { it.id == groupId }

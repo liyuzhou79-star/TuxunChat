@@ -1,6 +1,8 @@
 package com.tuxunchat.android.data
 
 import io.github.jan.supabase.auth.auth
+import com.tuxunchat.android.R
+import com.tuxunchat.android.util.Str
 import io.github.jan.supabase.exceptions.RestException
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.query.Order
@@ -129,7 +131,7 @@ class MomentsRepository {
 
     suspend fun loadFeed(friendships: List<Friendship>): MomentsOutcome<MomentsFeedData> {
         val client = Backend.client ?: return MomentsOutcome.NotConfigured
-        val me = myId() ?: return MomentsOutcome.Failed("登录状态丢了，重新登录再试")
+        val me = myId() ?: return MomentsOutcome.Failed(Str.get(R.string.repo_session_lost))
         return try {
             val moments = client.from("moments").select {
                 order("created_at", Order.DESCENDING)
@@ -160,7 +162,7 @@ class MomentsRepository {
                 )
             )
         } catch (e: Exception) {
-            classify(e, "动态没加载出来，稍后再试")
+            classify(e, Str.get(R.string.moments_load_failed))
         }
     }
 
@@ -173,7 +175,7 @@ class MomentsRepository {
      */
     suspend fun loadInteractions(): MomentsOutcome<MomentsInteractionsData> {
         val client = Backend.client ?: return MomentsOutcome.NotConfigured
-        val me = myId() ?: return MomentsOutcome.Failed("登录状态丢了，重新登录再试")
+        val me = myId() ?: return MomentsOutcome.Failed(Str.get(R.string.repo_session_lost))
         return try {
             val myMoments = client.from("moments").select {
                 filter { eq("author_id", me) }
@@ -240,7 +242,7 @@ class MomentsRepository {
             }
             MomentsOutcome.Ok(MomentsInteractionsData(items, profiles))
         } catch (e: Exception) {
-            classify(e, "互动提醒没加载出来，稍后再试")
+            classify(e, Str.get(R.string.moments_interactions_failed))
         }
     }
 
@@ -254,20 +256,20 @@ class MomentsRepository {
             }.decodeList<Moment>()
             MomentsOutcome.Ok(rows.firstOrNull())
         } catch (e: Exception) {
-            classify(e, "动态没加载出来，稍后再试")
+            classify(e, Str.get(R.string.moments_load_failed))
         }
     }
 
     /** Uploads one (already compressed) JPEG; returns its bucket path. */
     suspend fun uploadImage(jpeg: ByteArray): MomentsOutcome<String> {
         val client = Backend.client ?: return MomentsOutcome.NotConfigured
-        val me = myId() ?: return MomentsOutcome.Failed("登录状态丢了，重新登录再试")
+        val me = myId() ?: return MomentsOutcome.Failed(Str.get(R.string.repo_session_lost))
         val path = "$me/${UUID.randomUUID()}.jpg"
         return try {
             client.storage.from(BUCKET).upload(path, jpeg)
             MomentsOutcome.Ok(path)
         } catch (e: Exception) {
-            classify(e, "图片没传上去，检查一下网络再试")
+            classify(e, Str.get(R.string.moments_image_upload_failed))
         }
     }
 
@@ -282,13 +284,13 @@ class MomentsRepository {
     /** Uploads one moment video (already size-checked); returns its bucket path. */
     suspend fun uploadVideo(bytes: ByteArray): MomentsOutcome<String> {
         val client = Backend.client ?: return MomentsOutcome.NotConfigured
-        val me = myId() ?: return MomentsOutcome.Failed("登录状态丢了，重新登录再试")
+        val me = myId() ?: return MomentsOutcome.Failed(Str.get(R.string.repo_session_lost))
         val path = "$me/${UUID.randomUUID()}.mp4"
         return try {
             client.storage.from(BUCKET).upload(path, bytes)
             MomentsOutcome.Ok(path)
         } catch (e: Exception) {
-            classify(e, "视频没传上去，检查一下网络再试")
+            classify(e, Str.get(R.string.moments_video_upload_failed))
         }
     }
 
@@ -309,7 +311,7 @@ class MomentsRepository {
         remindUserIds: List<String> = emptyList()
     ): MomentsOutcome<Unit> {
         val client = Backend.client ?: return MomentsOutcome.NotConfigured
-        val me = myId() ?: return MomentsOutcome.Failed("登录状态丢了，重新登录再试")
+        val me = myId() ?: return MomentsOutcome.Failed(Str.get(R.string.repo_session_lost))
         return try {
             client.from("moments").insert(
                 MomentInsert(
@@ -324,13 +326,13 @@ class MomentsRepository {
             )
             MomentsOutcome.Ok(Unit)
         } catch (e: Exception) {
-            classify(e, "没发出去，稍后再试")
+            classify(e, Str.get(R.string.moments_comment_failed))
         }
     }
 
     suspend fun setLiked(momentId: String, liked: Boolean): MomentsOutcome<Unit> {
         val client = Backend.client ?: return MomentsOutcome.NotConfigured
-        val me = myId() ?: return MomentsOutcome.Failed("登录状态丢了，重新登录再试")
+        val me = myId() ?: return MomentsOutcome.Failed(Str.get(R.string.repo_session_lost))
         return try {
             if (liked) {
                 client.from("moment_likes").insert(MomentLike(momentId = momentId, userId = me))
@@ -349,21 +351,21 @@ class MomentsRepository {
             if (liked && (raw.contains("duplicate") || raw.contains("unique"))) {
                 MomentsOutcome.Ok(Unit)
             } else {
-                classify(e, "操作没成功，稍后再试")
+                classify(e, Str.get(R.string.moments_action_failed))
             }
         }
     }
 
     suspend fun addComment(momentId: String, body: String): MomentsOutcome<Unit> {
         val client = Backend.client ?: return MomentsOutcome.NotConfigured
-        val me = myId() ?: return MomentsOutcome.Failed("登录状态丢了，重新登录再试")
+        val me = myId() ?: return MomentsOutcome.Failed(Str.get(R.string.repo_session_lost))
         return try {
             client.from("moment_comments").insert(
                 MomentCommentInsert(momentId = momentId, authorId = me, body = body.trim())
             )
             MomentsOutcome.Ok(Unit)
         } catch (e: Exception) {
-            classify(e, "评论没发出去，稍后再试")
+            classify(e, Str.get(R.string.moments_comment_send_failed))
         }
     }
 
@@ -375,7 +377,7 @@ class MomentsRepository {
             }
             MomentsOutcome.Ok(Unit)
         } catch (e: Exception) {
-            classify(e, "没删掉，稍后再试")
+            classify(e, Str.get(R.string.moments_delete_failed))
         }
     }
 
@@ -391,7 +393,7 @@ class MomentsRepository {
             }
             MomentsOutcome.Ok(Unit)
         } catch (e: Exception) {
-            classify(e, "没删掉，稍后再试")
+            classify(e, Str.get(R.string.moments_delete_failed))
         }
     }
 
@@ -407,7 +409,7 @@ class MomentsRepository {
             // not a generic "try later" — only the admin can fix it.
             MomentsLogic.isPermissionDenied(code, text) ->
                 MomentsOutcome.NeedsUpgrade
-            isNetwork(e) -> MomentsOutcome.Failed("网络连不上，检查一下网络再试")
+            isNetwork(e) -> MomentsOutcome.Failed(Str.get(R.string.common_network_error))
             else -> MomentsOutcome.Failed(fallback)
         }
     }

@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
@@ -154,8 +155,10 @@ fun ChatFilesScreen(
                     }
                 },
                 onOpen = { entry ->
-                    val message = byId[entry.id] ?: return@FileList
-                    val key = peerKey ?: return@FileList
+                    // Audit U8: report success/failure so a tap that
+                    // cannot open anything is not silent.
+                    val message = byId[entry.id] ?: return@FileList false
+                    val key = peerKey ?: return@FileList false
                     app.haptics.perform(HapticLevel.L1)
                     when (entry.kind) {
                         FileEntry.Kind.IMAGE -> {
@@ -173,6 +176,9 @@ fun ChatFilesScreen(
                                 ImageViewerState.bitmap = bitmap.asImageBitmap()
                                 ImageViewerState.title = ""
                                 onOpenImage()
+                                true
+                            } else {
+                                false
                             }
                         }
                         FileEntry.Kind.VIDEO -> {
@@ -180,12 +186,18 @@ fun ChatFilesScreen(
                             if (bytes != null) {
                                 VideoPlayerState.bytes = bytes
                                 onOpenVideo()
+                                true
+                            } else {
+                                false
                             }
                         }
                         FileEntry.Kind.VOICE -> {
                             val bytes = app.chat.voicePlainBytes(message, key)
                             if (bytes != null) {
                                 app.voicePlayer.toggle(message.id) { bytes }
+                                true
+                            } else {
+                                false
                             }
                         }
                     }
@@ -265,7 +277,9 @@ fun GroupChatFilesScreen(
                     }
                 },
                 onOpen = { entry ->
-                    val message = byId[entry.id] ?: return@FileList
+                    // Audit U8: same success/failure contract as the
+                    // one-to-one page.
+                    val message = byId[entry.id] ?: return@FileList false
                     app.haptics.perform(HapticLevel.L1)
                     when (entry.kind) {
                         FileEntry.Kind.IMAGE -> {
@@ -283,6 +297,9 @@ fun GroupChatFilesScreen(
                                 ImageViewerState.bitmap = bitmap.asImageBitmap()
                                 ImageViewerState.title = ""
                                 onOpenImage()
+                                true
+                            } else {
+                                false
                             }
                         }
                         FileEntry.Kind.VIDEO -> {
@@ -290,12 +307,18 @@ fun GroupChatFilesScreen(
                             if (bytes != null) {
                                 VideoPlayerState.bytes = bytes
                                 onOpenVideo()
+                                true
+                            } else {
+                                false
                             }
                         }
                         FileEntry.Kind.VOICE -> {
                             val bytes = app.groups.voicePlainBytes(message)
                             if (bytes != null) {
                                 app.voicePlayer.toggle(message.id) { bytes }
+                                true
+                            } else {
+                                false
                             }
                         }
                     }
@@ -312,10 +335,13 @@ private fun FileList(
     entries: List<FileEntry>,
     zone: ZoneId,
     thumbLoader: suspend (FileEntry) -> ByteArray?,
-    onOpen: suspend (FileEntry) -> Unit,
+    // Audit U8: true when the tap actually opened/played something.
+    onOpen: suspend (FileEntry) -> Boolean,
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val openFailedText = stringResource(R.string.chat_files_open_failed)
     val grouped = remember(entries) { entries.groupBy { it.monthLabel } }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -336,7 +362,16 @@ private fun FileList(
                     entry = entry,
                     zone = zone,
                     thumbLoader = thumbLoader,
-                    onClick = { scope.launch { onOpen(entry) } }
+                    onClick = {
+                        scope.launch {
+                            if (!onOpen(entry)) {
+                                android.widget.Toast.makeText(
+                                    context, openFailedText,
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                    }
                 )
             }
         }
@@ -351,9 +386,14 @@ private fun FileRow(
     onClick: () -> Unit
 ) {
     var thumb by remember(entry.id) { mutableStateOf<ByteArray?>(null) }
+    // Audit U8: distinguish "still loading" from "load finished
+    // with nothing" — the row used to spin forever on a failed
+    // thumbnail.
+    var thumbDone by remember(entry.id) { mutableStateOf(false) }
     LaunchedEffect(entry.id) {
         if (entry.kind != FileEntry.Kind.VOICE) {
             thumb = thumbLoader(entry)
+            thumbDone = true
         }
     }
     val bitmap = remember(thumb) {
@@ -394,6 +434,11 @@ private fun FileRow(
                         Icons.Filled.Mic,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary
+                    )
+                    thumbDone -> Icon(
+                        Icons.Filled.BrokenImage,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     else -> CircularProgressIndicator(modifier = Modifier.size(20.dp))
                 }

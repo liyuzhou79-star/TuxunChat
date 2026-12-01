@@ -1,6 +1,8 @@
 package com.tuxunchat.android.data
 
 import android.content.Context
+import com.tuxunchat.android.R
+import com.tuxunchat.android.util.Str
 import com.tuxunchat.android.crypto.GroupKeyVault
 import com.tuxunchat.android.crypto.KeyVault
 import com.tuxunchat.android.crypto.MessageCrypto
@@ -27,6 +29,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.contentOrNull
 import java.io.File
 import java.util.Base64
 import java.util.UUID
@@ -162,7 +166,7 @@ class GroupRepository(
      */
     suspend fun refreshMyGroups(): GroupsOutcome<List<GroupRow>> {
         val client = Backend.client ?: return GroupsOutcome.NotConfigured
-        val me = myId() ?: return GroupsOutcome.Failed("登录状态丢了，重新登录再试")
+        val me = myId() ?: return GroupsOutcome.Failed(Str.get(R.string.repo_session_lost))
         return try {
             val memberRows = client.from("group_members").select {
                 filter { eq("user_id", me) }
@@ -183,7 +187,7 @@ class GroupRepository(
             recomputeUnread()
             GroupsOutcome.Ok(groups)
         } catch (e: Exception) {
-            classify(e, "群列表没加载出来，稍后再试")
+            classify(e, Str.get(R.string.groups_load_failed))
         }
     }
 
@@ -198,7 +202,7 @@ class GroupRepository(
             membersCache[groupId] = rows
             GroupsOutcome.Ok(rows)
         } catch (e: Exception) {
-            classify(e, "成员名单没加载出来，稍后再试")
+            classify(e, Str.get(R.string.group_members_load_failed))
         }
     }
 
@@ -274,8 +278,14 @@ class GroupRepository(
                 )
             }
         }
-        if (inserts.isNotEmpty()) {
-            runCatching { client.from("group_keys").insert(inserts) }
+        // Audit D4: insert row by row. The batch form was all-or-
+        // nothing — one row conflicting with an existing copy (a
+        // racing peer healing the same gap) failed the whole batch,
+        // and the members who still lacked a copy stayed keyless
+        // until the next heal pass. Per-row, a conflict costs only
+        // that row; the next heal pass tops up whatever is left.
+        for (row in inserts) {
+            runCatching { client.from("group_keys").insert(row) }
         }
     }
 
@@ -289,15 +299,15 @@ class GroupRepository(
      */
     suspend fun createGroup(memberIds: List<String>): GroupsOutcome<String> {
         val client = Backend.client ?: return GroupsOutcome.NotConfigured
-        val me = myId() ?: return GroupsOutcome.Failed("登录状态丢了，重新登录再试")
-        val keys = vault.loadKeyPair() ?: return GroupsOutcome.Failed("本机还没有加密密钥")
+        val me = myId() ?: return GroupsOutcome.Failed(Str.get(R.string.repo_session_lost))
+        val keys = vault.loadKeyPair() ?: return GroupsOutcome.Failed(Str.get(R.string.repo_no_local_key))
         val invitees = memberIds.filter { it != me }.distinct()
-        if (invitees.size < 2) return GroupsOutcome.Failed("再选至少 2 位好友才能建群")
+        if (invitees.size < 2) return GroupsOutcome.Failed(Str.get(R.string.group_create_min_members))
         val groupId = UUID.randomUUID().toString()
         val groupKey = crypto.generateGroupKey()
         return try {
             client.from("groups").insert(
-                GroupInsert(id = groupId, name = "群聊", ownerId = me)
+                GroupInsert(id = groupId, name = Str.get(R.string.group_title_default), ownerId = me)
             )
             val memberRows = listOf(
                 GroupMemberRow(groupId = groupId, userId = me, role = GroupMemberRow.ROLE_OWNER)
@@ -328,7 +338,7 @@ class GroupRepository(
             refreshMyGroups()
             GroupsOutcome.Ok(groupId)
         } catch (e: Exception) {
-            classify(e, "群没建起来，稍后再试")
+            classify(e, Str.get(R.string.group_create_failed))
         }
     }
 
@@ -339,13 +349,13 @@ class GroupRepository(
      */
     suspend fun inviteMembers(groupId: String, newMemberIds: List<String>): GroupsOutcome<Unit> {
         val client = Backend.client ?: return GroupsOutcome.NotConfigured
-        val me = myId() ?: return GroupsOutcome.Failed("登录状态丢了，重新登录再试")
+        val me = myId() ?: return GroupsOutcome.Failed(Str.get(R.string.repo_session_lost))
         val mySecret = vault.loadKeyPair()?.secretKey
-            ?: return GroupsOutcome.Failed("本机还没有加密密钥")
+            ?: return GroupsOutcome.Failed(Str.get(R.string.repo_no_local_key))
         val members = (loadMembers(groupId) as? GroupsOutcome.Ok)?.value
-            ?: return GroupsOutcome.Failed("成员名单没加载出来，稍后再试")
+            ?: return GroupsOutcome.Failed(Str.get(R.string.group_members_load_failed))
         if (!GroupLogic.canInvite(members, me)) {
-            return GroupsOutcome.Failed("你已经不在这个群里了")
+            return GroupsOutcome.Failed(Str.get(R.string.group_not_member_anymore))
         }
         val fresh = newMemberIds.filter { id -> members.none { it.userId == id } }
         if (fresh.isEmpty()) return GroupsOutcome.Ok(Unit)
@@ -378,7 +388,7 @@ class GroupRepository(
             loadMembers(groupId)
             GroupsOutcome.Ok(Unit)
         } catch (e: Exception) {
-            classify(e, "没邀请成功，稍后再试")
+            classify(e, Str.get(R.string.group_invite_failed))
         }
     }
 
@@ -389,17 +399,16 @@ class GroupRepository(
      */
     suspend fun kickMember(groupId: String, targetId: String): GroupsOutcome<Unit> {
         val client = Backend.client ?: return GroupsOutcome.NotConfigured
-        val me = myId() ?: return GroupsOutcome.Failed("登录状态丢了，重新登录再试")
+        val me = myId() ?: return GroupsOutcome.Failed(Str.get(R.string.repo_session_lost))
         val mySecret = vault.loadKeyPair()?.secretKey
-            ?: return GroupsOutcome.Failed("本机还没有加密密钥")
-        val group = groupById(groupId) ?: return GroupsOutcome.Failed("这个群找不到了")
+            ?: return GroupsOutcome.Failed(Str.get(R.string.repo_no_local_key))
+        val group = groupById(groupId) ?: return GroupsOutcome.Failed(Str.get(R.string.group_not_found))
         val members = (loadMembers(groupId) as? GroupsOutcome.Ok)?.value
-            ?: return GroupsOutcome.Failed("成员名单没加载出来，稍后再试")
+            ?: return GroupsOutcome.Failed(Str.get(R.string.group_members_load_failed))
         if (!GroupLogic.canKick(group, members, me, targetId)) {
-            return GroupsOutcome.Failed("只有群主能把成员移出群聊")
+            return GroupsOutcome.Failed(Str.get(R.string.group_kick_owner_only))
         }
         return try {
-            val rowsBefore = loadKeyRows(groupId)
             client.from("group_members").delete {
                 filter {
                     eq("group_id", groupId)
@@ -415,36 +424,85 @@ class GroupRepository(
                 }
             }
             // Rotate: a fresh key for everyone who stays.
-            val known = GroupLogic.knownVersions(rowsBefore) + keyVault.keysFor(groupId).keys
-            val newVersion = GroupLogic.nextRotationVersion(known)
-            val newKey = crypto.generateGroupKey()
-            keyVault.putKey(groupId, newVersion, newKey)
+            // Audit D5/D6: the old order derived the version from a
+            // pre-delete local snapshot and put the fresh key into
+            // the local vault BEFORE its wrapped copies were
+            // inserted — a failed insert (or a version another admin
+            // had already used) left this device encrypting with a
+            // key nobody else held. Now each attempt re-reads the
+            // server's key rows, derives the next version from
+            // server ∪ local, generates a FRESH key, inserts the
+            // wrapped copies first and adopts the key locally only
+            // once they have landed.
             val remaining = members.filter { it.userId != targetId }
-            val keyRows = mutableListOf<GroupKeyRow>()
-            for (member in remaining) {
-                val pub = publicKeyOf(member.userId, forceRefresh = true) ?: continue
-                keyRows += GroupKeyRow(
-                    groupId = groupId,
-                    userId = member.userId,
-                    keyVersion = newVersion,
-                    wrappedKey = crypto.wrapGroupKey(newKey, mySecret, pub),
-                    wrappedBy = me
-                )
-            }
-            if (keyRows.isNotEmpty()) {
-                client.from("group_keys").insert(keyRows)
+            var rotated = false
+            var skippedMember = false
+            var attempt = 0
+            while (!rotated && attempt < 2) {
+                attempt++
+                val known = GroupLogic.knownVersions(loadKeyRows(groupId)) +
+                    keyVault.keysFor(groupId).keys
+                val newVersion = GroupLogic.nextRotationVersion(known)
+                val newKey = crypto.generateGroupKey()
+                val keyRows = mutableListOf<GroupKeyRow>()
+                var wrapFailed = false
+                for (member in remaining) {
+                    val pub = publicKeyOf(member.userId, forceRefresh = true)
+                    if (pub == null) {
+                        skippedMember = true
+                        continue
+                    }
+                    val wrapped = try {
+                        crypto.wrapGroupKey(newKey, mySecret, pub)
+                    } catch (e: Exception) {
+                        wrapFailed = true
+                        break
+                    }
+                    keyRows += GroupKeyRow(
+                        groupId = groupId,
+                        userId = member.userId,
+                        keyVersion = newVersion,
+                        wrappedKey = wrapped,
+                        wrappedBy = me
+                    )
+                }
+                if (wrapFailed) break
+                val inserted = keyRows.isEmpty() || runCatching {
+                    client.from("group_keys").insert(keyRows)
+                }.isSuccess
+                if (inserted) {
+                    keyVault.putKey(groupId, newVersion, newKey)
+                    rotated = true
+                }
             }
             membersCache[groupId] = remaining
+            if (!rotated) {
+                // The member IS out — the deletes above landed. Only
+                // the rotation failed; say so plainly instead of the
+                // generic failure. The group keeps working on the
+                // previous key version, which everyone remaining
+                // still holds, and the next heal pass retries.
+                return GroupsOutcome.Failed(
+                    com.tuxunchat.android.util.Str.get(
+                        com.tuxunchat.android.R.string.group_kick_rotation_pending
+                    )
+                )
+            }
+            if (skippedMember) {
+                // Someone remaining got no wrapped copy (their
+                // public key would not load); a heal pass tops up.
+                scope.launch { runCatching { healWraps(groupId) } }
+            }
             GroupsOutcome.Ok(Unit)
         } catch (e: Exception) {
-            classify(e, "没移出成功，稍后再试")
+            classify(e, Str.get(R.string.group_kick_failed))
         }
     }
 
     /** Leaves a group: server rows for me go, local copies are wiped. No rotation (design card §10). */
     suspend fun leaveGroup(groupId: String): GroupsOutcome<Unit> {
         val client = Backend.client ?: return GroupsOutcome.NotConfigured
-        val me = myId() ?: return GroupsOutcome.Failed("登录状态丢了，重新登录再试")
+        val me = myId() ?: return GroupsOutcome.Failed(Str.get(R.string.repo_session_lost))
         return try {
             client.from("group_members").delete {
                 filter {
@@ -460,33 +518,25 @@ class GroupRepository(
                     }
                 }
             }
-            keyVault.removeGroup(groupId)
-            store.clearGroup(groupId)
-            membersCache.remove(groupId)
-            _myGroups.value = _myGroups.value.filterNot { it.id == groupId }
-            recomputeUnread()
+            clearLocalGroup(groupId)
             GroupsOutcome.Ok(Unit)
         } catch (e: Exception) {
-            classify(e, "没退成，稍后再试")
+            classify(e, Str.get(R.string.group_leave_failed))
         }
     }
 
     /** Dissolves a group (owner only): the group row cascades everything away server-side. */
     suspend fun dissolveGroup(groupId: String): GroupsOutcome<Unit> {
         val client = Backend.client ?: return GroupsOutcome.NotConfigured
-        myId() ?: return GroupsOutcome.Failed("登录状态丢了，重新登录再试")
+        myId() ?: return GroupsOutcome.Failed(Str.get(R.string.repo_session_lost))
         return try {
             client.from("groups").delete {
                 filter { eq("id", groupId) }
             }
-            keyVault.removeGroup(groupId)
-            store.clearGroup(groupId)
-            membersCache.remove(groupId)
-            _myGroups.value = _myGroups.value.filterNot { it.id == groupId }
-            recomputeUnread()
+            clearLocalGroup(groupId)
             GroupsOutcome.Ok(Unit)
         } catch (e: Exception) {
-            classify(e, "没解散成功，稍后再试")
+            classify(e, Str.get(R.string.group_dissolve_failed))
         }
     }
 
@@ -503,7 +553,7 @@ class GroupRepository(
             }
             GroupsOutcome.Ok(Unit)
         } catch (e: Exception) {
-            classify(e, "群名没改成功，稍后再试")
+            classify(e, Str.get(R.string.group_rename_failed))
         }
     }
 
@@ -535,7 +585,7 @@ class GroupRepository(
                 }
                 GroupsOutcome.Ok(Unit)
             } catch (e: Exception) {
-                classify(e, "公告没保存成功，稍后再试")
+                classify(e, Str.get(R.string.group_announcement_failed))
             }
         }
         return try {
@@ -555,7 +605,7 @@ class GroupRepository(
             }
             GroupsOutcome.Ok(Unit)
         } catch (e: Exception) {
-            classify(e, "群公告没保存成功，稍后再试")
+            classify(e, Str.get(R.string.group_announcement_save_failed))
         }
     }
 
@@ -565,7 +615,7 @@ class GroupRepository(
      */
     suspend fun setMyGroupNickname(groupId: String, nickname: String): GroupsOutcome<Unit> {
         val client = Backend.client ?: return GroupsOutcome.NotConfigured
-        val me = myId() ?: return GroupsOutcome.Failed("登录状态丢了，重新登录再试")
+        val me = myId() ?: return GroupsOutcome.Failed(Str.get(R.string.repo_session_lost))
         return try {
             client.from("group_members").update({
                 set("nickname", nickname.trim())
@@ -582,7 +632,7 @@ class GroupRepository(
             }
             GroupsOutcome.Ok(Unit)
         } catch (e: Exception) {
-            classify(e, "群昵称没保存成功，稍后再试")
+            classify(e, Str.get(R.string.group_nickname_failed))
         }
     }
 
@@ -886,6 +936,14 @@ class GroupRepository(
             table = "group_members"
             filter("user_id", FilterOperator.EQ, me)
         }
+        // Audit D14: my member row disappearing server-side means I
+        // was kicked (or the group was dissolved under me). Without
+        // this flow the group stayed in my list, holding keys for a
+        // group I no longer belong to, until a manual refresh.
+        val memberDeletes = channel.postgresChangeFlow<PostgresAction.Delete>("public") {
+            table = "group_members"
+            filter("user_id", FilterOperator.EQ, me)
+        }
         inboxChannel = channel
         runCatching { channel.subscribe() }
         synchronized(realtimeJobs) {
@@ -920,7 +978,36 @@ class GroupRepository(
                     runCatching { refreshMyGroups() }
                 }
             }
+            realtimeJobs += scope.launch {
+                memberDeletes.collect { action ->
+                    // DELETE carries only the old record; the group
+                    // id is all the local cleanup needs. Idempotent:
+                    // my own voluntary leave fires the same event
+                    // after leaveGroup already cleaned up.
+                    val groupId = (action.oldRecord["group_id"]
+                        as? kotlinx.serialization.json.JsonPrimitive)
+                        ?.contentOrNull ?: return@collect
+                    if (_myGroups.value.none { it.id == groupId }) {
+                        return@collect
+                    }
+                    clearLocalGroup(groupId)
+                }
+            }
         }
+    }
+
+    /**
+     * Drops every local trace of [groupId] (audit D14): held keys,
+     * cached messages, the member cache and the group-list entry.
+     * Shared by leave, dissolve and the realtime "you were removed"
+     * event; safe to run twice.
+     */
+    private fun clearLocalGroup(groupId: String) {
+        keyVault.removeGroup(groupId)
+        store.clearGroup(groupId)
+        membersCache.remove(groupId)
+        _myGroups.value = _myGroups.value.filterNot { it.id == groupId }
+        recomputeUnread()
     }
 
     private val senderNames = ConcurrentHashMap<String, String>()
@@ -1177,12 +1264,13 @@ class GroupRepository(
     }
 
     /** Plaintext bytes of a group sticker: same pipeline as group images. */
-    suspend fun stickerPlainBytes(message: LocalGroupMessage): ByteArray? {
+    suspend fun stickerPlainBytes(message: LocalGroupMessage): ByteArray? = withContext(Dispatchers.Default) {
         pendingImageBytes[message.id]?.let { return it }
         val pointer = crypto.parseGroupStickerPayload(message.ciphertext) ?: return null
         val key = keyVault.keyFor(message.groupId, pointer.keyVersion) ?: return null
         val sealedBytes = loadGroupSealedFile(pointer.path) ?: return null
         return crypto.decryptGroupImage(sealedBytes, key)
+    }
     }
 
     suspend fun sendImage(
@@ -1432,7 +1520,7 @@ class GroupRepository(
 
     // ---- images (download / decrypt) ----
 
-    suspend fun imagePlainBytes(message: LocalGroupMessage): ByteArray? {
+    suspend fun imagePlainBytes(message: LocalGroupMessage): ByteArray? = withContext(Dispatchers.Default) {
         pendingImageBytes[message.id]?.let { return it }
         val pointer = crypto.parseGroupImagePayload(message.ciphertext) ?: return null
         val key = keyVault.keyFor(message.groupId, pointer.keyVersion) ?: return null
@@ -1453,9 +1541,10 @@ class GroupRepository(
         }
         return crypto.decryptGroupImage(fileBytes, key)
     }
+    }
 
     /** Plaintext bytes of a group voice message: same pipeline as group images. */
-    suspend fun voicePlainBytes(message: LocalGroupMessage): ByteArray? {
+    suspend fun voicePlainBytes(message: LocalGroupMessage): ByteArray? = withContext(Dispatchers.Default) {
         pendingVoiceBytes[message.id]?.let { return it }
         val pointer = crypto.parseGroupVoicePayload(message.ciphertext) ?: return null
         val key = keyVault.keyFor(message.groupId, pointer.keyVersion) ?: return null
@@ -1476,23 +1565,26 @@ class GroupRepository(
         }
         return crypto.decryptGroupVoice(fileBytes, key)
     }
+    }
 
     /** Plaintext bytes of a group video message: same pipeline as group images. */
-    suspend fun videoPlainBytes(message: LocalGroupMessage): ByteArray? {
+    suspend fun videoPlainBytes(message: LocalGroupMessage): ByteArray? = withContext(Dispatchers.Default) {
         pendingVideoBytes[message.id]?.let { return it }
         val pointer = crypto.parseGroupVideoPayload(message.ciphertext) ?: return null
         val key = keyVault.keyFor(message.groupId, pointer.keyVersion) ?: return null
         val sealedBytes = loadGroupSealedFile(pointer.videoPath) ?: return null
         return crypto.decryptGroupVideo(sealedBytes, key)
     }
+    }
 
     /** Plaintext bytes of a group video's first-frame thumbnail: same pipeline. */
-    suspend fun videoThumbBytes(message: LocalGroupMessage): ByteArray? {
+    suspend fun videoThumbBytes(message: LocalGroupMessage): ByteArray? = withContext(Dispatchers.Default) {
         pendingVideoThumbBytes[message.id]?.let { return it }
         val pointer = crypto.parseGroupVideoPayload(message.ciphertext) ?: return null
         val key = keyVault.keyFor(message.groupId, pointer.keyVersion) ?: return null
         val sealedBytes = loadGroupSealedFile(pointer.thumbPath) ?: return null
         return crypto.decryptGroupVideo(sealedBytes, key)
+    }
     }
 
     /** A sealed group attachment file: cipher cache first, then the bucket (cached on the way). */
@@ -1521,7 +1613,7 @@ class GroupRepository(
             // C4: missing table grants (42501) map to the same
             // "server needs a patch" state as a missing table.
             MomentsLogic.isPermissionDenied(code, text) -> GroupsOutcome.NeedsUpgrade
-            isNetwork(e) -> GroupsOutcome.Failed("网络连不上，检查一下网络再试")
+            isNetwork(e) -> GroupsOutcome.Failed(Str.get(R.string.common_network_error))
             else -> GroupsOutcome.Failed(fallback)
         }
     }

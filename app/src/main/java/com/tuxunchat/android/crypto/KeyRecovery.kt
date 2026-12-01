@@ -48,17 +48,18 @@ object RecoveryLogic {
 
     /** Plain-language hint shown after a failed restore attempt. */
     fun failureHint(failedAttempts: Int): String =
+        // Audit W2: the texts live in resources (recovery_hint_1 /
+        // recovery_hint_n, zh + en); the old hardcoded Chinese
+        // fallbacks behind ifEmpty are gone — Str is initialized in
+        // Application.onCreate, long before this can be called.
         if (failedAttempts <= 1) {
             com.tuxunchat.android.util.Str.get(
                 com.tuxunchat.android.R.string.recovery_hint_1
-            ).ifEmpty { "恢复密码不对，再想想试试" }
+            )
         } else {
             com.tuxunchat.android.util.Str.get(
                 com.tuxunchat.android.R.string.recovery_hint_n, failedAttempts
-            ).ifEmpty {
-                "恢复密码不对（已经错了 $failedAttempts 次）。" +
-                    "这个密码没有找回办法，实在想不起来，只能生成新密钥，旧消息会解不开。"
-            }
+            )
         }
 }
 

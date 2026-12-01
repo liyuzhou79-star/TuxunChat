@@ -24,6 +24,25 @@ class TagsLogicTest {
     }
 
     @Test
+    fun create_acceptsExactlyTwentyChars() {
+        val name = "标".repeat(TagsLogic.MAX_NAME_LENGTH)
+        val next = TagsLogic.create(base, name)
+        assertEquals(name, next?.tags?.last())
+    }
+
+    @Test
+    fun create_rejectsTwentyOneChars() {
+        val name = "标".repeat(TagsLogic.MAX_NAME_LENGTH + 1)
+        assertNull(TagsLogic.create(base, name))
+    }
+
+    @Test
+    fun rename_rejectsOverlongName() {
+        val name = "标".repeat(TagsLogic.MAX_NAME_LENGTH + 1)
+        assertNull(TagsLogic.rename(base, "同学", name))
+    }
+
+    @Test
     fun create_rejectsBlankAndDuplicate() {
         assertNull(TagsLogic.create(base, ""))
         assertNull(TagsLogic.create(base, "   "))

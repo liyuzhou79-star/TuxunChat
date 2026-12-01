@@ -51,6 +51,9 @@ fun VideoPlayerScreen(onBack: () -> Unit) {
     val bytes = remember { VideoPlayerState.bytes }
     var tempFile by remember { mutableStateOf<File?>(null) }
     var failed by remember { mutableStateOf(false) }
+    // Audit P7: set when the page leaves; a write that finishes
+    // after that must delete its own file (nothing else will).
+    var disposed by remember { mutableStateOf(false) }
 
     LaunchedEffect(bytes) {
         if (bytes == null) {
@@ -60,11 +63,21 @@ fun VideoPlayerScreen(onBack: () -> Unit) {
         val dir = File(context.cacheDir, "videoplay").apply { mkdirs() }
         val file = File(dir, "play-${System.currentTimeMillis()}.mp4")
         val written = runCatching { file.writeBytes(bytes); true }.getOrDefault(false)
-        if (written) tempFile = file else failed = true
+        when {
+            // Partial writes delete themselves too — a failed or
+            // orphaned temp video must never sit in the cache.
+            !written -> {
+                runCatching { file.delete() }
+                if (!disposed) failed = true
+            }
+            disposed -> runCatching { file.delete() }
+            else -> tempFile = file
+        }
     }
 
     DisposableEffect(Unit) {
         onDispose {
+            disposed = true
             tempFile?.let { runCatching { it.delete() } }
             VideoPlayerState.bytes = null
         }

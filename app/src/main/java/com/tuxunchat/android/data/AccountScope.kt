@@ -60,7 +60,9 @@ object AccountScope {
             // export-destroy schedule are per-account too — they
             // used to survive account removal.
             "tags_$uid.json",
-            "destroy_schedule_$uid.json"
+            "destroy_schedule_$uid.json",
+            // Audit D7 (§33.2): the chat background is per-account too.
+            "chat_bg_$uid.jpg"
         )
         for (name in fileNames) {
             runCatching { File(filesDir, name).delete() }

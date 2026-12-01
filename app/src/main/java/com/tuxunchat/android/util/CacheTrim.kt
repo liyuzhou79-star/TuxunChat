@@ -10,6 +10,12 @@ import java.io.File
  */
 object CacheTrimLogic {
 
+    /**
+     * Audit P6: hard safety ceiling for the sealed image cache,
+     * applied at cold start even when the user picked no limit.
+     */
+    const val HARD_CEILING_MB = 1024
+
     data class Entry(val name: String, val sizeBytes: Long, val modifiedMs: Long)
 
     /** Names to delete so the total fits [limitBytes]; empty when no limit or already inside. */

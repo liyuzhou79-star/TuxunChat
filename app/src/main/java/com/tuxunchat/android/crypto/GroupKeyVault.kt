@@ -124,7 +124,8 @@ class GroupKeyVault(context: Context) {
                 encoder.encodeToString(cipher.iv),
                 encoder.encodeToString(sealed)
             ).joinToString("\n")
-            file.writeText(text)
+            // Audit D11: temp file + rename, never a half-written vault.
+            com.tuxunchat.android.util.AtomicFiles.writeTextAtomic(file, text)
         } catch (e: Exception) {
             // Losing the cache write is recoverable: the wrapped copies
             // stay on the server and are re-fetched on next launch.

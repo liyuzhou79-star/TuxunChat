@@ -76,6 +76,7 @@ fun MomentsInteractionsScreen(
     var items by remember { mutableStateOf<List<MomentsLogic.Interaction>>(emptyList()) }
     var profiles by remember { mutableStateOf<Map<String, Profile>>(emptyMap()) }
     val zone = remember { ZoneId.systemDefault() }
+    val timeLabels = com.tuxunchat.android.ui.common.rememberTimeLabels()
     val friendFallback = stringResource(R.string.notif_friend_fallback)
 
     suspend fun load() {
@@ -85,7 +86,11 @@ fun MomentsInteractionsScreen(
                 profiles = outcome.value.profiles
                 ui = InteractionsUi.Ready
                 // Seeing the inbox is what "read" means for the badge.
-                app.settings.markInteractionsSeen(System.currentTimeMillis())
+                // Audit U12: same best-effort guard as the feed's
+                // watermark — a store hiccup must not fail the page.
+                runCatching {
+                    app.settings.markInteractionsSeen(System.currentTimeMillis())
+                }
             }
             is MomentsOutcome.Failed -> ui = InteractionsUi.Failed(outcome.message)
             MomentsOutcome.NotConfigured -> ui = InteractionsUi.NotConfigured
@@ -202,7 +207,8 @@ fun MomentsInteractionsScreen(
                                             ChatLogic.listTimeLabel(
                                                 item.createdMs,
                                                 zone,
-                                                System.currentTimeMillis()
+                                                System.currentTimeMillis(),
+                                                timeLabels
                                             )
                                         )
                                     }

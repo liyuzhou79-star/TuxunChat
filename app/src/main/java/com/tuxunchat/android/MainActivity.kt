@@ -170,15 +170,34 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             val limit = runCatching { app.settings.cacheLimitMb.first() }
                 .getOrDefault(0)
-            if (limit > 0) {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val imgCache = java.io.File(filesDir, "imgcache")
+                if (limit > 0) {
                     com.tuxunchat.android.util.CacheTrimLogic.trimDirs(
                         listOf(
-                            java.io.File(filesDir, "imgcache"),
+                            imgCache,
                             java.io.File(filesDir, "mediacache")
                         ),
                         limit
                     )
+                }
+                // Audit P6: the sealed image cache also gets a hard
+                // safety ceiling even when the user never picked a
+                // limit (0 used to mean "grow forever"). Its files
+                // are re-downloadable ciphertext, trimmed oldest
+                // first; the media cache stays user-limit-only.
+                com.tuxunchat.android.util.CacheTrimLogic.trimDirs(
+                    listOf(imgCache),
+                    if (limit > 0) {
+                        minOf(limit, com.tuxunchat.android.util.CacheTrimLogic.HARD_CEILING_MB)
+                    } else {
+                        com.tuxunchat.android.util.CacheTrimLogic.HARD_CEILING_MB
+                    }
+                )
+                // Audit P7: sweep any video-playback temp files a
+                // killed process left behind.
+                runCatching {
+                    java.io.File(cacheDir, "videoplay").deleteRecursively()
                 }
             }
         }
@@ -826,7 +845,14 @@ private fun AppRoot(app: TuxunChatApp) {
                         ) { result ->
                             val call = pendingCall
                             pendingCall = null
-                            if (call != null && result.values.any { it }) {
+                            // Audit U3: "any granted" used to start
+                            // the call when only the CAMERA was
+                            // granted and the microphone denied — a
+                            // call the other side could not hear. The
+                            // microphone is the hard requirement.
+                            if (call != null &&
+                                result[android.Manifest.permission.RECORD_AUDIO] == true
+                            ) {
                                 app.callController.startCall(call.first, call.second)
                             }
                         }

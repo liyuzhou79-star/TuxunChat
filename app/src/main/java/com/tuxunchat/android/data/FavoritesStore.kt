@@ -35,6 +35,8 @@ class FavoritesStore(context: Context) {
 
     @Volatile
     private var boundUid: String? = null
+    /** Audit D10: bumped on every (re)bind; a stale load checks it before publishing. */
+    private val bindGeneration = java.util.concurrent.atomic.AtomicInteger(0)
 
     /** The active account's favorites directory (legacy dir while unbound). */
     @Volatile
@@ -55,9 +57,11 @@ class FavoritesStore(context: Context) {
     fun bindAccount(uid: String?) {
         if (uid == boundUid && (uid == null || loaded.value)) return
         boundUid = uid
+        val generation = bindGeneration.incrementAndGet()
         loaded.value = false
         ioScope.launch {
             mutex.withLock {
+                if (generation != bindGeneration.get()) return@withLock
                 dir = if (uid == null) {
                     File(filesDir, "favorites").apply { mkdirs() }
                 } else {
@@ -152,7 +156,7 @@ class FavoritesStore(context: Context) {
         publish()
         if (boundUid == null) return
         try {
-            indexFile.writeText(json.encodeToString(data))
+            com.tuxunchat.android.util.AtomicFiles.writeTextAtomic(indexFile, json.encodeToString(data))
         } catch (e: Exception) {
             // A failed index write must not break the chat UI; the
             // favorite simply does not survive a restart.
@@ -165,6 +169,8 @@ class FavoritesStore(context: Context) {
             val decoded = json.decodeFromString<FavoritesData>(indexFile.readText())
             FavoritesData(FavoritesLogic.sorted(decoded.entries))
         } catch (e: Exception) {
+            // Audit D15: keep the undecodable file as evidence instead of silently starting empty.
+            com.tuxunchat.android.util.AtomicFiles.preserveCorrupt(indexFile)
             FavoritesData()
         }
     }

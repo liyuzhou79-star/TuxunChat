@@ -772,6 +772,7 @@ private fun MomentCard(
     modifier: Modifier = Modifier
 ) {
     val moment = item.moment
+    val timeLabels = com.tuxunchat.android.ui.common.rememberTimeLabels()
     val authorName = author?.shownName ?: stringResource(com.tuxunchat.android.R.string.moments_friend_fallback)
     val authorUsername = author?.username ?: moment.authorId
     var expanded by remember(moment.id) { mutableStateOf(false) }
@@ -874,7 +875,8 @@ private fun MomentCard(
             ) {
                 Text(
                     text = ChatLogic.listTimeLabel(
-                        ChatLogic.parseIsoMs(moment.createdAt), zone, System.currentTimeMillis()
+                        ChatLogic.parseIsoMs(moment.createdAt), zone,
+                        System.currentTimeMillis(), timeLabels
                     ),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant

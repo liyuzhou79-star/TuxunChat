@@ -28,6 +28,9 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -716,7 +719,16 @@ private fun ForeignContentCard(content: String, onResume: () -> Unit) {
             Text(
                 trimmed,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                // Audit U7: a very long scanned text (a whole vCard,
+                // a long URL with tracking parameters) used to push
+                // the open/copy buttons off the card. Cap the box
+                // height and scroll the text inside it — the buttons
+                // stay reachable and the full content stays readable.
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 160.dp)
+                    .verticalScroll(rememberScrollState())
             )
             if (isUrl) {
                 Button(

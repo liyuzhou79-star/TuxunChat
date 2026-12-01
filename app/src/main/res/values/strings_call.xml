@@ -16,4 +16,6 @@
     <string name="call_speaker">免提</string>
     <string name="call_camera">摄像头</string>
     <string name="call_switch_camera">切换摄像头</string>
+    <string name="call_mic_permission_needed">没有麦克风权限，没法通话</string>
+    <string name="call_camera_permission_notice">没有摄像头权限，对方看不到你</string>
 </resources>

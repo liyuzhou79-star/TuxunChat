@@ -46,6 +46,8 @@ class DraftsStore(context: Context) {
 
     @Volatile
     private var boundUid: String? = null
+    /** Audit D10: bumped on every (re)bind; a stale load checks it before publishing. */
+    private val bindGeneration = java.util.concurrent.atomic.AtomicInteger(0)
 
     @Volatile
     private var activeFile: File? = null
@@ -61,9 +63,11 @@ class DraftsStore(context: Context) {
     fun bindAccount(uid: String?) {
         if (uid == boundUid && (uid == null || loaded.value)) return
         boundUid = uid
+        val generation = bindGeneration.incrementAndGet()
         loaded.value = false
         ioScope.launch {
             mutex.withLock {
+                if (generation != bindGeneration.get()) return@withLock
                 activeFile = uid?.let {
                     AccountScope.scopedFile(filesDir, "drafts.json", "drafts_$it.json")
                 }
@@ -125,6 +129,8 @@ class DraftsStore(context: Context) {
         return try {
             json.decodeFromString<DraftsData>(file.readText()).drafts
         } catch (e: Exception) {
+            // Audit D15: keep the undecodable file as evidence instead of silently starting empty.
+            com.tuxunchat.android.util.AtomicFiles.preserveCorrupt(file)
             emptyMap()
         }
     }
@@ -132,7 +138,7 @@ class DraftsStore(context: Context) {
     private fun persist(map: Map<String, String>) {
         val target = activeFile ?: return
         try {
-            target.writeText(json.encodeToString(DraftsData.serializer(), DraftsData(map)))
+            com.tuxunchat.android.util.AtomicFiles.writeTextAtomic(target, json.encodeToString(DraftsData.serializer(), DraftsData(map)))
         } catch (e: Exception) {
             // A draft that fails to persist is a lost convenience, not data loss.
         }

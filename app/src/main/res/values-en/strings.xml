@@ -336,7 +336,7 @@
     <string name="about_log_201">Hotfix: Moments crash and self-chat sending
 · Moments: the crash-on-entry path is hardened end to end — a bad local cache or watermark can no longer take the whole app down; you get a could-not-load state with a retry instead
 · New "Last crash record" under Settings → About: the full record of the last unexpected exit, one tap to copy — send it to the admin and the problem can be pinpointed
-· Messages to yourself: if they will not send, the server rules are probably not upgraded yet — the admin runs one upgrade script server-side; the failure message now says which case it is
+· Messages to yourself: when a send fails, the message now says plainly why
 · Send failures are told apart now: network trouble, a server refusal and a key problem each get their own wording</string>
     <string name="about_log_200">The big one: everything filled in, everything tidied up
 · Voice and video calls: one-to-one calls are here, right from the chat page
@@ -584,6 +584,7 @@
     <string name="friends_perm_failed">Permissions were not saved. Check your connection and try again.</string>
     <string name="friends_perm_needs_upgrade">The server needs one more step before this can be saved</string>
     <string name="friends_perm_no_relation">You are not friends yet, so this setting does not apply</string>
+        <string name="about_log_222">A full sweep inside and out: local records are stored more safely and are much harder to lose; group keys rotate more reliably after a removal, and a removed member's copy of the group now clears itself; images and videos load with less memory; times and error messages in the English UI are properly in English; answering calls asks for permissions more carefully, and oversized import files are stopped up front</string>
         <string name="about_log_221">Group management fixed: setting admins, muting, muting everyone and transferring ownership now actually take effect. Safer key regeneration, no more data bleed when switching accounts, the app-lock screen scrolls on small screens, Moments photos load lighter, and the English UI no longer mixes in Chinese</string>
         <string name="about_log_220">Settings regrouped, with a new Data page: export chats and have that batch destroyed 7 days later. Quiet hours for notifications; read-receipt and recent-apps switches under Privacy</string>
         <string name="about_log_216">The admin menu is here, and the admin check is fixed
@@ -595,4 +596,5 @@
 · Chat info completed: one-to-one chat info now has the pin switch, no more hunting through the list long-press menu
 · Pat-a-pat suffix: add a suffix in your profile and friends see it when they pat you; changing it later never rewrites older pats
 · Friend permissions: per friend, choose chat-only, hide your Moments from them, or stop seeing theirs; changes take effect right away</string>
+    <string name="transfer_file_too_large">This file is too large to import</string>
 </resources>

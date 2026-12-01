@@ -344,6 +344,38 @@ class ChatLogicTest {
     }
 
     @Test
+    fun listTimeLabel_englishLabelsStayEnglish() {
+        // W3 (§33.5): with the English resource labels injected, no
+        // Chinese may leak into an English UI.
+        val en = ChatLogic.TimeLabels(
+            yesterday = "Yesterday",
+            weekdays = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"),
+            monthDayPattern = "MMM d HH:mm",
+            fullPattern = "MMM d, yyyy HH:mm",
+            monthDayShortPattern = "MMM d"
+        )
+        val now = ChatLogic.parseIsoMs("2026-12-01T15:00:00+08:00")
+        assertEquals(
+            "Yesterday",
+            ChatLogic.listTimeLabel(
+                ChatLogic.parseIsoMs("2026-11-30T23:00:00+08:00"), zone, now, en
+            )
+        )
+        assertEquals(
+            "Fri",
+            ChatLogic.listTimeLabel(
+                ChatLogic.parseIsoMs("2026-11-27T10:00:00+08:00"), zone, now, en
+            )
+        )
+        assertEquals(
+            "Nov 5",
+            ChatLogic.listTimeLabel(
+                ChatLogic.parseIsoMs("2026-11-05T10:00:00+08:00"), zone, now, en
+            )
+        )
+    }
+
+    @Test
     fun separatorLabel_weekdayWithinLastWeek() {
         val now = ChatLogic.parseIsoMs("2026-12-01T15:00:00+08:00")
         assertEquals(

@@ -53,4 +53,5 @@
     <string name="broadcast_image_read_failed">这张图读不出来，换一张试试。</string>
     <string name="broadcast_empty_content">先写点文字，或者加一张图。</string>
     <string name="broadcast_progress">已处理 %1$d / %2$d 人</string>
+    <string name="broadcast_sending_back_hint">正在发送，等发完再离开</string>
 </resources>

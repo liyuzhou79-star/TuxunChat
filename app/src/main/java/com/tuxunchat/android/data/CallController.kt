@@ -368,6 +368,10 @@ class CallController(context: Context) {
                     )
                 }
                 runCatching { channel.unsubscribe() }
+                // Audit P12: unsubscribe alone keeps the channel
+                // object registered with the realtime client; every
+                // signal used to leak one. Remove it for real.
+                runCatching { client.realtime.removeChannel(channel) }
             }
         }
     }

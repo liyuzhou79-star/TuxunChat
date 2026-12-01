@@ -166,14 +166,24 @@ fun AdminToolsScreen(
     var overviewFailed by remember { mutableStateOf(false) }
 
     LaunchedEffect(attempt) {
-        val result = app.admin.adminCheck()
-        check = result
-        if (result == AdminCheck.Admin) {
-            overviewFailed = false
-            when (val outcome = app.admin.overview()) {
-                is RepoOutcome.Ok -> overview = outcome.value
-                else -> overviewFailed = true
+        // Audit U11: same Throwable-level entry guard as the other
+        // pages — a check that dies with an Error lands in the
+        // Failed state (which has a retry), never in a crash.
+        try {
+            val result = app.admin.adminCheck()
+            check = result
+            if (result == AdminCheck.Admin) {
+                overviewFailed = false
+                when (val outcome = app.admin.overview()) {
+                    is RepoOutcome.Ok -> overview = outcome.value
+                    else -> overviewFailed = true
+                }
             }
+        } catch (e: Throwable) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            check = AdminCheck.Failed(
+                com.tuxunchat.android.data.AdminFailureKind.UNKNOWN
+            )
         }
     }
 
@@ -423,6 +433,7 @@ fun InviteCodesScreen(app: TuxunChatApp, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
     val notConfigured = stringResource(R.string.admin_not_configured)
+    val loadFailedText = stringResource(R.string.common_load_failed)
     val copiedText = stringResource(R.string.admin_copied)
     val revokeDoneText = stringResource(R.string.admin_revoke_done)
     val operationFailedText = stringResource(R.string.admin_operation_failed)
@@ -455,7 +466,18 @@ fun InviteCodesScreen(app: TuxunChatApp, onBack: () -> Unit) {
         loading = false
     }
 
-    LaunchedEffect(Unit) { loadCodes() }
+    // Audit U11: an Error (not just an Exception) escaping an entry
+    // load used to crash the whole page; land in the failed state
+    // with a retry instead (the moments page set this precedent).
+    LaunchedEffect(Unit) {
+        try {
+            loadCodes()
+        } catch (e: Throwable) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            loadError = loadFailedText
+            loading = false
+        }
+    }
 
     DetailScaffold(title = stringResource(R.string.admin_invite_title), onBack = onBack) { padding ->
         ScrollPage(padding) {

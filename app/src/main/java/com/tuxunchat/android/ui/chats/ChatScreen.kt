@@ -593,6 +593,11 @@ fun ChatScreen(
     ) { ok ->
         attachOpen = false
         val file = captureFile
+        if (!ok) {
+            // Audit P8: a cancelled capture used to leave its temp
+            // file in the cache forever.
+            file?.let { runCatching { it.delete() } }
+        }
         if (ok && file != null && file.exists()) {
             scope.launch {
                 val raw = runCatching { file.readBytes() }.getOrNull()
@@ -707,6 +712,10 @@ fun ChatScreen(
         attachOpen = false
         val file = recordFile
         val uri = recordUri
+        if (!ok) {
+            // Audit P8: same cancelled-capture cleanup as photos.
+            file?.let { runCatching { it.delete() } }
+        }
         if (ok && uri != null && file != null && file.exists()) {
             handleVideoUri(uri, deleteAfter = file)
         }
@@ -867,7 +876,11 @@ fun ChatScreen(
                                     ?: androidx.compose.ui.res.stringResource(
                                         com.tuxunchat.android.R.string.chat_title_default
                                     )
-                            }
+                            },
+                            // Audit U16: a long name must ellipsis,
+                            // never push the actions off the bar.
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                         )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -1220,6 +1233,20 @@ fun ChatScreen(
                         .fillMaxWidth()
                         .heightIn(max = 400.dp)
                 ) {
+                    // Audit U9: an empty friend list showed a blank
+                    // dialog; say so in words.
+                    if (cardFriends.isEmpty()) {
+                        item {
+                            Text(
+                                androidx.compose.ui.res.stringResource(
+                                    com.tuxunchat.android.R.string.picker_no_friends
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 12.dp)
+                            )
+                        }
+                    }
                     items(cardFriends, key = { it.id }) { friend ->
                         androidx.compose.material3.ListItem(
                             headlineContent = {
@@ -1330,8 +1357,11 @@ private fun MessageList(
     onJumpHandled: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
+    val timeLabels = com.tuxunchat.android.ui.common.rememberTimeLabels()
     val timeline = remember(messages) {
-        ChatLogic.buildTimeline(messages, ZoneId.systemDefault(), System.currentTimeMillis())
+        ChatLogic.buildTimeline(
+            messages, ZoneId.systemDefault(), System.currentTimeMillis(), timeLabels
+        )
     }
     // Ids present at first composition must not pop in; only later arrivals do.
     val initialIds = remember { mutableStateOf<Set<String>?>(null) }

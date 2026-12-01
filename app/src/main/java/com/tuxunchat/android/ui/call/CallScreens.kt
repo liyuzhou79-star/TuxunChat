@@ -141,6 +141,54 @@ private fun CallActionButton(
 @Composable
 private fun IncomingCallPage(app: TuxunChatApp, state: CallState.Incoming, peer: Profile?) {
     RingAndVibrateEffect()
+    // Audit U3: accepting used to start the call with no permission
+    // check at all — on a fresh install (or after a revoke) the
+    // call "connected" with a dead microphone and camera. Gate the
+    // accept button: microphone is a hard requirement (denied =
+    // toast + hang up), camera on a video call is soft (denied =
+    // accept anyway, the other side just cannot see me).
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val micNeededText = stringResource(R.string.call_mic_permission_needed)
+    val cameraOffText = stringResource(R.string.call_camera_permission_notice)
+    val permissionLauncher =
+        androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts
+                .RequestMultiplePermissions()
+        ) { result ->
+            val micGranted =
+                result[android.Manifest.permission.RECORD_AUDIO] == true
+            val cameraGranted =
+                result[android.Manifest.permission.CAMERA] == true
+            when {
+                !micGranted -> {
+                    android.widget.Toast.makeText(
+                        context, micNeededText, android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                    app.callController.reject()
+                }
+                state.video && !cameraGranted -> {
+                    android.widget.Toast.makeText(
+                        context, cameraOffText, android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                    app.callController.accept()
+                }
+                else -> app.callController.accept()
+            }
+        }
+    fun acceptWithPermissionGate() {
+        val wanted = mutableListOf(android.Manifest.permission.RECORD_AUDIO)
+        if (state.video) wanted += android.Manifest.permission.CAMERA
+        val missing = wanted.filter {
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                context, it
+            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isEmpty()) {
+            app.callController.accept()
+        } else {
+            permissionLauncher.launch(missing.toTypedArray())
+        }
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -190,7 +238,7 @@ private fun IncomingCallPage(app: TuxunChatApp, state: CallState.Incoming, peer:
                         )
                     },
                     label = stringResource(R.string.call_accept),
-                    onClick = { app.callController.accept() }
+                    onClick = { acceptWithPermissionGate() }
                 )
             }
             Spacer(Modifier.height(48.dp))

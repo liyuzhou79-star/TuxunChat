@@ -200,7 +200,9 @@ object GroupLogic {
     fun buildTimeline(
         messagesAsc: List<LocalGroupMessage>,
         zone: ZoneId,
-        nowMs: Long
+        nowMs: Long,
+        // Audit W3: same localized labels as the one-to-one timeline.
+        labels: ChatLogic.TimeLabels = ChatLogic.TimeLabels()
     ): List<GroupTimelineItem> {
         val items = mutableListOf<GroupTimelineItem>()
         var previous: LocalGroupMessage? = null
@@ -211,7 +213,7 @@ object GroupLogic {
                 dayOf(message.createdMs, zone) != dayOf(prev.createdMs, zone)
             if (needSeparator) {
                 items += GroupTimelineItem.Separator(
-                    label = ChatLogic.separatorLabel(message.createdMs, zone, nowMs),
+                    label = ChatLogic.separatorLabel(message.createdMs, zone, nowMs, labels),
                     atMs = message.createdMs
                 )
             }

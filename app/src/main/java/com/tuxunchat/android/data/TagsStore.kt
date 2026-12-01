@@ -30,12 +30,21 @@ data class TagsData(
  */
 object TagsLogic {
 
+    /**
+     * Audit U13: a tag name is a list label, not a document — cap
+     * it so one pasted paragraph cannot wreck every tag row's
+     * layout. create/rename reject longer names; the input field
+     * truncates at the same limit.
+     */
+    const val MAX_NAME_LENGTH = 20
+
     fun normalizeName(name: String): String = name.trim()
 
-    /** The data after creating [name], or null when blank/duplicate. */
+    /** The data after creating [name], or null when blank/duplicate/too long. */
     fun create(data: TagsData, name: String): TagsData? {
         val cleaned = normalizeName(name)
-        if (cleaned.isEmpty() || cleaned in data.tags) return null
+        if (cleaned.isEmpty() || cleaned.length > MAX_NAME_LENGTH) return null
+        if (cleaned in data.tags) return null
         return data.copy(tags = data.tags + cleaned)
     }
 
@@ -43,7 +52,7 @@ object TagsLogic {
     fun rename(data: TagsData, old: String, new: String): TagsData? {
         val cleaned = normalizeName(new)
         if (old !in data.tags) return null
-        if (cleaned.isEmpty()) return null
+        if (cleaned.isEmpty() || cleaned.length > MAX_NAME_LENGTH) return null
         if (cleaned != old && cleaned in data.tags) return null
         if (cleaned == old) return data
         val nextTags = data.tags.map { if (it == old) cleaned else it }
@@ -97,6 +106,8 @@ class TagsStore(context: Context) {
 
     @Volatile
     private var boundUid: String? = null
+    /** Audit D10: bumped on every (re)bind; a stale load checks it before publishing. */
+    private val bindGeneration = java.util.concurrent.atomic.AtomicInteger(0)
 
     @Volatile
     private var activeFile: File? = null
@@ -109,9 +120,11 @@ class TagsStore(context: Context) {
     fun bindAccount(uid: String?) {
         if (uid == boundUid && (uid == null || loaded.value)) return
         boundUid = uid
+        val generation = bindGeneration.incrementAndGet()
         loaded.value = false
         ioScope.launch {
             mutex.withLock {
+                if (generation != bindGeneration.get()) return@withLock
                 activeFile = uid?.let {
                     AccountScope.scopedFile(filesDir, "tags.json", "tags_$it.json")
                 }
@@ -148,8 +161,13 @@ class TagsStore(context: Context) {
     private fun apply(next: TagsData) {
         if (next == _state.value) return
         _state.value = next
+        // Audit D9: capture the target file NOW, paired with [next].
+        // persist() reading activeFile at execution time could pair
+        // this account's tags with the next account's file when a
+        // rebind wins the mutex first after a fast account switch.
+        val target = activeFile
         ioScope.launch {
-            mutex.withLock { persist(next) }
+            mutex.withLock { if (target != null) persist(next, target) }
         }
     }
 
@@ -158,14 +176,15 @@ class TagsStore(context: Context) {
         return try {
             json.decodeFromString<TagsData>(file.readText())
         } catch (e: Exception) {
+            // Audit D15: keep the undecodable file as evidence instead of silently starting empty.
+            com.tuxunchat.android.util.AtomicFiles.preserveCorrupt(file)
             TagsData()
         }
     }
 
-    private fun persist(data: TagsData) {
-        val target = activeFile ?: return
+    private fun persist(data: TagsData, target: File) {
         try {
-            target.writeText(json.encodeToString(TagsData.serializer(), data))
+            com.tuxunchat.android.util.AtomicFiles.writeTextAtomic(target, json.encodeToString(TagsData.serializer(), data))
         } catch (e: Exception) {
             // A lost tag write is a lost convenience, not data loss.
         }

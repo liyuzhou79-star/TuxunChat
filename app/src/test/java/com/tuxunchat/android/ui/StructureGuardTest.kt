@@ -563,4 +563,85 @@ class StructureGuardTest {
             !repo.contains("catch (_: Exception)")
         )
     }
+
+    /**
+     * §33.2 guard: the seven per-account JSON stores stay on the
+     * atomic-write + generation-guard rails (D10/D11/D15) — a store
+     * that goes back to a bare File.writeText can tear the file on a
+     * crash mid-write, and one that drops the bind generation can
+     * publish the previous account's rows after a switch.
+     */
+    @Test
+    fun storesStayAtomicAndGenerationGuarded() {
+        val root = mainSourceRoot()
+        for (rel in listOf(
+            "data/LocalChatStore.kt",
+            "data/GroupStore.kt",
+            "data/DraftsStore.kt",
+            "data/RemarksStore.kt",
+            "data/TagsStore.kt",
+            "data/FavoritesStore.kt",
+            "data/StickersStore.kt"
+        )) {
+            val src = File(root, rel).readText()
+            assertTrue(
+                "$rel: persists must go through AtomicFiles",
+                src.contains("AtomicFiles.writeTextAtomic")
+            )
+            assertTrue(
+                "$rel: a corrupt file must be preserved, not discarded",
+                src.contains("AtomicFiles.preserveCorrupt")
+            )
+            assertTrue(
+                "$rel: loads must be generation-guarded against account switches",
+                src.contains("bindGeneration")
+            )
+        }
+    }
+
+    /**
+     * W2/W5 guard (§33.5): the repositories and the group chat
+     * screen that were swept in v2.2.2 must not grow hardcoded
+     * Chinese string literals again — user-facing text lives in
+     * string resources so the English UI stays English.
+     */
+    @Test
+    fun sweptFilesHaveNoHardcodedChinese() {
+        val root = mainSourceRoot()
+        val cjk = Regex("[\\u4e00-\\u9fff]")
+        for (rel in listOf(
+            "data/AuthRepository.kt",
+            "data/GroupRepository.kt",
+            "data/MomentsRepository.kt",
+            "crypto/KeyRecovery.kt",
+            "ui/groups/GroupChatScreen.kt"
+        )) {
+            val literals = stringLiterals(File(root, rel).readText())
+            val offenders = literals.filter { cjk.containsMatchIn(it) }
+            assertTrue(
+                "$rel: hardcoded Chinese literals must live in string " +
+                    "resources instead: $offenders",
+                offenders.isEmpty()
+            )
+        }
+    }
+
+    /**
+     * D11 guard (§33.2): KeyVault.hasIdentity must require an actual
+     * key pair on disk, not just a non-null uid — the uid-only check
+     * is what made key generation silently skip after a restore.
+     */
+    @Test
+    fun keyVaultHasIdentityRequiresTheKeyPair() {
+        val root = mainSourceRoot()
+        val vault = stripCommentsAndStrings(
+            File(root, "crypto/KeyVault.kt").readText()
+        )
+        val funStart = vault.indexOf("fun hasIdentity()")
+        assertTrue("KeyVault: hasIdentity must exist", funStart >= 0)
+        assertTrue(
+            "KeyVault: hasIdentity must check the key pair itself",
+            functionBody(vault, funStart).contains("loadKeyPair() != null")
+        )
+    }
 }

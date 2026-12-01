@@ -43,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -101,6 +102,7 @@ fun FavoritesScreen(
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val zone = remember { ZoneId.systemDefault() }
+    val timeLabels = com.tuxunchat.android.ui.common.rememberTimeLabels()
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) }
@@ -152,12 +154,25 @@ fun FavoritesScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    // Audit U17: a search with no hits showed just
+                    // the search box and the note — add the words.
+                    if (favQuery.isNotBlank() && shownEntries.isEmpty()) {
+                        item(key = "nohits") {
+                            Text(
+                                stringResource(R.string.favorites_search_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 12.dp)
+                            )
+                        }
+                    }
                     items(shownEntries, key = { it.id }) { entry ->
                         FavoriteCard(
                             app = app,
                             entry = entry,
                             timeLabel = ChatLogic.listTimeLabel(
-                                entry.originalCreatedMs, zone, System.currentTimeMillis()
+                                entry.originalCreatedMs, zone,
+                                System.currentTimeMillis(), timeLabels
                             ),
                             onOpenSource = {
                                 app.haptics.perform(HapticLevel.L1)
@@ -276,12 +291,24 @@ private fun FavoriteImageContent(
     entry: FavoriteEntry,
     onOpenImage: () -> Unit
 ) {
-    val bytes = remember(entry.id) { app.favorites.attachmentBytes(entry) }
+    // Audit P9: the attachment bytes used to be read from disk
+    // synchronously inside remember, on the composition thread;
+    // load them asynchronously like every other bubble does.
+    var bytes by remember(entry.id) {
+        androidx.compose.runtime.mutableStateOf<ByteArray?>(null)
+    }
+    LaunchedEffect(entry.id) {
+        bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            app.favorites.attachmentBytes(entry)
+        }
+    }
     val imageTitle = stringResource(R.string.favorites_image_title)
     val bitmap = remember(bytes) {
         bytes?.let {
             try {
-                BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap()
+                // Audit P4: bounded decode for the 180dp cell.
+                com.tuxunchat.android.util.ImageShrink.decodeBounded(it, 512)
+                    ?.asImageBitmap()
             } catch (e: Exception) {
                 null
             }

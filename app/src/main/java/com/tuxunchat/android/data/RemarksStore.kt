@@ -30,6 +30,8 @@ class RemarksStore(context: Context) {
 
     @Volatile
     private var boundUid: String? = null
+    /** Audit D10: bumped on every (re)bind; a stale load checks it before publishing. */
+    private val bindGeneration = java.util.concurrent.atomic.AtomicInteger(0)
 
     @Volatile
     private var activeFile: File? = null
@@ -45,9 +47,11 @@ class RemarksStore(context: Context) {
     fun bindAccount(uid: String?) {
         if (uid == boundUid && (uid == null || loaded.value)) return
         boundUid = uid
+        val generation = bindGeneration.incrementAndGet()
         loaded.value = false
         ioScope.launch {
             mutex.withLock {
+                if (generation != bindGeneration.get()) return@withLock
                 activeFile = uid?.let {
                     AccountScope.scopedFile(filesDir, "remarks.json", "remarks_$it.json")
                 }
@@ -109,6 +113,8 @@ class RemarksStore(context: Context) {
         return try {
             json.decodeFromString<RemarksData>(file.readText()).remarks
         } catch (e: Exception) {
+            // Audit D15: keep the undecodable file as evidence instead of silently starting empty.
+            com.tuxunchat.android.util.AtomicFiles.preserveCorrupt(file)
             emptyMap()
         }
     }
@@ -116,7 +122,7 @@ class RemarksStore(context: Context) {
     private fun persist(map: Map<String, String>) {
         val target = activeFile ?: return
         try {
-            target.writeText(json.encodeToString(RemarksData.serializer(), RemarksData(map)))
+            com.tuxunchat.android.util.AtomicFiles.writeTextAtomic(target, json.encodeToString(RemarksData.serializer(), RemarksData(map)))
         } catch (e: Exception) {
             // Same stance as drafts: a lost remark write is not data loss.
         }

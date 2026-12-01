@@ -61,6 +61,34 @@ import kotlinx.coroutines.withContext
  * this device's stores and never talks to the server.
  */
 @Composable
+/** Outcome of the capped import read (audit U6). */
+private sealed interface ImportRead {
+    data class Ok(val text: String) : ImportRead
+    data object TooLarge : ImportRead
+}
+
+/** Hard cap for an imported export file; real exports are far below it. */
+private const val IMPORT_MAX_BYTES = 64L * 1024 * 1024
+
+/**
+ * Streams [input] into a String, giving up with
+ * [ImportRead.TooLarge] the moment the cap is passed instead of
+ * holding an unbounded file in memory.
+ */
+private fun readImportTextCapped(input: java.io.InputStream): ImportRead {
+    val out = java.io.ByteArrayOutputStream()
+    val buffer = ByteArray(64 * 1024)
+    var total = 0L
+    while (true) {
+        val read = input.read(buffer)
+        if (read < 0) break
+        total += read
+        if (total > IMPORT_MAX_BYTES) return ImportRead.TooLarge
+        out.write(buffer, 0, read)
+    }
+    return ImportRead.Ok(out.toByteArray().toString(Charsets.UTF_8))
+}
+
 fun DataTransferCard(app: TuxunChatApp) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -79,6 +107,7 @@ fun DataTransferCard(app: TuxunChatApp) {
     val exportFailedText = stringResource(R.string.transfer_export_failed)
     val fileUnreadableText = stringResource(R.string.transfer_file_unreadable)
     val fileNotExportText = stringResource(R.string.transfer_file_not_export)
+    val fileTooLargeText = stringResource(R.string.transfer_file_too_large)
     val wrongOwnerText = stringResource(R.string.transfer_wrong_owner)
     val wrongPasswordText = stringResource(R.string.transfer_wrong_password)
 
@@ -115,15 +144,23 @@ fun DataTransferCard(app: TuxunChatApp) {
         if (uri == null) return@rememberLauncherForActivityResult
         busy = true
         scope.launch {
-            val text = withContext(Dispatchers.IO) {
+            // Audit U6: the import used to readBytes() the whole
+            // picked file into memory — a huge or hostile file could
+            // OOM the app. Stream it with a hard cap instead.
+            val read = withContext(Dispatchers.IO) {
                 runCatching {
                     context.contentResolver.openInputStream(uri)?.use { input ->
-                        input.readBytes().toString(Charsets.UTF_8)
+                        readImportTextCapped(input)
                     }
                 }.getOrNull()
             }
             busy = false
+            val text = (read as? ImportRead.Ok)?.text
             when {
+                read is ImportRead.TooLarge -> {
+                    app.haptics.perform(HapticLevel.L4)
+                    toast(fileTooLargeText)
+                }
                 text == null -> {
                     app.haptics.perform(HapticLevel.L4)
                     toast(fileUnreadableText)
@@ -424,11 +461,18 @@ fun CloudBackupCard(app: TuxunChatApp) {
     var cloudImportText by remember { mutableStateOf<String?>(null) }
     var showCloudImportDialog by remember { mutableStateOf(false) }
     var resultStats by remember { mutableStateOf<ImportStats?>(null) }
+    // Audit U15: last-backup time and the reminder switch describe
+    // ONE account's backup state; on a shared phone the next
+    // account used to inherit them. Keys carry the uid (the legacy
+    // un-suffixed keys are the fallback while no account is bound).
+    val backupUid = com.tuxunchat.android.data.AccountScope.currentUid
+    val lastKey = if (backupUid != null) "last_ms_$backupUid" else "last_ms"
+    val remindKey = if (backupUid != null) "remind_$backupUid" else "remind"
     var lastMs by remember {
-        mutableStateOf(prefs.getLong("last_ms", 0L))
+        mutableStateOf(prefs.getLong(lastKey, 0L))
     }
     var remind by remember {
-        mutableStateOf(prefs.getBoolean("remind", false))
+        mutableStateOf(prefs.getBoolean(remindKey, false))
     }
 
     fun toast(text: String) {
@@ -560,7 +604,7 @@ fun CloudBackupCard(app: TuxunChatApp) {
                         checked = remind,
                         onCheckedChange = { on ->
                             remind = on
-                            prefs.edit().putBoolean("remind", on).apply()
+                            prefs.edit().putBoolean(remindKey, on).apply()
                             app.haptics.perform(HapticLevel.L2)
                         }
                     )
@@ -602,7 +646,7 @@ fun CloudBackupCard(app: TuxunChatApp) {
                         busy = false
                         if (ok) {
                             lastMs = System.currentTimeMillis()
-                            prefs.edit().putLong("last_ms", lastMs).apply()
+                            prefs.edit().putLong(lastKey, lastMs).apply()
                             app.haptics.perform(HapticLevel.L2)
                             toast(doneText)
                         } else {

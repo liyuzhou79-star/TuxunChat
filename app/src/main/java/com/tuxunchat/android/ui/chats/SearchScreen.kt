@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +31,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -92,6 +94,7 @@ fun SearchScreen(
     var friendsById by remember { mutableStateOf<Map<String, Profile>>(emptyMap()) }
     var recordHits by remember { mutableStateOf<List<RecordHit>>(emptyList()) }
     val zone = remember { ZoneId.systemDefault() }
+    val timeLabels = com.tuxunchat.android.ui.common.rememberTimeLabels()
     val friendFallback = stringResource(R.string.notif_friend_fallback)
 
     LaunchedEffect(Unit) {
@@ -122,12 +125,23 @@ fun SearchScreen(
         }
     }
 
+    // Audit U17: which query the current recordHits belong to, and
+    // whether the (async, decrypting) record search for the current
+    // query is still running. Without this the page mixed the old
+    // query's record hits with the new query's contact hits and
+    // flashed "nothing found" mid-search.
+    var recordHitsQuery by remember { mutableStateOf("") }
+    var searchingRecords by remember { mutableStateOf(false) }
+
     // Chat records: decrypt locally, match, newest first.
     LaunchedEffect(trimmed, messages, friendsById) {
         if (trimmed.isEmpty()) {
             recordHits = emptyList()
+            recordHitsQuery = ""
+            searchingRecords = false
             return@LaunchedEffect
         }
+        searchingRecords = true
         recordHits = withContext(Dispatchers.Default) {
             val hits = mutableListOf<RecordHit>()
             for (message in messages) {
@@ -144,7 +158,13 @@ fun SearchScreen(
             }
             hits.sortedByDescending { it.message.createdMs }
         }
+        recordHitsQuery = trimmed
+        searchingRecords = false
     }
+
+    // Hits of a previous query never render under the current one.
+    val visibleRecordHits =
+        if (recordHitsQuery == trimmed) recordHits else emptyList()
 
     val favoriteHits = remember(trimmed, favoriteEntries) {
         if (trimmed.isEmpty()) {
@@ -160,8 +180,11 @@ fun SearchScreen(
     val showContacts = filter == 0 || filter == 1
     val showRecords = filter == 0 || filter == 2
     val showFavorites = filter == 0 || filter == 3
-    val nothingFound = (!showContacts || contactHits.isEmpty()) &&
-        (!showRecords || recordHits.isEmpty()) &&
+    // While the record search for this query is still running, the
+    // page shows a "searching" state — never "nothing found".
+    val nothingFound = !searchingRecords &&
+        (!showContacts || contactHits.isEmpty()) &&
+        (!showRecords || visibleRecordHits.isEmpty()) &&
         (!showFavorites || favoriteHits.isEmpty())
 
     fun rememberAndGo(action: () -> Unit) {
@@ -251,6 +274,23 @@ fun SearchScreen(
                         }
                     }
                 }
+                searchingRecords && contactHits.isEmpty() &&
+                    favoriteHits.isEmpty() && visibleRecordHits.isEmpty() -> Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        CircularProgressIndicator()
+                        Text(
+                            stringResource(R.string.search_searching),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
                 nothingFound -> EmptyState(
                     icon = Icons.Filled.Search,
                     title = stringResource(R.string.search_none_title, trimmed),
@@ -290,11 +330,11 @@ fun SearchScreen(
                             }
                         }
                     }
-                    if (showRecords && recordHits.isNotEmpty()) {
+                    if (showRecords && visibleRecordHits.isNotEmpty()) {
                         item(key = "records-header") {
                             SectionHeader(stringResource(R.string.search_records))
                         }
-                        itemsIndexed(recordHits, key = { _, item -> "r-" + item.message.id }) { index, hit ->
+                        itemsIndexed(visibleRecordHits, key = { _, item -> "r-" + item.message.id }) { index, hit ->
                             val peer = hit.peer
                             Column {
                                                             ListItem(
@@ -325,7 +365,8 @@ fun SearchScreen(
                                 trailingContent = {
                                     Text(
                                         ChatLogic.listTimeLabel(
-                                            hit.message.createdMs, zone, System.currentTimeMillis()
+                                            hit.message.createdMs, zone,
+                                            System.currentTimeMillis(), timeLabels
                                         ),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -339,7 +380,7 @@ fun SearchScreen(
                                         }
                                     }
                             )
-                                if (index < recordHits.lastIndex) {
+                                if (index < visibleRecordHits.lastIndex) {
                                     GroupDivider(72.dp)
                                 }
                             }

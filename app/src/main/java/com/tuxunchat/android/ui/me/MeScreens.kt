@@ -2015,7 +2015,8 @@ private fun ChangelogEntry(
 @Composable
 fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
     val entries = listOf(
-        Triple("v2.2.1", true, R.string.about_log_221),
+        Triple("v2.2.2", true, R.string.about_log_222),
+        Triple("v2.2.1", false, R.string.about_log_221),
         Triple("v2.2.0", false, R.string.about_log_220),
         Triple("v2.1.6", false, R.string.about_log_216),
         Triple("v2.1.5", false, R.string.about_log_215),
@@ -2319,7 +2320,18 @@ private fun sizeLabel(bytes: Long): String = when {
  * the caller formats them with R.string.settings_storage_detail.
  */
 private fun storageSizes(context: Context): Triple<Long, Long, Long> {
-    val storeBytes = dirSize(File(context.filesDir, "chat_store.json"))
+    // Audit U14: the chat stores are per-account files since 1.9.2;
+    // this page kept measuring the legacy global name, which no
+    // longer exists, and reported the chat history as zero. Measure
+    // the current account's one-to-one and group stores (the legacy
+    // name only as a pre-adoption fallback).
+    val uid = com.tuxunchat.android.data.AccountScope.currentUid
+    val storeBytes = if (uid != null) {
+        dirSize(File(context.filesDir, "chat_store_$uid.json")) +
+            dirSize(File(context.filesDir, "group_store_$uid.json"))
+    } else {
+        dirSize(File(context.filesDir, "chat_store.json"))
+    }
     val imageBytes = dirSize(File(context.filesDir, "imgcache")) +
         dirSize(File(context.filesDir, "mediacache"))
     val cacheBytes = dirSize(context.cacheDir)

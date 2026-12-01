@@ -19,6 +19,62 @@ class SettingsStore(context: Context) {
 
     private val store = context.applicationContext.dataStore
 
+    private val scope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
+    )
+
+    /**
+     * Audit D7: five of the values below describe ONE account, not
+     * the device — the moments watermarks, recent searches, the
+     * local-only avatar flag and the chat background. They live
+     * under per-account keys once an account is bound; the first
+     * account bound after the upgrade adopts the legacy global
+     * values (same one-way adoption as AccountScope's files).
+     */
+    @Volatile
+    private var boundUid: String? = null
+
+    fun bindAccount(uid: String?) {
+        boundUid = uid
+        if (uid == null) return
+        scope.launch {
+            store.edit { prefs ->
+                adopt(prefs, KEY_AVATAR_LOCAL_ONLY, booleanPreferencesKey("avatar_local_only_$uid"))
+                adopt(prefs, KEY_MOMENTS_SEEN, longPreferencesKey("moments_last_seen_ms_$uid"))
+                adopt(prefs, KEY_INTERACTIONS_SEEN, longPreferencesKey("moments_interactions_last_seen_ms_$uid"))
+                adopt(prefs, KEY_CHAT_BACKGROUND, stringPreferencesKey("chat_background_path_$uid"))
+                adopt(prefs, KEY_RECENT_SEARCHES, stringPreferencesKey("recent_searches_$uid"))
+            }
+        }
+    }
+
+    /** Copies the legacy global value into the per-account key (first binder only) and clears the global. */
+    private fun <T> adopt(
+        prefs: androidx.datastore.preferences.core.MutablePreferences,
+        legacy: Preferences.Key<T>,
+        scoped: Preferences.Key<T>
+    ) {
+        if (prefs[scoped] == null) {
+            prefs[legacy]?.let { prefs[scoped] = it }
+        }
+        prefs.remove(legacy)
+    }
+
+    private fun avatarLocalOnlyKey(): Preferences.Key<Boolean> =
+        boundUid?.let { booleanPreferencesKey("avatar_local_only_$it") } ?: KEY_AVATAR_LOCAL_ONLY
+
+    private fun momentsSeenKey(): Preferences.Key<Long> =
+        boundUid?.let { longPreferencesKey("moments_last_seen_ms_$it") } ?: KEY_MOMENTS_SEEN
+
+    private fun interactionsSeenKey(): Preferences.Key<Long> =
+        boundUid?.let { longPreferencesKey("moments_interactions_last_seen_ms_$it") } ?: KEY_INTERACTIONS_SEEN
+
+    private fun chatBackgroundKey(): Preferences.Key<String> =
+        boundUid?.let { stringPreferencesKey("chat_background_path_$it") } ?: KEY_CHAT_BACKGROUND
+
+    private fun recentSearchesKey(): Preferences.Key<String> =
+        boundUid?.let { stringPreferencesKey("recent_searches_$it") } ?: KEY_RECENT_SEARCHES
+
     val vibrationEnabled: Flow<Boolean> =
         store.data.map { it[KEY_VIBRATION] ?: true }
 
@@ -112,33 +168,35 @@ class SettingsStore(context: Context) {
      * profile page says so in plain words while this is set.
      */
     val avatarLocalOnly: Flow<Boolean> =
-        store.data.map { it[KEY_AVATAR_LOCAL_ONLY] ?: false }
+        store.data.map { it[avatarLocalOnlyKey()] ?: false }
 
     suspend fun setAvatarLocalOnly(value: Boolean) {
-        store.edit { it[KEY_AVATAR_LOCAL_ONLY] = value }
+        store.edit { it[avatarLocalOnlyKey()] = value }
     }
 
     // ---- moments unread watermark (design card §5) ----
 
     val momentsLastSeenMs: Flow<Long> =
-        store.data.map { it[KEY_MOMENTS_SEEN] ?: 0L }
+        store.data.map { it[momentsSeenKey()] ?: 0L }
 
     suspend fun markMomentsSeen(epochMs: Long) {
+        val key = momentsSeenKey()
         store.edit { prefs ->
-            val current = prefs[KEY_MOMENTS_SEEN] ?: 0L
-            if (epochMs > current) prefs[KEY_MOMENTS_SEEN] = epochMs
+            val current = prefs[key] ?: 0L
+            if (epochMs > current) prefs[key] = epochMs
         }
     }
 
     // ---- moments interaction watermark (design card §12.5) ----
 
     val momentsInteractionsSeenMs: Flow<Long> =
-        store.data.map { it[KEY_INTERACTIONS_SEEN] ?: 0L }
+        store.data.map { it[interactionsSeenKey()] ?: 0L }
 
     suspend fun markInteractionsSeen(epochMs: Long) {
+        val key = interactionsSeenKey()
         store.edit { prefs ->
-            val current = prefs[KEY_INTERACTIONS_SEEN] ?: 0L
-            if (epochMs > current) prefs[KEY_INTERACTIONS_SEEN] = epochMs
+            val current = prefs[key] ?: 0L
+            if (epochMs > current) prefs[key] = epochMs
         }
     }
 
@@ -146,14 +204,15 @@ class SettingsStore(context: Context) {
 
     /** Absolute path of the custom chat background image, or null for the default plain background. */
     val chatBackgroundPath: Flow<String?> =
-        store.data.map { it[KEY_CHAT_BACKGROUND] }
+        store.data.map { it[chatBackgroundKey()] }
 
     suspend fun setChatBackgroundPath(path: String?) {
+        val key = chatBackgroundKey()
         store.edit { prefs ->
             if (path == null) {
-                prefs.remove(KEY_CHAT_BACKGROUND)
+                prefs.remove(key)
             } else {
-                prefs[KEY_CHAT_BACKGROUND] = path
+                prefs[key] = path
             }
         }
     }
@@ -162,7 +221,7 @@ class SettingsStore(context: Context) {
 
     val recentSearches: Flow<List<String>> =
         store.data.map { prefs ->
-            prefs[KEY_RECENT_SEARCHES]
+            prefs[recentSearchesKey()]
                 ?.split("\n")
                 ?.map { it.trim() }
                 ?.filter { it.isNotEmpty() }
@@ -174,7 +233,7 @@ class SettingsStore(context: Context) {
         if (query.isEmpty()) return
         val current = recentSearches.first()
         val next = (listOf(query) + current.filter { it != query }).take(MAX_RECENT_SEARCHES)
-        store.edit { it[KEY_RECENT_SEARCHES] = next.joinToString("\n") }
+        store.edit { it[recentSearchesKey()] = next.joinToString("\n") }
     }
 
     // ---- dismissed site announcements (design card §30.6) ----

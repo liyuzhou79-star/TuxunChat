@@ -37,6 +37,8 @@ class StickersStore(context: Context) {
 
     @Volatile
     private var boundUid: String? = null
+    /** Audit D10: bumped on every (re)bind; a stale load checks it before publishing. */
+    private val bindGeneration = java.util.concurrent.atomic.AtomicInteger(0)
 
     @Volatile
     private var dir = File(filesDir, "stickers").apply { mkdirs() }
@@ -52,9 +54,11 @@ class StickersStore(context: Context) {
     fun bindAccount(uid: String?) {
         if (uid == boundUid && (uid == null || loaded.value)) return
         boundUid = uid
+        val generation = bindGeneration.incrementAndGet()
         loaded.value = false
         ioScope.launch {
             mutex.withLock {
+                if (generation != bindGeneration.get()) return@withLock
                 dir = if (uid == null) {
                     File(filesDir, "stickers").apply { mkdirs() }
                 } else {
@@ -107,7 +111,7 @@ class StickersStore(context: Context) {
         publish()
         if (boundUid == null) return
         try {
-            indexFile.writeText(json.encodeToString(data))
+            com.tuxunchat.android.util.AtomicFiles.writeTextAtomic(indexFile, json.encodeToString(data))
         } catch (e: Exception) {
             // Losing the index only loses the pack order, never a chat.
         }
@@ -121,6 +125,8 @@ class StickersStore(context: Context) {
             // as broken stickers.
             StickersData(decoded.files.filter { File(dir, it).exists() })
         } catch (e: Exception) {
+            // Audit D15: keep the undecodable file as evidence instead of silently starting empty.
+            com.tuxunchat.android.util.AtomicFiles.preserveCorrupt(indexFile)
             StickersData()
         }
     }

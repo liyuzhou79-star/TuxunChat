@@ -49,6 +49,8 @@ class LocalChatStore(context: Context) {
 
     @Volatile
     private var boundUid: String? = null
+    /** Audit D10: bumped on every (re)bind; a stale load checks it before publishing. */
+    private val bindGeneration = java.util.concurrent.atomic.AtomicInteger(0)
 
     @Volatile
     private var activeFile: File? = null
@@ -72,9 +74,11 @@ class LocalChatStore(context: Context) {
     fun bindAccount(uid: String?) {
         if (uid == boundUid && (uid == null || loaded.value)) return
         boundUid = uid
+        val generation = bindGeneration.incrementAndGet()
         loaded.value = false
         ioScope.launch {
             mutex.withLock {
+                if (generation != bindGeneration.get()) return@withLock
                 activeFile = uid?.let {
                     AccountScope.scopedFile(filesDir, "chat_store.json", "chat_store_$it.json")
                 }
@@ -305,7 +309,7 @@ class LocalChatStore(context: Context) {
         publish()
         val target = activeFile ?: return
         try {
-            target.writeText(json.encodeToString(data))
+            com.tuxunchat.android.util.AtomicFiles.writeTextAtomic(target, json.encodeToString(data))
         } catch (e: Exception) {
             // A failed cache write must never break chatting; the
             // server still holds the ciphertext and re-sync refills.
@@ -326,6 +330,8 @@ class LocalChatStore(context: Context) {
                 )
             )
         } catch (e: Exception) {
+            // Audit D15: keep the undecodable file as evidence instead of silently starting empty.
+            com.tuxunchat.android.util.AtomicFiles.preserveCorrupt(file)
             StoreData()
         }
     }
