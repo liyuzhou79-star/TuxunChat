@@ -261,6 +261,14 @@ fun ChatScreen(
         androidx.compose.ui.res.stringResource(
             com.tuxunchat.android.R.string.chat_location_failed
         )
+    val cameraDeniedText =
+        androidx.compose.ui.res.stringResource(
+            com.tuxunchat.android.R.string.chat_camera_denied
+        )
+    val openFailedText =
+        androidx.compose.ui.res.stringResource(
+            com.tuxunchat.android.R.string.ext_open_failed
+        )
 
     val sendFailedSnackText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_send_failed_snack)
     val sendRejectedSnackText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_send_failed_server)
@@ -531,7 +539,8 @@ fun ChatScreen(
         if (granted) {
             fetchAndSendLocation()
         } else {
-            locationPermission.launch(
+            com.tuxunchat.android.util.SafeLaunch.launch(
+                locationPermission,
                 android.Manifest.permission.ACCESS_COARSE_LOCATION
             )
         }
@@ -580,14 +589,56 @@ fun ChatScreen(
         }
     }
 
+    // ---- camera permission gate (§22.3) ----
+    // Meizu's camera refuses the capture intents when the CALLER
+    // holds no CAMERA permission (v2.0.2 field crash), so both
+    // capture entries check first, ask when missing, and only then
+    // launch — a refusal becomes a snackbar, never a crash.
+    var pendingCapture by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val cameraPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val action = pendingCapture
+        pendingCapture = null
+        if (granted) {
+            action?.invoke()
+        } else {
+            scope.launch { snackbar.showSnackbar(cameraDeniedText) }
+        }
+    }
+
+    fun withCameraPermission(action: () -> Unit) {
+        val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+            context, android.Manifest.permission.CAMERA
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            action()
+        } else {
+            pendingCapture = action
+            com.tuxunchat.android.util.SafeLaunch.launch(
+                cameraPermission, android.Manifest.permission.CAMERA
+            ) { pendingCapture = null }
+        }
+    }
+
     fun launchCamera() {
-        val dir = File(context.cacheDir, "images").apply { mkdirs() }
-        val file = File(dir, "capture-${System.currentTimeMillis()}.jpg")
-        captureFile = file
-        val uri = FileProvider.getUriForFile(
-            context, "${context.packageName}.fileprovider", file
-        )
-        takePicture.launch(uri)
+        withCameraPermission {
+            val uri = runCatching {
+                val dir = File(context.cacheDir, "images").apply { mkdirs() }
+                val file = File(dir, "capture-${System.currentTimeMillis()}.jpg")
+                captureFile = file
+                FileProvider.getUriForFile(
+                    context, "${context.packageName}.fileprovider", file
+                )
+            }.getOrNull()
+            if (uri == null) {
+                scope.launch { snackbar.showSnackbar(openFailedText) }
+            } else {
+                com.tuxunchat.android.util.SafeLaunch.launch(takePicture, uri) {
+                    scope.launch { snackbar.showSnackbar(openFailedText) }
+                }
+            }
+        }
     }
 
     // ---- video (§13.1): pick from album or record with the system camera ----
@@ -644,14 +695,25 @@ fun ChatScreen(
     }
 
     fun launchRecordVideo() {
-        val dir = File(context.cacheDir, "videos").apply { mkdirs() }
-        val file = File(dir, "record-${System.currentTimeMillis()}.mp4")
-        recordFile = file
-        val uri = FileProvider.getUriForFile(
-            context, "${context.packageName}.fileprovider", file
-        )
-        recordUri = uri
-        recordVideo.launch(uri)
+        withCameraPermission {
+            val uri = runCatching {
+                val dir = File(context.cacheDir, "videos").apply { mkdirs() }
+                val file = File(dir, "record-${System.currentTimeMillis()}.mp4")
+                recordFile = file
+                val created = FileProvider.getUriForFile(
+                    context, "${context.packageName}.fileprovider", file
+                )
+                recordUri = created
+                created
+            }.getOrNull()
+            if (uri == null) {
+                scope.launch { snackbar.showSnackbar(openFailedText) }
+            } else {
+                com.tuxunchat.android.util.SafeLaunch.launch(recordVideo, uri) {
+                    scope.launch { snackbar.showSnackbar(openFailedText) }
+                }
+            }
+        }
     }
 
     // ---- multi-select (§13.5) ----
@@ -915,19 +977,21 @@ fun ChatScreen(
                 },
                 onSend = { sendText() },
                 onPickAlbum = {
-                    pickMedia.launch(
+                    com.tuxunchat.android.util.SafeLaunch.launch(
+                        pickMedia,
                         PickVisualMediaRequest(
                             ActivityResultContracts.PickVisualMedia.ImageOnly
                         )
-                    )
+                    ) { scope.launch { snackbar.showSnackbar(openFailedText) } }
                 },
                 onTakePhoto = { launchCamera() },
                 onPickVideo = {
-                    pickVideo.launch(
+                    com.tuxunchat.android.util.SafeLaunch.launch(
+                        pickVideo,
                         PickVisualMediaRequest(
                             ActivityResultContracts.PickVisualMedia.VideoOnly
                         )
-                    )
+                    ) { scope.launch { snackbar.showSnackbar(openFailedText) } }
                 },
                 onRecordVideo = { launchRecordVideo() },
                 onPickContactCard = {
@@ -937,11 +1001,12 @@ fun ChatScreen(
                 onPickLocation = { pickLocation() },
                 onSendSticker = { bytes -> sendStickerBytes(bytes) },
                 onAddStickerFromAlbum = {
-                    pickSticker.launch(
+                    com.tuxunchat.android.util.SafeLaunch.launch(
+                        pickSticker,
                         PickVisualMediaRequest(
                             ActivityResultContracts.PickVisualMedia.ImageOnly
                         )
-                    )
+                    ) { scope.launch { snackbar.showSnackbar(openFailedText) } }
                 },
                 app = app,
                 onPickEmoji = { emoji ->
@@ -1326,13 +1391,16 @@ private fun MessageList(
                             val intent = android.content.Intent(
                                 android.content.Intent.ACTION_VIEW, uri
                             )
-                            runCatching {
-                                app.applicationContext.startActivity(
-                                    intent.addFlags(
-                                        android.content.Intent
-                                            .FLAG_ACTIVITY_NEW_TASK
-                                    )
+                            com.tuxunchat.android.util.SafeLaunch.startActivity(
+                                app.applicationContext,
+                                intent.addFlags(
+                                    android.content.Intent
+                                        .FLAG_ACTIVITY_NEW_TASK
                                 )
+                            ) {
+                                scope.launch {
+                                    snackbar.showSnackbar(openFailedText)
+                                }
                             }
                         }
                     )

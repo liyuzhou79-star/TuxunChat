@@ -53,6 +53,8 @@
     <string name="auth_username">用户名</string>
     <string name="auth_password">密码</string>
     <string name="auth_invite_code">邀请码</string>
+    <string name="auth_tchatid_label">用户ID（选填）</string>
+    <string name="auth_tchatid_hint">不填就用你的用户名；1–16 位，字母、数字、下划线、短横线</string>
     <string name="auth_hide_password">隐藏密码</string>
     <string name="auth_show_password">显示密码</string>
     <string name="auth_register">注册</string>
@@ -294,6 +296,10 @@
     <string name="about_history">历史版本</string>
     <string name="about_expand">展开</string>
     <string name="about_collapse">收起</string>
+    <string name="about_log_203">TChatID 新规矩、拍视频闪退修复与登录脱困
+· TChatID：改成 1–16 位，数字开头也可以；注册时可以单独填一个，不填就用用户名；改名规矩改成一个月改一次，「我」页面里会写明下次可改的日期
+· 拍视频：在聊天里拍视频会闪退的问题修好了；拍照、拍视频、选图、定位、分享等要跳出 App 的操作都加了防护，系统不放行时只会给提示，不会再闪退
+· 登录脱困：个别账号会卡在「帐号资料没加载出来」的页面退不出去，这一版修了根源（账号资料里有个空字段把加载卡死了），那个页面也加了切换账号和退出登录的出口，不会再被困住</string>
     <string name="about_log_202">修复朋友圈打开闪退与系统界面拉起闪退
 · 朋友圈：还没有动态时打开朋友圈会直接闪退——空状态的排版方式和列表起了冲突，这一版从结构上改掉了，进朋友圈不再闪退
 · 系统界面：点开相册选图、导出文件这类要拉起系统界面的操作时可能闪退，已修好，选图、导出、导入都恢复正常

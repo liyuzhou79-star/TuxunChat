@@ -172,7 +172,9 @@ fun DataTransferCard(app: TuxunChatApp) {
                 modifier = Modifier.clickableRow {
                     if (!busy) {
                         app.haptics.perform(HapticLevel.L1)
-                        openDocument.launch(arrayOf("application/octet-stream", "*/*"))
+                        com.tuxunchat.android.util.SafeLaunch.launch(
+                            openDocument, arrayOf("application/octet-stream", "*/*")
+                        )
                     }
                 }
             )
@@ -186,7 +188,9 @@ fun DataTransferCard(app: TuxunChatApp) {
                 showExportDialog = false
                 pendingExportPassword = password
                 val stamp = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
-                createDocument.launch("tuxunchat-backup-$stamp.tcex")
+                com.tuxunchat.android.util.SafeLaunch.launch(
+                    createDocument, "tuxunchat-backup-$stamp.tcex"
+                )
             }
         )
     }

@@ -114,7 +114,7 @@ fun ProfileScreen(
     var nameInput by remember(profile.id) { mutableStateOf(profile.displayName) }
     var nameError by remember { mutableStateOf<String?>(null) }
     var savingName by remember { mutableStateOf(false) }
-    // TChatID one-time change dialog state (§17.8).
+    // TChatID change dialog state (§21.3: once a month).
     var tchatDialogOpen by remember { mutableStateOf(false) }
     var tchatInput by remember { mutableStateOf("") }
     var tchatError by remember { mutableStateOf<String?>(null) }
@@ -209,7 +209,8 @@ fun ProfileScreen(
                             OutlinedButton(
                                 onClick = {
                                     app.haptics.perform(HapticLevel.L1)
-                                    pickAvatar.launch(
+                                    com.tuxunchat.android.util.SafeLaunch.launch(
+                                        pickAvatar,
                                         PickVisualMediaRequest(
                                             ActivityResultContracts.PickVisualMedia.ImageOnly
                                         )
@@ -355,9 +356,9 @@ fun ProfileScreen(
                     }
                 }
             }
-            // TChatID card (§17.8): shows the handle; the change
-            // button exists only while the one allowed change is
-            // still unused — afterwards the lock note replaces it.
+            // TChatID card (§21.3): shows the handle; while the
+            // monthly cooldown runs, the change button gives way
+            // to the date the next change opens.
             Card {
                 Column(
                     modifier = Modifier.padding(20.dp),
@@ -387,7 +388,10 @@ fun ProfileScreen(
                     }
                     Text(
                         if (profile.tchatIdLocked) {
-                            stringResource(R.string.me_tchatid_locked_note)
+                            stringResource(
+                                R.string.me_tchatid_locked_note,
+                                profile.tchatIdNextChangeDate ?: ""
+                            )
                         } else {
                             stringResource(R.string.me_tchatid_rule)
                         },
@@ -445,10 +449,26 @@ fun ProfileScreen(
                                 tchatSaving = true
                                 scope.launch {
                                     when (val outcome =
-                                        app.profileRepo.updateTChatId(candidate)) {
+                                        app.profileRepo.updateTChatId(
+                                            candidate,
+                                            changedAtIso = profile.tchatIdChangedAt
+                                        )) {
                                         is MomentsOutcome.Ok -> {
                                             onProfileUpdated(
-                                                profile.copy(tchatId = candidate)
+                                                profile.copy(
+                                                    tchatId = candidate,
+                                                    // Mirror the server stamp
+                                                    // (§21.3): only a formal
+                                                    // change starts the monthly
+                                                    // clock locally too.
+                                                    tchatIdChangedAt =
+                                                        if (profile.tchatIdIsDefault) {
+                                                            null
+                                                        } else {
+                                                            java.time.Instant.now()
+                                                                .toString()
+                                                        }
+                                                )
                                             )
                                             app.haptics.perform(HapticLevel.L2)
                                             toast(tchatSaved)
@@ -816,7 +836,8 @@ fun SettingsNotificationsScreen(app: TuxunChatApp, onBack: () -> Unit) {
                                             context.packageName
                                         )
                                     }
-                                    runCatching { context.startActivity(intent) }
+                                    com.tuxunchat.android.util.SafeLaunch
+                                        .startActivity(context, intent)
                                     permissionGranted = app.notifier.permissionGranted()
                                 }) {
                                     Text(stringResource(R.string.settings_notif_open))
@@ -1544,7 +1565,8 @@ private fun ChangelogEntry(
 @Composable
 fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
     val entries = listOf(
-        Triple("v2.0.2", true, R.string.about_log_202),
+        Triple("v2.0.3", true, R.string.about_log_203),
+        Triple("v2.0.2", false, R.string.about_log_202),
         Triple("v2.0.1", false, R.string.about_log_201),
         Triple("v2.0.0", false, R.string.about_log_200),
         Triple("v1.9.2", false, R.string.about_log_192),
@@ -1560,7 +1582,7 @@ fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
         Triple("v1.1.0", false, R.string.about_log_110),
         Triple("v1.0.0", false, R.string.about_log_100)
     )
-    var expanded by remember { mutableStateOf(setOf("v2.0.2")) }
+    var expanded by remember { mutableStateOf(setOf("v2.0.3")) }
     DetailScaffold(title = stringResource(R.string.about_title), onBack = onBack) { padding ->
         ScrollPage(padding) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

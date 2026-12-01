@@ -95,7 +95,8 @@ class AuthRepository(
     suspend fun register(
         username: String,
         password: String,
-        inviteCode: String?
+        inviteCode: String?,
+        requestedTChatId: String? = null
     ): AuthOutcome {
         val client = Backend.client ?: return AuthOutcome.ServerNotConfigured
         val name = username.trim()
@@ -112,7 +113,9 @@ class AuthRepository(
             // to sign in and finish the job instead of blaming the
             // username.
             if (isAlreadyRegistered(e)) {
-                return resumeHalfFinishedRegistration(client, name, password, inviteCode)
+                return resumeHalfFinishedRegistration(
+                    client, name, password, inviteCode, requestedTChatId
+                )
             }
             return AuthOutcome.Failure(registerErrorMessage(e))
         }
@@ -142,7 +145,10 @@ class AuthRepository(
             }
         }
         val id = uid ?: return AuthOutcome.Failure("注册没成功，稍后再试一次")
-        return finishRegistration(client, id, name, inviteCode, resumed = false)
+        return finishRegistration(
+            client, id, name, inviteCode, resumed = false,
+            requestedTChatId = requestedTChatId
+        )
     }
 
     /**
@@ -155,7 +161,8 @@ class AuthRepository(
         client: io.github.jan.supabase.SupabaseClient,
         name: String,
         password: String,
-        inviteCode: String?
+        inviteCode: String?,
+        requestedTChatId: String? = null
     ): AuthOutcome {
         try {
             client.auth.signInWith(Email) {
@@ -180,7 +187,10 @@ class AuthRepository(
                 AuthOutcome.Failure("这个用户名已经被注册了，换一个试试")
             is ProfileLookup.Failed -> AuthOutcome.Failure(lookup.message)
             ProfileLookup.NotFound ->
-                finishRegistration(client, uid, name, inviteCode, resumed = true)
+                finishRegistration(
+                    client, uid, name, inviteCode, resumed = true,
+                    requestedTChatId = requestedTChatId
+                )
         }
     }
 
@@ -195,7 +205,8 @@ class AuthRepository(
         uid: String,
         name: String,
         inviteCode: String?,
-        resumed: Boolean
+        resumed: Boolean,
+        requestedTChatId: String? = null
     ): AuthOutcome {
         vault.bindAccount(uid)
         val keyPair = if (resumed) {
@@ -203,11 +214,19 @@ class AuthRepository(
         } else {
             generateAndStore()
         } ?: return AuthOutcome.Failure("加密密钥生成失败，重启应用再试一次")
+        // The account's starting TChatID (§21.2): the ID typed on
+        // the form when valid, else the username when IT fits the
+        // shape, else nothing (the column stays NULL = "not set").
+        val initialTChatId =
+            com.tuxunchat.android.util.TChatIdRules.initialTChatId(
+                requestedTChatId, name
+            )
         val profile = Profile(
             id = uid,
             username = name,
             displayName = name,
-            publicKey = keyPair.publicKeyBase64
+            publicKey = keyPair.publicKeyBase64,
+            tchatId = initialTChatId
         )
         try {
             client.from("profiles").insert(
@@ -221,14 +240,20 @@ class AuthRepository(
         } catch (e: Exception) {
             return AuthOutcome.Failure(registerErrorMessage(e))
         }
-        // TChatID default (§17.8): mirror the username into the new
-        // column. Best-effort — on a server without schema-v6 the
-        // column does not exist and this quietly does nothing.
-        runCatching {
-            client.from("profiles").update({
-                set("tchat_id", name)
-            }) {
-                filter { eq("id", uid) }
+        // TChatID starting value (§21.2): written ONLY when a valid
+        // initial value exists. Never write unconditionally — the
+        // server format constraint hard-rejects values outside the
+        // shape (23514), and a username that does not fit must
+        // leave the column NULL instead. Best-effort: on a server
+        // without schema-v6 the column does not exist and this
+        // quietly does nothing.
+        if (initialTChatId != null) {
+            runCatching {
+                client.from("profiles").update({
+                    set("tchat_id", initialTChatId)
+                }) {
+                    filter { eq("id", uid) }
+                }
             }
         }
         // Optional invite code redemption activates the account. A
@@ -526,6 +551,16 @@ class AuthRepository(
 
     private val _savedAccounts = MutableStateFlow<List<SavedAccount>>(emptyList())
     val savedAccounts: StateFlow<List<SavedAccount>> = _savedAccounts
+
+    /**
+     * The registry, loaded on demand (§21.6): the cold-start gate's
+     * failure screen needs the account list before any successful
+     * gate pass had a chance to call rememberAccount.
+     */
+    fun savedAccountsSnapshot(): List<SavedAccount> {
+        loadRegistry()
+        return _savedAccounts.value
+    }
 
     private var registryLoaded = false
 

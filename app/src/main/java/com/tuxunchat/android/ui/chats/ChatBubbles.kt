@@ -1549,7 +1549,9 @@ fun ChatInputBar(
             if (attachOpen) onToggleAttach()
             if (emojiOpen) onToggleEmoji()
             if (!micGranted && !deniedGuide) {
-                permissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                com.tuxunchat.android.util.SafeLaunch.launch(
+                    permissionLauncher, android.Manifest.permission.RECORD_AUDIO
+                )
             }
         }
     }
@@ -1560,7 +1562,9 @@ fun ChatInputBar(
             // Ask once through the system dialog; after a refusal the
             // guide row below is the way in — no repeated nagging.
             if (!deniedGuide) {
-                permissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                com.tuxunchat.android.util.SafeLaunch.launch(
+                    permissionLauncher, android.Manifest.permission.RECORD_AUDIO
+                )
             } else {
                 deniedGuide = true
             }
@@ -1723,7 +1727,9 @@ fun ChatInputBar(
                             android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                             android.net.Uri.fromParts("package", context.packageName, null)
                         ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                        runCatching { context.startActivity(intent) }
+                        com.tuxunchat.android.util.SafeLaunch.startActivity(
+                            context, intent
+                        )
                     }) { Text(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_go_settings)) }
                 }
             }

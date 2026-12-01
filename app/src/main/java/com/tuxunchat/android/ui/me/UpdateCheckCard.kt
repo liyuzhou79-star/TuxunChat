@@ -122,9 +122,18 @@ fun UpdateCheckCard(app: TuxunChatApp) {
                     Button(
                         onClick = {
                             app.haptics.perform(HapticLevel.L1)
-                            context.startActivity(
+                            com.tuxunchat.android.util.SafeLaunch.startActivity(
+                                context,
                                 Intent(Intent.ACTION_VIEW, Uri.parse(state.info.url))
-                            )
+                            ) {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    com.tuxunchat.android.util.Str.get(
+                                        com.tuxunchat.android.R.string.ext_open_failed
+                                    ),
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {

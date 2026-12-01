@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
@@ -202,6 +203,24 @@ private fun AuthForm(
                     shape = RoundedCornerShape(24.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
+                AnimatedVisibility(visible = isRegister) {
+                    OutlinedTextField(
+                        value = state.tchatId,
+                        onValueChange = viewModel::setTchatId,
+                        label = { Text(stringResource(R.string.auth_tchatid_label)) },
+                        leadingIcon = { Icon(Icons.Filled.Badge, contentDescription = null) },
+                        singleLine = true,
+                        isError = state.tchatIdError != null,
+                        supportingText = {
+                            Text(
+                                state.tchatIdError
+                                    ?: stringResource(R.string.auth_tchatid_hint)
+                            )
+                        },
+                        shape = RoundedCornerShape(24.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
                 AnimatedVisibility(visible = isRegister) {
                     OutlinedTextField(
                         value = state.inviteCode,

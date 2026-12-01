@@ -619,7 +619,8 @@ private fun MomentsCover(app: TuxunChatApp, profile: Profile) {
             .background(MaterialTheme.colorScheme.primaryContainer)
             .clickable {
                 app.haptics.perform(HapticLevel.L1)
-                pickCover.launch(
+                com.tuxunchat.android.util.SafeLaunch.launch(
+                    pickCover,
                     androidx.activity.result.PickVisualMediaRequest(
                         androidx.activity.result.contract.ActivityResultContracts
                             .PickVisualMedia.ImageOnly
@@ -806,7 +807,7 @@ private fun MomentCard(
                 MomentVideoTile(
                     app = app,
                     path = moment.videoPath,
-                    durationSec = moment.videoDurationSec,
+                    durationSec = moment.videoDurationSec ?: 0,
                     onOpenVideo = onOpenVideo,
                     modifier = Modifier.padding(top = 10.dp)
                 )

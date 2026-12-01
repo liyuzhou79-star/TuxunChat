@@ -1,35 +1,32 @@
 package com.tuxunchat.android.util
 
+import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** TChatID format rules (§17.8): WeChat-ID shape, one error at a time. */
+/** TChatID rules (§21): 1–16 chars, digit start allowed, monthly changes. */
 class TChatIdRulesTest {
 
     @Test
     fun validShapesPass() {
         assertTrue(TChatIdRules.isValid("tuxun_2026"))
-        assertTrue(TChatIdRules.isValid("Abc-123"))
-        assertTrue(TChatIdRules.isValid("a23456"))
-        assertTrue(TChatIdRules.isValid("Z" + "x".repeat(19)))
+        assertTrue(TChatIdRules.isValid("hhh"))
+        assertTrue(TChatIdRules.isValid("a"))
+        assertTrue(TChatIdRules.isValid("1abcde"))
+        assertTrue(TChatIdRules.isValid("_abcde"))
+        assertTrue(TChatIdRules.isValid("-abcde"))
+        assertTrue(TChatIdRules.isValid("Z" + "x".repeat(15)))
         assertNull(TChatIdRules.error("  spaced_ok  "))
     }
 
     @Test
     fun emptyAndLengthErrors() {
         assertEquals("先填一个 TChatID 吧", TChatIdRules.error("   "))
-        assertEquals("至少 6 位", TChatIdRules.error("abc12"))
-        assertEquals("最多 20 位", TChatIdRules.error("a" + "b".repeat(20)))
-    }
-
-    @Test
-    fun mustStartWithLetter() {
-        assertEquals("要以字母开头", TChatIdRules.error("1abcde"))
-        assertEquals("要以字母开头", TChatIdRules.error("_abcde"))
-        assertEquals("要以字母开头", TChatIdRules.error("-abcde"))
+        assertEquals("最多 16 位", TChatIdRules.error("a" + "b".repeat(16)))
+        assertEquals("最多 16 位", TChatIdRules.error("Z" + "x".repeat(19)))
     }
 
     @Test
@@ -48,5 +45,77 @@ class TChatIdRulesTest {
     @Test
     fun normalizeTrims() {
         assertEquals("abc_123", TChatIdRules.normalize("  abc_123 "))
+    }
+
+    // ---- registration starting value (§21.2) ----
+
+    @Test
+    fun initialIdPrefersTheTypedOne() {
+        assertEquals(
+            "my_id-1",
+            TChatIdRules.initialTChatId(" my_id-1 ", "someuser")
+        )
+    }
+
+    @Test
+    fun initialIdFallsBackToUsername() {
+        assertEquals("hhh", TChatIdRules.initialTChatId("", "hhh"))
+        assertEquals("hhh", TChatIdRules.initialTChatId(null, "hhh"))
+        assertEquals("ab", TChatIdRules.initialTChatId("  ", "ab"))
+    }
+
+    @Test
+    fun initialIdStaysNullWhenNothingFits() {
+        // An invalid typed value must never be written (the server
+        // constraint hard-rejects it), and neither may a username
+        // outside the shape.
+        assertNull(TChatIdRules.initialTChatId("has space", "goodname"))
+        assertNull(TChatIdRules.initialTChatId("", "thisnameiswaytoolong17"))
+        assertNull(TChatIdRules.initialTChatId(null, "中文用户名"))
+    }
+
+    // ---- monthly change rule (§21.3) ----
+
+    @Test
+    fun monthlyWindowBlocksAndOpens() {
+        val changed = "2026-11-01T12:00:00Z"
+        assertFalse(
+            TChatIdRules.canChangeAt(
+                changed, Instant.parse("2026-11-15T12:00:00Z")
+            )
+        )
+        assertTrue(
+            TChatIdRules.canChangeAt(
+                changed, Instant.parse("2026-12-02T12:00:00Z")
+            )
+        )
+    }
+
+    @Test
+    fun monthlyWindowOpenWhenNeverChanged() {
+        val now = Instant.parse("2026-12-01T12:00:00Z")
+        assertTrue(TChatIdRules.canChangeAt(null, now))
+        assertTrue(TChatIdRules.canChangeAt("", now))
+        assertTrue(TChatIdRules.canChangeAt("not-a-date", now))
+        assertNull(TChatIdRules.nextChangeDate(null, now))
+    }
+
+    @Test
+    fun nextChangeDateNamesTheDay() {
+        assertEquals(
+            "2026-12-01",
+            TChatIdRules.nextChangeDate(
+                "2026-11-01T12:00:00Z",
+                Instant.parse("2026-11-15T12:00:00Z")
+            )
+        )
+        // PostgREST serialises timestamptz with an offset, not Z.
+        assertEquals(
+            "2026-12-01",
+            TChatIdRules.nextChangeDate(
+                "2026-11-01T12:00:00.123456+00:00",
+                Instant.parse("2026-11-15T12:00:00Z")
+            )
+        )
     }
 }

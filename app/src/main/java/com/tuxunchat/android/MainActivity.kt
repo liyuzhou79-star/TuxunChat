@@ -197,6 +197,17 @@ private fun AppRoot(app: TuxunChatApp) {
     var profile by remember { mutableStateOf<Profile?>(null) }
     var gateError by remember { mutableStateOf<String?>(null) }
     var gateAttempt by remember { mutableIntStateOf(0) }
+    // §21.6 escape hatch on the gate failure screen: the other
+    // accounts remembered on this device, loaded when an error lands.
+    var gateAccounts by remember {
+        mutableStateOf<List<com.tuxunchat.android.data.SavedAccount>>(emptyList())
+    }
+    var gateSwitching by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(gateError) {
+        if (gateError != null) {
+            gateAccounts = app.auth.savedAccountsSnapshot()
+        }
+    }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
@@ -300,6 +311,66 @@ private fun AppRoot(app: TuxunChatApp) {
                     Spacer(modifier = Modifier.height(16.dp))
                     Button(onClick = { gateError = null; gateAttempt++ }) {
                         Text(stringResource(R.string.retry))
+                    }
+                    // §21.6: nobody stays trapped on this screen —
+                    // switch to another remembered account, or sign
+                    // out back to the login page.
+                    val currentUid =
+                        Backend.client?.auth?.currentUserOrNull()?.id
+                    val others = gateAccounts.filter {
+                        it.uid != currentUid && !it.expired
+                    }
+                    if (others.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(24.dp))
+                        Text(
+                            text = stringResource(R.string.gate_or_switch),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        others.forEach { account ->
+                            Spacer(modifier = Modifier.height(10.dp))
+                            androidx.compose.material3.OutlinedButton(
+                                enabled = gateSwitching == null,
+                                onClick = {
+                                    gateSwitching = account.uid
+                                    scope.launch {
+                                        when (val result =
+                                            app.auth.switchToAccount(account.uid)) {
+                                            is com.tuxunchat.android.data
+                                                .SwitchResult.Ok -> {
+                                                gateSwitching = null
+                                                gateError = null
+                                                gateAttempt++
+                                            }
+                                            is com.tuxunchat.android.data
+                                                .SwitchResult.Failed -> {
+                                                gateSwitching = null
+                                                gateError = result.message
+                                            }
+                                        }
+                                    }
+                                }
+                            ) {
+                                Text(
+                                    stringResource(
+                                        R.string.gate_switch_to,
+                                        account.displayName
+                                            .ifBlank { account.username }
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    androidx.compose.material3.TextButton(
+                        onClick = {
+                            scope.launch {
+                                app.auth.signOut()
+                                gate = Gate.Auth
+                            }
+                        }
+                    ) {
+                        Text(stringResource(R.string.settings_logout))
                     }
                 }
             }
@@ -616,7 +687,9 @@ private fun AppRoot(app: TuxunChatApp) {
                             } else {
                                 arrayOf(android.Manifest.permission.RECORD_AUDIO)
                             }
-                            callPermissions.launch(permissions)
+                            com.tuxunchat.android.util.SafeLaunch.launch(
+                                callPermissions, permissions
+                            )
                         },
                         onBack = { navController.popBackStack() }
                     )

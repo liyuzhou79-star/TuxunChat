@@ -156,7 +156,9 @@ fun MainScreen(
             !app.settings.notifPermissionAsked.first()
         ) {
             app.settings.setNotifPermissionAsked()
-            notifPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            com.tuxunchat.android.util.SafeLaunch.launch(
+                notifPermissionLauncher, android.Manifest.permission.POST_NOTIFICATIONS
+            )
         }
     }
 

@@ -296,7 +296,8 @@ fun BroadcastScreen(
                             }
                             OutlinedButton(
                                 onClick = {
-                                    pickImage.launch(
+                                    com.tuxunchat.android.util.SafeLaunch.launch(
+                                        pickImage,
                                         PickVisualMediaRequest(
                                             ActivityResultContracts.PickVisualMedia.ImageOnly
                                         )

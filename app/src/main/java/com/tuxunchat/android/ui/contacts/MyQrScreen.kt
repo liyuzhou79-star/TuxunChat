@@ -156,7 +156,17 @@ fun MyQrScreen(
                         type = "text/plain"
                         putExtra(Intent.EXTRA_TEXT, shareText)
                     }
-                    context.startActivity(Intent.createChooser(intent, shareTitle))
+                    com.tuxunchat.android.util.SafeLaunch.startActivity(
+                        context, Intent.createChooser(intent, shareTitle)
+                    ) {
+                        android.widget.Toast.makeText(
+                            context,
+                            com.tuxunchat.android.util.Str.get(
+                                com.tuxunchat.android.R.string.ext_open_failed
+                            ),
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
                 }
                 QrAction(
                     icon = Icons.Filled.QrCodeScanner,

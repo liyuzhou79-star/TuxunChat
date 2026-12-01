@@ -125,7 +125,11 @@ fun ScanScreen(
         permissionAsked = true
     }
     LaunchedEffect(Unit) {
-        if (!hasPermission) launcher.launch(Manifest.permission.CAMERA)
+        if (!hasPermission) {
+            com.tuxunchat.android.util.SafeLaunch.launch(
+                launcher, Manifest.permission.CAMERA
+            )
+        }
     }
 
     val paused = remember { AtomicBoolean(false) }
@@ -175,9 +179,15 @@ fun ScanScreen(
                         Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                         Uri.fromParts("package", context.packageName, null)
                     )
-                    runCatching { context.startActivity(intent) }
+                    com.tuxunchat.android.util.SafeLaunch.startActivity(
+                        context, intent
+                    )
                 },
-                onRetry = { launcher.launch(Manifest.permission.CAMERA) },
+                onRetry = {
+                    com.tuxunchat.android.util.SafeLaunch.launch(
+                        launcher, Manifest.permission.CAMERA
+                    )
+                },
                 onBack = onBack
             )
             else -> Box(modifier = Modifier.fillMaxSize())
@@ -530,7 +540,9 @@ private fun ForeignContentCard(content: String, onResume: () -> Unit) {
                         val intent = Intent(
                             Intent.ACTION_VIEW, Uri.parse(trimmed)
                         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        runCatching { context.startActivity(intent) }
+                        com.tuxunchat.android.util.SafeLaunch.startActivity(
+                            context, intent
+                        )
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text(stringResource(com.tuxunchat.android.R.string.scan_open_url)) }

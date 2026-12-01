@@ -207,7 +207,8 @@ fun ChatBackgroundScreen(app: TuxunChatApp, onBack: () -> Unit) {
             Button(
                 onClick = {
                     app.haptics.perform(HapticLevel.L1)
-                    pick.launch(
+                    com.tuxunchat.android.util.SafeLaunch.launch(
+                        pick,
                         PickVisualMediaRequest(
                             ActivityResultContracts.PickVisualMedia.ImageOnly
                         )

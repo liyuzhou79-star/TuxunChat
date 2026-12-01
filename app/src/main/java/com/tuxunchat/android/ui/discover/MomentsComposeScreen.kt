@@ -263,7 +263,8 @@ fun MomentsComposeScreen(
                 },
                 onAdd = {
                     app.haptics.perform(HapticLevel.L1)
-                    picker.launch(
+                    com.tuxunchat.android.util.SafeLaunch.launch(
+                        picker,
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                     )
                 }
@@ -330,7 +331,8 @@ fun MomentsComposeScreen(
                     },
                     modifier = Modifier.clickable {
                         app.haptics.perform(HapticLevel.L1)
-                        videoPicker.launch(
+                        com.tuxunchat.android.util.SafeLaunch.launch(
+                            videoPicker,
                             PickVisualMediaRequest(
                                 ActivityResultContracts.PickVisualMedia.VideoOnly
                             )

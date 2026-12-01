@@ -1,0 +1,80 @@
+package com.tuxunchat.android.data
+
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Row-model nullability regression (§21.5 audit): a database NULL
+ * in a column the model declares non-null makes decoding throw —
+ * that exact bug trapped a real account (tchat_id NULL) on the
+ * profile-retry screen. Every nullable column must decode.
+ */
+class RowModelDecodeTest {
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    @Test
+    fun profileWithNullTChatIdDecodes() {
+        val profile = json.decodeFromString<Profile>(
+            """
+            {
+              "id": "00000000-0000-0000-0000-000000000001",
+              "username": "hhh",
+              "display_name": "hhh",
+              "avatar_path": null,
+              "public_key": "AAAA",
+              "activated": true,
+              "created_at": "2026-12-01T14:21:30+00:00",
+              "tchat_id": null,
+              "tchat_id_changed_at": null
+            }
+            """.trimIndent()
+        )
+        assertNull(profile.tchatId)
+        assertNull(profile.tchatIdChangedAt)
+        // Unset means: display falls back to the username, and the
+        // ID counts as not formally set (changeable any time).
+        assertEquals("hhh", profile.shownTChatId)
+        assertTrue(profile.tchatIdIsDefault)
+        assertNull(profile.tchatIdNextChangeDate)
+    }
+
+    @Test
+    fun profileWithTChatIdDecodes() {
+        val profile = json.decodeFromString<Profile>(
+            """
+            {
+              "id": "00000000-0000-0000-0000-000000000002",
+              "username": "someuser",
+              "tchat_id": "cool_id-2",
+              "tchat_id_changed_at": "2026-11-20T08:00:00+00:00"
+            }
+            """.trimIndent()
+        )
+        assertEquals("cool_id-2", profile.tchatId)
+        assertEquals("cool_id-2", profile.shownTChatId)
+        assertEquals("2026-11-20T08:00:00+00:00", profile.tchatIdChangedAt)
+    }
+
+    @Test
+    fun momentWithNullVideoDurationDecodes() {
+        val moment = json.decodeFromString<Moment>(
+            """
+            {
+              "id": "00000000-0000-0000-0000-000000000003",
+              "author_id": "00000000-0000-0000-0000-000000000001",
+              "body": "hi",
+              "image_paths": [],
+              "video_path": "moments/x.mp4",
+              "video_duration_sec": null,
+              "remind_user_ids": []
+            }
+            """.trimIndent()
+        )
+        assertNull(moment.videoDurationSec)
+        assertEquals("moments/x.mp4", moment.videoPath)
+    }
+}

@@ -20,22 +20,45 @@ data class Profile(
      */
     @SerialName("key_backup") val keyBackup: String? = null,
     /**
-     * TChatID (schema-v6, §17.8): the WeChat-ID-style handle.
-     * Defaults to the username; changeable exactly once. Empty on
-     * servers that have not run schema-v6 yet.
+     * TChatID (schema-v6, rules replaced by schema-v7 §21): the
+     * personal handle. The column is NULLABLE — an account whose
+     * username never fit the format (or that registered before the
+     * column existed) has NULL here, which means "not set yet".
+     * This field must stay nullable: decoding an explicit NULL
+     * into a non-null String throws and once trapped a real
+     * account on the profile-retry screen (v2.0.2 field report).
      */
-    @SerialName("tchat_id") val tchatId: String = ""
+    @SerialName("tchat_id") val tchatId: String? = null,
+    /** When the TChatID was last formally changed (schema-v7); drives the monthly rule. */
+    @SerialName("tchat_id_changed_at") val tchatIdChangedAt: String? = null
 ) {
     val shownName: String
         get() = displayName.ifBlank { username }
 
     /** The handle to display: the TChatID, or the username while unset. */
     val shownTChatId: String
-        get() = tchatId.ifBlank { username }
+        get() = tchatId?.takeIf { it.isNotBlank() } ?: username
 
-    /** True once the one allowed TChatID change has been used. */
+    /**
+     * True while the current TChatID still counts as "not formally
+     * set" — unset, or just the username mirrored in. Such an ID
+     * can be set at any time and the change does not start the
+     * monthly clock (§21.3).
+     */
+    val tchatIdIsDefault: Boolean
+        get() = tchatId.isNullOrBlank() || tchatId == username
+
+    /** yyyy-MM-dd of the next day a change is allowed, or null when changeable now. */
+    val tchatIdNextChangeDate: String?
+        get() = if (tchatIdIsDefault) {
+            null
+        } else {
+            com.tuxunchat.android.util.TChatIdRules.nextChangeDate(tchatIdChangedAt)
+        }
+
+    /** True while the monthly cooldown (§21.3) still blocks a change. */
     val tchatIdLocked: Boolean
-        get() = tchatId.isNotBlank() && tchatId != username
+        get() = tchatIdNextChangeDate != null
 }
 
 /**
@@ -133,7 +156,12 @@ data class Moment(
     val visibility: String = VISIBILITY_PUBLIC,
     /** Optional video attachment (schema-v6 §18.8): bucket path + length. */
     @SerialName("video_path") val videoPath: String? = null,
-    @SerialName("video_duration_sec") val videoDurationSec: Int = 0,
+    /**
+     * The column was added without NOT NULL (schema-v6), so rows
+     * can carry NULL — the model must be nullable too (§21.5 audit;
+     * same failure class as Profile.tchatId).
+     */
+    @SerialName("video_duration_sec") val videoDurationSec: Int? = null,
     /** Friends reminded to look at this post (§18.8); they can read it too. */
     @SerialName("remind_user_ids") val remindUserIds: List<String> = emptyList()
 ) {

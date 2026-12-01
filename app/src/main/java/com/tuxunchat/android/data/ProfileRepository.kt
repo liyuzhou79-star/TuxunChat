@@ -48,7 +48,10 @@ class ProfileRepository {
      * a unique-index hit means someone else owns the handle. Both
      * refusals are mapped to plain-language messages here.
      */
-    suspend fun updateTChatId(newId: String): MomentsOutcome<Unit> {
+    suspend fun updateTChatId(
+        newId: String,
+        changedAtIso: String? = null
+    ): MomentsOutcome<Unit> {
         val client = Backend.client ?: return MomentsOutcome.NotConfigured
         val me = myId() ?: return MomentsOutcome.Failed(Str.get(R.string.profile_session_lost))
         return try {
@@ -67,8 +70,23 @@ class ProfileRepository {
                     text.contains("profiles_tchat_id_lower_idx") ||
                     text.contains("duplicate key") ->
                     MomentsOutcome.Failed(Str.get(R.string.tchatid_taken))
-                text.contains("can only be changed once") ->
-                    MomentsOutcome.Failed(Str.get(R.string.tchatid_locked_error))
+                text.contains("once a month") ||
+                    text.contains("can only be changed once") -> {
+                    // Monthly limit (§21.3): name the next date the
+                    // change opens again whenever we know it.
+                    val nextDate =
+                        com.tuxunchat.android.util.TChatIdRules
+                            .nextChangeDate(changedAtIso)
+                    MomentsOutcome.Failed(
+                        if (nextDate != null) {
+                            Str.get(R.string.tchatid_monthly_error, nextDate)
+                                .ifEmpty { "一个月只能改一次，下次可改：$nextDate" }
+                        } else {
+                            Str.get(R.string.tchatid_monthly_error_nodate)
+                                .ifEmpty { "一个月只能改一次，这个月已经改过了" }
+                        }
+                    )
+                }
                 text.contains("format invalid") || text.contains("profiles_tchat_id_format") ->
                     MomentsOutcome.Failed(
                         com.tuxunchat.android.util.TChatIdRules.error(newId)

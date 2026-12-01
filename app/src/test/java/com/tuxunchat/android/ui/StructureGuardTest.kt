@@ -224,4 +224,43 @@ class StructureGuardTest {
             !cleaned.contains(": FragmentActivity()") && !cleaned.contains(": AppCompatActivity()")
         )
     }
+
+    /**
+     * §22: every exit out of the app (system camera, pickers,
+     * permission dialogs, settings, browser, share sheet) must go
+     * through util/SafeLaunch, which swallows the refusal
+     * exceptions vendor ROMs throw (Meizu camera SecurityException,
+     * v2.0.2 field crash). A raw `.launch(` or `startActivity(`
+     * anywhere else is a crash waiting for the wrong ROM.
+     * Coroutine `scope.launch(` is not an external launch.
+     */
+    @Test
+    fun externalLaunchesGoThroughSafeLaunch() {
+        val safeCall = Regex("""SafeLaunch\s*\.\s*(launch|startActivity)\s*\(""")
+        // Any coroutine-scope receiver (scope, viewModelScope,
+        // lifecycleScope, ...) is an in-process launch, not an exit.
+        val scopeCall = Regex("""[A-Za-z_]*[Ss]cope\s*\.\s*launch\s*\(""")
+        val rawLaunch = Regex("""\.\s*launch\s*\(""")
+        val rawStart = Regex("""startActivity\s*\(""")
+        val violations = mutableListOf<String>()
+        for (file in mainKotlinFiles()) {
+            if (file.name == "SafeLaunch.kt") continue
+            var cleaned = stripCommentsAndStrings(file.readText())
+            cleaned = safeCall.replace(cleaned, "SAFELAUNCH(")
+            cleaned = scopeCall.replace(cleaned, "SCOPELAUNCH(")
+            if (rawLaunch.containsMatchIn(cleaned)) {
+                violations.add(
+                    "${file.name}: raw .launch( outside SafeLaunch " +
+                        "(external launches must not throw)"
+                )
+            }
+            if (rawStart.containsMatchIn(cleaned)) {
+                violations.add(
+                    "${file.name}: raw startActivity( outside SafeLaunch " +
+                        "(external launches must not throw)"
+                )
+            }
+        }
+        assertTrue(violations.joinToString("\n"), violations.isEmpty())
+    }
 }

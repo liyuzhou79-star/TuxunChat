@@ -233,6 +233,8 @@ fun GroupChatScreen(
     val favMultiNoneText = stringResource(com.tuxunchat.android.R.string.chat_fav_multi_none)
     val favMultiPartialText = stringResource(com.tuxunchat.android.R.string.chat_fav_multi_partial)
     val locationFailedText = stringResource(com.tuxunchat.android.R.string.chat_location_failed)
+    val cameraDeniedText = stringResource(com.tuxunchat.android.R.string.chat_camera_denied)
+    val openFailedText = stringResource(com.tuxunchat.android.R.string.ext_open_failed)
     val tooShortText = stringResource(com.tuxunchat.android.R.string.group_voice_too_short)
 
     fun reportSendFailure() {
@@ -427,7 +429,8 @@ fun GroupChatScreen(
                 context, android.Manifest.permission.ACCESS_FINE_LOCATION
             ) == android.content.pm.PackageManager.PERMISSION_GRANTED
         if (!granted) {
-            groupLocationPermission.launch(
+            com.tuxunchat.android.util.SafeLaunch.launch(
+                groupLocationPermission,
                 arrayOf(
                     android.Manifest.permission.ACCESS_COARSE_LOCATION,
                     android.Manifest.permission.ACCESS_FINE_LOCATION
@@ -494,14 +497,52 @@ fun GroupChatScreen(
         }
     }
 
+    // ---- camera permission gate (§22.3, same shape as 1:1 chat) ----
+    var pendingCapture by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val cameraPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val action = pendingCapture
+        pendingCapture = null
+        if (granted) {
+            action?.invoke()
+        } else {
+            scope.launch { snackbar.showSnackbar(cameraDeniedText) }
+        }
+    }
+
+    fun withCameraPermission(action: () -> Unit) {
+        val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+            context, android.Manifest.permission.CAMERA
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            action()
+        } else {
+            pendingCapture = action
+            com.tuxunchat.android.util.SafeLaunch.launch(
+                cameraPermission, android.Manifest.permission.CAMERA
+            ) { pendingCapture = null }
+        }
+    }
+
     fun launchCamera() {
-        val dir = File(context.cacheDir, "images").apply { mkdirs() }
-        val file = File(dir, "capture-${System.currentTimeMillis()}.jpg")
-        captureFile = file
-        val uri = FileProvider.getUriForFile(
-            context, "${context.packageName}.fileprovider", file
-        )
-        takePicture.launch(uri)
+        withCameraPermission {
+            val uri = runCatching {
+                val dir = File(context.cacheDir, "images").apply { mkdirs() }
+                val file = File(dir, "capture-${System.currentTimeMillis()}.jpg")
+                captureFile = file
+                FileProvider.getUriForFile(
+                    context, "${context.packageName}.fileprovider", file
+                )
+            }.getOrNull()
+            if (uri == null) {
+                scope.launch { snackbar.showSnackbar(openFailedText) }
+            } else {
+                com.tuxunchat.android.util.SafeLaunch.launch(takePicture, uri) {
+                    scope.launch { snackbar.showSnackbar(openFailedText) }
+                }
+            }
+        }
     }
 
     // ---- video (§13.1): pick from album or record with the system camera ----
@@ -558,14 +599,25 @@ fun GroupChatScreen(
     }
 
     fun launchRecordVideo() {
-        val dir = File(context.cacheDir, "videos").apply { mkdirs() }
-        val file = File(dir, "record-${System.currentTimeMillis()}.mp4")
-        recordFile = file
-        val uri = FileProvider.getUriForFile(
-            context, "${context.packageName}.fileprovider", file
-        )
-        recordUri = uri
-        recordVideo.launch(uri)
+        withCameraPermission {
+            val uri = runCatching {
+                val dir = File(context.cacheDir, "videos").apply { mkdirs() }
+                val file = File(dir, "record-${System.currentTimeMillis()}.mp4")
+                recordFile = file
+                val created = FileProvider.getUriForFile(
+                    context, "${context.packageName}.fileprovider", file
+                )
+                recordUri = created
+                created
+            }.getOrNull()
+            if (uri == null) {
+                scope.launch { snackbar.showSnackbar(openFailedText) }
+            } else {
+                com.tuxunchat.android.util.SafeLaunch.launch(recordVideo, uri) {
+                    scope.launch { snackbar.showSnackbar(openFailedText) }
+                }
+            }
+        }
     }
 
     // ---- multi-select (§13.5) ----
@@ -752,19 +804,21 @@ fun GroupChatScreen(
                 },
                 onSend = { sendText() },
                 onPickAlbum = {
-                    pickMedia.launch(
+                    com.tuxunchat.android.util.SafeLaunch.launch(
+                        pickMedia,
                         PickVisualMediaRequest(
                             ActivityResultContracts.PickVisualMedia.ImageOnly
                         )
-                    )
+                    ) { scope.launch { snackbar.showSnackbar(openFailedText) } }
                 },
                 onTakePhoto = { launchCamera() },
                 onPickVideo = {
-                    pickVideo.launch(
+                    com.tuxunchat.android.util.SafeLaunch.launch(
+                        pickVideo,
                         PickVisualMediaRequest(
                             ActivityResultContracts.PickVisualMedia.VideoOnly
                         )
-                    )
+                    ) { scope.launch { snackbar.showSnackbar(openFailedText) } }
                 },
                 onRecordVideo = { launchRecordVideo() },
                 onPickEmoji = { emoji ->
@@ -792,11 +846,12 @@ fun GroupChatScreen(
                 onPickLocation = { pickGroupLocation() },
                 onSendSticker = { bytes -> sendGroupStickerBytes(bytes) },
                 onAddStickerFromAlbum = {
-                    pickGroupSticker.launch(
+                    com.tuxunchat.android.util.SafeLaunch.launch(
+                        pickGroupSticker,
                         PickVisualMediaRequest(
                             ActivityResultContracts.PickVisualMedia.ImageOnly
                         )
-                    )
+                    ) { scope.launch { snackbar.showSnackbar(openFailedText) } }
                 },
                 app = app
             )
@@ -1508,9 +1563,8 @@ private fun GroupMessageBubble(
                                         ).addFlags(
                                             android.content.Intent.FLAG_ACTIVITY_NEW_TASK
                                         )
-                                        runCatching {
-                                            bubbleContext.startActivity(intent)
-                                        }
+                                        com.tuxunchat.android.util.SafeLaunch
+                                            .startActivity(bubbleContext, intent)
                                     }
                                 )
                             } else {

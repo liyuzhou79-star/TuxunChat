@@ -23,6 +23,8 @@ data class AuthUiState(
     val username: String = "",
     val password: String = "",
     val inviteCode: String = "",
+    /** Optional self-chosen TChatID (§21.2); blank = default to the username. */
+    val tchatId: String = "",
     val phase: AuthPhase = AuthPhase.Form,
     val submitting: Boolean = false,
     val error: String? = null,
@@ -40,6 +42,13 @@ data class AuthUiState(
         }
     val passwordError: String?
         get() = if (submitAttempted) Validation.passwordError(password) else null
+    /** The optional TChatID only errs when something was actually typed. */
+    val tchatIdError: String?
+        get() = if (mode == AuthMode.Register && tchatId.isNotBlank()) {
+            com.tuxunchat.android.util.TChatIdRules.error(tchatId)
+        } else {
+            null
+        }
 }
 
 class AuthViewModel(application: Application) : AndroidViewModel(application) {
@@ -59,13 +68,14 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
     fun setUsername(value: String) = _state.update { it.copy(username = value, error = null) }
     fun setPassword(value: String) = _state.update { it.copy(password = value, error = null) }
     fun setInviteCode(value: String) = _state.update { it.copy(inviteCode = value, error = null) }
+    fun setTchatId(value: String) = _state.update { it.copy(tchatId = value, error = null) }
 
     fun submit(onLoggedIn: (Profile) -> Unit, onNeedsRecovery: (Profile) -> Unit) {
         val current = _state.value
         if (current.submitting) return
         val usernameErr = Validation.usernameError(current.username.trim())
         val passwordErr = Validation.passwordError(current.password)
-        if (usernameErr != null || passwordErr != null) {
+        if (usernameErr != null || passwordErr != null || current.tchatIdError != null) {
             _state.update { it.copy(submitAttempted = true) }
             haptics.perform(HapticLevel.L4)
             return
@@ -80,7 +90,10 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(submitting = true, error = null, submitAttempted = true) }
         viewModelScope.launch {
             when (val outcome = if (current.mode == AuthMode.Register) {
-                repo.register(current.username, current.password, current.inviteCode)
+                repo.register(
+                    current.username, current.password, current.inviteCode,
+                    requestedTChatId = current.tchatId
+                )
             } else {
                 repo.login(current.username, current.password)
             }) {
