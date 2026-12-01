@@ -21,6 +21,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.GroupAdd
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PhotoLibrary
@@ -62,6 +64,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.tuxunchat.android.TuxunChatApp
+import com.tuxunchat.android.data.GroupLogic
+import com.tuxunchat.android.data.GroupRow
 import com.tuxunchat.android.data.MomentsLogic
 import com.tuxunchat.android.data.MomentsOutcome
 import com.tuxunchat.android.data.Profile
@@ -69,6 +73,7 @@ import com.tuxunchat.android.data.Relations
 import com.tuxunchat.android.data.RepoOutcome
 import com.tuxunchat.android.ui.common.AvatarBlock
 import com.tuxunchat.android.ui.common.EmptyState
+import com.tuxunchat.android.ui.common.GroupAvatar
 import com.tuxunchat.android.ui.common.clickableRow
 import com.tuxunchat.android.util.ContactGroup
 import com.tuxunchat.android.util.ContactGroups
@@ -112,15 +117,23 @@ fun MainScreen(
     onOpenProfile: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenFriendProfile: (String) -> Unit,
-    onOpenChat: (String) -> Unit
+    onOpenChat: (String) -> Unit,
+    onOpenCreateGroup: () -> Unit,
+    onOpenGroups: () -> Unit,
+    onOpenGroupChat: (String) -> Unit
 ) {
     var tab by remember { mutableIntStateOf(0) }
     var pendingCount by remember { mutableIntStateOf(0) }
     var momentsUnseen by remember { mutableStateOf(false) }
-    val totalUnread by app.chat.totalUnread.collectAsState()
+    val oneToOneUnread by app.chat.totalUnread.collectAsState()
+    val groupUnread by app.groups.totalGroupUnread.collectAsState()
+    val totalUnread = oneToOneUnread + groupUnread
 
     // Chat sync (initial pull + realtime) starts with the main UI.
-    LaunchedEffect(Unit) { app.chat.startSync() }
+    LaunchedEffect(Unit) {
+        app.chat.startSync()
+        app.groups.startSync()
+    }
 
     // Notification permission (Android 13+): asked exactly once —
     // a refusal is respected and never re-prompted.
@@ -214,7 +227,9 @@ fun MainScreen(
                     onOpenAddFriend = onOpenAddFriend,
                     onOpenScan = onOpenScan,
                     onGoContacts = { tab = 1 },
-                    onOpenChat = onOpenChat
+                    onOpenChat = onOpenChat,
+                    onOpenCreateGroup = onOpenCreateGroup,
+                    onOpenGroupChat = onOpenGroupChat
                 )
                 1 -> ContactsTab(
                     app = app,
@@ -223,7 +238,8 @@ fun MainScreen(
                     onOpenNewFriends = onOpenNewFriends,
                     onOpenMyQr = onOpenMyQr,
                     onOpenScan = onOpenScan,
-                    onOpenFriendProfile = onOpenFriendProfile
+                    onOpenFriendProfile = onOpenFriendProfile,
+                    onOpenGroups = onOpenGroups
                 )
                 2 -> DiscoverTab(
                     app = app,
@@ -248,6 +264,25 @@ fun MainScreen(
     }
 }
 
+/** One row of the merged conversation list: a peer chat or a group chat. */
+private sealed interface MergedConv {
+    val key: String
+    val pinned: Boolean
+    val lastMs: Long
+
+    data class Peer(val summary: ChatLogic.ConversationSummary) : MergedConv {
+        override val key: String get() = "peer-${summary.peerId}"
+        override val pinned: Boolean get() = summary.pinned
+        override val lastMs: Long get() = summary.lastMessage.createdMs
+    }
+
+    data class Group(val summary: GroupLogic.GroupConversationSummary) : MergedConv {
+        override val key: String get() = "group-${summary.groupId}"
+        override val pinned: Boolean get() = summary.pinned
+        override val lastMs: Long get() = summary.lastMessage.createdMs
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ChatsTab(
@@ -257,7 +292,9 @@ private fun ChatsTab(
     onOpenAddFriend: () -> Unit,
     onOpenScan: () -> Unit,
     onGoContacts: () -> Unit,
-    onOpenChat: (String) -> Unit
+    onOpenChat: (String) -> Unit,
+    onOpenCreateGroup: () -> Unit,
+    onOpenGroupChat: (String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     var menuOpen by remember { mutableStateOf(false) }
@@ -266,6 +303,15 @@ private fun ChatsTab(
     val storeLoaded by app.chatStore.loaded.collectAsState()
     var profiles by remember { mutableStateOf<Map<String, Profile>>(emptyMap()) }
     var refreshing by remember { mutableStateOf(false) }
+
+    // Group side of the merged conversation list (design card §10).
+    val groupMessages by app.groupStore.messages.collectAsState()
+    val groupLastRead by app.groupStore.lastReadMs.collectAsState()
+    val groupConvStates by app.groupStore.convStates.collectAsState()
+    val myGroups by app.groups.myGroups.collectAsState()
+    var groupProfiles by remember {
+        mutableStateOf<Map<String, Map<String, Profile>>>(emptyMap())
+    }
 
     suspend fun loadProfiles() {
         val outcome = app.friends.loadFriendships()
@@ -277,8 +323,39 @@ private fun ChatsTab(
     }
     LaunchedEffect(Unit) { loadProfiles() }
 
+    // Member profiles per group, for the collage avatars and the
+    // "sender: preview" prefix on group rows.
+    LaunchedEffect(myGroups) {
+        val result = mutableMapOf<String, Map<String, Profile>>()
+        for (group in myGroups) {
+            val members = app.groups.loadMembers(group.id)
+            if (members is com.tuxunchat.android.data.GroupsOutcome.Ok) {
+                val loaded = app.friends.loadProfiles(members.value.map { it.userId })
+                if (loaded is RepoOutcome.Ok) result[group.id] = loaded.value
+            }
+        }
+        if (result.isNotEmpty()) groupProfiles = result
+    }
+
     val conversations = remember(messages, convStates, profile.id) {
         ChatLogic.buildConversations(messages, profile.id, convStates)
+    }
+    val groupConversations = remember(groupMessages, groupLastRead, groupConvStates, profile.id) {
+        GroupLogic.buildGroupConversations(
+            groupMessages, profile.id, groupLastRead, groupConvStates
+        )
+    }
+    // One merged list: pinned first, then newest first — group and
+    // one-to-one rows interleave purely by their last message time.
+    val merged = remember(conversations, groupConversations) {
+        val rows = mutableListOf<MergedConv>()
+        conversations.forEach { rows += MergedConv.Peer(it) }
+        groupConversations.forEach { rows += MergedConv.Group(it) }
+        rows.sortedWith(
+            compareByDescending<MergedConv> { it.pinned }
+                .thenByDescending { it.lastMs }
+                .thenBy { it.key }
+        )
     }
     val zone = remember { ZoneId.systemDefault() }
 
@@ -299,6 +376,14 @@ private fun ChatsTab(
                     Icon(Icons.Filled.Add, contentDescription = "更多")
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text("发起群聊") },
+                        leadingIcon = { Icon(Icons.Filled.GroupAdd, contentDescription = null) },
+                        onClick = {
+                            menuOpen = false
+                            onOpenCreateGroup()
+                        }
+                    )
                     DropdownMenuItem(
                         text = { Text("添加朋友") },
                         leadingIcon = { Icon(Icons.Filled.PersonAdd, contentDescription = null) },
@@ -323,7 +408,7 @@ private fun ChatsTab(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) { CircularProgressIndicator() }
-            conversations.isEmpty() -> EmptyState(
+            merged.isEmpty() -> EmptyState(
                 icon = Icons.Filled.ChatBubble,
                 title = "还没有聊天",
                 subtitle = "加个好友，就能开始第一段加密对话了",
@@ -339,6 +424,7 @@ private fun ChatsTab(
                     scope.launch {
                         refreshing = true
                         runCatching { app.chat.syncNow() }
+                        runCatching { app.groups.refreshMyGroups() }
                         loadProfiles()
                         refreshing = false
                     }
@@ -346,14 +432,26 @@ private fun ChatsTab(
                 modifier = Modifier.fillMaxSize()
             ) {
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
-                    items(conversations, key = { it.peerId }) { summary ->
-                        ConversationRow(
-                            app = app,
-                            summary = summary,
-                            peerProfile = profiles[summary.peerId],
-                            zone = zone,
-                            onOpenChat = onOpenChat
-                        )
+                    items(merged, key = { it.key }) { row ->
+                        when (row) {
+                            is MergedConv.Peer -> ConversationRow(
+                                app = app,
+                                summary = row.summary,
+                                peerProfile = profiles[row.summary.peerId],
+                                zone = zone,
+                                onOpenChat = onOpenChat
+                            )
+                            is MergedConv.Group -> GroupConversationRow(
+                                app = app,
+                                myId = profile.id,
+                                summary = row.summary,
+                                group = myGroups.firstOrNull { it.id == row.summary.groupId },
+                                memberProfiles = groupProfiles[row.summary.groupId]
+                                    ?: emptyMap(),
+                                zone = zone,
+                                onOpenGroupChat = onOpenGroupChat
+                            )
+                        }
                     }
                 }
             }
@@ -537,6 +635,185 @@ private fun ConversationRow(
     }
 }
 
+/** Group row of the merged conversation list: same gestures as the peer row. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@Composable
+private fun GroupConversationRow(
+    app: TuxunChatApp,
+    myId: String,
+    summary: GroupLogic.GroupConversationSummary,
+    group: GroupRow?,
+    memberProfiles: Map<String, Profile>,
+    zone: ZoneId,
+    onOpenGroupChat: (String) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val dismissState = rememberSwipeToDismissBoxState()
+    var menuOpen by remember { mutableStateOf(false) }
+    val last = summary.lastMessage
+    val groupId = summary.groupId
+
+    val basePreview = remember(last.id, last.ciphertext) {
+        when {
+            last.isImage() -> "[图片]"
+            else -> app.groups.decryptText(last) ?: "这条消息解不开"
+        }
+    }
+    val sender = memberProfiles[last.senderId]
+    val summaryText = if (last.senderId != myId && sender != null) {
+        "${sender.shownName}：$basePreview"
+    } else {
+        basePreview
+    }
+    val collageMembers = remember(memberProfiles, group?.ownerId) {
+        val all = memberProfiles.values.toList()
+        all.sortedByDescending { it.id == group?.ownerId }
+    }
+
+    LaunchedEffect(dismissState.currentValue) {
+        when (dismissState.currentValue) {
+            SwipeToDismissBoxValue.StartToEnd -> {
+                app.groupStore.markRead(groupId)
+                dismissState.reset()
+            }
+            SwipeToDismissBoxValue.EndToStart -> {
+                app.groupStore.updateConvState(groupId) {
+                    it.copy(hiddenUntilMs = System.currentTimeMillis())
+                }
+                dismissState.reset()
+            }
+            SwipeToDismissBoxValue.Settled -> Unit
+        }
+    }
+
+    SwipeToDismissBox(
+        state = dismissState,
+        backgroundContent = {
+            val direction = dismissState.dismissDirection
+            val isDelete = direction == SwipeToDismissBoxValue.EndToStart
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        if (isDelete) {
+                            MaterialTheme.colorScheme.errorContainer
+                        } else {
+                            MaterialTheme.colorScheme.primaryContainer
+                        }
+                    )
+                    .padding(horizontal = 20.dp),
+                contentAlignment = if (isDelete) Alignment.CenterEnd else Alignment.CenterStart
+            ) {
+                Text(
+                    if (isDelete) "删除" else "标已读",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (isDelete) {
+                        MaterialTheme.colorScheme.onErrorContainer
+                    } else {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    }
+                )
+            }
+        }
+    ) {
+        Surface(
+            color = if (summary.pinned) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+            } else {
+                MaterialTheme.colorScheme.surface
+            }
+        ) {
+            Box {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .combinedClickable(
+                            onClick = {
+                                app.haptics.perform(HapticLevel.L1)
+                                onOpenGroupChat(groupId)
+                            },
+                            onLongClick = { menuOpen = true }
+                        )
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    GroupAvatar(members = collageMembers, size = 52)
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                group?.name ?: "群聊",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                ChatLogic.listTimeLabel(
+                                    last.createdMs, zone, System.currentTimeMillis()
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                summaryText,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (summary.unread > 0) {
+                                Badge(
+                                    modifier = Modifier.padding(start = 8.dp)
+                                ) { Text(summary.unread.toString()) }
+                            }
+                        }
+                    }
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text(if (summary.pinned) "取消置顶" else "置顶") },
+                        onClick = {
+                            menuOpen = false
+                            scope.launch {
+                                app.groupStore.updateConvState(groupId) {
+                                    it.copy(pinned = !summary.pinned)
+                                }
+                            }
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("标为已读") },
+                        onClick = {
+                            menuOpen = false
+                            scope.launch { app.groupStore.markRead(groupId) }
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("删除会话") },
+                        onClick = {
+                            menuOpen = false
+                            scope.launch {
+                                app.groupStore.updateConvState(groupId) {
+                                    it.copy(hiddenUntilMs = System.currentTimeMillis())
+                                }
+                            }
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
 private sealed interface ContactsUi {
     data object Loading : ContactsUi
     data class Failed(val message: String) : ContactsUi
@@ -552,7 +829,8 @@ private fun ContactsTab(
     onOpenNewFriends: () -> Unit,
     onOpenMyQr: () -> Unit,
     onOpenScan: () -> Unit,
-    onOpenFriendProfile: (String) -> Unit
+    onOpenFriendProfile: (String) -> Unit,
+    onOpenGroups: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     var ui by remember { mutableStateOf<ContactsUi>(ContactsUi.Loading) }
@@ -601,6 +879,16 @@ private fun ContactsTab(
                     modifier = Modifier.clickableRow {
                         app.haptics.perform(HapticLevel.L1)
                         onOpenNewFriends()
+                    }
+                )
+                ListItem(
+                    headlineContent = { Text("群聊") },
+                    leadingContent = {
+                        Icon(Icons.Filled.Groups, contentDescription = null)
+                    },
+                    modifier = Modifier.clickableRow {
+                        app.haptics.perform(HapticLevel.L1)
+                        onOpenGroups()
                     }
                 )
                 ListItem(

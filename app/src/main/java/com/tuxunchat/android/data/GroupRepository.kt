@@ -1,0 +1,721 @@
+package com.tuxunchat.android.data
+
+import android.content.Context
+import com.tuxunchat.android.crypto.GroupKeyVault
+import com.tuxunchat.android.crypto.KeyVault
+import com.tuxunchat.android.crypto.MessageCrypto
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.exceptions.RestException
+import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.query.filter.FilterOperator
+import io.github.jan.supabase.realtime.PostgresAction
+import io.github.jan.supabase.realtime.channel
+import io.github.jan.supabase.realtime.decodeRecordOrNull
+import io.github.jan.supabase.realtime.postgresChangeFlow
+import io.github.jan.supabase.realtime.realtime
+import io.github.jan.supabase.storage.storage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import java.io.File
+import java.util.Base64
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+/** Result of a groups-backend call, with plain-language failures. */
+sealed interface GroupsOutcome<out T> {
+    data class Ok<T>(val value: T) : GroupsOutcome<T>
+    data class Failed(val message: String) : GroupsOutcome<Nothing>
+    data object NotConfigured : GroupsOutcome<Nothing>
+
+    /** The v3 tables are not on the server yet ("还差一步" state). */
+    data object NeedsUpgrade : GroupsOutcome<Nothing>
+}
+
+/**
+ * Group orchestration (design card §10): groups + members + wrapped
+ * group keys + group messages, on top of schema-v3.sql.
+ *
+ * The server only ever sees ciphertext and wrapped key copies. The
+ * group key is generated on a member's device, wrapped per member
+ * with crypto_box, and re-wrapped (rotated) by the owner after a
+ * kick. Plaintext group keys live only in memory and in the
+ * Keystore-wrapped [GroupKeyVault].
+ */
+class GroupRepository(
+    private val store: GroupStore,
+    private val keyVault: GroupKeyVault,
+    private val vault: KeyVault,
+    private val crypto: MessageCrypto,
+    private val friends: FriendsRepository,
+    context: Context
+) {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val imageCacheDir = File(context.applicationContext.filesDir, "imgcache")
+        .apply { mkdirs() }
+
+    private val _myGroups = MutableStateFlow<List<GroupRow>>(emptyList())
+    val myGroups: StateFlow<List<GroupRow>> = _myGroups
+
+    private val _totalGroupUnread = MutableStateFlow(0)
+    val totalGroupUnread: StateFlow<Int> = _totalGroupUnread
+
+    /** Group whose chat page is on screen right now, if any. */
+    @Volatile
+    var openGroupId: String? = null
+        private set
+
+    private val pubKeyCache = ConcurrentHashMap<String, ByteArray>()
+    private val plainCache = ConcurrentHashMap<String, String>()
+    private val pendingImageBytes = ConcurrentHashMap<String, ByteArray>()
+    private val membersCache = ConcurrentHashMap<String, List<GroupMemberRow>>()
+
+    @Volatile
+    private var syncStartedFor: String? = null
+
+    init {
+        scope.launch {
+            store.messages.collect { recomputeUnread() }
+        }
+        scope.launch {
+            store.lastReadMs.collect { recomputeUnread() }
+        }
+    }
+
+    private fun recomputeUnread() {
+        val me = myId()
+        _totalGroupUnread.value = if (me == null) {
+            0
+        } else {
+            GroupLogic.totalGroupUnread(store.messages.value, me, store.lastReadMs.value)
+        }
+    }
+
+    fun myId(): String? = Backend.client?.auth?.currentUserOrNull()?.id
+
+    // ---- public keys ----
+
+    suspend fun publicKeyOf(userId: String): ByteArray? {
+        pubKeyCache[userId]?.let { return it }
+        val outcome = friends.profileById(userId)
+        val profile = (outcome as? RepoOutcome.Ok)?.value ?: return null
+        if (profile.publicKey.isBlank()) return null
+        val decoded = try {
+            Base64.getDecoder().decode(profile.publicKey)
+        } catch (e: IllegalArgumentException) {
+            return null
+        }
+        if (decoded.size != 32) return null
+        pubKeyCache[userId] = decoded
+        return decoded
+    }
+
+    // ---- group list & membership ----
+
+    /**
+     * Reloads the groups I belong to, then for each of them pulls my
+     * wrapped key copies into the local vault and merges recent
+     * messages, so the conversation list is complete.
+     */
+    suspend fun refreshMyGroups(): GroupsOutcome<List<GroupRow>> {
+        val client = Backend.client ?: return GroupsOutcome.NotConfigured
+        val me = myId() ?: return GroupsOutcome.Failed("登录状态丢了，重新登录再试")
+        return try {
+            val memberRows = client.from("group_members").select {
+                filter { eq("user_id", me) }
+            }.decodeList<GroupMemberRow>()
+            val ids = memberRows.map { it.groupId }.distinct()
+            val groups = if (ids.isEmpty()) {
+                emptyList()
+            } else {
+                client.from("groups").select {
+                    filter { isIn("id", ids) }
+                }.decodeList<GroupRow>()
+            }
+            _myGroups.value = groups.sortedBy { it.name }
+            for (group in groups) {
+                runCatching { ensureMyKeys(group.id) }
+                runCatching { fetchAndMergeMessages(group.id) }
+            }
+            recomputeUnread()
+            GroupsOutcome.Ok(groups)
+        } catch (e: Exception) {
+            classify(e, "群列表没加载出来，稍后再试")
+        }
+    }
+
+    fun groupById(groupId: String): GroupRow? = _myGroups.value.firstOrNull { it.id == groupId }
+
+    suspend fun loadMembers(groupId: String): GroupsOutcome<List<GroupMemberRow>> {
+        val client = Backend.client ?: return GroupsOutcome.NotConfigured
+        return try {
+            val rows = client.from("group_members").select {
+                filter { eq("group_id", groupId) }
+            }.decodeList<GroupMemberRow>()
+            membersCache[groupId] = rows
+            GroupsOutcome.Ok(rows)
+        } catch (e: Exception) {
+            classify(e, "成员名单没加载出来，稍后再试")
+        }
+    }
+
+    fun cachedMembers(groupId: String): List<GroupMemberRow>? = membersCache[groupId]
+
+    // ---- keys: fetch mine, unwrap, heal gaps ----
+
+    private suspend fun loadKeyRows(groupId: String): List<GroupKeyRow> {
+        val client = Backend.client ?: return emptyList()
+        return try {
+            client.from("group_keys").select {
+                filter { eq("group_id", groupId) }
+            }.decodeList<GroupKeyRow>()
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    /** Unwraps every server copy addressed to me that I have not stored yet. */
+    suspend fun ensureMyKeys(groupId: String): Set<Int> {
+        val me = myId() ?: return emptySet()
+        val mySecret = vault.loadKeyPair()?.secretKey ?: return emptySet()
+        val held = keyVault.keysFor(groupId).keys.toMutableSet()
+        val rows = loadKeyRows(groupId).filter { it.userId == me }
+        for (row in rows) {
+            if (row.keyVersion in held) continue
+            val wrapperKey = publicKeyOf(row.wrappedBy) ?: continue
+            val key = crypto.unwrapGroupKey(row.wrappedKey, mySecret, wrapperKey) ?: continue
+            keyVault.putKey(groupId, row.keyVersion, key)
+            held += row.keyVersion
+        }
+        return held
+    }
+
+    /**
+     * Self-healing re-wrap: for every key version I hold, any member
+     * missing a wrapped copy gets one from me. This covers interrupted
+     * group creation, interrupted invites and interrupted rotations.
+     */
+    suspend fun healWraps(groupId: String) {
+        val client = Backend.client ?: return
+        val me = myId() ?: return
+        val mySecret = vault.loadKeyPair()?.secretKey ?: return
+        val held = ensureMyKeys(groupId)
+        if (held.isEmpty()) return
+        val members = (loadMembers(groupId) as? GroupsOutcome.Ok)?.value ?: return
+        val rows = loadKeyRows(groupId)
+        val inserts = mutableListOf<GroupKeyRow>()
+        for (version in held.sorted()) {
+            val key = keyVault.keyFor(groupId, version) ?: continue
+            val missing = GroupLogic.membersMissingWrap(
+                members.map { it.userId }, rows, version
+            )
+            for (memberId in missing) {
+                val pub = publicKeyOf(memberId) ?: continue
+                val wrapped = try {
+                    crypto.wrapGroupKey(key, mySecret, pub)
+                } catch (e: Exception) {
+                    continue
+                }
+                inserts += GroupKeyRow(
+                    groupId = groupId,
+                    userId = memberId,
+                    keyVersion = version,
+                    wrappedKey = wrapped,
+                    wrappedBy = me
+                )
+            }
+        }
+        if (inserts.isNotEmpty()) {
+            runCatching { client.from("group_keys").insert(inserts) }
+        }
+    }
+
+    // ---- create / invite / kick / leave / dissolve / rename ----
+
+    /**
+     * Creates a group in the order design card §10 prescribes: group
+     * row, member rows, then wrapped key copies (v1) for everyone.
+     * A failure mid-way leaves a group whose missing key copies are
+     * healed the next time any key holder opens it.
+     */
+    suspend fun createGroup(memberIds: List<String>): GroupsOutcome<String> {
+        val client = Backend.client ?: return GroupsOutcome.NotConfigured
+        val me = myId() ?: return GroupsOutcome.Failed("登录状态丢了，重新登录再试")
+        val keys = vault.loadKeyPair() ?: return GroupsOutcome.Failed("本机还没有加密密钥")
+        val invitees = memberIds.filter { it != me }.distinct()
+        if (invitees.size < 2) return GroupsOutcome.Failed("再选至少 2 位好友才能建群")
+        val groupId = UUID.randomUUID().toString()
+        val groupKey = crypto.generateGroupKey()
+        return try {
+            client.from("groups").insert(
+                GroupInsert(id = groupId, name = "群聊", ownerId = me)
+            )
+            val memberRows = listOf(
+                GroupMemberRow(groupId = groupId, userId = me, role = GroupMemberRow.ROLE_OWNER)
+            ) + invitees.map {
+                GroupMemberRow(groupId = groupId, userId = it, role = GroupMemberRow.ROLE_MEMBER)
+            }
+            client.from("group_members").insert(memberRows)
+            keyVault.putKey(groupId, 1, groupKey)
+            val keyRows = mutableListOf<GroupKeyRow>()
+            for (memberId in memberRows.map { it.userId }) {
+                val pub = if (memberId == me) {
+                    keys.publicKey
+                } else {
+                    publicKeyOf(memberId)
+                } ?: continue
+                keyRows += GroupKeyRow(
+                    groupId = groupId,
+                    userId = memberId,
+                    keyVersion = 1,
+                    wrappedKey = crypto.wrapGroupKey(groupKey, keys.secretKey, pub),
+                    wrappedBy = me
+                )
+            }
+            if (keyRows.isNotEmpty()) {
+                client.from("group_keys").insert(keyRows)
+            }
+            membersCache[groupId] = memberRows
+            refreshMyGroups()
+            GroupsOutcome.Ok(groupId)
+        } catch (e: Exception) {
+            classify(e, "群没建起来，稍后再试")
+        }
+    }
+
+    /**
+     * Invites friends into a group I belong to: member rows first,
+     * then a wrapped copy of EVERY key version I hold for each new
+     * member, so they can read the full history (design card §10).
+     */
+    suspend fun inviteMembers(groupId: String, newMemberIds: List<String>): GroupsOutcome<Unit> {
+        val client = Backend.client ?: return GroupsOutcome.NotConfigured
+        val me = myId() ?: return GroupsOutcome.Failed("登录状态丢了，重新登录再试")
+        val mySecret = vault.loadKeyPair()?.secretKey
+            ?: return GroupsOutcome.Failed("本机还没有加密密钥")
+        val members = (loadMembers(groupId) as? GroupsOutcome.Ok)?.value
+            ?: return GroupsOutcome.Failed("成员名单没加载出来，稍后再试")
+        if (!GroupLogic.canInvite(members, me)) {
+            return GroupsOutcome.Failed("你已经不在这个群里了")
+        }
+        val fresh = newMemberIds.filter { id -> members.none { it.userId == id } }
+        if (fresh.isEmpty()) return GroupsOutcome.Ok(Unit)
+        return try {
+            client.from("group_members").insert(
+                fresh.map {
+                    GroupMemberRow(
+                        groupId = groupId, userId = it, role = GroupMemberRow.ROLE_MEMBER
+                    )
+                }
+            )
+            val held = ensureMyKeys(groupId)
+            val keyRows = mutableListOf<GroupKeyRow>()
+            for (version in GroupLogic.versionsToWrapForNewMember(held)) {
+                val key = keyVault.keyFor(groupId, version) ?: continue
+                for (memberId in fresh) {
+                    val pub = publicKeyOf(memberId) ?: continue
+                    keyRows += GroupKeyRow(
+                        groupId = groupId,
+                        userId = memberId,
+                        keyVersion = version,
+                        wrappedKey = crypto.wrapGroupKey(key, mySecret, pub),
+                        wrappedBy = me
+                    )
+                }
+            }
+            if (keyRows.isNotEmpty()) {
+                client.from("group_keys").insert(keyRows)
+            }
+            loadMembers(groupId)
+            GroupsOutcome.Ok(Unit)
+        } catch (e: Exception) {
+            classify(e, "没邀请成功，稍后再试")
+        }
+    }
+
+    /**
+     * Kicks a member (owner only) and rotates the group key: the
+     * kicked member keeps only the keys they already had (old history
+     * they had seen anyway) and cannot read anything new.
+     */
+    suspend fun kickMember(groupId: String, targetId: String): GroupsOutcome<Unit> {
+        val client = Backend.client ?: return GroupsOutcome.NotConfigured
+        val me = myId() ?: return GroupsOutcome.Failed("登录状态丢了，重新登录再试")
+        val mySecret = vault.loadKeyPair()?.secretKey
+            ?: return GroupsOutcome.Failed("本机还没有加密密钥")
+        val group = groupById(groupId) ?: return GroupsOutcome.Failed("这个群找不到了")
+        val members = (loadMembers(groupId) as? GroupsOutcome.Ok)?.value
+            ?: return GroupsOutcome.Failed("成员名单没加载出来，稍后再试")
+        if (!GroupLogic.canKick(group, members, me, targetId)) {
+            return GroupsOutcome.Failed("只有群主能把成员移出群聊")
+        }
+        return try {
+            val rowsBefore = loadKeyRows(groupId)
+            client.from("group_members").delete {
+                filter {
+                    eq("group_id", groupId)
+                    eq("user_id", targetId)
+                }
+            }
+            runCatching {
+                client.from("group_keys").delete {
+                    filter {
+                        eq("group_id", groupId)
+                        eq("user_id", targetId)
+                    }
+                }
+            }
+            // Rotate: a fresh key for everyone who stays.
+            val known = GroupLogic.knownVersions(rowsBefore) + keyVault.keysFor(groupId).keys
+            val newVersion = GroupLogic.nextRotationVersion(known)
+            val newKey = crypto.generateGroupKey()
+            keyVault.putKey(groupId, newVersion, newKey)
+            val remaining = members.filter { it.userId != targetId }
+            val keyRows = mutableListOf<GroupKeyRow>()
+            for (member in remaining) {
+                val pub = publicKeyOf(member.userId) ?: continue
+                keyRows += GroupKeyRow(
+                    groupId = groupId,
+                    userId = member.userId,
+                    keyVersion = newVersion,
+                    wrappedKey = crypto.wrapGroupKey(newKey, mySecret, pub),
+                    wrappedBy = me
+                )
+            }
+            if (keyRows.isNotEmpty()) {
+                client.from("group_keys").insert(keyRows)
+            }
+            membersCache[groupId] = remaining
+            GroupsOutcome.Ok(Unit)
+        } catch (e: Exception) {
+            classify(e, "没移出成功，稍后再试")
+        }
+    }
+
+    /** Leaves a group: server rows for me go, local copies are wiped. No rotation (design card §10). */
+    suspend fun leaveGroup(groupId: String): GroupsOutcome<Unit> {
+        val client = Backend.client ?: return GroupsOutcome.NotConfigured
+        val me = myId() ?: return GroupsOutcome.Failed("登录状态丢了，重新登录再试")
+        return try {
+            client.from("group_members").delete {
+                filter {
+                    eq("group_id", groupId)
+                    eq("user_id", me)
+                }
+            }
+            runCatching {
+                client.from("group_keys").delete {
+                    filter {
+                        eq("group_id", groupId)
+                        eq("user_id", me)
+                    }
+                }
+            }
+            keyVault.removeGroup(groupId)
+            store.clearGroup(groupId)
+            membersCache.remove(groupId)
+            _myGroups.value = _myGroups.value.filterNot { it.id == groupId }
+            recomputeUnread()
+            GroupsOutcome.Ok(Unit)
+        } catch (e: Exception) {
+            classify(e, "没退成，稍后再试")
+        }
+    }
+
+    /** Dissolves a group (owner only): the group row cascades everything away server-side. */
+    suspend fun dissolveGroup(groupId: String): GroupsOutcome<Unit> {
+        val client = Backend.client ?: return GroupsOutcome.NotConfigured
+        myId() ?: return GroupsOutcome.Failed("登录状态丢了，重新登录再试")
+        return try {
+            client.from("groups").delete {
+                filter { eq("id", groupId) }
+            }
+            keyVault.removeGroup(groupId)
+            store.clearGroup(groupId)
+            membersCache.remove(groupId)
+            _myGroups.value = _myGroups.value.filterNot { it.id == groupId }
+            recomputeUnread()
+            GroupsOutcome.Ok(Unit)
+        } catch (e: Exception) {
+            classify(e, "没解散成功，稍后再试")
+        }
+    }
+
+    suspend fun renameGroup(groupId: String, newName: String): GroupsOutcome<Unit> {
+        val client = Backend.client ?: return GroupsOutcome.NotConfigured
+        return try {
+            client.from("groups").update({
+                set("name", newName)
+            }) {
+                filter { eq("id", groupId) }
+            }
+            _myGroups.value = _myGroups.value.map {
+                if (it.id == groupId) it.copy(name = newName) else it
+            }
+            GroupsOutcome.Ok(Unit)
+        } catch (e: Exception) {
+            classify(e, "群名没改成功，稍后再试")
+        }
+    }
+
+    // ---- messages: sync ----
+
+    fun startSync() {
+        val client = Backend.client ?: return
+        val me = myId() ?: return
+        if (syncStartedFor == me) return
+        syncStartedFor = me
+        scope.launch {
+            runCatching { refreshMyGroups() }
+            subscribeRealtime(client, me)
+        }
+    }
+
+    private suspend fun subscribeRealtime(
+        client: io.github.jan.supabase.SupabaseClient,
+        me: String
+    ) {
+        runCatching { client.realtime.connect() }
+        val channel = client.channel("group-inbox-$me")
+        val messageInserts = channel.postgresChangeFlow<PostgresAction.Insert>("public") {
+            table = "group_messages"
+        }
+        val memberInserts = channel.postgresChangeFlow<PostgresAction.Insert>("public") {
+            table = "group_members"
+            filter("user_id", FilterOperator.EQ, me)
+        }
+        runCatching { channel.subscribe() }
+        scope.launch {
+            messageInserts.collect { action ->
+                val row = action.decodeRecordOrNull<GroupMessageRow>() ?: return@collect
+                if (_myGroups.value.none { it.id == row.groupId }) return@collect
+                store.mergeServerRows(listOf(row))
+                if (openGroupId == row.groupId) {
+                    store.markRead(row.groupId)
+                }
+                recomputeUnread()
+            }
+        }
+        scope.launch {
+            memberInserts.collect {
+                // I was added to a group: pull the group, its keys and history.
+                runCatching { refreshMyGroups() }
+            }
+        }
+    }
+
+    private suspend fun fetchAndMergeMessages(groupId: String) {
+        val client = Backend.client ?: return
+        val rows = try {
+            client.from("group_messages").select {
+                filter { eq("group_id", groupId) }
+                limit(FETCH_LIMIT)
+            }.decodeList<GroupMessageRow>()
+        } catch (e: Exception) {
+            emptyList()
+        }
+        store.mergeServerRows(rows)
+    }
+
+    /** Opens a group chat: pull history, fetch keys, heal wrap gaps, mark read. */
+    suspend fun openGroup(groupId: String) {
+        openGroupId = groupId
+        fetchAndMergeMessages(groupId)
+        store.markRead(groupId)
+        recomputeUnread()
+        scope.launch {
+            runCatching { ensureMyKeys(groupId) }
+            runCatching { healWraps(groupId) }
+        }
+    }
+
+    fun closeGroup() {
+        openGroupId = null
+    }
+
+    suspend fun refreshGroup(groupId: String) {
+        fetchAndMergeMessages(groupId)
+        runCatching { ensureMyKeys(groupId) }
+    }
+
+    // ---- messages: decrypt ----
+
+    /** Plaintext for a group text row, or null when I hold no key for its version. */
+    fun decryptText(message: LocalGroupMessage): String? {
+        plainCache[message.id]?.let { return it }
+        val parsed = crypto.parseGroupTextPayload(message.ciphertext) ?: return null
+        val key = keyVault.keyFor(message.groupId, parsed.keyVersion) ?: return null
+        val plain = crypto.decryptGroupText(message.ciphertext, key) ?: return null
+        plainCache[message.id] = plain
+        return plain
+    }
+
+    /** Whether I hold any group key at all (drives the "key not here yet" placeholder). */
+    fun hasAnyKey(groupId: String): Boolean = keyVault.keysFor(groupId).isNotEmpty()
+
+    // ---- messages: send ----
+
+    suspend fun sendText(groupId: String, text: String): Boolean {
+        val client = Backend.client ?: return false
+        val me = myId() ?: return false
+        val held = ensureMyKeys(groupId)
+        val version = GroupLogic.pickEncryptVersion(held) ?: return false
+        val key = keyVault.keyFor(groupId, version) ?: return false
+        val payload = try {
+            crypto.encryptGroupText(text, key, version)
+        } catch (e: Exception) {
+            return false
+        }
+        val now = System.currentTimeMillis()
+        val local = LocalGroupMessage(
+            id = UUID.randomUUID().toString(),
+            groupId = groupId,
+            senderId = me,
+            msgType = MessageRow.TYPE_TEXT,
+            ciphertext = payload,
+            createdAt = ChatLogic.isoOf(now),
+            createdMs = now,
+            pending = true
+        )
+        store.addLocal(local)
+        return insertGroupMessage(client, local)
+    }
+
+    suspend fun sendImage(groupId: String, jpegBytes: ByteArray): Boolean {
+        val client = Backend.client ?: return false
+        val me = myId() ?: return false
+        val held = ensureMyKeys(groupId)
+        val version = GroupLogic.pickEncryptVersion(held) ?: return false
+        val key = keyVault.keyFor(groupId, version) ?: return false
+        val fileName = UUID.randomUUID().toString() + ".bin"
+        val path = "$me/group-$groupId/$fileName"
+        val sealed = try {
+            crypto.encryptGroupImage(jpegBytes, path, key, version)
+        } catch (e: Exception) {
+            return false
+        }
+        runCatching { File(imageCacheDir, fileName).writeBytes(sealed.fileBytes) }
+        val now = System.currentTimeMillis()
+        val local = LocalGroupMessage(
+            id = UUID.randomUUID().toString(),
+            groupId = groupId,
+            senderId = me,
+            msgType = MessageRow.TYPE_IMAGE,
+            ciphertext = sealed.payload,
+            createdAt = ChatLogic.isoOf(now),
+            createdMs = now,
+            pending = true
+        )
+        pendingImageBytes[local.id] = jpegBytes
+        store.addLocal(local)
+        val uploaded = runCatching {
+            client.storage.from(ChatRepository.BUCKET).upload(path, sealed.fileBytes)
+            true
+        }.getOrDefault(false)
+        if (!uploaded) {
+            store.updateLocal(local.id) { it.copy(pending = false, failed = true) }
+            return false
+        }
+        return insertGroupMessage(client, local)
+    }
+
+    /** Retries a failed bubble; the client-generated id makes a duplicate insert detectable. */
+    suspend fun retrySend(local: LocalGroupMessage): Boolean {
+        val client = Backend.client ?: return false
+        store.updateLocal(local.id) { it.copy(pending = true, failed = false) }
+        return insertGroupMessage(client, local.copy(pending = true, failed = false))
+    }
+
+    private suspend fun insertGroupMessage(
+        client: io.github.jan.supabase.SupabaseClient,
+        local: LocalGroupMessage
+    ): Boolean {
+        return try {
+            client.from("group_messages").insert(
+                GroupMessageInsert(
+                    id = local.id,
+                    groupId = local.groupId,
+                    senderId = local.senderId,
+                    ciphertext = local.ciphertext,
+                    msgType = local.msgType
+                )
+            )
+            store.updateLocal(local.id) { it.copy(pending = false, failed = false) }
+            pendingImageBytes.remove(local.id)
+            true
+        } catch (e: Exception) {
+            // A retry after an insert that actually landed hits the PK:
+            // confirm by reading the row back before calling it failed.
+            val landed = try {
+                client.from("group_messages").select {
+                    filter { eq("id", local.id) }
+                }.decodeList<GroupMessageRow>().isNotEmpty()
+            } catch (e2: Exception) {
+                false
+            }
+            if (landed) {
+                store.updateLocal(local.id) { it.copy(pending = false, failed = false) }
+                pendingImageBytes.remove(local.id)
+                true
+            } else {
+                store.updateLocal(local.id) { it.copy(pending = false, failed = true) }
+                false
+            }
+        }
+    }
+
+    // ---- images (download / decrypt) ----
+
+    suspend fun imagePlainBytes(message: LocalGroupMessage): ByteArray? {
+        pendingImageBytes[message.id]?.let { return it }
+        val pointer = crypto.parseGroupImagePayload(message.ciphertext) ?: return null
+        val key = keyVault.keyFor(message.groupId, pointer.keyVersion) ?: return null
+        val fileName = pointer.path.substringAfterLast('/')
+        val cacheFile = File(imageCacheDir, fileName)
+        val fileBytes: ByteArray = if (cacheFile.exists()) {
+            runCatching { cacheFile.readBytes() }.getOrNull()
+        } else {
+            null
+        } ?: run {
+            val client = Backend.client ?: return null
+            val downloaded = runCatching {
+                client.storage.from(ChatRepository.BUCKET)
+                    .downloadAuthenticated(pointer.path)
+            }.getOrNull() ?: return null
+            runCatching { cacheFile.writeBytes(downloaded) }
+            downloaded
+        }
+        return crypto.decryptGroupImage(fileBytes, key)
+    }
+
+    // ---- error classification (same口径 as Moments) ----
+
+    private fun <T> classify(e: Exception, fallback: String): GroupsOutcome<T> {
+        val rest = e as? RestException
+        val code = rest?.error
+        val text = ((rest?.description ?: e.message) ?: "")
+        return when {
+            MomentsLogic.isSchemaMissing(code, text) -> GroupsOutcome.NeedsUpgrade
+            isNetwork(e) -> GroupsOutcome.Failed("网络连不上，检查一下网络再试")
+            else -> GroupsOutcome.Failed(fallback)
+        }
+    }
+
+    private fun rawMessage(e: Exception): String =
+        ((e as? RestException)?.description ?: e.message ?: "").lowercase()
+
+    private fun isNetwork(e: Exception): Boolean {
+        if (e is java.io.IOException) return true
+        val raw = rawMessage(e)
+        return raw.contains("unable to resolve host") || raw.contains("timeout") ||
+            raw.contains("connection") || raw.contains("network")
+    }
+
+    companion object {
+        const val FETCH_LIMIT = 300L
+    }
+}

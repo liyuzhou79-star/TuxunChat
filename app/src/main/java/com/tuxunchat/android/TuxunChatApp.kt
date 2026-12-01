@@ -3,6 +3,7 @@ package com.tuxunchat.android
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
+import com.tuxunchat.android.crypto.GroupKeyVault
 import com.tuxunchat.android.crypto.KeyVault
 import com.tuxunchat.android.crypto.LazysodiumIdentityKeyGenerator
 import com.tuxunchat.android.crypto.MessageCrypto
@@ -10,6 +11,8 @@ import com.tuxunchat.android.crypto.MessageCryptoFactory
 import com.tuxunchat.android.data.AuthRepository
 import com.tuxunchat.android.data.ChatRepository
 import com.tuxunchat.android.data.FriendsRepository
+import com.tuxunchat.android.data.GroupRepository
+import com.tuxunchat.android.data.GroupStore
 import com.tuxunchat.android.data.LocalChatStore
 import com.tuxunchat.android.data.MomentsRepository
 import com.tuxunchat.android.data.ProfileRepository
@@ -35,6 +38,12 @@ class TuxunChatApp : Application() {
     lateinit var chatStore: LocalChatStore
         private set
     lateinit var chat: ChatRepository
+        private set
+    lateinit var groupStore: GroupStore
+        private set
+    lateinit var groupKeyVault: GroupKeyVault
+        private set
+    lateinit var groups: GroupRepository
         private set
     lateinit var moments: MomentsRepository
         private set
@@ -73,6 +82,12 @@ class TuxunChatApp : Application() {
             notifier = notifier,
             settings = settings,
             isForeground = { inForeground }
+        )
+        groupStore = GroupStore(this)
+        groupStore.loadAsync()
+        groupKeyVault = GroupKeyVault(this)
+        groups = GroupRepository(
+            groupStore, groupKeyVault, keyVault, messageCrypto, friends, this
         )
         RemoteImageCache.init(this) { path -> profileRepo.downloadPublicImage(path) }
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {

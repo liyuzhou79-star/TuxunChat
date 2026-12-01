@@ -1,0 +1,177 @@
+package com.tuxunchat.android.data
+
+import android.content.Context
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
+
+@Serializable
+private data class GroupStoreData(
+    val messages: List<LocalGroupMessage> = emptyList(),
+    /** Per-group read watermark (epoch ms); group unread is derived from it. */
+    val lastReadMs: Map<String, Long> = emptyMap(),
+    val convStates: Map<String, ConvState> = emptyMap(),
+    /** Server ids the user deleted locally; re-sync must not resurrect them. */
+    val deletedIds: Set<String> = emptySet()
+)
+
+/**
+ * On-device group-message store: one JSON file with ciphertext rows
+ * only (same discipline as the one-to-one store), per-group read
+ * watermarks and conversation prefs. Group keys live separately in
+ * the Keystore-wrapped [com.tuxunchat.android.crypto.GroupKeyVault].
+ */
+class GroupStore(context: Context) {
+
+    private val file = File(context.applicationContext.filesDir, "group_store.json")
+    private val json = Json { ignoreUnknownKeys = true }
+    private val mutex = Mutex()
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private var data = GroupStoreData()
+
+    val messages = MutableStateFlow<List<LocalGroupMessage>>(emptyList())
+    val lastReadMs = MutableStateFlow<Map<String, Long>>(emptyMap())
+    val convStates = MutableStateFlow<Map<String, ConvState>>(emptyMap())
+    val loaded = MutableStateFlow(false)
+
+    fun loadAsync() {
+        ioScope.launch {
+            mutex.withLock {
+                data = readFromDisk()
+                publish()
+                loaded.value = true
+            }
+        }
+    }
+
+    suspend fun addLocal(message: LocalGroupMessage) {
+        mutex.withLock {
+            if (data.messages.any { it.id == message.id }) return
+            data = data.copy(messages = sorted(data.messages + message))
+            persist()
+        }
+    }
+
+    suspend fun updateLocal(id: String, transform: (LocalGroupMessage) -> LocalGroupMessage) {
+        mutex.withLock {
+            if (data.messages.none { it.id == id }) return
+            data = data.copy(
+                messages = sorted(data.messages.map { if (it.id == id) transform(it) else it })
+            )
+            persist()
+        }
+    }
+
+    /** Merges server rows in; locally deleted ids stay deleted. */
+    suspend fun mergeServerRows(rows: List<GroupMessageRow>) {
+        if (rows.isEmpty()) return
+        mutex.withLock {
+            val byId = data.messages.associateBy { it.id }.toMutableMap()
+            var changed = false
+            for (row in rows) {
+                if (row.id in data.deletedIds) continue
+                val existing = byId[row.id]
+                val merged = if (existing == null) {
+                    GroupLogic.toLocal(row)
+                } else {
+                    GroupLogic.mergeRow(existing, row)
+                }
+                if (merged != existing) {
+                    byId[row.id] = merged
+                    changed = true
+                }
+            }
+            if (changed) {
+                data = data.copy(messages = sorted(byId.values))
+                persist()
+            }
+        }
+    }
+
+    /** Local delete: removes the row here only; the group keeps theirs. */
+    suspend fun deleteLocal(id: String) {
+        mutex.withLock {
+            if (data.messages.none { it.id == id }) return
+            data = data.copy(
+                messages = data.messages.filterNot { it.id == id },
+                deletedIds = data.deletedIds + id
+            )
+            persist()
+        }
+    }
+
+    /** Marks a group read up to now (opening the group page calls this). */
+    suspend fun markRead(groupId: String, atMs: Long = System.currentTimeMillis()) {
+        mutex.withLock {
+            val current = data.lastReadMs[groupId] ?: 0L
+            if (atMs <= current) return
+            data = data.copy(lastReadMs = data.lastReadMs + (groupId to atMs))
+            persist()
+        }
+    }
+
+    suspend fun updateConvState(groupId: String, transform: (ConvState) -> ConvState) {
+        mutex.withLock {
+            val current = data.convStates[groupId] ?: ConvState()
+            data = data.copy(convStates = data.convStates + (groupId to transform(current)))
+            persist()
+        }
+    }
+
+    /** Wipes one group locally (leave / dissolve / kicked): messages, watermark, prefs. */
+    suspend fun clearGroup(groupId: String) {
+        mutex.withLock {
+            data = data.copy(
+                messages = data.messages.filterNot { it.groupId == groupId },
+                lastReadMs = data.lastReadMs - groupId,
+                convStates = data.convStates - groupId
+            )
+            persist()
+        }
+    }
+
+    private fun sorted(list: Collection<LocalGroupMessage>): List<LocalGroupMessage> =
+        list.sortedWith(compareBy<LocalGroupMessage> { it.createdMs }.thenBy { it.id })
+
+    private fun publish() {
+        messages.value = data.messages
+        lastReadMs.value = data.lastReadMs
+        convStates.value = data.convStates
+    }
+
+    private fun persist() {
+        publish()
+        try {
+            file.writeText(json.encodeToString(data))
+        } catch (e: Exception) {
+            // Same rule as the one-to-one store: a failed cache write
+            // must never break chatting; the server copy refills us.
+        }
+    }
+
+    private fun readFromDisk(): GroupStoreData {
+        if (!file.exists()) return GroupStoreData()
+        return try {
+            val decoded = json.decodeFromString<GroupStoreData>(file.readText())
+            decoded.copy(
+                messages = sorted(
+                    decoded.messages.map {
+                        if (it.pending) it.copy(pending = false, failed = true) else it
+                    }
+                )
+            )
+        } catch (e: Exception) {
+            GroupStoreData()
+        }
+    }
+}

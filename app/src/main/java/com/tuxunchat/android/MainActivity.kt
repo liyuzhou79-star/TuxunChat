@@ -43,6 +43,11 @@ import com.tuxunchat.android.ui.contacts.NewFriendsScreen
 import com.tuxunchat.android.ui.contacts.ScanScreen
 import com.tuxunchat.android.ui.discover.MomentsComposeScreen
 import com.tuxunchat.android.ui.discover.MomentsScreen
+import com.tuxunchat.android.ui.groups.CreateGroupScreen
+import com.tuxunchat.android.ui.groups.GroupChatScreen
+import com.tuxunchat.android.ui.groups.GroupInviteScreen
+import com.tuxunchat.android.ui.groups.GroupListScreen
+import com.tuxunchat.android.ui.groups.GroupManageScreen
 import com.tuxunchat.android.ui.main.MainScreen
 import com.tuxunchat.android.ui.me.AboutScreen
 import com.tuxunchat.android.ui.me.BackupKeyScreen
@@ -234,7 +239,10 @@ private fun AppRoot(app: TuxunChatApp) {
                     onOpenProfile = { navController.navigate("profile") },
                     onOpenSettings = { navController.navigate("settings") },
                     onOpenFriendProfile = { navController.navigate("friend_profile/$it") },
-                    onOpenChat = { navController.navigate("chat/$it") }
+                    onOpenChat = { navController.navigate("chat/$it") },
+                    onOpenCreateGroup = { navController.navigate("create_group") },
+                    onOpenGroups = { navController.navigate("groups") },
+                    onOpenGroupChat = { navController.navigate("group_chat/$it") }
                 )
             }
         }
@@ -321,6 +329,90 @@ private fun AppRoot(app: TuxunChatApp) {
         }
         composable("image_viewer") {
             ImageViewerScreen(onBack = { navController.popBackStack() })
+        }
+        composable("create_group") {
+            val current = profile
+            if (current != null) {
+                CreateGroupScreen(
+                    app = app,
+                    myProfile = current,
+                    onCreated = { groupId ->
+                        navController.navigate("group_chat/$groupId") {
+                            popUpTo("create_group") { inclusive = true }
+                        }
+                    },
+                    onBack = { navController.popBackStack() }
+                )
+            }
+        }
+        composable("groups") {
+            val current = profile
+            if (current != null) {
+                GroupListScreen(
+                    app = app,
+                    myProfile = current,
+                    onOpenGroupChat = { navController.navigate("group_chat/$it") },
+                    onOpenCreateGroup = { navController.navigate("create_group") },
+                    onBack = { navController.popBackStack() }
+                )
+            }
+        }
+        composable(
+            route = "group_chat/{groupId}",
+            arguments = listOf(navArgument("groupId") { type = NavType.StringType })
+        ) { entry ->
+            val current = profile
+            val groupId = entry.arguments?.getString("groupId")
+            if (current != null && groupId != null) {
+                GroupChatScreen(
+                    app = app,
+                    myProfile = current,
+                    groupId = groupId,
+                    onOpenManage = { navController.navigate("group_manage/$groupId") },
+                    onOpenEncryptionInfo = { navController.navigate("encryption_info") },
+                    onOpenImage = { navController.navigate("image_viewer") },
+                    onBack = { navController.popBackStack() }
+                )
+            }
+        }
+        composable(
+            route = "group_manage/{groupId}",
+            arguments = listOf(navArgument("groupId") { type = NavType.StringType })
+        ) { entry ->
+            val current = profile
+            val groupId = entry.arguments?.getString("groupId")
+            if (current != null && groupId != null) {
+                GroupManageScreen(
+                    app = app,
+                    myProfile = current,
+                    groupId = groupId,
+                    onOpenInvite = { navController.navigate("group_invite/$groupId") },
+                    onLeftGroup = {
+                        if (!navController.popBackStack("main", false)) {
+                            navController.navigate("main") {
+                                popUpTo(0) { inclusive = true }
+                            }
+                        }
+                    },
+                    onBack = { navController.popBackStack() }
+                )
+            }
+        }
+        composable(
+            route = "group_invite/{groupId}",
+            arguments = listOf(navArgument("groupId") { type = NavType.StringType })
+        ) { entry ->
+            val current = profile
+            val groupId = entry.arguments?.getString("groupId")
+            if (current != null && groupId != null) {
+                GroupInviteScreen(
+                    app = app,
+                    myProfile = current,
+                    groupId = groupId,
+                    onDone = { navController.popBackStack() },
+                    onBack = { navController.popBackStack() }
+                )
+            }
         }
         composable("my_qr") {
             val current = profile

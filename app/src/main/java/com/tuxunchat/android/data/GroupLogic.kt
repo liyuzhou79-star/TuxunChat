@@ -1,0 +1,231 @@
+package com.tuxunchat.android.data
+
+import kotlinx.serialization.Serializable
+import java.time.Instant
+import java.time.ZoneId
+
+/**
+ * One group message as kept on this device. Only the ciphertext is
+ * stored — plaintext exists in memory while the UI shows it.
+ * Unlike one-to-one messages there are no server receipts in v1
+ * (design card §10): a message is sending, failed, or sent.
+ */
+@Serializable
+data class LocalGroupMessage(
+    val id: String,
+    val groupId: String,
+    val senderId: String,
+    val msgType: String = MessageRow.TYPE_TEXT,
+    val ciphertext: String,
+    val createdAt: String,
+    val createdMs: Long,
+    val pending: Boolean = false,
+    val failed: Boolean = false
+) {
+    fun isMine(myId: String): Boolean = senderId == myId
+    fun isImage(): Boolean = msgType == MessageRow.TYPE_IMAGE
+}
+
+/**
+ * Pure group logic: row conversion, the permission matrix of design
+ * card §10, group-key version bookkeeping, wrap-gap detection for the
+ * self-healing re-wrap, unread counting and conversation aggregation.
+ * Everything here is unit-tested; the repository and the RLS rules in
+ * schema-v3.sql enforce the same rules on their side.
+ */
+object GroupLogic {
+
+    // ---- conversion ----
+
+    fun toLocal(row: GroupMessageRow): LocalGroupMessage = LocalGroupMessage(
+        id = row.id,
+        groupId = row.groupId,
+        senderId = row.senderId,
+        msgType = row.msgType,
+        ciphertext = row.ciphertext,
+        createdAt = row.createdAt ?: "",
+        createdMs = ChatLogic.parseIsoMs(row.createdAt)
+    )
+
+    /** A server row always wins over a local pending copy of itself. */
+    fun mergeRow(local: LocalGroupMessage, row: GroupMessageRow): LocalGroupMessage {
+        val server = toLocal(row)
+        return local.copy(
+            ciphertext = server.ciphertext,
+            msgType = server.msgType,
+            createdAt = server.createdAt,
+            createdMs = server.createdMs,
+            pending = false,
+            failed = false
+        )
+    }
+
+    // ---- permission matrix (design card §10, mirrored by RLS) ----
+
+    fun isOwner(group: GroupRow, myId: String): Boolean = group.ownerId == myId
+
+    fun isMember(members: List<GroupMemberRow>, myId: String): Boolean =
+        members.any { it.userId == myId }
+
+    /** Any current member may invite their friends. */
+    fun canInvite(members: List<GroupMemberRow>, myId: String): Boolean =
+        isMember(members, myId)
+
+    /** Only the owner renames the group. */
+    fun canRename(group: GroupRow, myId: String): Boolean = isOwner(group, myId)
+
+    /** Only the owner kicks, and never themselves (the owner dissolves instead). */
+    fun canKick(group: GroupRow, members: List<GroupMemberRow>, myId: String, targetId: String): Boolean =
+        isOwner(group, myId) && targetId != myId &&
+            members.any { it.userId == targetId }
+
+    /** Ordinary members may leave any time; the owner cannot leave, only dissolve. */
+    fun canLeave(group: GroupRow, members: List<GroupMemberRow>, myId: String): Boolean =
+        isMember(members, myId) && !isOwner(group, myId)
+
+    /** Only the owner dissolves the group. */
+    fun canDissolve(group: GroupRow, myId: String): Boolean = isOwner(group, myId)
+
+    // ---- key version bookkeeping ----
+
+    /**
+     * The version new messages are encrypted under: the highest one I
+     * actually hold. (If the group rotated past me, my messages stay
+     * readable by everyone who kept the older keys; the missing copy
+     * for me is healed separately — sending must not block on it.)
+     */
+    fun pickEncryptVersion(heldVersions: Set<Int>): Int? = heldVersions.maxOrNull()
+
+    /** Every version I hold gets wrapped for a new member, so they can read the full history. */
+    fun versionsToWrapForNewMember(heldVersions: Set<Int>): List<Int> =
+        heldVersions.sorted()
+
+    /** The next version number for a rotation: one past the highest anyone has issued. */
+    fun nextRotationVersion(knownVersions: Collection<Int>): Int =
+        (knownVersions.maxOrNull() ?: 0) + 1
+
+    /**
+     * Members who have no wrapped copy of [version] yet — the gap the
+     * self-healing re-wrap fills whenever a key holder opens the group.
+     */
+    fun membersMissingWrap(
+        memberIds: Collection<String>,
+        keyRows: List<GroupKeyRow>,
+        version: Int
+    ): Set<String> {
+        val covered = keyRows.filter { it.keyVersion == version }
+            .map { it.userId }
+            .toSet()
+        return memberIds.filter { it !in covered }.toSet()
+    }
+
+    /** Versions present in the server rows for this group. */
+    fun knownVersions(keyRows: List<GroupKeyRow>): Set<Int> =
+        keyRows.map { it.keyVersion }.toSet()
+
+    // ---- unread & conversation aggregation ----
+
+    /** Incoming group messages newer than my read watermark. My own never count. */
+    fun groupUnread(
+        messages: List<LocalGroupMessage>,
+        groupId: String,
+        myId: String,
+        lastReadMs: Long
+    ): Int = messages.count {
+        it.groupId == groupId && it.senderId != myId && it.createdMs > lastReadMs
+    }
+
+    fun totalGroupUnread(
+        messages: List<LocalGroupMessage>,
+        myId: String,
+        lastReadMs: Map<String, Long>
+    ): Int = messages
+        .map { it.groupId }
+        .distinct()
+        .sumOf { groupUnread(messages, it, myId, lastReadMs[it] ?: 0L) }
+
+    // ---- chat timeline (same separator rules as the one-to-one timeline) ----
+
+    sealed interface GroupTimelineItem {
+        val key: String
+
+        data class Separator(val label: String, val atMs: Long) : GroupTimelineItem {
+            override val key: String get() = "gsep-$atMs"
+        }
+
+        data class Entry(val message: LocalGroupMessage) : GroupTimelineItem {
+            override val key: String get() = "gmsg-${message.id}"
+        }
+    }
+
+    private const val GAP_MS = 5 * 60 * 1000L
+
+    /** Input must be sorted oldest first. */
+    fun buildTimeline(
+        messagesAsc: List<LocalGroupMessage>,
+        zone: ZoneId,
+        nowMs: Long
+    ): List<GroupTimelineItem> {
+        val items = mutableListOf<GroupTimelineItem>()
+        var previous: LocalGroupMessage? = null
+        for (message in messagesAsc) {
+            val prev = previous
+            val needSeparator = prev == null ||
+                message.createdMs - prev.createdMs > GAP_MS ||
+                dayOf(message.createdMs, zone) != dayOf(prev.createdMs, zone)
+            if (needSeparator) {
+                items += GroupTimelineItem.Separator(
+                    label = ChatLogic.separatorLabel(message.createdMs, zone, nowMs),
+                    atMs = message.createdMs
+                )
+            }
+            items += GroupTimelineItem.Entry(message)
+            previous = message
+        }
+        return items
+    }
+
+    private fun dayOf(epochMs: Long, zone: ZoneId) =
+        Instant.ofEpochMilli(epochMs).atZone(zone).toLocalDate()
+
+    data class GroupConversationSummary(
+        val groupId: String,
+        val lastMessage: LocalGroupMessage,
+        val unread: Int,
+        val pinned: Boolean
+    )
+
+    /**
+     * One summary per group that has visible messages: pinned first,
+     * then newest first — same ordering as the one-to-one list, so the
+     * two can be merged by timestamp. A group hidden with "delete
+     * conversation" only returns with a newer message.
+     */
+    fun buildGroupConversations(
+        messages: List<LocalGroupMessage>,
+        myId: String,
+        lastReadMs: Map<String, Long>,
+        convStates: Map<String, ConvState>
+    ): List<GroupConversationSummary> {
+        val byGroup = messages.groupBy { it.groupId }
+        val summaries = byGroup.mapNotNull { (groupId, msgs) ->
+            val state = convStates[groupId] ?: ConvState()
+            val visible = msgs.filter { it.createdMs > state.hiddenUntilMs }
+            if (visible.isEmpty()) return@mapNotNull null
+            val last = visible.maxWithOrNull(
+                compareBy<LocalGroupMessage> { it.createdMs }.thenBy { it.id }
+            ) ?: return@mapNotNull null
+            GroupConversationSummary(
+                groupId = groupId,
+                lastMessage = last,
+                unread = groupUnread(visible, groupId, myId, lastReadMs[groupId] ?: 0L),
+                pinned = state.pinned
+            )
+        }
+        return summaries.sortedWith(
+            compareByDescending<GroupConversationSummary> { it.pinned }
+                .thenByDescending { it.lastMessage.createdMs }
+                .thenBy { it.groupId }
+        )
+    }
+}

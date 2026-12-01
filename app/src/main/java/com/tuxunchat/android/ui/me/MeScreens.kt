@@ -613,6 +613,7 @@ private fun ChangelogEntry(
 @Composable
 fun AboutScreen(onBack: () -> Unit) {
     var expanded by remember { mutableStateOf(true) }
+    var expanded140 by remember { mutableStateOf(false) }
     var expanded130 by remember { mutableStateOf(false) }
     var expanded120 by remember { mutableStateOf(false) }
     var expanded110 by remember { mutableStateOf(false) }
@@ -634,10 +635,22 @@ fun AboutScreen(onBack: () -> Unit) {
             }
             Text("更新记录", style = MaterialTheme.typography.titleMedium)
             ChangelogEntry(
-                version = "v1.4.0",
+                version = "v1.5.0",
                 current = true,
                 expanded = expanded,
                 onToggle = { expanded = !expanded },
+                lines = "· 群聊来了：选至少 2 位好友就能建群，群会出现在聊天列表里，头像是成员拼图\\n" +
+                    "· 群聊也是端到端加密：每个群有一把只有成员才有的群密钥，服务器只存密文，看不到内容\\n" +
+                    "· 群里任何成员都能邀请好友进群；新成员能看到之前的聊天记录，群管理页里写明了\\n" +
+                    "· 群主能改群名、移出成员、解散群聊；成员被移出后群会自动换新密钥，他看不到之后的新消息\\n" +
+                    "· 先说清两个暂缺：群消息暂时不显示逐人已读，也不弹通知，靠列表未读数字提醒\\n" +
+                    "· 群聊需要服务器先跑过 schema-v3.sql，没跑之前群入口会如实显示「还差一步」"
+            )
+            ChangelogEntry(
+                version = "v1.4.0",
+                current = false,
+                expanded = expanded140,
+                onToggle = { expanded140 = !expanded140 },
                 lines = "· 能改昵称和头像了：个人资料里换头像会自动裁成方形，好友那边看到的就是新样子；用户名是登录账号，注册后不能改\n" +
                     "· 朋友圈能换封面了：点封面就能选一张自己的图\n" +
                     "· 照片方向修好了：竖着拍、横着拍，发出去都不会再躺着显示\n" +

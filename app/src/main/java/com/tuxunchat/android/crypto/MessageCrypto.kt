@@ -143,6 +143,147 @@ class MessageCrypto(private val sodium: Sodium) {
         return if (rc == 0) plain else null
     }
 
+    // ---- groups (design card §10) ----
+    //
+    // A group has one random secretbox key per key_version. The key
+    // itself never leaves a member's device in the clear: every member
+    // holds a copy wrapped for them with crypto_box (see group_keys).
+    //
+    // Wrapped key copy, stored in group_keys.wrapped_key:
+    //   gw1:<base64 box nonce>:<base64 crypto_box wrapped key>
+    //
+    // Group text, stored in group_messages.ciphertext:
+    //   gv1:<key_version>:<base64 nonce>:<base64 secretbox ciphertext>
+    //
+    // Group image: the file is nonce(24) || secretbox(image, group key)
+    // and group_messages.ciphertext carries the pointer:
+    //   gimg1:<key_version>:<storage path>
+
+    fun generateGroupKey(): ByteArray = randomBytes(SECRETBOX_KEY_BYTES)
+
+    /** Wraps [groupKey] for a member; the result goes into their group_keys row. */
+    fun wrapGroupKey(groupKey: ByteArray, mySecret: ByteArray, theirPublic: ByteArray): String {
+        require(groupKey.size == SECRETBOX_KEY_BYTES) { "group key must be 32 bytes" }
+        val nonce = randomBytes(NONCE_BYTES)
+        val wrapped = ByteArray(groupKey.size + MAC_BYTES)
+        val rc = sodium.crypto_box_easy(
+            wrapped, groupKey, groupKey.size.toLong(), nonce, theirPublic, mySecret
+        )
+        check(rc == 0) { "crypto_box_easy(group key wrap) failed" }
+        return PREFIX_GROUP_WRAP + encode(nonce) + ":" + encode(wrapped)
+    }
+
+    /** Opens a wrapped group-key copy, or null when it does not fit my keypair. */
+    fun unwrapGroupKey(payload: String, mySecret: ByteArray, wrapperPublic: ByteArray): ByteArray? {
+        val parts = payload.trim().split(":")
+        if (parts.size != 3 || parts[0] != "gw1") return null
+        val nonce = decode(parts[1]) ?: return null
+        val wrapped = decode(parts[2]) ?: return null
+        if (nonce.size != NONCE_BYTES || wrapped.size != SECRETBOX_KEY_BYTES + MAC_BYTES) {
+            return null
+        }
+        val key = openBox(wrapped, nonce, wrapperPublic, mySecret) ?: return null
+        return key.takeIf { it.size == SECRETBOX_KEY_BYTES }
+    }
+
+    fun encryptGroupText(plain: String, groupKey: ByteArray, keyVersion: Int): String {
+        val bytes = plain.toByteArray(Charsets.UTF_8)
+        val nonce = randomBytes(NONCE_BYTES)
+        val cipher = ByteArray(bytes.size + MAC_BYTES)
+        val rc = sodium.crypto_secretbox_easy(
+            cipher, bytes, bytes.size.toLong(), nonce, groupKey
+        )
+        check(rc == 0) { "crypto_secretbox_easy(group text) failed" }
+        return PREFIX_GROUP_TEXT + keyVersion + ":" + encode(nonce) + ":" + encode(cipher)
+    }
+
+    /** Plain text, or null when the payload is malformed or [groupKey] is the wrong version's key. */
+    fun decryptGroupText(payload: String, groupKey: ByteArray): String? {
+        val parsed = parseGroupTextPayload(payload) ?: return null
+        val plain = openSecretbox(parsed.cipher, parsed.nonce, groupKey) ?: return null
+        return try {
+            String(plain, Charsets.UTF_8)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    data class GroupTextPayload(val keyVersion: Int, val nonce: ByteArray, val cipher: ByteArray) {
+        override fun equals(other: Any?): Boolean =
+            other is GroupTextPayload && keyVersion == other.keyVersion &&
+                nonce.contentEquals(other.nonce) && cipher.contentEquals(other.cipher)
+
+        override fun hashCode(): Int =
+            31 * (31 * keyVersion + nonce.contentHashCode()) + cipher.contentHashCode()
+    }
+
+    fun parseGroupTextPayload(payload: String): GroupTextPayload? {
+        val parts = payload.trim().split(":")
+        if (parts.size != 4 || parts[0] != "gv1") return null
+        val version = parts[1].toIntOrNull() ?: return null
+        if (version < 1) return null
+        val nonce = decode(parts[2]) ?: return null
+        val cipher = decode(parts[3]) ?: return null
+        if (nonce.size != NONCE_BYTES || cipher.size < MAC_BYTES) return null
+        return GroupTextPayload(version, nonce, cipher)
+    }
+
+    data class SealedGroupImage(val fileBytes: ByteArray, val payload: String) {
+        override fun equals(other: Any?): Boolean =
+            other is SealedGroupImage && fileBytes.contentEquals(other.fileBytes) &&
+                payload == other.payload
+
+        override fun hashCode(): Int = 31 * fileBytes.contentHashCode() + payload.hashCode()
+    }
+
+    /** Seals an image directly under the group key (no per-image key wrap needed). */
+    fun encryptGroupImage(
+        imageBytes: ByteArray,
+        path: String,
+        groupKey: ByteArray,
+        keyVersion: Int
+    ): SealedGroupImage {
+        val nonce = randomBytes(NONCE_BYTES)
+        val sealed = ByteArray(imageBytes.size + MAC_BYTES)
+        val rc = sodium.crypto_secretbox_easy(
+            sealed, imageBytes, imageBytes.size.toLong(), nonce, groupKey
+        )
+        check(rc == 0) { "crypto_secretbox_easy(group image) failed" }
+        return SealedGroupImage(
+            fileBytes = nonce + sealed,
+            payload = PREFIX_GROUP_IMAGE + keyVersion + ":" + path
+        )
+    }
+
+    data class GroupImagePointer(val keyVersion: Int, val path: String)
+
+    fun parseGroupImagePayload(payload: String): GroupImagePointer? {
+        val parts = payload.trim().split(":", limit = 3)
+        if (parts.size != 3 || parts[0] != "gimg1") return null
+        val version = parts[1].toIntOrNull() ?: return null
+        if (version < 1) return null
+        val path = parts[2]
+        if (path.isBlank() || !path.contains("/")) return null
+        return GroupImagePointer(version, path)
+    }
+
+    /** The plaintext image bytes, or null when the file does not open under [groupKey]. */
+    fun decryptGroupImage(fileBytes: ByteArray, groupKey: ByteArray): ByteArray? {
+        if (fileBytes.size < NONCE_BYTES + MAC_BYTES) return null
+        val nonce = fileBytes.copyOfRange(0, NONCE_BYTES)
+        val sealed = fileBytes.copyOfRange(NONCE_BYTES, fileBytes.size)
+        return openSecretbox(sealed, nonce, groupKey)
+    }
+
+    private fun openSecretbox(cipher: ByteArray, nonce: ByteArray, key: ByteArray): ByteArray? {
+        if (cipher.size < MAC_BYTES || key.size != SECRETBOX_KEY_BYTES) return null
+        val plain = ByteArray(cipher.size - MAC_BYTES)
+        val rc = sodium.crypto_secretbox_open_easy(
+            plain, cipher, cipher.size.toLong(), nonce, key
+        )
+        return if (rc == 0) plain else null
+    }
+
     // ---- shared ----
 
     private fun openBox(
@@ -174,8 +315,13 @@ class MessageCrypto(private val sodium: Sodium) {
         const val SECRETBOX_KEY_BYTES = 32
         const val PREFIX_TEXT = "v1:"
         const val PREFIX_IMAGE = "img1:"
+        const val PREFIX_GROUP_WRAP = "gw1:"
+        const val PREFIX_GROUP_TEXT = "gv1:"
+        const val PREFIX_GROUP_IMAGE = "gimg1:"
 
         fun isTextPayload(payload: String): Boolean = payload.startsWith(PREFIX_TEXT)
         fun isImagePayload(payload: String): Boolean = payload.startsWith(PREFIX_IMAGE)
+        fun isGroupTextPayload(payload: String): Boolean = payload.startsWith(PREFIX_GROUP_TEXT)
+        fun isGroupImagePayload(payload: String): Boolean = payload.startsWith(PREFIX_GROUP_IMAGE)
     }
 }

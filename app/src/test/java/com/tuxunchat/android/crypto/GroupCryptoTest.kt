@@ -1,0 +1,135 @@
+package com.tuxunchat.android.crypto
+
+import com.goterl.lazysodium.LazySodiumJava
+import com.goterl.lazysodium.SodiumJava
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class GroupCryptoTest {
+
+    private val sodium = LazySodiumJava(SodiumJava()).sodium
+    private val crypto = MessageCrypto(sodium)
+
+    private fun keyPair(): Pair<ByteArray, ByteArray> {
+        val pk = ByteArray(32)
+        val sk = ByteArray(32)
+        assertEquals(0, sodium.crypto_box_keypair(pk, sk))
+        return pk to sk
+    }
+
+    private val owner = keyPair()
+    private val member = keyPair()
+    private val outsider = keyPair()
+
+    // ---- key wrap / unwrap ----
+
+    @Test
+    fun wrap_roundtrip_memberOpensOwnersWrap() {
+        val groupKey = crypto.generateGroupKey()
+        val wrapped = crypto.wrapGroupKey(groupKey, owner.second, member.first)
+        assertTrue(wrapped.startsWith("gw1:"))
+        val opened = crypto.unwrapGroupKey(wrapped, member.second, owner.first)
+        assertArrayEquals(groupKey, opened)
+    }
+
+    @Test
+    fun wrap_outsiderCannotOpen() {
+        val groupKey = crypto.generateGroupKey()
+        val wrapped = crypto.wrapGroupKey(groupKey, owner.second, member.first)
+        assertNull(crypto.unwrapGroupKey(wrapped, outsider.second, owner.first))
+    }
+
+    @Test
+    fun wrap_wrongWrapperKeyCannotOpen() {
+        val groupKey = crypto.generateGroupKey()
+        val wrapped = crypto.wrapGroupKey(groupKey, owner.second, member.first)
+        // The member tries to open it with the wrong sender public key.
+        assertNull(crypto.unwrapGroupKey(wrapped, member.second, outsider.first))
+    }
+
+    @Test
+    fun wrap_malformedPayloadsReturnNull() {
+        assertNull(crypto.unwrapGroupKey("garbage", member.second, owner.first))
+        assertNull(crypto.unwrapGroupKey("gw1:only-one-part", member.second, owner.first))
+        assertNull(crypto.unwrapGroupKey("gw1:%%%:%%%", member.second, owner.first))
+        assertNull(crypto.unwrapGroupKey("", member.second, owner.first))
+    }
+
+    @Test
+    fun wrap_sameKeyWrapsDifferently() {
+        val groupKey = crypto.generateGroupKey()
+        val a = crypto.wrapGroupKey(groupKey, owner.second, member.first)
+        val b = crypto.wrapGroupKey(groupKey, owner.second, member.first)
+        assertNotEquals(a, b)
+    }
+
+    // ---- group text ----
+
+    @Test
+    fun groupText_roundtrip() {
+        val groupKey = crypto.generateGroupKey()
+        val payload = crypto.encryptGroupText("大家好，这是群消息", groupKey, 1)
+        assertTrue(payload.startsWith("gv1:1:"))
+        assertEquals("大家好，这是群消息", crypto.decryptGroupText(payload, groupKey))
+    }
+
+    @Test
+    fun groupText_versionIsParsed() {
+        val groupKey = crypto.generateGroupKey()
+        val payload = crypto.encryptGroupText("hi", groupKey, 7)
+        val parsed = crypto.parseGroupTextPayload(payload)
+        assertEquals(7, parsed!!.keyVersion)
+        assertEquals(24, parsed.nonce.size)
+    }
+
+    @Test
+    fun groupText_wrongKeyVersionKeyCannotOpen() {
+        val keyV1 = crypto.generateGroupKey()
+        val keyV2 = crypto.generateGroupKey()
+        val payload = crypto.encryptGroupText("rotated", keyV1, 1)
+        assertNull(crypto.decryptGroupText(payload, keyV2))
+        assertEquals("rotated", crypto.decryptGroupText(payload, keyV1))
+    }
+
+    @Test
+    fun groupText_malformedPayloads() {
+        val groupKey = crypto.generateGroupKey()
+        assertNull(crypto.parseGroupTextPayload("gv1:x:aa:bb"))
+        assertNull(crypto.parseGroupTextPayload("gv1:0:aa:bb"))
+        assertNull(crypto.parseGroupTextPayload("v1:aa:bb"))
+        assertNull(crypto.decryptGroupText("gv1:1:%%%:%%%", groupKey))
+    }
+
+    // ---- group images ----
+
+    @Test
+    fun groupImage_roundtrip() {
+        val groupKey = crypto.generateGroupKey()
+        val image = ByteArray(5000) { (it % 251).toByte() }
+        val sealed = crypto.encryptGroupImage(image, "me/group-g1/f.bin", groupKey, 3)
+        assertEquals("gimg1:3:me/group-g1/f.bin", sealed.payload)
+        val pointer = crypto.parseGroupImagePayload(sealed.payload)
+        assertEquals(3, pointer!!.keyVersion)
+        assertEquals("me/group-g1/f.bin", pointer.path)
+        assertArrayEquals(image, crypto.decryptGroupImage(sealed.fileBytes, groupKey))
+    }
+
+    @Test
+    fun groupImage_wrongKeyCannotOpen() {
+        val keyA = crypto.generateGroupKey()
+        val keyB = crypto.generateGroupKey()
+        val sealed = crypto.encryptGroupImage(byteArrayOf(1, 2, 3), "a/group-g/f.bin", keyA, 1)
+        assertNull(crypto.decryptGroupImage(sealed.fileBytes, keyB))
+    }
+
+    @Test
+    fun groupImage_malformedPointer() {
+        assertNull(crypto.parseGroupImagePayload("gimg1:x:a/b"))
+        assertNull(crypto.parseGroupImagePayload("gimg1:1:nopath"))
+        assertNull(crypto.parseGroupImagePayload("img1:1:a/b"))
+    }
+}

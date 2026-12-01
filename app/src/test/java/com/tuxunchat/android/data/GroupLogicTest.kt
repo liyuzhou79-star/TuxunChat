@@ -1,0 +1,208 @@
+package com.tuxunchat.android.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.ZoneId
+
+class GroupLogicTest {
+
+    private val group = GroupRow(id = "g1", name = "群聊", ownerId = "owner")
+    private val members = listOf(
+        GroupMemberRow(groupId = "g1", userId = "owner", role = GroupMemberRow.ROLE_OWNER),
+        GroupMemberRow(groupId = "g1", userId = "alice", role = GroupMemberRow.ROLE_MEMBER),
+        GroupMemberRow(groupId = "g1", userId = "bob", role = GroupMemberRow.ROLE_MEMBER)
+    )
+
+    // ---- permission matrix ----
+
+    @Test
+    fun permissions_ownerCanRenameKickDissolve_butNotLeave() {
+        assertTrue(GroupLogic.canRename(group, "owner"))
+        assertFalse(GroupLogic.canRename(group, "alice"))
+        assertTrue(GroupLogic.canKick(group, members, "owner", "alice"))
+        assertFalse(GroupLogic.canKick(group, members, "owner", "owner"))
+        assertFalse(GroupLogic.canKick(group, members, "alice", "bob"))
+        assertFalse(GroupLogic.canKick(group, members, "owner", "mallory"))
+        assertTrue(GroupLogic.canDissolve(group, "owner"))
+        assertFalse(GroupLogic.canDissolve(group, "alice"))
+        assertFalse(GroupLogic.canLeave(group, members, "owner"))
+        assertTrue(GroupLogic.canLeave(group, members, "alice"))
+        assertFalse(GroupLogic.canLeave(group, members, "mallory"))
+    }
+
+    @Test
+    fun permissions_anyMemberCanInvite_outsiderCannot() {
+        assertTrue(GroupLogic.canInvite(members, "owner"))
+        assertTrue(GroupLogic.canInvite(members, "alice"))
+        assertFalse(GroupLogic.canInvite(members, "mallory"))
+    }
+
+    // ---- key version bookkeeping ----
+
+    @Test
+    fun pickEncryptVersion_usesHighestHeld() {
+        assertEquals(3, GroupLogic.pickEncryptVersion(setOf(1, 3, 2)))
+        assertEquals(1, GroupLogic.pickEncryptVersion(setOf(1)))
+        assertNull(GroupLogic.pickEncryptVersion(emptySet()))
+    }
+
+    @Test
+    fun versionsToWrapForNewMember_allHeldAscending() {
+        assertEquals(
+            listOf(1, 2, 5),
+            GroupLogic.versionsToWrapForNewMember(setOf(5, 1, 2))
+        )
+        assertEquals(emptyList<Int>(), GroupLogic.versionsToWrapForNewMember(emptySet()))
+    }
+
+    @Test
+    fun nextRotationVersion_onePastHighestKnown() {
+        assertEquals(4, GroupLogic.nextRotationVersion(listOf(1, 3, 2)))
+        assertEquals(1, GroupLogic.nextRotationVersion(emptyList()))
+    }
+
+    @Test
+    fun membersMissingWrap_findsTheGaps() {
+        val rows = listOf(
+            GroupKeyRow("g1", "owner", 2, "w", "owner"),
+            GroupKeyRow("g1", "alice", 2, "w", "owner"),
+            GroupKeyRow("g1", "bob", 1, "w", "owner")
+        )
+        assertEquals(
+            setOf("bob"),
+            GroupLogic.membersMissingWrap(listOf("owner", "alice", "bob"), rows, 2)
+        )
+        assertEquals(
+            setOf("owner", "alice"),
+            GroupLogic.membersMissingWrap(listOf("owner", "alice", "bob"), rows, 1)
+        )
+        assertEquals(
+            emptySet<String>(),
+            GroupLogic.membersMissingWrap(listOf("owner", "alice"), rows, 2)
+        )
+    }
+
+    @Test
+    fun knownVersions_collectsDistinct() {
+        val rows = listOf(
+            GroupKeyRow("g1", "owner", 1, "w", "owner"),
+            GroupKeyRow("g1", "alice", 1, "w", "owner"),
+            GroupKeyRow("g1", "alice", 3, "w", "owner")
+        )
+        assertEquals(setOf(1, 3), GroupLogic.knownVersions(rows))
+    }
+
+    // ---- unread ----
+
+    private fun msg(
+        id: String,
+        groupId: String = "g1",
+        sender: String,
+        ms: Long
+    ) = LocalGroupMessage(
+        id = id,
+        groupId = groupId,
+        senderId = sender,
+        ciphertext = "gv1:1:x:y",
+        createdAt = "",
+        createdMs = ms
+    )
+
+    @Test
+    fun groupUnread_countsOthersAfterWatermark_only() {
+        val messages = listOf(
+            msg("1", sender = "alice", ms = 100),
+            msg("2", sender = "me", ms = 200),
+            msg("3", sender = "bob", ms = 300),
+            msg("4", groupId = "g2", sender = "alice", ms = 400)
+        )
+        assertEquals(1, GroupLogic.groupUnread(messages, "g1", "me", 150))
+        assertEquals(2, GroupLogic.groupUnread(messages, "g1", "me", 0))
+        assertEquals(0, GroupLogic.groupUnread(messages, "g1", "me", 300))
+        assertEquals(
+            3,
+            GroupLogic.totalGroupUnread(messages, "me", mapOf("g1" to 0L, "g2" to 0L))
+        )
+        assertEquals(
+            2,
+            GroupLogic.totalGroupUnread(messages, "me", mapOf("g1" to 150L, "g2" to 0L))
+        )
+    }
+
+    // ---- conversation aggregation ----
+
+    @Test
+    fun buildGroupConversations_pinnedFirstThenNewest_andHiddenStaysHidden() {
+        val messages = listOf(
+            msg("1", groupId = "g1", sender = "alice", ms = 100),
+            msg("2", groupId = "g1", sender = "alice", ms = 500),
+            msg("3", groupId = "g2", sender = "bob", ms = 300),
+            msg("4", groupId = "g3", sender = "bob", ms = 900)
+        )
+        val states = mapOf(
+            "g2" to ConvState(pinned = true),
+            "g3" to ConvState(hiddenUntilMs = 1000)
+        )
+        val summaries = GroupLogic.buildGroupConversations(
+            messages, "me", emptyMap(), states
+        )
+        // g3 is hidden (its only message predates the hide mark);
+        // pinned g2 leads even though g1 is newer.
+        assertEquals(listOf("g2", "g1"), summaries.map { it.groupId })
+        assertEquals("2", summaries.first { it.groupId == "g1" }.lastMessage.id)
+        assertEquals(2, summaries.first { it.groupId == "g1" }.unread)
+    }
+
+    @Test
+    fun buildGroupConversations_hiddenGroupReturnsWithNewerMessage() {
+        val messages = listOf(
+            msg("1", groupId = "g3", sender = "bob", ms = 900),
+            msg("2", groupId = "g3", sender = "bob", ms = 1500)
+        )
+        val states = mapOf("g3" to ConvState(hiddenUntilMs = 1000))
+        val summaries = GroupLogic.buildGroupConversations(
+            messages, "me", emptyMap(), states
+        )
+        assertEquals(1, summaries.size)
+        assertEquals("2", summaries[0].lastMessage.id)
+    }
+
+    // ---- conversion / merge ----
+
+    @Test
+    fun mergeRow_serverCopyWinsAndClearsPending() {
+        val local = msg("1", sender = "me", ms = 100).copy(pending = true, failed = true)
+        val row = GroupMessageRow(
+            id = "1", groupId = "g1", senderId = "me",
+            ciphertext = "gv1:1:a:b", createdAt = "2026-12-01T00:00:00Z"
+        )
+        val merged = GroupLogic.mergeRow(local, row)
+        assertFalse(merged.pending)
+        assertFalse(merged.failed)
+        assertEquals("gv1:1:a:b", merged.ciphertext)
+    }
+
+    // ---- timeline ----
+
+    @Test
+    fun buildTimeline_separatorsOnFirstAndDayChange() {
+        val zone = ZoneId.of("UTC")
+        val day1 = java.time.LocalDateTime.of(2026, 12, 1, 10, 0)
+            .atZone(zone).toInstant().toEpochMilli()
+        val day2 = java.time.LocalDateTime.of(2026, 12, 2, 9, 0)
+            .atZone(zone).toInstant().toEpochMilli()
+        val messages = listOf(
+            msg("1", sender = "alice", ms = day1),
+            msg("2", sender = "alice", ms = day1 + 60_000),
+            msg("3", sender = "alice", ms = day2)
+        )
+        val items = GroupLogic.buildTimeline(messages, zone, day2)
+        val separators = items.filterIsInstance<GroupLogic.GroupTimelineItem.Separator>()
+        val entries = items.filterIsInstance<GroupLogic.GroupTimelineItem.Entry>()
+        assertEquals(2, separators.size)
+        assertEquals(3, entries.size)
+    }
+}

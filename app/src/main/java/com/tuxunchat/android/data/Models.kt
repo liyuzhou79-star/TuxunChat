@@ -137,3 +137,68 @@ data class MomentCommentInsert(
     @SerialName("author_id") val authorId: String,
     val body: String
 )
+
+/** Row of the `groups` table (see schema-v3.sql). The id is client-generated. */
+@Serializable
+data class GroupRow(
+    val id: String,
+    val name: String = "群聊",
+    @SerialName("owner_id") val ownerId: String,
+    @SerialName("created_at") val createdAt: String? = null
+)
+
+/** Insert body for a new group; identical shape to the row (client id). */
+@Serializable
+data class GroupInsert(
+    val id: String,
+    val name: String,
+    @SerialName("owner_id") val ownerId: String
+)
+
+/** Row of the `group_members` table (see schema-v3.sql). */
+@Serializable
+data class GroupMemberRow(
+    @SerialName("group_id") val groupId: String,
+    @SerialName("user_id") val userId: String,
+    val role: String = ROLE_MEMBER,
+    @SerialName("joined_at") val joinedAt: String? = null
+) {
+    companion object {
+        const val ROLE_OWNER = "owner"
+        const val ROLE_MEMBER = "member"
+    }
+
+    val isOwner: Boolean get() = role == ROLE_OWNER
+}
+
+/** Row of the `group_keys` table: one member's wrapped copy of one key version. */
+@Serializable
+data class GroupKeyRow(
+    @SerialName("group_id") val groupId: String,
+    @SerialName("user_id") val userId: String,
+    @SerialName("key_version") val keyVersion: Int,
+    @SerialName("wrapped_key") val wrappedKey: String,
+    @SerialName("wrapped_by") val wrappedBy: String,
+    @SerialName("created_at") val createdAt: String? = null
+)
+
+/** Row of the `group_messages` table. The body is always ciphertext. Id is client-generated. */
+@Serializable
+data class GroupMessageRow(
+    val id: String,
+    @SerialName("group_id") val groupId: String,
+    @SerialName("sender_id") val senderId: String,
+    val ciphertext: String,
+    @SerialName("msg_type") val msgType: String = MessageRow.TYPE_TEXT,
+    @SerialName("created_at") val createdAt: String? = null
+)
+
+/** Insert body for a group message; identical shape to the row (client id). */
+@Serializable
+data class GroupMessageInsert(
+    val id: String,
+    @SerialName("group_id") val groupId: String,
+    @SerialName("sender_id") val senderId: String,
+    val ciphertext: String,
+    @SerialName("msg_type") val msgType: String = MessageRow.TYPE_TEXT
+)
