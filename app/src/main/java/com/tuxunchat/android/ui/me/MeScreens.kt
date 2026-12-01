@@ -644,6 +644,7 @@ private fun ChangelogEntry(
 @Composable
 fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
     var expanded by remember { mutableStateOf(true) }
+    var expanded190 by remember { mutableStateOf(false) }
     var expanded180 by remember { mutableStateOf(false) }
     var expanded170 by remember { mutableStateOf(false) }
     var expanded160 by remember { mutableStateOf(false) }
@@ -671,10 +672,18 @@ fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
             UpdateCheckCard(app = app)
             Text("更新记录", style = MaterialTheme.typography.titleMedium)
             ChangelogEntry(
-                version = "v1.9.0",
+                version = "v1.9.1",
                 current = true,
                 expanded = expanded,
                 onToggle = { expanded = !expanded },
+                lines = "· 紧急修复注册失败：账号邮箱的域名配置有误，服务器不认，导致注册一直走不通；这一版换成了正式域名，可以正常注册、登录了\n" +
+                    "· 注册、登录失败时的提示更准确了：服务器发信太频繁、账号邮箱不被服务器接受等情况，都会直接说清是哪种，不再只是一句「稍后再试」"
+            )
+            ChangelogEntry(
+                version = "v1.9.0",
+                current = false,
+                expanded = expanded190,
+                onToggle = { expanded190 = !expanded190 },
                 lines = "· 本版已内置服务器钥匙，登录页不再显示「服务器还没配置好」；服务器侧还差最后几步设置，完成后即可注册登录\n" +
                     "· 聊天记录能自己带走了：设置里多了「导出聊天记录」，把这台手机上的记录打包成一个加密文件，用你设的口令锁着；换手机或重装后，用「导入聊天记录」输口令就能搬回来，已有的记录不会被覆盖\n" +
                     "· 先说清：导出的只是聊天记录，加密身份密钥不在里面，它在「密钥备份与恢复」那边单独备份；口令忘了，导出文件就再也打不开了\n" +

@@ -6,6 +6,7 @@ import com.tuxunchat.android.crypto.KeyVault
 import com.tuxunchat.android.crypto.RecoveryLogic
 import com.tuxunchat.android.util.Validation
 import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.exception.AuthRestException
 import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.exceptions.RestException
 import io.github.jan.supabase.postgrest.from
@@ -30,7 +31,7 @@ sealed interface AuthOutcome {
 /**
  * Account flows on top of Supabase Auth + the profiles table.
  *
- * Usernames map to synthetic Auth mailboxes (`name@tuxunchat.app`).
+ * Usernames map to synthetic Auth mailboxes (`name@tuxunboke.cc.cd`).
  * Registering also creates the local E2EE identity: the keypair is
  * generated on-device with libsodium, the secret key stays in the
  * Keystore-wrapped vault, and only the public key is uploaded.
@@ -295,6 +296,10 @@ class AuthRepository(
             raw.contains("already registered") || raw.contains("already exists") ||
                 raw.contains("duplicate") || raw.contains("unique") ->
                 "这个用户名已经被注册了，换一个试试"
+            raw.contains("over_email_send_rate_limit") || raw.contains("rate limit") ->
+                "注册太频繁，服务器的发信额度用完了，等一小时再试"
+            raw.contains("email_address_invalid") ->
+                "服务器不认这个账号邮箱（应用配置问题），请联系管理员"
             raw.contains("email") && raw.contains("invalid") ->
                 "用户名里有不能用的字符，换一个试试"
             isNetwork(e) -> "网络连不上，检查一下网络再试"
@@ -314,8 +319,15 @@ class AuthRepository(
         }
     }
 
-    private fun rawMessage(e: Exception): String =
-        ((e as? RestException)?.description ?: e.message ?: "").lowercase()
+    private fun rawMessage(e: Exception): String {
+        val base = (e as? RestException)?.description ?: e.message ?: ""
+        // Auth errors also carry a stable error code (e.g.
+        // email_address_invalid, over_email_send_rate_limit); the
+        // human-readable description alone does not always contain it,
+        // so append it for the matchers above.
+        val code = (e as? AuthRestException)?.errorCode.orEmpty()
+        return "$base $code".lowercase()
+    }
 
     private fun isNetwork(e: Exception): Boolean {
         if (e is java.io.IOException) return true

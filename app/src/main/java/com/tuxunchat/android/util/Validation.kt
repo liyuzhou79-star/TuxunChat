@@ -6,7 +6,7 @@ object Validation {
     private val USERNAME_RE = Regex("^[A-Za-z0-9_]{3,20}$")
 
     /** Synthetic mailbox domain used to map usernames onto Supabase Auth. */
-    const val AUTH_EMAIL_DOMAIN = "tuxunchat.app"
+    const val AUTH_EMAIL_DOMAIN = "tuxunboke.cc.cd"
 
     /** Returns a plain-language error, or null when the username is fine. */
     fun usernameError(username: String): String? = when {
@@ -27,7 +27,7 @@ object Validation {
 
     fun isPasswordValid(password: String): Boolean = passwordError(password) == null
 
-    /** Usernames map onto Auth mailboxes: `name` -> `name@tuxunchat.app`. */
+    /** Usernames map onto Auth mailboxes: `name` -> `name@tuxunboke.cc.cd`. */
     fun authEmail(username: String): String =
         "${username.trim().lowercase()}@$AUTH_EMAIL_DOMAIN"
 

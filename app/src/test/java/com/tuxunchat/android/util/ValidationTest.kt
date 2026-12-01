@@ -42,8 +42,8 @@ class ValidationTest {
 
     @Test
     fun authEmail_mapping() {
-        assertEquals("tuxun@tuxunchat.app", Validation.authEmail("Tuxun"))
-        assertEquals("user_01@tuxunchat.app", Validation.authEmail("  User_01 "))
+        assertEquals("tuxun@tuxunboke.cc.cd", Validation.authEmail("Tuxun"))
+        assertEquals("user_01@tuxunboke.cc.cd", Validation.authEmail("  User_01 "))
     }
 
     @Test
