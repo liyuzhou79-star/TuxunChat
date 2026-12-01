@@ -60,7 +60,6 @@ import kotlinx.coroutines.withContext
  * file the user saves wherever they like; importing merges it into
  * this device's stores and never talks to the server.
  */
-@Composable
 /** Outcome of the capped import read (audit U6). */
 private sealed interface ImportRead {
     data class Ok(val text: String) : ImportRead
@@ -89,6 +88,7 @@ private fun readImportTextCapped(input: java.io.InputStream): ImportRead {
     return ImportRead.Ok(out.toByteArray().toString(Charsets.UTF_8))
 }
 
+@Composable
 fun DataTransferCard(app: TuxunChatApp) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
