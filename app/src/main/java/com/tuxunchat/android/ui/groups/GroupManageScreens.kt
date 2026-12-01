@@ -1151,6 +1151,15 @@ fun GroupInviteScreen(
     val snackbar = remember { SnackbarHostState() }
     var memberIds by remember { mutableStateOf<Set<String>?>(null) }
     var working by remember { mutableStateOf(false) }
+    // §34.3 F1: this picker was fully hardcoded Chinese (the create
+    // side in GroupPickers already goes through resources) — hoist
+    // the texts once, mirroring that pattern.
+    val inviteTitle = stringResource(com.tuxunchat.android.R.string.picker_invite_title)
+    val invitingText = stringResource(com.tuxunchat.android.R.string.picker_inviting)
+    val invitePickText = stringResource(com.tuxunchat.android.R.string.picker_invite_pick)
+    val inviteConfirmText = stringResource(com.tuxunchat.android.R.string.picker_invite_confirm)
+    val notConfiguredText = stringResource(com.tuxunchat.android.R.string.contacts_not_configured)
+    val groupsNotReadyText = stringResource(com.tuxunchat.android.R.string.picker_groups_not_ready)
 
     LaunchedEffect(groupId) {
         val outcome = app.groups.loadMembers(groupId)
@@ -1165,14 +1174,14 @@ fun GroupInviteScreen(
         FriendMultiPicker(
             app = app,
             myProfile = myProfile,
-            title = "邀请成员",
+            title = inviteTitle,
             excludeIds = memberIds ?: emptySet(),
             minSelection = 1,
             confirmLabel = { count ->
                 when {
-                    working -> "正在邀请…"
-                    count == 0 -> "选要邀请的好友"
-                    else -> "邀请（$count 人）"
+                    working -> invitingText
+                    count == 0 -> invitePickText
+                    else -> inviteConfirmText.format(count)
                 }
             },
             onConfirm = { picked ->
@@ -1192,12 +1201,12 @@ fun GroupInviteScreen(
                         GroupsOutcome.NotConfigured -> {
                             working = false
                             app.haptics.perform(HapticLevel.L4)
-                            snackbar.showSnackbar("服务器还没配置好")
+                            snackbar.showSnackbar(notConfiguredText)
                         }
                         GroupsOutcome.NeedsUpgrade -> {
                             working = false
                             app.haptics.perform(HapticLevel.L4)
-                            snackbar.showSnackbar("服务器还没开通群聊")
+                            snackbar.showSnackbar(groupsNotReadyText)
                         }
                     }
                 }

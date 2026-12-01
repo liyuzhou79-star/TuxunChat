@@ -84,6 +84,7 @@
     <string name="auth_activation_body">你好。这个小圈子用邀请码进门，把你拿到的邀请码填进来，激活之后就能加好友聊天了。</string>
     <string name="auth_activation_empty">先填邀请码</string>
     <string name="auth_activation_bad">这个邀请码不对，或者已经被用过了</string>
+    <string name="auth_activation_limited">试太多次了，先歇一会儿，过几分钟再试</string>
     <string name="auth_activate">激活</string>
     <string name="auth_recovery_title">找回你的加密密钥</string>
     <string name="auth_recovery_mismatch_backup">这台手机上的密钥，和你账号现在用的对不上（可能是在另一台手机上生成过新密钥）。服务器上存着一份用恢复密码锁好的备份，把恢复密码输进来，就能换回账号现在用的那把，聊天记录也能解开。</string>
@@ -168,9 +169,12 @@
     <string name="profile_delete_cancel">先不删</string>
     <string name="profile_deleted">已删除好友</string>
 
+    <string name="common_back">返回</string>
     <!-- My QR (qr_) -->
     <string name="qr_title">我的二维码</string>
     <string name="qr_hint">让对方打开 TuxunChat 扫一扫，就能直接加你为好友。</string>
+    <string name="qr_card_username">用户名：%1$s</string>
+    <string name="qr_card_scan_hint">用 TuxunChat 扫一扫，加我好友</string>
     <string name="qr_save">保存图片</string>
     <string name="qr_share">分享用户名</string>
     <string name="qr_scan">扫一扫</string>
@@ -544,6 +548,11 @@
     <string name="picker_creating">正在建群…</string>
     <string name="picker_need_two">再选至少 2 位好友</string>
     <string name="picker_create_confirm">完成建群（%1$d 人）</string>
+    <string name="picker_invite_title">邀请成员</string>
+    <string name="picker_inviting">正在邀请…</string>
+    <string name="picker_invite_pick">选要邀请的好友</string>
+    <string name="picker_invite_confirm">邀请（%1$d 人）</string>
+    <string name="picker_groups_not_ready">服务器还没开通群聊</string>
     <string name="picker_groups_title">群聊</string>
     <string name="picker_group_meta">%1$d 人 · 消息已端到端加密</string>
     <string name="picker_groups_empty_title">还没有群聊</string>
@@ -630,6 +639,7 @@
     <string name="friends_perm_failed">朋友权限没存上，检查一下网络再试</string>
     <string name="friends_perm_needs_upgrade">服务器还差一步，这个设置先存不上</string>
     <string name="friends_perm_no_relation">你们还不是好友，这个设置用不上</string>
+        <string name="about_log_223">邀请码输错太多次会先停一会儿再让试，没法再被反复乱猜；朋友圈里设过的「不让他看」「不看他的」，现在服务器也会照着拦，被拦的人换个软件也拉不到你的动态；群里邀请成员的页面补齐了英文，保存下来的二维码名片图也会跟着你选的语言走</string>
         <string name="about_log_222">里里外外巡查了一遍：本地记录保存更稳，丢数据更难了；踢人后群密钥轮换更可靠，被踢出群自己这边也会及时清掉；图片和视频加载更省内存；英文界面的时间和报错提示都对齐了英文；来电接听的权限流程更稳妥，导入超大文件会先拦下来</string>
         <string name="about_log_221">群管理修好了：设管理员、禁言、全员禁言、转让群主都能真正生效；换密钥更安全；切换账号不再串数据；应用锁页面小屏也能滑到底；朋友圈图片加载更省流量，英文界面不再夹中文</string>
         <string name="about_log_220">设置重新分组，新增数据管理：导出记录 7 天后自动销毁；通知多了免打扰时段，隐私多了已读回执和最近任务隐藏</string>

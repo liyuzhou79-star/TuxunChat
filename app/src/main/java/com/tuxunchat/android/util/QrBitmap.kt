@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import com.tuxunchat.android.R
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
@@ -58,11 +59,13 @@ object QrBitmap {
         paint.textSize = sizePx * 0.04f
         paint.isFakeBoldText = false
         paint.color = Color.rgb(0x77, 0x77, 0x77)
-        canvas.drawText("用户名：$username", centerX, sizePx * 0.175f, paint)
+        // §34.3 F3: card text follows the UI language via resources
+        // (was hardcoded Chinese even in the English UI).
+        canvas.drawText(Str.get(R.string.qr_card_username, username), centerX, sizePx * 0.175f, paint)
         val qrLeft = (sizePx - qr.width) / 2f
         canvas.drawBitmap(qr, qrLeft, sizePx * 0.22f, null)
         paint.textSize = sizePx * 0.036f
-        canvas.drawText("用 TuxunChat 扫一扫，加我好友", centerX, sizePx * 1.10f, paint)
+        canvas.drawText(Str.get(R.string.qr_card_scan_hint), centerX, sizePx * 1.10f, paint)
         return card
     }
 }

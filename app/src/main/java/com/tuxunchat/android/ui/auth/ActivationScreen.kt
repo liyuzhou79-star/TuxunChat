@@ -57,6 +57,7 @@ fun ActivationScreen(
     val scope = rememberCoroutineScope()
     val emptyCodeText = stringResource(R.string.auth_activation_empty)
     val badCodeText = stringResource(R.string.auth_activation_bad)
+    val limitedText = stringResource(R.string.auth_activation_limited)
 
     LaunchedEffect(Unit) {
         val fresh = app.auth.currentProfile()
@@ -129,7 +130,9 @@ fun ActivationScreen(
                         app.haptics.perform(HapticLevel.L3)
                         onActivated()
                     } else {
-                        error = badCodeText
+                        // §34.1: a rate-limit lockout is not a bad
+                        // code — say "wait a bit", not "wrong code".
+                        error = if (app.auth.lastRedeemLimited) limitedText else badCodeText
                         app.haptics.perform(HapticLevel.L4)
                     }
                 }

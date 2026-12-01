@@ -600,6 +600,16 @@ class AuthRepository(
     /** Why the last redemption threw (audit C6); null for a plain refusal. */
     private var lastRedeemError: String? = null
 
+    /**
+     * True when the last redemption was refused by the server-side
+     * rate limiter (schema-v14, design card §34.1). The activation
+     * page reads this to show "too many tries" instead of the
+     * wrong-code message — a lockout must never be reported as a
+     * bad code, or the user goes hunting for another code.
+     */
+    var lastRedeemLimited: Boolean = false
+        private set
+
     /** Redeems an invite code through the RPC; true when the account got activated. */
     suspend fun redeemInviteCode(code: String): Boolean {
         val client = Backend.client ?: return false
@@ -614,9 +624,11 @@ class AuthRepository(
                 ?: result.data.trim().trim('"') == "true"
             lastRedeemOk = ok
             lastRedeemError = null
+            lastRedeemLimited = false
             ok
         } catch (e: Exception) {
             lastRedeemOk = false
+            lastRedeemLimited = RedeemLogic.isRateLimited(rawMessage(e))
             lastRedeemError = redeemErrorMessage(e)
             false
         }
@@ -907,6 +919,10 @@ class AuthRepository(
     private fun redeemErrorMessage(e: Exception): String {
         val raw = rawMessage(e)
         return when {
+            // §34.1: the rate limiter speaks first — its message is
+            // the honest one ("wait a bit"), not a server problem.
+            RedeemLogic.isRateLimited(raw) ->
+                Str.get(R.string.auth_activation_limited)
             raw.contains("42501") || raw.contains("permission denied") ->
                 Str.get(R.string.auth_grant_patch_missing_bare)
             raw.contains("pgrst202") || raw.contains("could not find the function") ||

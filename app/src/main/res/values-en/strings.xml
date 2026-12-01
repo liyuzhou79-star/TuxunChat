@@ -72,6 +72,7 @@
     <string name="auth_activation_body">Hi. This little circle uses invite codes. Enter the code you got, and once activated you can add friends and chat.</string>
     <string name="auth_activation_empty">Enter an invite code first</string>
     <string name="auth_activation_bad">That invite code isn\'t right, or it has already been used</string>
+    <string name="auth_activation_limited">Too many tries. Take a short break and try again in a few minutes</string>
     <string name="auth_activate">Activate</string>
     <string name="auth_recovery_title">Recover your encryption key</string>
     <string name="auth_recovery_mismatch_backup">The key on this phone doesn\'t match the one your account uses now (a new key may have been created on another phone). The server holds a backup sealed with your recovery password — enter it to switch back to the key your account uses, and your history will decrypt again.</string>
@@ -151,8 +152,11 @@
     <string name="profile_delete_body">Remove %1$s from your friends? After that:\n· The friendship ends both ways — you stop being friends on their side too;\n· Your past chats stay on this phone and you can still read them, but their new messages won\'t reach you and you can\'t send new ones;\n· To restore it, you\'d have to send a new request and they\'d have to accept.</string>
     <string name="profile_delete_cancel">Not now</string>
     <string name="profile_deleted">Friend deleted</string>
+    <string name="common_back">Back</string>
     <string name="qr_title">My QR code</string>
     <string name="qr_hint">Ask them to open Scan in TuxunChat — scanning this adds you as a friend.</string>
+    <string name="qr_card_username">Username: %1$s</string>
+    <string name="qr_card_scan_hint">Scan with TuxunChat to add me as a friend</string>
     <string name="qr_save">Save image</string>
     <string name="qr_share">Share username</string>
     <string name="qr_scan">Scan</string>
@@ -504,6 +508,11 @@
     <string name="picker_creating">Creating group…</string>
     <string name="picker_need_two">Pick at least 2 friends</string>
     <string name="picker_create_confirm">Create group (%1$d people)</string>
+    <string name="picker_invite_title">Invite members</string>
+    <string name="picker_inviting">Inviting…</string>
+    <string name="picker_invite_pick">Pick friends to invite</string>
+    <string name="picker_invite_confirm">Invite (%1$d people)</string>
+    <string name="picker_groups_not_ready">Groups aren\'t available on the server yet</string>
     <string name="picker_groups_title">Group chats</string>
     <string name="picker_group_meta">%1$d members · End-to-end encrypted</string>
     <string name="picker_groups_empty_title">No group chats yet</string>
@@ -584,6 +593,7 @@
     <string name="friends_perm_failed">Permissions were not saved. Check your connection and try again.</string>
     <string name="friends_perm_needs_upgrade">The server needs one more step before this can be saved</string>
     <string name="friends_perm_no_relation">You are not friends yet, so this setting does not apply</string>
+        <string name="about_log_223">Invite codes now pause after too many wrong tries, so they can\'t be guessed by trial and error; the Moments choices you set — not letting someone see yours, not seeing theirs — are now enforced by the server too, so a blocked person can\'t pull your posts from any app; the group invite page is fully translated, and your saved QR card now follows the language you picked</string>
         <string name="about_log_222">A full sweep inside and out: local records are stored more safely and are much harder to lose; group keys rotate more reliably after a removal, and a removed member\'s copy of the group now clears itself; images and videos load with less memory; times and error messages in the English UI are properly in English; answering calls asks for permissions more carefully, and oversized import files are stopped up front</string>
         <string name="about_log_221">Group management fixed: setting admins, muting, muting everyone and transferring ownership now actually take effect. Safer key regeneration, no more data bleed when switching accounts, the app-lock screen scrolls on small screens, Moments photos load lighter, and the English UI no longer mixes in Chinese</string>
         <string name="about_log_220">Settings regrouped, with a new Data page: export chats and have that batch destroyed 7 days later. Quiet hours for notifications; read-receipt and recent-apps switches under Privacy</string>

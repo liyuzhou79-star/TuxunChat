@@ -1,5 +1,6 @@
 package com.tuxunchat.android.ui
 
+import com.tuxunchat.android.data.RedeemLogic
 import java.io.File
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -615,6 +616,76 @@ class StructureGuardTest {
             "data/MomentsRepository.kt",
             "crypto/KeyRecovery.kt",
             "ui/groups/GroupChatScreen.kt"
+        )) {
+            val literals = stringLiterals(File(root, rel).readText())
+            val offenders = literals.filter { cjk.containsMatchIn(it) }
+            assertTrue(
+                "$rel: hardcoded Chinese literals must live in string " +
+                    "resources instead: $offenders",
+                offenders.isEmpty()
+            )
+        }
+    }
+
+    /**
+     * §34 guards: schema-v14 (S15 attempts table + the moments RLS
+     * sinking) must ship at the repo root with every piece in
+     * place; the client-side moments filter (the second layer)
+     * must stay — the server policy replaces nothing on the
+     * client; and the activation page must know the rate-limit
+     * wording so a lockout is never shown as a wrong code.
+     */
+    @Test
+    fun schemaV14ShipsAndSecondLayerStays() {
+        val root = mainSourceRoot()
+        var dir: File? = root
+        var schema: File? = null
+        repeat(9) {
+            val current = dir ?: return@repeat
+            val candidate = File(current, "schema-v14.sql")
+            if (schema == null && candidate.isFile) schema = candidate
+            dir = current.parentFile
+        }
+        assertTrue("schema-v14.sql must exist at the repo root", schema != null)
+        val sql = schema!!.readText()
+        for (needle in listOf(
+            "invite_redeem_attempts",
+            "moments_pair_blocked",
+            "\"moments_read\"",
+            "\"moment_likes_read\"",
+            "\"moment_comments_read\"",
+            "\"moment_likes_insert\"",
+            "\"moment_comments_insert\"",
+            "\"moments_images_read\"",
+            RedeemLogic.RATE_LIMITED_MARKER
+        )) {
+            assertTrue("schema-v14.sql must contain $needle", sql.contains(needle))
+        }
+        val momentsRepo = File(root, "data/MomentsRepository.kt").readText()
+        assertTrue(
+            "the client-side moments filter is the second layer and stays",
+            momentsRepo.contains("canSeeMoment")
+        )
+        val activation = File(root, "ui/auth/ActivationScreen.kt").readText()
+        assertTrue(
+            "the activation page must surface the rate-limit wording",
+            activation.contains("auth_activation_limited")
+        )
+    }
+
+    /**
+     * §34.3 F1–F3 guard: the group invite picker, the shared
+     * detail scaffold and the QR card renderer were swept free of
+     * hardcoded Chinese in v2.2.3 — they must not grow it back.
+     */
+    @Test
+    fun patrolFixesHaveNoHardcodedChinese() {
+        val root = mainSourceRoot()
+        val cjk = Regex("[\\u4e00-\\u9fff]")
+        for (rel in listOf(
+            "ui/groups/GroupManageScreens.kt",
+            "ui/common/Common.kt",
+            "util/QrBitmap.kt"
         )) {
             val literals = stringLiterals(File(root, rel).readText())
             val offenders = literals.filter { cjk.containsMatchIn(it) }
