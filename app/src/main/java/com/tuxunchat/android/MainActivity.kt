@@ -40,6 +40,7 @@ import com.tuxunchat.android.data.Backend
 import com.tuxunchat.android.data.MomentJumpBus
 import com.tuxunchat.android.data.Profile
 import com.tuxunchat.android.data.ProfileLookup
+import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.status.SessionStatus
 import com.tuxunchat.android.ui.auth.ActivationScreen
 import com.tuxunchat.android.ui.auth.AuthScreen
