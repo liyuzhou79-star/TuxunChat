@@ -92,9 +92,9 @@ class FavoritesLogicTest {
 
     @Test
     fun sourceLabel_peerAndGroup() {
-        assertEquals("来自与小明的聊天", FavoritesLogic.sourceLabel(entry("x")))
+        assertEquals("来自与 小明 的聊天", FavoritesLogic.sourceLabel(entry("x")))
         assertEquals(
-            "来自群聊「小明」",
+            "来自群「小明」 · 小明",
             FavoritesLogic.sourceLabel(
                 entry("y", sourceKind = FavoriteEntry.SOURCE_GROUP)
             )
