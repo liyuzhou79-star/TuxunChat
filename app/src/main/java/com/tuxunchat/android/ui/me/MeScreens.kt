@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
@@ -292,6 +293,7 @@ fun SettingsScreen(
     onOpenFingerprint: () -> Unit,
     onOpenBackup: () -> Unit,
     onOpenEncryptionInfo: () -> Unit,
+    onOpenChatBackground: () -> Unit,
     onOpenAbout: () -> Unit,
     onLogout: () -> Unit,
     onBack: () -> Unit
@@ -393,6 +395,20 @@ fun SettingsScreen(
                         modifier = Modifier.clickableRow {
                             app.haptics.perform(HapticLevel.L1)
                             onOpenEncryptionInfo()
+                        }
+                    )
+                }
+            }
+            Card {
+                Column {
+                    ListItem(
+                        headlineContent = { Text("聊天背景") },
+                        supportingContent = { Text("给所有聊天页换一张背景图，只存在这台手机上") },
+                        leadingContent = { Icon(Icons.Filled.Image, contentDescription = null) },
+                        trailingContent = { Icon(Icons.Filled.ChevronRight, contentDescription = null) },
+                        modifier = Modifier.clickableRow {
+                            app.haptics.perform(HapticLevel.L1)
+                            onOpenChatBackground()
                         }
                     )
                 }
@@ -573,6 +589,20 @@ fun EncryptionInfoScreen(onBack: () -> Unit) {
                     )
                 }
             }
+            Card {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("收藏是明文存的", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "你收藏的文字、图片和语音，是解密之后的明文，只存在这台手机上，" +
+                            "不上传、也不再加密——这样原消息删掉也能看。介意的话，" +
+                            "不要收藏敏感内容；手机丢了，先在「我 → 收藏」里把它们删掉。",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
         }
     }
 }
@@ -613,6 +643,7 @@ private fun ChangelogEntry(
 @Composable
 fun AboutScreen(onBack: () -> Unit) {
     var expanded by remember { mutableStateOf(true) }
+    var expanded160 by remember { mutableStateOf(false) }
     var expanded150 by remember { mutableStateOf(false) }
     var expanded140 by remember { mutableStateOf(false) }
     var expanded130 by remember { mutableStateOf(false) }
@@ -636,10 +667,21 @@ fun AboutScreen(onBack: () -> Unit) {
             }
             Text("更新记录", style = MaterialTheme.typography.titleMedium)
             ChangelogEntry(
-                version = "v1.6.0",
+                version = "v1.7.0",
                 current = true,
                 expanded = expanded,
                 onToggle = { expanded = !expanded },
+                lines = "· 引用回复来了：长按一条消息选「引用」，输入框上方会出现引用预览，发送后对方气泡上方带着引用小块，点一下就能跳回原消息\n" +
+                    "· 转发来了：长按消息选「转发」，可以一次发给多个好友或群；内容在本机解密后按目标会话重新加密，转发来的消息会带一个小小的「转发」字样\n" +
+                    "· 收藏来了：在「我」里点开，长按消息就能把文字、图片、语音存下来，原消息删了也不影响；先说清：收藏是明文只存在这台手机上的，不上传\n" +
+                    "· 朋友圈有互动提醒了：谁赞了、评论了你的动态，朋友圈顶部有入口带未读数，点一条直接跳到那条动态\n" +
+                    "· 能换聊天背景了：设置 → 聊天背景，从相册选一张，所有聊天共用；图只存在本机，上面盖了一层底色保证消息看得清"
+            )
+            ChangelogEntry(
+                version = "v1.6.0",
+                current = false,
+                expanded = expanded160,
+                onToggle = { expanded160 = !expanded160 },
                 lines = "· 语音消息来了：一对一和群聊都能发，输入框左边切到语音，按住说话、松开发送，上滑可以取消，最长 60 秒\\n" +
                     "· 语音和图片一样是端到端加密的：先在手机上锁好再上传，服务器只存密文；点气泡就能听，没听过的语音右上角有个小红点\\n" +
                     "· 消息免打扰能按会话开了：长按会话列表，或者在好友资料、群管理里打开；免打扰的会话不弹通知，也不计入底部未读总数，列表里会有一个小静音图标\\n" +

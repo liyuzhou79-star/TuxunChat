@@ -47,6 +47,10 @@ class TuxunChatApp : Application() {
         private set
     lateinit var moments: MomentsRepository
         private set
+    lateinit var favorites: com.tuxunchat.android.data.FavoritesStore
+        private set
+    lateinit var forwarder: com.tuxunchat.android.data.Forwarder
+        private set
     lateinit var profileRepo: ProfileRepository
         private set
     lateinit var notifier: MessageNotifier
@@ -95,6 +99,9 @@ class TuxunChatApp : Application() {
             settings = settings,
             isForeground = { inForeground }
         )
+        favorites = com.tuxunchat.android.data.FavoritesStore(this)
+        favorites.loadAsync()
+        forwarder = com.tuxunchat.android.data.Forwarder(chat, groups, messageCrypto)
         RemoteImageCache.init(this) { path -> profileRepo.downloadPublicImage(path) }
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {

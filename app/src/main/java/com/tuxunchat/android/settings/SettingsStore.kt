@@ -76,6 +76,34 @@ class SettingsStore(context: Context) {
         }
     }
 
+    // ---- moments interaction watermark (design card §12.5) ----
+
+    val momentsInteractionsSeenMs: Flow<Long> =
+        store.data.map { it[KEY_INTERACTIONS_SEEN] ?: 0L }
+
+    suspend fun markInteractionsSeen(epochMs: Long) {
+        store.edit { prefs ->
+            val current = prefs[KEY_INTERACTIONS_SEEN] ?: 0L
+            if (epochMs > current) prefs[KEY_INTERACTIONS_SEEN] = epochMs
+        }
+    }
+
+    // ---- global chat background (design card §12.6) ----
+
+    /** Absolute path of the custom chat background image, or null for the default plain background. */
+    val chatBackgroundPath: Flow<String?> =
+        store.data.map { it[KEY_CHAT_BACKGROUND] }
+
+    suspend fun setChatBackgroundPath(path: String?) {
+        store.edit { prefs ->
+            if (path == null) {
+                prefs.remove(KEY_CHAT_BACKGROUND)
+            } else {
+                prefs[KEY_CHAT_BACKGROUND] = path
+            }
+        }
+    }
+
     // ---- recent global searches (design card §9) ----
 
     val recentSearches: Flow<List<String>> =
@@ -102,6 +130,8 @@ class SettingsStore(context: Context) {
         val KEY_NOTIF_ASKED = booleanPreferencesKey("notif_permission_asked")
         val KEY_AVATAR_LOCAL_ONLY = booleanPreferencesKey("avatar_local_only")
         val KEY_MOMENTS_SEEN = longPreferencesKey("moments_last_seen_ms")
+        val KEY_INTERACTIONS_SEEN = longPreferencesKey("moments_interactions_last_seen_ms")
+        val KEY_CHAT_BACKGROUND = stringPreferencesKey("chat_background_path")
         val KEY_RECENT_SEARCHES = stringPreferencesKey("recent_searches")
         const val MAX_RECENT_SEARCHES = 8
     }

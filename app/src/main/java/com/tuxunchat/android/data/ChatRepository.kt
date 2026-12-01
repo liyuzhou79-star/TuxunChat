@@ -110,6 +110,14 @@ class ChatRepository(
         return plain
     }
 
+    /**
+     * The v2 envelope view of a text row (design card §12.1): body,
+     * optional quote and the forwarded flag, split from the decrypted
+     * plaintext. Null when the row cannot be opened at all.
+     */
+    fun decryptEnvelope(message: LocalMessage, peerKey: ByteArray): TextEnvelope.Decoded? =
+        decryptText(message, peerKey)?.let { TextEnvelope.decode(it) }
+
     // ---- sync ----
 
     /** Starts the initial pull + realtime subscription once per account. */
@@ -302,13 +310,22 @@ class ChatRepository(
 
     // ---- sending ----
 
-    suspend fun sendText(peerId: String, text: String): Boolean {
+    suspend fun sendText(
+        peerId: String,
+        text: String,
+        quote: QuoteData? = null,
+        forwarded: Boolean = false
+    ): Boolean {
         val client = Backend.client ?: return false
         val me = myId() ?: return false
         val keys = myKeyPair() ?: return false
         val peerKey = peerPublicKey(peerId) ?: return false
         val payload = try {
-            crypto.encryptText(text, keys.secretKey, peerKey)
+            crypto.encryptText(
+                TextEnvelope.encode(text, quote, forwarded),
+                keys.secretKey,
+                peerKey
+            )
         } catch (e: Exception) {
             return false
         }
@@ -327,7 +344,11 @@ class ChatRepository(
         return insertAndSwap(client, local)
     }
 
-    suspend fun sendImage(peerId: String, jpegBytes: ByteArray): Boolean {
+    suspend fun sendImage(
+        peerId: String,
+        jpegBytes: ByteArray,
+        forwarded: Boolean = false
+    ): Boolean {
         val client = Backend.client ?: return false
         val me = myId() ?: return false
         val keys = myKeyPair() ?: return false
@@ -335,7 +356,7 @@ class ChatRepository(
         val fileName = UUID.randomUUID().toString() + ".bin"
         val path = "$me/$peerId/$fileName"
         val sealed = try {
-            crypto.encryptImage(jpegBytes, path, keys.secretKey, peerKey)
+            crypto.encryptImage(jpegBytes, path, keys.secretKey, peerKey, forwarded)
         } catch (e: Exception) {
             return false
         }
@@ -371,7 +392,12 @@ class ChatRepository(
      * row is msg_type 'image' with an aud1: pointer), uploaded to the
      * same bucket path convention as images.
      */
-    suspend fun sendVoice(peerId: String, audioBytes: ByteArray, durationSec: Int): Boolean {
+    suspend fun sendVoice(
+        peerId: String,
+        audioBytes: ByteArray,
+        durationSec: Int,
+        forwarded: Boolean = false
+    ): Boolean {
         val client = Backend.client ?: return false
         val me = myId() ?: return false
         val keys = myKeyPair() ?: return false
@@ -379,7 +405,7 @@ class ChatRepository(
         val fileName = UUID.randomUUID().toString() + ".bin"
         val path = "$me/$peerId/$fileName"
         val sealed = try {
-            crypto.encryptVoice(audioBytes, path, durationSec, keys.secretKey, peerKey)
+            crypto.encryptVoice(audioBytes, path, durationSec, keys.secretKey, peerKey, forwarded)
         } catch (e: Exception) {
             return false
         }

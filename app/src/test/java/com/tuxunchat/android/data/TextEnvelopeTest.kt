@@ -1,0 +1,94 @@
+package com.tuxunchat.android.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TextEnvelopeTest {
+
+    @Test
+    fun plainText_passesThroughUnchanged() {
+        // v1 behaviour: no quote, no forward flag -> bare body, so old
+        // versions and every existing code path see the same string.
+        assertEquals("你好", TextEnvelope.encode("你好"))
+        val decoded = TextEnvelope.decode("你好")
+        assertEquals("你好", decoded.body)
+        assertNull(decoded.quote)
+        assertFalse(decoded.forwarded)
+    }
+
+    @Test
+    fun quote_roundtrip() {
+        val quote = TextEnvelope.Quote(
+            messageId = "msg-1",
+            senderName = "小明",
+            summary = "明天见"
+        )
+        val encoded = TextEnvelope.encode("好的，明天见", quote = quote)
+        assertTrue(encoded.startsWith("env2:"))
+        val decoded = TextEnvelope.decode(encoded)
+        assertEquals("好的，明天见", decoded.body)
+        assertEquals(quote, decoded.quote)
+        assertFalse(decoded.forwarded)
+    }
+
+    @Test
+    fun forwarded_roundtrip() {
+        val encoded = TextEnvelope.encode("转给你", forwarded = true)
+        val decoded = TextEnvelope.decode(encoded)
+        assertEquals("转给你", decoded.body)
+        assertTrue(decoded.forwarded)
+        assertNull(decoded.quote)
+    }
+
+    @Test
+    fun quoteAndForwarded_together() {
+        val quote = TextEnvelope.Quote("m9", "阿华", "[图片]")
+        val decoded = TextEnvelope.decode(
+            TextEnvelope.encode("看这个", quote = quote, forwarded = true)
+        )
+        assertEquals("看这个", decoded.body)
+        assertEquals(quote, decoded.quote)
+        assertTrue(decoded.forwarded)
+    }
+
+    @Test
+    fun brokenEnvelope_fallsBackToWholeString() {
+        val garbage = "env2:{not json at all"
+        val decoded = TextEnvelope.decode(garbage)
+        assertEquals(garbage, decoded.body)
+        assertNull(decoded.quote)
+        assertFalse(decoded.forwarded)
+    }
+
+    @Test
+    fun emptyBodyWithQuote_stillEncodes() {
+        val quote = TextEnvelope.Quote("m1", "我", "第一句")
+        val decoded = TextEnvelope.decode(TextEnvelope.encode("", quote = quote))
+        assertEquals("", decoded.body)
+        assertEquals(quote, decoded.quote)
+    }
+
+    @Test
+    fun summarize_collapsesWhitespaceAndNewlines() {
+        assertEquals(
+            "第一行 第二行 第三行",
+            TextEnvelope.summarizeText("第一行\n  第二行\r\n第三行")
+        )
+    }
+
+    @Test
+    fun summarize_truncatesAtSixtyChars() {
+        val long = "字".repeat(100)
+        val summary = TextEnvelope.summarizeText(long)
+        assertEquals(61, summary.length)
+        assertTrue(summary.endsWith("…"))
+    }
+
+    @Test
+    fun summarize_shortTextUnchanged() {
+        assertEquals("短句", TextEnvelope.summarizeText("短句"))
+    }
+}

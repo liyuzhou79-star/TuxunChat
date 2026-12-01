@@ -114,6 +114,7 @@ fun ChatScreen(
     onOpenEncryptionInfo: () -> Unit,
     onOpenPeerProfile: () -> Unit,
     onOpenImage: () -> Unit,
+    onOpenForward: () -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -163,6 +164,9 @@ fun ChatScreen(
     var input by remember { mutableStateOf(TextFieldValue("")) }
     var attachOpen by remember { mutableStateOf(false) }
     var emojiOpen by remember { mutableStateOf(false) }
+    var quoteTarget by remember {
+        mutableStateOf<com.tuxunchat.android.data.QuoteData?>(null)
+    }
 
     fun reportSendFailure() {
         app.haptics.perform(HapticLevel.L4)
@@ -175,9 +179,108 @@ fun ChatScreen(
         input = TextFieldValue("")
         attachOpen = false
         emojiOpen = false
+        val quote = quoteTarget
+        quoteTarget = null
         app.haptics.perform(HapticLevel.L2)
         scope.launch {
-            if (!app.chat.sendText(peerId, text)) reportSendFailure()
+            if (!app.chat.sendText(peerId, text, quote = quote)) reportSendFailure()
+        }
+    }
+
+    // ---- quote / forward / favorite (§12) ----
+
+    fun forwardMessage(message: LocalMessage) {
+        com.tuxunchat.android.data.ForwardBus.source =
+            com.tuxunchat.android.data.ForwardSource.Peer(
+                message = message,
+                peerId = peerId,
+                peerName = peer?.shownName ?: "好友",
+                senderName = if (message.isMine(myProfile.id)) {
+                    myProfile.shownName
+                } else {
+                    peer?.shownName ?: "对方"
+                }
+            )
+        app.haptics.perform(HapticLevel.L1)
+        onOpenForward()
+    }
+
+    fun favoriteMessage(message: LocalMessage) {
+        val key = peerKey
+        scope.launch {
+            val favId = java.util.UUID.randomUUID().toString()
+            val base = com.tuxunchat.android.data.FavoriteEntry(
+                id = favId,
+                kind = com.tuxunchat.android.data.FavoriteEntry.KIND_TEXT,
+                sourceKind = com.tuxunchat.android.data.FavoriteEntry.SOURCE_PEER,
+                sourceId = peerId,
+                sourceName = peer?.shownName ?: "好友",
+                senderName = if (message.isMine(myProfile.id)) {
+                    myProfile.shownName
+                } else {
+                    peer?.shownName ?: "对方"
+                },
+                originalMessageId = message.id,
+                originalCreatedMs = message.createdMs,
+                savedMs = System.currentTimeMillis()
+            )
+            val prepared: Pair<com.tuxunchat.android.data.FavoriteEntry, ByteArray?>? =
+                when {
+                    message.isVoice() -> {
+                        val bytes = if (key != null) {
+                            app.chat.voicePlainBytes(message, key)
+                        } else {
+                            null
+                        }
+                        val duration = app.messageCrypto
+                            .parseVoicePayload(message.ciphertext)?.durationSec
+                        if (bytes == null || duration == null) {
+                            null
+                        } else {
+                            base.copy(
+                                kind = com.tuxunchat.android.data.FavoriteEntry.KIND_VOICE,
+                                fileName = "fav-$favId.m4a",
+                                durationSec = duration
+                            ) to bytes
+                        }
+                    }
+                    message.isImage() -> {
+                        val bytes = if (key != null) {
+                            app.chat.imagePlainBytes(message, key)
+                        } else {
+                            null
+                        }
+                        if (bytes == null) {
+                            null
+                        } else {
+                            base.copy(
+                                kind = com.tuxunchat.android.data.FavoriteEntry.KIND_IMAGE,
+                                fileName = "fav-$favId.jpg"
+                            ) to bytes
+                        }
+                    }
+                    else -> {
+                        val body = if (key != null) {
+                            app.chat.decryptEnvelope(message, key)?.body
+                        } else {
+                            null
+                        }
+                        if (body == null) {
+                            null
+                        } else {
+                            base.copy(body = body) to null
+                        }
+                    }
+                }
+            if (prepared == null) {
+                app.haptics.perform(HapticLevel.L4)
+                snackbar.showSnackbar("这条消息现在收藏不了")
+            } else if (app.favorites.add(prepared.first, prepared.second)) {
+                app.haptics.perform(HapticLevel.L2)
+                snackbar.showSnackbar("已收藏")
+            } else {
+                snackbar.showSnackbar("已经收藏过了")
+            }
         }
     }
 
@@ -333,7 +436,13 @@ fun ChatScreen(
                 onTooShortVoice = {
                     scope.launch { snackbar.showSnackbar("说话时间太短") }
                 },
-                haptics = app.haptics
+                haptics = app.haptics,
+                quoteSender = quoteTarget?.senderName,
+                quoteSummary = quoteTarget?.summary,
+                onClearQuote = {
+                    quoteTarget = null
+                    app.haptics.perform(HapticLevel.L1)
+                }
             )
         }
     ) { padding ->
@@ -342,6 +451,7 @@ fun ChatScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
+            ChatBackgroundLayer(app)
             when {
                 !Backend.isReady -> EmptyState(
                     icon = Icons.Filled.WifiOff,
@@ -389,6 +499,7 @@ fun ChatScreen(
                 else -> MessageList(
                     app = app,
                     myId = myProfile.id,
+                    myName = myProfile.shownName,
                     peer = peer,
                     peerKey = peerKey,
                     messages = messages,
@@ -403,7 +514,17 @@ fun ChatScreen(
                             snackbar.showSnackbar("已在这台手机上删除，对方那边还在")
                         }
                     },
-                    onOpenImage = onOpenImage
+                    onOpenImage = onOpenImage,
+                    onQuote = { quote ->
+                        quoteTarget = quote
+                        app.haptics.perform(HapticLevel.L1)
+                    },
+                    onForward = { message -> forwardMessage(message) },
+                    onFavorite = { message -> favoriteMessage(message) },
+                    onQuoteMissing = {
+                        app.haptics.perform(HapticLevel.L4)
+                        scope.launch { snackbar.showSnackbar("原消息不在这台手机上") }
+                    }
                 )
             }
         }
@@ -414,13 +535,19 @@ fun ChatScreen(
 private fun MessageList(
     app: TuxunChatApp,
     myId: String,
+    myName: String,
     peer: Profile?,
     peerKey: ByteArray?,
     messages: List<LocalMessage>,
     onRetry: (LocalMessage) -> Unit,
     onDelete: (LocalMessage) -> Unit,
-    onOpenImage: () -> Unit
+    onOpenImage: () -> Unit,
+    onQuote: (com.tuxunchat.android.data.QuoteData) -> Unit,
+    onForward: (LocalMessage) -> Unit,
+    onFavorite: (LocalMessage) -> Unit,
+    onQuoteMissing: () -> Unit
 ) {
+    val scope = rememberCoroutineScope()
     val timeline = remember(messages) {
         ChatLogic.buildTimeline(messages, ZoneId.systemDefault(), System.currentTimeMillis())
     }
@@ -432,7 +559,30 @@ private fun MessageList(
         }
     }
     val seen = initialIds.value
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    var highlightId by remember { mutableStateOf<String?>(null) }
+
+    // Tap on a quote block: scroll to the original and pulse it, or
+    // say plainly that it is not on this device (§12.2).
+    fun locateQuote(quotedId: String) {
+        val reversed = timeline.asReversed()
+        val index = reversed.indexOfFirst {
+            it is ChatLogic.TimelineItem.Entry && it.message.id == quotedId
+        }
+        if (index < 0) {
+            onQuoteMissing()
+        } else {
+            scope.launch {
+                listState.animateScrollToItem(index)
+                highlightId = quotedId
+                kotlinx.coroutines.delay(1200)
+                if (highlightId == quotedId) highlightId = null
+            }
+        }
+    }
+
     LazyColumn(
+        state = listState,
         reverseLayout = true,
         modifier = Modifier
             .fillMaxSize()
@@ -467,9 +617,15 @@ private fun MessageList(
                     peerKey = peerKey,
                     fresh = seen != null && item.message.isMine(myId) &&
                         item.message.id !in seen,
+                    myName = myName,
+                    highlighted = item.message.id == highlightId,
                     onRetry = { onRetry(item.message) },
                     onDelete = { onDelete(item.message) },
-                    onOpenImage = onOpenImage
+                    onOpenImage = onOpenImage,
+                    onQuote = onQuote,
+                    onLocateQuote = { quotedId -> locateQuote(quotedId) },
+                    onForward = onForward,
+                    onFavorite = onFavorite
                 )
             }
         }

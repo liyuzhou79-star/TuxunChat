@@ -73,6 +73,71 @@ object MomentsLogic {
         return ChatLogic.parseIsoMs(latestCreatedAt) > lastSeenMs
     }
 
+    // ---- interaction inbox (design card §12.5) ----
+
+    /** One entry of the interaction inbox: somebody liked or commented on my moment. */
+    data class Interaction(
+        val kind: Kind,
+        val actorId: String,
+        val momentId: String,
+        /** Snippet of my moment's body (may be empty for image-only moments). */
+        val momentBody: String,
+        /** The comment text for COMMENT entries; null for likes. */
+        val commentBody: String?,
+        val createdMs: Long
+    ) {
+        enum class Kind { LIKE, COMMENT }
+    }
+
+    /**
+     * Assembles my interaction inbox from the likes/comments on MY
+     * moments. My own likes/comments never count (I am not news to
+     * myself), and interactions on moments that no longer exist drop
+     * out because [myMoments] only holds live rows. Newest first.
+     */
+    fun buildInteractions(
+        myId: String,
+        myMoments: List<Moment>,
+        likes: List<MomentLike>,
+        comments: List<MomentComment>
+    ): List<Interaction> {
+        val bodies = myMoments.associate { it.id to it.body }
+        val out = mutableListOf<Interaction>()
+        for (like in likes) {
+            if (like.userId == myId) continue
+            val body = bodies[like.momentId] ?: continue
+            out += Interaction(
+                kind = Interaction.Kind.LIKE,
+                actorId = like.userId,
+                momentId = like.momentId,
+                momentBody = body,
+                commentBody = null,
+                createdMs = ChatLogic.parseIsoMs(like.createdAt)
+            )
+        }
+        for (comment in comments) {
+            if (comment.authorId == myId) continue
+            val body = bodies[comment.momentId] ?: continue
+            out += Interaction(
+                kind = Interaction.Kind.COMMENT,
+                actorId = comment.authorId,
+                momentId = comment.momentId,
+                momentBody = body,
+                commentBody = comment.body,
+                createdMs = ChatLogic.parseIsoMs(comment.createdAt)
+            )
+        }
+        return out.sortedWith(
+            compareByDescending<Interaction> { it.createdMs }
+                .thenBy { it.momentId }
+                .thenBy { it.actorId }
+        )
+    }
+
+    /** How many inbox entries are newer than the local watermark. */
+    fun unreadInteractions(items: List<Interaction>, lastSeenMs: Long): Int =
+        items.count { it.createdMs > lastSeenMs }
+
     /**
      * Detects "the v2 tables are not there yet" backend errors, so the
      * UI can show the friendly upgrade state instead of a raw failure.

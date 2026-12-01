@@ -125,7 +125,7 @@ fun SearchScreen(
                     .takeIf { it.isNotBlank() }
                     ?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }
                     ?: continue
-                val plain = app.chat.decryptText(message, peerKey) ?: continue
+                val plain = app.chat.decryptEnvelope(message, peerKey)?.body ?: continue
                 if (SearchLogic.matches(plain, trimmed)) {
                     hits.add(RecordHit(message, peer, plain))
                 }

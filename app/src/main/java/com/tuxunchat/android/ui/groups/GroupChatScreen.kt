@@ -105,6 +105,7 @@ fun GroupChatScreen(
     onOpenManage: () -> Unit,
     onOpenEncryptionInfo: () -> Unit,
     onOpenImage: () -> Unit,
+    onOpenForward: () -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -161,6 +162,9 @@ fun GroupChatScreen(
     var input by remember { mutableStateOf(TextFieldValue("")) }
     var attachOpen by remember { mutableStateOf(false) }
     var emojiOpen by remember { mutableStateOf(false) }
+    var quoteTarget by remember {
+        mutableStateOf<com.tuxunchat.android.data.QuoteData?>(null)
+    }
 
     fun reportSendFailure() {
         app.haptics.perform(HapticLevel.L4)
@@ -173,9 +177,91 @@ fun GroupChatScreen(
         input = TextFieldValue("")
         attachOpen = false
         emojiOpen = false
+        val quote = quoteTarget
+        quoteTarget = null
         app.haptics.perform(HapticLevel.L2)
         scope.launch {
-            if (!app.groups.sendText(groupId, text)) reportSendFailure()
+            if (!app.groups.sendText(groupId, text, quote = quote)) reportSendFailure()
+        }
+    }
+
+    // ---- quote / forward / favorite (§12) ----
+
+    fun senderNameOf(message: LocalGroupMessage): String =
+        senderProfiles[message.senderId]?.shownName
+            ?: if (message.senderId == myProfile.id) myProfile.shownName else "群成员"
+
+    fun forwardMessage(message: LocalGroupMessage) {
+        com.tuxunchat.android.data.ForwardBus.source =
+            com.tuxunchat.android.data.ForwardSource.Group(
+                message = message,
+                groupId = groupId,
+                groupName = group?.name ?: "群聊",
+                senderName = senderNameOf(message)
+            )
+        app.haptics.perform(HapticLevel.L1)
+        onOpenForward()
+    }
+
+    fun favoriteMessage(message: LocalGroupMessage) {
+        scope.launch {
+            val favId = java.util.UUID.randomUUID().toString()
+            val base = com.tuxunchat.android.data.FavoriteEntry(
+                id = favId,
+                kind = com.tuxunchat.android.data.FavoriteEntry.KIND_TEXT,
+                sourceKind = com.tuxunchat.android.data.FavoriteEntry.SOURCE_GROUP,
+                sourceId = groupId,
+                sourceName = group?.name ?: "群聊",
+                senderName = senderNameOf(message),
+                originalMessageId = message.id,
+                originalCreatedMs = message.createdMs,
+                savedMs = System.currentTimeMillis()
+            )
+            val prepared: Pair<com.tuxunchat.android.data.FavoriteEntry, ByteArray?>? =
+                when {
+                    message.isVoice() -> {
+                        val bytes = app.groups.voicePlainBytes(message)
+                        val duration = app.messageCrypto
+                            .parseGroupVoicePayload(message.ciphertext)?.durationSec
+                        if (bytes == null || duration == null) {
+                            null
+                        } else {
+                            base.copy(
+                                kind = com.tuxunchat.android.data.FavoriteEntry.KIND_VOICE,
+                                fileName = "fav-$favId.m4a",
+                                durationSec = duration
+                            ) to bytes
+                        }
+                    }
+                    message.isImage() -> {
+                        val bytes = app.groups.imagePlainBytes(message)
+                        if (bytes == null) {
+                            null
+                        } else {
+                            base.copy(
+                                kind = com.tuxunchat.android.data.FavoriteEntry.KIND_IMAGE,
+                                fileName = "fav-$favId.jpg"
+                            ) to bytes
+                        }
+                    }
+                    else -> {
+                        val body = app.groups.decryptEnvelope(message)?.body
+                        if (body == null) {
+                            null
+                        } else {
+                            base.copy(body = body) to null
+                        }
+                    }
+                }
+            if (prepared == null) {
+                app.haptics.perform(HapticLevel.L4)
+                snackbar.showSnackbar("这条消息现在收藏不了")
+            } else if (app.favorites.add(prepared.first, prepared.second)) {
+                app.haptics.perform(HapticLevel.L2)
+                snackbar.showSnackbar("已收藏")
+            } else {
+                snackbar.showSnackbar("已经收藏过了")
+            }
         }
     }
 
@@ -333,7 +419,13 @@ fun GroupChatScreen(
                 onTooShortVoice = {
                     scope.launch { snackbar.showSnackbar("说话时间太短") }
                 },
-                haptics = app.haptics
+                haptics = app.haptics,
+                quoteSender = quoteTarget?.senderName,
+                quoteSummary = quoteTarget?.summary,
+                onClearQuote = {
+                    quoteTarget = null
+                    app.haptics.perform(HapticLevel.L1)
+                }
             )
         }
     ) { padding ->
@@ -342,6 +434,7 @@ fun GroupChatScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
+            com.tuxunchat.android.ui.chats.ChatBackgroundLayer(app)
             when {
                 !Backend.isReady -> EmptyState(
                     icon = Icons.Filled.WifiOff,
@@ -385,6 +478,7 @@ fun GroupChatScreen(
                 else -> GroupMessageList(
                     app = app,
                     myId = myProfile.id,
+                    myName = myProfile.shownName,
                     messages = messages,
                     senderProfiles = senderProfiles,
                     hasKey = hasKey,
@@ -399,7 +493,17 @@ fun GroupChatScreen(
                             snackbar.showSnackbar("已在这台手机上删除，群里其他人那边还在")
                         }
                     },
-                    onOpenImage = onOpenImage
+                    onOpenImage = onOpenImage,
+                    onQuote = { quote ->
+                        quoteTarget = quote
+                        app.haptics.perform(HapticLevel.L1)
+                    },
+                    onForward = { message -> forwardMessage(message) },
+                    onFavorite = { message -> favoriteMessage(message) },
+                    onQuoteMissing = {
+                        app.haptics.perform(HapticLevel.L4)
+                        scope.launch { snackbar.showSnackbar("原消息不在这台手机上") }
+                    }
                 )
             }
         }
@@ -410,13 +514,19 @@ fun GroupChatScreen(
 private fun GroupMessageList(
     app: TuxunChatApp,
     myId: String,
+    myName: String,
     messages: List<LocalGroupMessage>,
     senderProfiles: Map<String, Profile>,
     hasKey: Boolean,
     onRetry: (LocalGroupMessage) -> Unit,
     onDelete: (LocalGroupMessage) -> Unit,
-    onOpenImage: () -> Unit
+    onOpenImage: () -> Unit,
+    onQuote: (com.tuxunchat.android.data.QuoteData) -> Unit,
+    onForward: (LocalGroupMessage) -> Unit,
+    onFavorite: (LocalGroupMessage) -> Unit,
+    onQuoteMissing: () -> Unit
 ) {
+    val scope = rememberCoroutineScope()
     val timeline = remember(messages) {
         GroupLogic.buildTimeline(messages, ZoneId.systemDefault(), System.currentTimeMillis())
     }
@@ -427,7 +537,28 @@ private fun GroupMessageList(
         }
     }
     val seen = initialIds.value
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    var highlightId by remember { mutableStateOf<String?>(null) }
+
+    fun locateQuote(quotedId: String) {
+        val reversed = timeline.asReversed()
+        val index = reversed.indexOfFirst {
+            it is GroupLogic.GroupTimelineItem.Entry && it.message.id == quotedId
+        }
+        if (index < 0) {
+            onQuoteMissing()
+        } else {
+            scope.launch {
+                listState.animateScrollToItem(index)
+                highlightId = quotedId
+                kotlinx.coroutines.delay(1200)
+                if (highlightId == quotedId) highlightId = null
+            }
+        }
+    }
+
     LazyColumn(
+        state = listState,
         reverseLayout = true,
         modifier = Modifier
             .fillMaxSize()
@@ -459,12 +590,18 @@ private fun GroupMessageList(
                     message = item.message,
                     mine = item.message.isMine(myId),
                     sender = senderProfiles[item.message.senderId],
+                    myName = myName,
                     hasKey = hasKey,
                     fresh = seen != null && item.message.isMine(myId) &&
                         item.message.id !in seen,
+                    highlighted = item.message.id == highlightId,
                     onRetry = { onRetry(item.message) },
                     onDelete = { onDelete(item.message) },
-                    onOpenImage = onOpenImage
+                    onOpenImage = onOpenImage,
+                    onQuote = onQuote,
+                    onLocateQuote = { quotedId -> locateQuote(quotedId) },
+                    onForward = onForward,
+                    onFavorite = onFavorite
                 )
             }
         }
@@ -498,32 +635,70 @@ private fun GroupMessageBubble(
     message: LocalGroupMessage,
     mine: Boolean,
     sender: Profile?,
+    myName: String,
     hasKey: Boolean,
     fresh: Boolean,
+    highlighted: Boolean = false,
     onRetry: () -> Unit,
     onDelete: () -> Unit,
-    onOpenImage: () -> Unit
+    onOpenImage: () -> Unit,
+    onQuote: (com.tuxunchat.android.data.QuoteData) -> Unit = {},
+    onLocateQuote: (String) -> Unit = {},
+    onForward: (LocalGroupMessage) -> Unit = {},
+    onFavorite: (LocalGroupMessage) -> Unit = {}
 ) {
     val clipboard = LocalClipboardManager.current
     var menuOpen by remember { mutableStateOf(false) }
-    val plain: String? = if (!message.isImage() && !message.isVoice()) {
-        remember(message.id, message.ciphertext, hasKey) {
-            app.groups.decryptText(message)
+    val decoded: com.tuxunchat.android.data.TextEnvelope.Decoded? =
+        if (!message.isImage() && !message.isVoice()) {
+            remember(message.id, message.ciphertext, hasKey) {
+                app.groups.decryptEnvelope(message)
+            }
+        } else {
+            null
         }
-    } else {
-        null
+    val plain: String? = decoded?.body
+    val forwarded = when {
+        message.isVoice() ->
+            app.messageCrypto.parseGroupVoicePayload(message.ciphertext)?.forwarded == true
+        message.isImage() ->
+            app.messageCrypto.parseGroupImagePayload(message.ciphertext)?.forwarded == true
+        else -> decoded?.forwarded == true
     }
+    val actionable = !message.pending && !message.failed
+    val canQuote = actionable &&
+        (message.isImage() || message.isVoice() || decoded != null)
+    val canForwardOrFavorite = canQuote
+
+    fun quoteData(): com.tuxunchat.android.data.QuoteData =
+        com.tuxunchat.android.data.QuoteData(
+            messageId = message.id,
+            senderName = if (mine) myName else sender?.shownName ?: "群成员",
+            summary = com.tuxunchat.android.data.TextEnvelope.summarize(
+                isVoice = message.isVoice(),
+                isImage = message.isImage(),
+                textBody = decoded?.body
+            )
+        )
 
     val bubbleShape = if (mine) {
         RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)
     } else {
         RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 20.dp)
     }
-    val bubbleColor = if (mine) {
+    val baseBubbleColor = if (mine) {
         MaterialTheme.colorScheme.primaryContainer
     } else {
         MaterialTheme.colorScheme.surfaceContainer
     }
+    val bubbleColor by androidx.compose.animation.animateColorAsState(
+        targetValue = if (highlighted) {
+            MaterialTheme.colorScheme.tertiaryContainer
+        } else {
+            baseBubbleColor
+        },
+        label = "groupBubbleHighlight"
+    )
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -569,42 +744,91 @@ private fun GroupMessageBubble(
                                 onLongClick = { menuOpen = true }
                             )
                     ) {
-                        if (message.isVoice()) {
-                            GroupVoiceBubbleContent(
-                                app = app,
-                                message = message,
-                                mine = mine
-                            )
-                        } else if (message.isImage()) {
-                            GroupImageBubbleContent(
-                                app = app,
-                                message = message,
-                                onOpenImage = onOpenImage
-                            )
-                        } else {
-                            Text(
-                                text = plain ?: if (!hasKey) {
-                                    "这条消息解不开（群密钥还没同步到这台手机）"
-                                } else {
-                                    "这条消息解不开"
-                                },
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = if (plain != null) {
-                                    MaterialTheme.colorScheme.onSurface
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                            )
+                        Column {
+                            if (message.isVoice()) {
+                                GroupVoiceBubbleContent(
+                                    app = app,
+                                    message = message,
+                                    mine = mine,
+                                    onLongPress = { menuOpen = true }
+                                )
+                            } else if (message.isImage()) {
+                                GroupImageBubbleContent(
+                                    app = app,
+                                    message = message,
+                                    onOpenImage = onOpenImage,
+                                    onLongPress = { menuOpen = true }
+                                )
+                            } else {
+                                Column(
+                                    modifier = Modifier.padding(
+                                        horizontal = 14.dp, vertical = 10.dp
+                                    )
+                                ) {
+                                    val quote = decoded?.quote
+                                    if (quote != null) {
+                                        com.tuxunchat.android.ui.chats.QuoteBlock(
+                                            quote = quote,
+                                            onClick = { onLocateQuote(quote.messageId) },
+                                            modifier = Modifier.padding(bottom = 6.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = plain ?: if (!hasKey) {
+                                            "这条消息解不开（群密钥还没同步到这台手机）"
+                                        } else {
+                                            "这条消息解不开"
+                                        },
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = if (plain != null) {
+                                            MaterialTheme.colorScheme.onSurface
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                }
+                            }
+                            if (forwarded) {
+                                com.tuxunchat.android.ui.chats.ForwardedCaption(
+                                    modifier = Modifier.padding(
+                                        start = 14.dp, end = 14.dp, bottom = 8.dp
+                                    )
+                                )
+                            }
                         }
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        if (!message.isImage() && plain != null) {
+                        if (!message.isImage() && !message.isVoice() && plain != null) {
                             DropdownMenuItem(
                                 text = { Text("复制") },
                                 onClick = {
                                     menuOpen = false
                                     clipboard.setText(AnnotatedString(plain))
+                                }
+                            )
+                        }
+                        if (canQuote) {
+                            DropdownMenuItem(
+                                text = { Text("引用") },
+                                onClick = {
+                                    menuOpen = false
+                                    onQuote(quoteData())
+                                }
+                            )
+                        }
+                        if (canForwardOrFavorite) {
+                            DropdownMenuItem(
+                                text = { Text("转发") },
+                                onClick = {
+                                    menuOpen = false
+                                    onForward(message)
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("收藏") },
+                                onClick = {
+                                    menuOpen = false
+                                    onFavorite(message)
                                 }
                             )
                         }
@@ -666,7 +890,8 @@ private fun GroupSendStateMark(
 private fun GroupVoiceBubbleContent(
     app: TuxunChatApp,
     message: LocalGroupMessage,
-    mine: Boolean
+    mine: Boolean,
+    onLongPress: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     val playback by app.voicePlayer.state.collectAsState()
@@ -725,7 +950,7 @@ private fun GroupVoiceBubbleContent(
     Box(
         modifier = Modifier
             .width(com.tuxunchat.android.util.VoiceLogic.bubbleWidthDp(durationSec).dp)
-            .combinedClickable(onClick = { onTap() }, onLongClick = {})
+            .combinedClickable(onClick = { onTap() }, onLongClick = onLongPress)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -812,7 +1037,8 @@ private fun GroupVoiceBubbleContent(
 private fun GroupImageBubbleContent(
     app: TuxunChatApp,
     message: LocalGroupMessage,
-    onOpenImage: () -> Unit
+    onOpenImage: () -> Unit,
+    onLongPress: () -> Unit = {}
 ) {
     var retryTick by remember(message.id) { mutableIntStateOf(0) }
     var bytes by remember(message.id) { mutableStateOf<ByteArray?>(null) }
@@ -852,7 +1078,7 @@ private fun GroupImageBubbleContent(
                         retryTick++
                     }
                 },
-                onLongClick = {}
+                onLongClick = onLongPress
             ),
         contentAlignment = Alignment.Center
     ) {

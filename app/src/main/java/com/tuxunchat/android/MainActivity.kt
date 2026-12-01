@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.tuxunchat.android.data.MomentJumpBus
 import com.tuxunchat.android.data.Profile
 import com.tuxunchat.android.ui.auth.ActivationScreen
 import com.tuxunchat.android.ui.auth.AuthScreen
@@ -34,6 +35,7 @@ import com.tuxunchat.android.ui.auth.KeyRecoveryScreen
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import com.tuxunchat.android.ui.chats.ChatScreen
+import com.tuxunchat.android.ui.chats.ForwardPickerScreen
 import com.tuxunchat.android.ui.chats.ImageViewerScreen
 import com.tuxunchat.android.ui.chats.SearchScreen
 import com.tuxunchat.android.ui.contacts.AddFriendScreen
@@ -42,6 +44,7 @@ import com.tuxunchat.android.ui.contacts.MyQrScreen
 import com.tuxunchat.android.ui.contacts.NewFriendsScreen
 import com.tuxunchat.android.ui.contacts.ScanScreen
 import com.tuxunchat.android.ui.discover.MomentsComposeScreen
+import com.tuxunchat.android.ui.discover.MomentsInteractionsScreen
 import com.tuxunchat.android.ui.discover.MomentsScreen
 import com.tuxunchat.android.ui.groups.CreateGroupScreen
 import com.tuxunchat.android.ui.groups.GroupChatScreen
@@ -51,7 +54,9 @@ import com.tuxunchat.android.ui.groups.GroupManageScreen
 import com.tuxunchat.android.ui.main.MainScreen
 import com.tuxunchat.android.ui.me.AboutScreen
 import com.tuxunchat.android.ui.me.BackupKeyScreen
+import com.tuxunchat.android.ui.me.ChatBackgroundScreen
 import com.tuxunchat.android.ui.me.EncryptionInfoScreen
+import com.tuxunchat.android.ui.me.FavoritesScreen
 import com.tuxunchat.android.ui.me.FingerprintScreen
 import com.tuxunchat.android.ui.me.ProfileScreen
 import com.tuxunchat.android.ui.me.SettingsScreen
@@ -256,6 +261,7 @@ private fun AppRoot(app: TuxunChatApp) {
                     onOpenMyQr = { navController.navigate("my_qr") },
                     onOpenMoments = { navController.navigate("moments") },
                     onOpenProfile = { navController.navigate("profile") },
+                    onOpenFavorites = { navController.navigate("favorites") },
                     onOpenSettings = { navController.navigate("settings") },
                     onOpenFriendProfile = { navController.navigate("friend_profile/$it") },
                     onOpenChat = { navController.navigate("chat/$it") },
@@ -342,6 +348,7 @@ private fun AppRoot(app: TuxunChatApp) {
                     onOpenEncryptionInfo = { navController.navigate("encryption_info") },
                     onOpenPeerProfile = { navController.navigate("friend_profile/$userId") },
                     onOpenImage = { navController.navigate("image_viewer") },
+                    onOpenForward = { navController.navigate("forward_picker") },
                     onBack = { navController.popBackStack() }
                 )
             }
@@ -390,6 +397,7 @@ private fun AppRoot(app: TuxunChatApp) {
                     onOpenManage = { navController.navigate("group_manage/$groupId") },
                     onOpenEncryptionInfo = { navController.navigate("encryption_info") },
                     onOpenImage = { navController.navigate("image_viewer") },
+                    onOpenForward = { navController.navigate("forward_picker") },
                     onBack = { navController.popBackStack() }
                 )
             }
@@ -452,6 +460,7 @@ private fun AppRoot(app: TuxunChatApp) {
                     profile = current,
                     onOpenCompose = { navController.navigate("moments_compose") },
                     onOpenImage = { navController.navigate("image_viewer") },
+                    onOpenInteractions = { navController.navigate("moments_interactions") },
                     onBack = { navController.popBackStack() }
                 )
             }
@@ -484,6 +493,7 @@ private fun AppRoot(app: TuxunChatApp) {
                 onOpenFingerprint = { navController.navigate("fingerprint") },
                 onOpenBackup = { navController.navigate("backup_key") },
                 onOpenEncryptionInfo = { navController.navigate("encryption_info") },
+                onOpenChatBackground = { navController.navigate("chat_background") },
                 onOpenAbout = { navController.navigate("about") },
                 onLogout = ::onLogout,
                 onBack = { navController.popBackStack() }
@@ -507,6 +517,49 @@ private fun AppRoot(app: TuxunChatApp) {
         }
         composable("about") {
             AboutScreen(onBack = { navController.popBackStack() })
+        }
+        composable("favorites") {
+            val current = profile
+            if (current != null) {
+                FavoritesScreen(
+                    app = app,
+                    onOpenChat = { navController.navigate("chat/$it") },
+                    onOpenGroupChat = { navController.navigate("group_chat/$it") },
+                    onOpenImage = { navController.navigate("image_viewer") },
+                    onBack = { navController.popBackStack() }
+                )
+            }
+        }
+        composable("forward_picker") {
+            val current = profile
+            if (current != null) {
+                ForwardPickerScreen(
+                    app = app,
+                    myProfile = current,
+                    onDone = { navController.popBackStack() },
+                    onBack = { navController.popBackStack() }
+                )
+            }
+        }
+        composable("moments_interactions") {
+            val current = profile
+            if (current != null) {
+                MomentsInteractionsScreen(
+                    app = app,
+                    profile = current,
+                    onOpenMoment = { momentId ->
+                        MomentJumpBus.pending.value = momentId
+                        navController.popBackStack()
+                    },
+                    onBack = { navController.popBackStack() }
+                )
+            }
+        }
+        composable("chat_background") {
+            ChatBackgroundScreen(
+                app = app,
+                onBack = { navController.popBackStack() }
+            )
         }
     }
 }

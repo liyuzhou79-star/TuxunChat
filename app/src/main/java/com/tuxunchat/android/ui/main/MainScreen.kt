@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -116,6 +117,7 @@ fun MainScreen(
     onOpenMyQr: () -> Unit,
     onOpenMoments: () -> Unit,
     onOpenProfile: () -> Unit,
+    onOpenFavorites: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenFriendProfile: (String) -> Unit,
     onOpenChat: (String) -> Unit,
@@ -272,6 +274,7 @@ fun MainScreen(
                     profile = profile,
                     onOpenProfile = onOpenProfile,
                     onOpenMyQr = onOpenMyQr,
+                    onOpenFavorites = onOpenFavorites,
                     onOpenSettings = onOpenSettings
                 )
             }
@@ -499,7 +502,8 @@ private fun ConversationRow(
         when {
             last.isVoice() -> "[语音]"
             last.isImage() -> "[图片]"
-            peerKey != null -> app.chat.decryptText(last, peerKey) ?: "这条消息解不开"
+            peerKey != null -> app.chat.decryptEnvelope(last, peerKey)?.body
+                ?: "这条消息解不开"
             else -> "这条消息解不开"
         }
     }
@@ -700,7 +704,7 @@ private fun GroupConversationRow(
         when {
             last.isVoice() -> "[语音]"
             last.isImage() -> "[图片]"
-            else -> app.groups.decryptText(last) ?: "这条消息解不开"
+            else -> app.groups.decryptEnvelope(last)?.body ?: "这条消息解不开"
         }
     }
     val sender = memberProfiles[last.senderId]
@@ -1236,6 +1240,7 @@ private fun MeTab(
     profile: Profile,
     onOpenProfile: () -> Unit,
     onOpenMyQr: () -> Unit,
+    onOpenFavorites: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
@@ -1283,6 +1288,17 @@ private fun MeTab(
                         modifier = Modifier.clickableRow {
                             app.haptics.perform(HapticLevel.L1)
                             onOpenMyQr()
+                        }
+                    )
+                    ListItem(
+                        headlineContent = { Text("收藏") },
+                        supportingContent = { Text("长按消息收藏的文字、图片和语音") },
+                        leadingContent = {
+                            Icon(Icons.Filled.Star, contentDescription = null)
+                        },
+                        modifier = Modifier.clickableRow {
+                            app.haptics.perform(HapticLevel.L1)
+                            onOpenFavorites()
                         }
                     )
                     ListItem(

@@ -34,6 +34,12 @@ data class MomentsFeedData(
     val profiles: Map<String, Profile>
 )
 
+/** Everything the interaction inbox UI needs for one load. */
+data class MomentsInteractionsData(
+    val items: List<MomentsLogic.Interaction>,
+    val profiles: Map<String, Profile>
+)
+
 /**
  * Moments (朋友圈) on top of the schema-v2 tables. Bodies are
  * plaintext on the server by design — visibility is enforced by the
@@ -110,6 +116,51 @@ class MomentsRepository {
             )
         } catch (e: Exception) {
             classify(e, "动态没加载出来，稍后再试")
+        }
+    }
+
+    /**
+     * My interaction inbox (design card §12.5): likes and comments
+     * other people left on MY moments. The read policies in
+     * schema-v2.sql grant visibility to everyone who can see the
+     * moment — the author included — so querying by my own moment
+     * ids works without any extra SQL.
+     */
+    suspend fun loadInteractions(): MomentsOutcome<MomentsInteractionsData> {
+        val client = Backend.client ?: return MomentsOutcome.NotConfigured
+        val me = myId() ?: return MomentsOutcome.Failed("登录状态丢了，重新登录再试")
+        return try {
+            val myMoments = client.from("moments").select {
+                filter { eq("author_id", me) }
+                order("created_at", Order.DESCENDING)
+                limit(FEED_LIMIT)
+            }.decodeList<Moment>()
+            if (myMoments.isEmpty()) {
+                return MomentsOutcome.Ok(MomentsInteractionsData(emptyList(), emptyMap()))
+            }
+            val ids = myMoments.map { it.id }
+            val likes = client.from("moment_likes").select {
+                filter { isIn("moment_id", ids) }
+                order("created_at", Order.DESCENDING)
+                limit(INTERACTION_LIMIT)
+            }.decodeList<MomentLike>()
+            val comments = client.from("moment_comments").select {
+                filter { isIn("moment_id", ids) }
+                order("created_at", Order.DESCENDING)
+                limit(INTERACTION_LIMIT)
+            }.decodeList<MomentComment>()
+            val items = MomentsLogic.buildInteractions(me, myMoments, likes, comments)
+            val actorIds = items.map { it.actorId }.distinct()
+            val profiles = if (actorIds.isEmpty()) {
+                emptyMap()
+            } else {
+                client.from("profiles").select {
+                    filter { isIn("id", actorIds) }
+                }.decodeList<Profile>().associateBy { it.id }
+            }
+            MomentsOutcome.Ok(MomentsInteractionsData(items, profiles))
+        } catch (e: Exception) {
+            classify(e, "互动提醒没加载出来，稍后再试")
         }
     }
 
@@ -254,5 +305,6 @@ class MomentsRepository {
     companion object {
         const val BUCKET = "moments"
         const val FEED_LIMIT = 100L
+        const val INTERACTION_LIMIT = 100L
     }
 }

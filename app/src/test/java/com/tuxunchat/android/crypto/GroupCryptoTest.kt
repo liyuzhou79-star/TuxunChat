@@ -167,4 +167,51 @@ class GroupCryptoTest {
         // A group image pointer must not parse as voice, and vice versa.
         assertNull(crypto.parseGroupImagePayload("gaud1:1:a/b:3"))
     }
+
+    // ---- forwarded group attachments (v1.7.0, design card §12.3) ----
+
+    @Test
+    fun forwardedGroupImage_usesGimg2AndRoundtrips() {
+        val groupKey = crypto.generateGroupKey()
+        val image = ByteArray(400) { (it % 241).toByte() }
+        val sealed = crypto.encryptGroupImage(
+            image, "me/group-g1/f.bin", groupKey, 3, forwarded = true
+        )
+        assertTrue(sealed.payload.startsWith("gimg2:"))
+        assertTrue(MessageCrypto.isGroupImagePayload(sealed.payload))
+        val pointer = crypto.parseGroupImagePayload(sealed.payload)
+        assertTrue(pointer != null && pointer.forwarded)
+        assertEquals(3, pointer!!.keyVersion)
+        assertArrayEquals(image, crypto.decryptGroupImage(sealed.fileBytes, groupKey))
+    }
+
+    @Test
+    fun forwardedGroupVoice_usesGaud2AndRoundtrips() {
+        val groupKey = crypto.generateGroupKey()
+        val audio = ByteArray(200) { (it % 239).toByte() }
+        val sealed = crypto.encryptGroupVoice(
+            audio, "me/group-g1/fv.bin", 9, groupKey, 2, forwarded = true
+        )
+        assertTrue(sealed.payload.startsWith("gaud2:"))
+        assertTrue(MessageCrypto.isGroupVoicePayload(sealed.payload))
+        val pointer = crypto.parseGroupVoicePayload(sealed.payload)
+        assertTrue(pointer != null && pointer.forwarded)
+        assertEquals(9, pointer!!.durationSec)
+        assertArrayEquals(audio, crypto.decryptGroupVoice(sealed.fileBytes, groupKey))
+    }
+
+    @Test
+    fun plainGroupPayloads_areNotMarkedForwarded() {
+        val groupKey = crypto.generateGroupKey()
+        val image = crypto.encryptGroupImage(
+            byteArrayOf(1, 2, 3), "a/group-g/f.bin", groupKey, 1
+        )
+        assertTrue(image.payload.startsWith("gimg1:"))
+        assertTrue(crypto.parseGroupImagePayload(image.payload)?.forwarded == false)
+        val voice = crypto.encryptGroupVoice(
+            byteArrayOf(1, 2, 3), "a/group-g/v.bin", 2, groupKey, 1
+        )
+        assertTrue(voice.payload.startsWith("gaud1:"))
+        assertTrue(crypto.parseGroupVoicePayload(voice.payload)?.forwarded == false)
+    }
 }

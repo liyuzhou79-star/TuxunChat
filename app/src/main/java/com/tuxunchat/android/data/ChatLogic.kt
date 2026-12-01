@@ -35,12 +35,12 @@ data class LocalMessage(
 
     /**
      * Voice rows ride in the table as msg_type 'image' (the check
-     * constraint only allows text/image); the aud1: ciphertext prefix
-     * is what marks them (design card §11.3).
+     * constraint only allows text/image); the aud1:/aud2: ciphertext
+     * prefix is what marks them (design card §11.3, §12.3).
      */
     fun isVoice(): Boolean =
         msgType == MessageRow.TYPE_IMAGE &&
-            ciphertext.startsWith(com.tuxunchat.android.crypto.MessageCrypto.PREFIX_VOICE)
+            com.tuxunchat.android.crypto.MessageCrypto.isVoicePayload(ciphertext)
 
     fun isImage(): Boolean = msgType == MessageRow.TYPE_IMAGE && !isVoice()
 }

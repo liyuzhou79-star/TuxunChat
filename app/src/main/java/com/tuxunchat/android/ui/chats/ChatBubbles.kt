@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Keyboard
@@ -102,6 +103,52 @@ private fun PopIn(fresh: Boolean, content: @Composable () -> Unit) {
     ) { content() }
 }
 
+/**
+ * The quoted-message block inside a bubble (design card §12.2):
+ * sender name plus a one-line summary on a deeper container; tapping
+ * it asks the list to scroll to the original message.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun QuoteBlock(
+    quote: com.tuxunchat.android.data.QuoteData,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        modifier = modifier.combinedClickable(onClick = onClick)
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+            Text(
+                quote.senderName,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                quote.summary,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+/** The honest little "转发" caption on forwarded messages (§12.3). */
+@Composable
+fun ForwardedCaption(modifier: Modifier = Modifier) {
+    Text(
+        "转发",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier
+    )
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MessageBubble(
@@ -111,30 +158,72 @@ fun MessageBubble(
     peer: Profile?,
     peerKey: ByteArray?,
     fresh: Boolean,
+    myName: String,
+    highlighted: Boolean = false,
     onRetry: () -> Unit,
     onDelete: () -> Unit,
-    onOpenImage: () -> Unit
+    onOpenImage: () -> Unit,
+    onQuote: (com.tuxunchat.android.data.QuoteData) -> Unit = {},
+    onLocateQuote: (String) -> Unit = {},
+    onForward: (LocalMessage) -> Unit = {},
+    onFavorite: (LocalMessage) -> Unit = {}
 ) {
     val clipboard = LocalClipboardManager.current
     var menuOpen by remember { mutableStateOf(false) }
-    val plain: String? = if (!message.isImage() && !message.isVoice() && peerKey != null) {
-        remember(message.id, message.ciphertext, peerKey) {
-            app.chat.decryptText(message, peerKey)
+    val decoded: com.tuxunchat.android.data.TextEnvelope.Decoded? =
+        if (!message.isImage() && !message.isVoice() && peerKey != null) {
+            remember(message.id, message.ciphertext, peerKey) {
+                app.chat.decryptEnvelope(message, peerKey)
+            }
+        } else {
+            null
         }
-    } else {
-        null
+    val plain: String? = decoded?.body
+    val forwarded = when {
+        message.isVoice() ->
+            app.messageCrypto.parseVoicePayload(message.ciphertext)?.forwarded == true
+        message.isImage() ->
+            app.messageCrypto.parseImagePayload(message.ciphertext)?.forwarded == true
+        else -> decoded?.forwarded == true
     }
+    // Quote/forward/favorite need a settled message whose content is
+    // readable; images and voice quote by fixed summaries, text needs
+    // a successful decode.
+    val actionable = !message.pending && !message.failed
+    val canQuote = actionable &&
+        (message.isImage() || message.isVoice() || decoded != null)
+    val canForwardOrFavorite = actionable &&
+        (message.isImage() || message.isVoice() || decoded != null)
+
+    fun quoteData(): com.tuxunchat.android.data.QuoteData =
+        com.tuxunchat.android.data.QuoteData(
+            messageId = message.id,
+            senderName = if (mine) myName else peer?.shownName ?: "对方",
+            summary = com.tuxunchat.android.data.TextEnvelope.summarize(
+                isVoice = message.isVoice(),
+                isImage = message.isImage(),
+                textBody = decoded?.body
+            )
+        )
 
     val bubbleShape = if (mine) {
         RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)
     } else {
         RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 20.dp)
     }
-    val bubbleColor = if (mine) {
+    val baseBubbleColor = if (mine) {
         MaterialTheme.colorScheme.primaryContainer
     } else {
         MaterialTheme.colorScheme.surfaceContainer
     }
+    val bubbleColor by androidx.compose.animation.animateColorAsState(
+        targetValue = if (highlighted) {
+            MaterialTheme.colorScheme.tertiaryContainer
+        } else {
+            baseBubbleColor
+        },
+        label = "bubbleHighlight"
+    )
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -169,40 +258,85 @@ fun MessageBubble(
                             onLongClick = { menuOpen = true }
                         )
                 ) {
-                    if (message.isVoice()) {
-                        VoiceBubbleContent(
-                            app = app,
-                            message = message,
-                            peerKey = peerKey,
-                            mine = mine
-                        )
-                    } else if (message.isImage()) {
-                        ImageBubbleContent(
-                            app = app,
-                            message = message,
-                            peerKey = peerKey,
-                            onOpenImage = onOpenImage
-                        )
-                    } else {
-                        Text(
-                            text = plain ?: "这条消息解不开（对方可能换了密钥）",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = if (plain != null) {
-                                MaterialTheme.colorScheme.onSurface
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                        )
+                    Column {
+                        if (message.isVoice()) {
+                            VoiceBubbleContent(
+                                app = app,
+                                message = message,
+                                peerKey = peerKey,
+                                mine = mine,
+                                onLongPress = { menuOpen = true }
+                            )
+                        } else if (message.isImage()) {
+                            ImageBubbleContent(
+                                app = app,
+                                message = message,
+                                peerKey = peerKey,
+                                onOpenImage = onOpenImage,
+                                onLongPress = { menuOpen = true }
+                            )
+                        } else {
+                            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                                val quote = decoded?.quote
+                                if (quote != null) {
+                                    QuoteBlock(
+                                        quote = quote,
+                                        onClick = { onLocateQuote(quote.messageId) },
+                                        modifier = Modifier.padding(bottom = 6.dp)
+                                    )
+                                }
+                                Text(
+                                    text = plain ?: "这条消息解不开（对方可能换了密钥）",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = if (plain != null) {
+                                        MaterialTheme.colorScheme.onSurface
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
+                        }
+                        if (forwarded) {
+                            ForwardedCaption(
+                                modifier = Modifier.padding(
+                                    start = 14.dp, end = 14.dp, bottom = 8.dp
+                                )
+                            )
+                        }
                     }
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    if (!message.isImage() && plain != null) {
+                    if (!message.isImage() && !message.isVoice() && plain != null) {
                         DropdownMenuItem(
                             text = { Text("复制") },
                             onClick = {
                                 menuOpen = false
                                 clipboard.setText(AnnotatedString(plain))
+                            }
+                        )
+                    }
+                    if (canQuote) {
+                        DropdownMenuItem(
+                            text = { Text("引用") },
+                            onClick = {
+                                menuOpen = false
+                                onQuote(quoteData())
+                            }
+                        )
+                    }
+                    if (canForwardOrFavorite) {
+                        DropdownMenuItem(
+                            text = { Text("转发") },
+                            onClick = {
+                                menuOpen = false
+                                onForward(message)
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("收藏") },
+                            onClick = {
+                                menuOpen = false
+                                onFavorite(message)
                             }
                         )
                     }
@@ -265,7 +399,8 @@ private fun ImageBubbleContent(
     app: TuxunChatApp,
     message: LocalMessage,
     peerKey: ByteArray?,
-    onOpenImage: () -> Unit
+    onOpenImage: () -> Unit,
+    onLongPress: () -> Unit = {}
 ) {
     var retryTick by remember(message.id) { mutableIntStateOf(0) }
     var bytes by remember(message.id) { mutableStateOf<ByteArray?>(null) }
@@ -309,7 +444,7 @@ private fun ImageBubbleContent(
                         retryTick++
                     }
                 },
-                onLongClick = {}
+                onLongClick = onLongPress
             ),
         contentAlignment = Alignment.Center
     ) {
@@ -355,7 +490,8 @@ fun VoiceBubbleContent(
     app: TuxunChatApp,
     message: LocalMessage,
     peerKey: ByteArray?,
-    mine: Boolean
+    mine: Boolean,
+    onLongPress: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     val playback by app.voicePlayer.state.collectAsState()
@@ -419,7 +555,7 @@ fun VoiceBubbleContent(
     Box(
         modifier = Modifier
             .width(com.tuxunchat.android.util.VoiceLogic.bubbleWidthDp(durationSec).dp)
-            .combinedClickable(onClick = { onTap() }, onLongClick = {})
+            .combinedClickable(onClick = { onTap() }, onLongClick = onLongPress)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -554,7 +690,10 @@ fun ChatInputBar(
     onPickEmoji: (String) -> Unit,
     onSendVoice: (audioBytes: ByteArray, durationSec: Int) -> Unit,
     onTooShortVoice: () -> Unit,
-    haptics: com.tuxunchat.android.util.Haptics? = null
+    haptics: com.tuxunchat.android.util.Haptics? = null,
+    quoteSender: String? = null,
+    quoteSummary: String? = null,
+    onClearQuote: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -667,6 +806,50 @@ fun ChatInputBar(
                         .background(MaterialTheme.colorScheme.surfaceContainer)
                         .padding(horizontal = 16.dp, vertical = 10.dp)
                 )
+            }
+            // Quote preview bar (design card §12.2): what the next
+            // text will quote, with a clear button.
+            AnimatedVisibility(
+                visible = quoteSummary != null,
+                enter = expandVertically(spring()) + androidx.compose.animation.fadeIn(),
+                exit = shrinkVertically(spring()) + androidx.compose.animation.fadeOut()
+            ) {
+                if (quoteSummary != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .height(26.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(MaterialTheme.colorScheme.primary)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            "${quoteSender ?: ""}：$quoteSummary",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = onClearQuote,
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = "取消引用",
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
             }
             AnimatedVisibility(
                 visible = recording.active,

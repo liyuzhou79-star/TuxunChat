@@ -601,19 +601,32 @@ class GroupRepository(
         return plain
     }
 
+    /** The v2 envelope view of a group text row (design card §12.1). */
+    fun decryptEnvelope(message: LocalGroupMessage): TextEnvelope.Decoded? =
+        decryptText(message)?.let { TextEnvelope.decode(it) }
+
     /** Whether I hold any group key at all (drives the "key not here yet" placeholder). */
     fun hasAnyKey(groupId: String): Boolean = keyVault.keysFor(groupId).isNotEmpty()
 
     // ---- messages: send ----
 
-    suspend fun sendText(groupId: String, text: String): Boolean {
+    suspend fun sendText(
+        groupId: String,
+        text: String,
+        quote: QuoteData? = null,
+        forwarded: Boolean = false
+    ): Boolean {
         val client = Backend.client ?: return false
         val me = myId() ?: return false
         val held = ensureMyKeys(groupId)
         val version = GroupLogic.pickEncryptVersion(held) ?: return false
         val key = keyVault.keyFor(groupId, version) ?: return false
         val payload = try {
-            crypto.encryptGroupText(text, key, version)
+            crypto.encryptGroupText(
+                TextEnvelope.encode(text, quote, forwarded),
+                key,
+                version
+            )
         } catch (e: Exception) {
             return false
         }
@@ -632,7 +645,11 @@ class GroupRepository(
         return insertGroupMessage(client, local)
     }
 
-    suspend fun sendImage(groupId: String, jpegBytes: ByteArray): Boolean {
+    suspend fun sendImage(
+        groupId: String,
+        jpegBytes: ByteArray,
+        forwarded: Boolean = false
+    ): Boolean {
         val client = Backend.client ?: return false
         val me = myId() ?: return false
         val held = ensureMyKeys(groupId)
@@ -641,7 +658,7 @@ class GroupRepository(
         val fileName = UUID.randomUUID().toString() + ".bin"
         val path = "$me/group-$groupId/$fileName"
         val sealed = try {
-            crypto.encryptGroupImage(jpegBytes, path, key, version)
+            crypto.encryptGroupImage(jpegBytes, path, key, version, forwarded)
         } catch (e: Exception) {
             return false
         }
@@ -675,7 +692,12 @@ class GroupRepository(
      * exactly like a group image, row stays msg_type 'image' with a
      * gaud1: pointer, file under `<me>/group-<groupId>/`.
      */
-    suspend fun sendVoice(groupId: String, audioBytes: ByteArray, durationSec: Int): Boolean {
+    suspend fun sendVoice(
+        groupId: String,
+        audioBytes: ByteArray,
+        durationSec: Int,
+        forwarded: Boolean = false
+    ): Boolean {
         val client = Backend.client ?: return false
         val me = myId() ?: return false
         val held = ensureMyKeys(groupId)
@@ -684,7 +706,7 @@ class GroupRepository(
         val fileName = UUID.randomUUID().toString() + ".bin"
         val path = "$me/group-$groupId/$fileName"
         val sealed = try {
-            crypto.encryptGroupVoice(audioBytes, path, durationSec, key, version)
+            crypto.encryptGroupVoice(audioBytes, path, durationSec, key, version, forwarded)
         } catch (e: Exception) {
             return false
         }

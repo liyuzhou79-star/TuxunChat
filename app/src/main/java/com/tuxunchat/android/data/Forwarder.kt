@@ -1,0 +1,101 @@
+package com.tuxunchat.android.data
+
+import com.tuxunchat.android.crypto.MessageCrypto
+
+/** One destination of a forward: a friend (one-to-one) or a group. */
+sealed interface ForwardTarget {
+    data class Peer(val peerId: String) : ForwardTarget
+    data class Group(val groupId: String) : ForwardTarget
+}
+
+/**
+ * The forward engine (design card §12.3): decrypts the source message
+ * on this device, then re-encrypts it for each target conversation
+ * under that conversation's own keys, always with the forwarded flag
+ * set — text via the v2 envelope, images/voice via the `img2:` /
+ * `aud2:` / `gimg2:` / `gaud2:` pointer prefixes. A quoted text is
+ * forwarded as its body only (the quote block stays behind).
+ */
+class Forwarder(
+    private val chat: ChatRepository,
+    private val groups: GroupRepository,
+    private val crypto: MessageCrypto
+) {
+
+    /** True when the message landed at [target]. */
+    suspend fun forward(source: ForwardSource, target: ForwardTarget): Boolean =
+        when (source) {
+            is ForwardSource.Peer -> forwardFromPeer(source, target)
+            is ForwardSource.Group -> forwardFromGroup(source, target)
+        }
+
+    private suspend fun forwardFromPeer(
+        source: ForwardSource.Peer,
+        target: ForwardTarget
+    ): Boolean {
+        val message = source.message
+        val peerKey = chat.peerPublicKey(source.peerId) ?: return false
+        return when {
+            message.isVoice() -> {
+                val bytes = chat.voicePlainBytes(message, peerKey) ?: return false
+                val duration = crypto.parseVoicePayload(message.ciphertext)?.durationSec
+                    ?: return false
+                sendVoice(target, bytes, duration)
+            }
+            message.isImage() -> {
+                val bytes = chat.imagePlainBytes(message, peerKey) ?: return false
+                sendImage(target, bytes)
+            }
+            else -> {
+                val body = chat.decryptEnvelope(message, peerKey)?.body ?: return false
+                sendText(target, body)
+            }
+        }
+    }
+
+    private suspend fun forwardFromGroup(
+        source: ForwardSource.Group,
+        target: ForwardTarget
+    ): Boolean {
+        val message = source.message
+        return when {
+            message.isVoice() -> {
+                val bytes = groups.voicePlainBytes(message) ?: return false
+                val duration = crypto.parseGroupVoicePayload(message.ciphertext)?.durationSec
+                    ?: return false
+                sendVoice(target, bytes, duration)
+            }
+            message.isImage() -> {
+                val bytes = groups.imagePlainBytes(message) ?: return false
+                sendImage(target, bytes)
+            }
+            else -> {
+                val body = groups.decryptEnvelope(message)?.body ?: return false
+                sendText(target, body)
+            }
+        }
+    }
+
+    private suspend fun sendText(target: ForwardTarget, body: String): Boolean =
+        when (target) {
+            is ForwardTarget.Peer -> chat.sendText(target.peerId, body, forwarded = true)
+            is ForwardTarget.Group -> groups.sendText(target.groupId, body, forwarded = true)
+        }
+
+    private suspend fun sendImage(target: ForwardTarget, bytes: ByteArray): Boolean =
+        when (target) {
+            is ForwardTarget.Peer -> chat.sendImage(target.peerId, bytes, forwarded = true)
+            is ForwardTarget.Group -> groups.sendImage(target.groupId, bytes, forwarded = true)
+        }
+
+    private suspend fun sendVoice(
+        target: ForwardTarget,
+        bytes: ByteArray,
+        durationSec: Int
+    ): Boolean = when (target) {
+        is ForwardTarget.Peer ->
+            chat.sendVoice(target.peerId, bytes, durationSec, forwarded = true)
+        is ForwardTarget.Group ->
+            groups.sendVoice(target.groupId, bytes, durationSec, forwarded = true)
+    }
+}

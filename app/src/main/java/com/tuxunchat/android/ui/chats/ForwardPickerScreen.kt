@@ -1,0 +1,350 @@
+package com.tuxunchat.android.ui.chats
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.PersonOff
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.WifiOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.tuxunchat.android.TuxunChatApp
+import com.tuxunchat.android.data.ForwardBus
+import com.tuxunchat.android.data.ForwardTarget
+import com.tuxunchat.android.data.Friendship
+import com.tuxunchat.android.data.GroupRow
+import com.tuxunchat.android.data.GroupsOutcome
+import com.tuxunchat.android.data.Profile
+import com.tuxunchat.android.data.RepoOutcome
+import com.tuxunchat.android.ui.common.AvatarBlock
+import com.tuxunchat.android.ui.common.EmptyState
+import com.tuxunchat.android.ui.common.GroupAvatar
+import com.tuxunchat.android.ui.common.clickableRow
+import com.tuxunchat.android.util.HapticLevel
+import kotlinx.coroutines.launch
+
+private sealed interface PickerUi {
+    data object Loading : PickerUi
+    data object NoSource : PickerUi
+    data class Failed(val message: String) : PickerUi
+    data object Ready : PickerUi
+}
+
+/**
+ * Forward target picker (design card §12.3): friends and my groups,
+ * multi-select, then the [com.tuxunchat.android.data.Forwarder]
+ * re-encrypts the stashed message for each chosen conversation.
+ * One target failing never blocks the others; the result is summed
+ * up in a snackbar before returning.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ForwardPickerScreen(
+    app: TuxunChatApp,
+    myProfile: Profile,
+    onDone: () -> Unit,
+    onBack: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    val source = remember { ForwardBus.source }
+
+    var ui by remember { mutableStateOf<PickerUi>(PickerUi.Loading) }
+    var friends by remember { mutableStateOf<List<Profile>>(emptyList()) }
+    var groups by remember { mutableStateOf<List<GroupRow>>(emptyList()) }
+    var groupMembers by remember { mutableStateOf<Map<String, List<Profile>>>(emptyMap()) }
+    var selectedPeers by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var selectedGroups by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var sending by remember { mutableStateOf(false) }
+
+    suspend fun load() {
+        if (source == null) {
+            ui = PickerUi.NoSource
+            return
+        }
+        when (val fr = app.friends.loadFriendships()) {
+            is RepoOutcome.Ok -> {
+                val friendIds = fr.value
+                    .filter { it.status == Friendship.STATUS_ACCEPTED }
+                    .map { it.otherId(myProfile.id) }
+                val profiles = app.friends.loadProfiles(friendIds)
+                friends = if (profiles is RepoOutcome.Ok) {
+                    friendIds.mapNotNull { profiles.value[it] }
+                        .sortedBy { it.shownName }
+                } else {
+                    emptyList()
+                }
+            }
+            is RepoOutcome.Failed -> {
+                ui = PickerUi.Failed(fr.message)
+                return
+            }
+            RepoOutcome.NotConfigured -> {
+                ui = PickerUi.Failed("服务器还没配置好")
+                return
+            }
+        }
+        when (val gr = app.groups.refreshMyGroups()) {
+            is GroupsOutcome.Ok -> {
+                groups = gr.value
+                // Member profiles for the collage avatars; best effort.
+                val memberMap = mutableMapOf<String, List<Profile>>()
+                for (group in gr.value) {
+                    val members = app.groups.loadMembers(group.id)
+                    if (members is GroupsOutcome.Ok) {
+                        val loaded = app.friends.loadProfiles(
+                            members.value.map { it.userId }
+                        )
+                        if (loaded is RepoOutcome.Ok) {
+                            memberMap[group.id] = members.value.mapNotNull {
+                                loaded.value[it.userId]
+                            }
+                        }
+                    }
+                }
+                groupMembers = memberMap
+            }
+            else -> groups = emptyList()
+        }
+        ui = PickerUi.Ready
+    }
+
+    LaunchedEffect(Unit) { load() }
+
+    val selectedCount = selectedPeers.size + selectedGroups.size
+
+    fun sendAll() {
+        val src = source ?: return
+        sending = true
+        scope.launch {
+            var okCount = 0
+            var failCount = 0
+            for (peerId in selectedPeers) {
+                if (app.forwarder.forward(src, ForwardTarget.Peer(peerId))) {
+                    okCount++
+                } else {
+                    failCount++
+                }
+            }
+            for (groupId in selectedGroups) {
+                if (app.forwarder.forward(src, ForwardTarget.Group(groupId))) {
+                    okCount++
+                } else {
+                    failCount++
+                }
+            }
+            sending = false
+            when {
+                failCount == 0 -> {
+                    app.haptics.perform(HapticLevel.L2)
+                    ForwardBus.source = null
+                    onDone()
+                }
+                okCount == 0 -> {
+                    app.haptics.perform(HapticLevel.L4)
+                    snackbar.showSnackbar("一个都没发出去，检查一下网络再试")
+                }
+                else -> {
+                    app.haptics.perform(HapticLevel.L4)
+                    snackbar.showSnackbar("已转发给 $okCount 个，$failCount 个没发出去")
+                }
+            }
+        }
+    }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
+        topBar = {
+            TopAppBar(
+                title = { Text("转发到") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                }
+            )
+        },
+        bottomBar = {
+            if (ui == PickerUi.Ready && (friends.isNotEmpty() || groups.isNotEmpty())) {
+                Button(
+                    onClick = { sendAll() },
+                    enabled = selectedCount > 0 && !sending,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp)
+                ) {
+                    Icon(Icons.Filled.Send, contentDescription = null)
+                    Text(
+                        if (sending) "正在转发…" else "发送（$selectedCount）",
+                        modifier = Modifier.padding(start = 8.dp)
+                    )
+                }
+            }
+        }
+    ) { padding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+        ) {
+            when (val state = ui) {
+                PickerUi.Loading -> Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) { CircularProgressIndicator() }
+                PickerUi.NoSource -> EmptyState(
+                    icon = Icons.Filled.Send,
+                    title = "没有要转发的消息",
+                    subtitle = "回聊天里长按一条消息，选「转发」再来",
+                    buttonText = "返回",
+                    onButton = onBack
+                )
+                is PickerUi.Failed -> EmptyState(
+                    icon = Icons.Filled.WifiOff,
+                    title = state.message,
+                    subtitle = "检查一下网络，或者等会儿再试",
+                    buttonText = "重试",
+                    onButton = {
+                        ui = PickerUi.Loading
+                        scope.launch { load() }
+                    }
+                )
+                PickerUi.Ready -> if (friends.isEmpty() && groups.isEmpty()) {
+                    EmptyState(
+                        icon = Icons.Filled.PersonOff,
+                        title = "还没有可以转发的人",
+                        subtitle = "先加个好友或者建个群，再来转发",
+                        buttonText = "返回",
+                        onButton = onBack
+                    )
+                } else {
+                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                        if (friends.isNotEmpty()) {
+                            item(key = "friends-header") {
+                                Text(
+                                    "好友",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(
+                                        horizontal = 16.dp, vertical = 12.dp
+                                    )
+                                )
+                            }
+                            items(friends, key = { "peer-${it.id}" }) { friend ->
+                                ListItem(
+                                    headlineContent = { Text(friend.shownName) },
+                                    supportingContent = { Text("用户名：${friend.username}") },
+                                    leadingContent = {
+                                        AvatarBlock(
+                                            displayName = friend.shownName,
+                                            username = friend.username,
+                                            size = 44,
+                                            avatarPath = friend.avatarPath
+                                        )
+                                    },
+                                    trailingContent = {
+                                        Checkbox(
+                                            checked = friend.id in selectedPeers,
+                                            onCheckedChange = null
+                                        )
+                                    },
+                                    modifier = Modifier.clickableRow {
+                                        app.haptics.perform(HapticLevel.L1)
+                                        selectedPeers = if (friend.id in selectedPeers) {
+                                            selectedPeers - friend.id
+                                        } else {
+                                            selectedPeers + friend.id
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                        if (groups.isNotEmpty()) {
+                            item(key = "groups-header") {
+                                Text(
+                                    "我的群",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(
+                                        horizontal = 16.dp, vertical = 12.dp
+                                    )
+                                )
+                            }
+                            items(groups, key = { "group-${it.id}" }) { group ->
+                                ListItem(
+                                    headlineContent = { Text(group.name) },
+                                    leadingContent = {
+                                        val members = groupMembers[group.id]
+                                        if (members != null) {
+                                            GroupAvatar(members = members, size = 44)
+                                        } else {
+                                            Icon(
+                                                Icons.Filled.Groups,
+                                                contentDescription = null
+                                            )
+                                        }
+                                    },
+                                    trailingContent = {
+                                        Checkbox(
+                                            checked = group.id in selectedGroups,
+                                            onCheckedChange = null
+                                        )
+                                    },
+                                    modifier = Modifier.clickableRow {
+                                        app.haptics.perform(HapticLevel.L1)
+                                        selectedGroups = if (group.id in selectedGroups) {
+                                            selectedGroups - group.id
+                                        } else {
+                                            selectedGroups + group.id
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                        item(key = "tail") {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    "转发出去的消息会带一个「转发」小标记，对方能看出来。",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

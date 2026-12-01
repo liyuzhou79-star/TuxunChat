@@ -132,4 +132,92 @@ class MomentsLogicTest {
         assertFalse(MomentsLogic.isSchemaMissing(null, null))
         assertFalse(MomentsLogic.isSchemaMissing("", ""))
     }
+
+    // ---- interaction inbox (v1.7.0, design card §12.5) ----
+
+    private fun myMoment(id: String, body: String = "我的动态") =
+        Moment(id = id, authorId = me, body = body)
+
+    @Test
+    fun interactions_collectsLikesAndCommentsNewestFirst() {
+        val items = MomentsLogic.buildInteractions(
+            myId = me,
+            myMoments = listOf(myMoment("m1")),
+            likes = listOf(
+                MomentLike(
+                    momentId = "m1", userId = friend,
+                    createdAt = "2026-12-01T02:00:00Z"
+                )
+            ),
+            comments = listOf(
+                MomentComment(
+                    id = "c1", momentId = "m1", authorId = friend,
+                    body = "写得好", createdAt = "2026-12-01T03:00:00Z"
+                )
+            )
+        )
+        assertEquals(2, items.size)
+        assertEquals(MomentsLogic.Interaction.Kind.COMMENT, items[0].kind)
+        assertEquals("写得好", items[0].commentBody)
+        assertEquals("我的动态", items[0].momentBody)
+        assertEquals(MomentsLogic.Interaction.Kind.LIKE, items[1].kind)
+    }
+
+    @Test
+    fun interactions_excludeMyOwnActions() {
+        val items = MomentsLogic.buildInteractions(
+            myId = me,
+            myMoments = listOf(myMoment("m1")),
+            likes = listOf(
+                MomentLike(momentId = "m1", userId = me, createdAt = "2026-12-01T02:00:00Z")
+            ),
+            comments = listOf(
+                MomentComment(
+                    id = "c1", momentId = "m1", authorId = me,
+                    body = "自言自语", createdAt = "2026-12-01T03:00:00Z"
+                )
+            )
+        )
+        assertTrue(items.isEmpty())
+    }
+
+    @Test
+    fun interactions_dropDeletedMoments() {
+        val items = MomentsLogic.buildInteractions(
+            myId = me,
+            myMoments = listOf(myMoment("m1")),
+            likes = listOf(
+                MomentLike(
+                    momentId = "gone", userId = friend,
+                    createdAt = "2026-12-01T02:00:00Z"
+                )
+            ),
+            comments = emptyList()
+        )
+        assertTrue(items.isEmpty())
+    }
+
+    @Test
+    fun unreadInteractions_countsStrictlyAfterWatermark() {
+        val items = listOf(
+            MomentsLogic.Interaction(
+                kind = MomentsLogic.Interaction.Kind.LIKE,
+                actorId = friend, momentId = "m1", momentBody = "x",
+                commentBody = null, createdMs = 100L
+            ),
+            MomentsLogic.Interaction(
+                kind = MomentsLogic.Interaction.Kind.COMMENT,
+                actorId = friend, momentId = "m1", momentBody = "x",
+                commentBody = "hi", createdMs = 200L
+            ),
+            MomentsLogic.Interaction(
+                kind = MomentsLogic.Interaction.Kind.LIKE,
+                actorId = friend, momentId = "m1", momentBody = "x",
+                commentBody = null, createdMs = 300L
+            )
+        )
+        assertEquals(3, MomentsLogic.unreadInteractions(items, 0L))
+        assertEquals(2, MomentsLogic.unreadInteractions(items, 100L))
+        assertEquals(0, MomentsLogic.unreadInteractions(items, 300L))
+    }
 }

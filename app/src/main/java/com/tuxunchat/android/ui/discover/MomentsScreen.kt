@@ -34,10 +34,12 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -54,6 +56,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -82,6 +85,7 @@ import com.tuxunchat.android.data.Friendship
 import com.tuxunchat.android.data.Moment
 import com.tuxunchat.android.data.MomentLike
 import com.tuxunchat.android.data.MomentComment
+import com.tuxunchat.android.data.MomentJumpBus
 import com.tuxunchat.android.data.MomentsLogic
 import com.tuxunchat.android.data.MomentsOutcome
 import com.tuxunchat.android.data.Profile
@@ -89,9 +93,11 @@ import com.tuxunchat.android.data.RepoOutcome
 import com.tuxunchat.android.ui.chats.ImageViewerState
 import com.tuxunchat.android.ui.common.AvatarBlock
 import com.tuxunchat.android.ui.common.EmptyState
+import com.tuxunchat.android.ui.common.clickableRow
 import com.tuxunchat.android.util.HapticLevel
 import java.time.ZoneId
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 private sealed interface MomentsUi {
@@ -115,6 +121,7 @@ fun MomentsScreen(
     profile: Profile,
     onOpenCompose: () -> Unit,
     onOpenImage: () -> Unit,
+    onOpenInteractions: () -> Unit,
     onBack: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -129,6 +136,9 @@ fun MomentsScreen(
     var commentText by remember { mutableStateOf("") }
     var commentError by remember { mutableStateOf<String?>(null) }
     var deleteTarget by remember { mutableStateOf<Moment?>(null) }
+    var interactionCount by remember { mutableIntStateOf(0) }
+    var interactionUnread by remember { mutableIntStateOf(0) }
+    var interactionSummary by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
     val zone = remember { ZoneId.systemDefault() }
 
@@ -146,13 +156,34 @@ fun MomentsScreen(
                     top.moment.id != previousTopId && top.moment.authorId == profile.id
                 ) {
                     highlightId = top.moment.id
-                    runCatching { listState.animateScrollToItem(1) }
+                    runCatching {
+                        listState.animateScrollToItem(
+                            1 + if (interactionCount > 0) 1 else 0
+                        )
+                    }
                 }
                 if (top != null) previousTopId = top.moment.id
             }
             is MomentsOutcome.Failed -> ui = MomentsUi.Failed(outcome.message)
             MomentsOutcome.NotConfigured -> ui = MomentsUi.NotConfigured
             MomentsOutcome.NeedsUpgrade -> ui = MomentsUi.NeedsUpgrade
+        }
+        // Interaction inbox summary for the entry row (design card
+        // §12.5). Best effort: any failure just leaves the row hidden.
+        val interactionsOutcome = app.moments.loadInteractions()
+        if (interactionsOutcome is MomentsOutcome.Ok) {
+            val data = interactionsOutcome.value
+            interactionCount = data.items.size
+            val seen = app.settings.momentsInteractionsSeenMs.first()
+            interactionUnread = MomentsLogic.unreadInteractions(data.items, seen)
+            val latest = data.items.firstOrNull()
+            interactionSummary = when {
+                latest == null -> ""
+                latest.kind == MomentsLogic.Interaction.Kind.LIKE ->
+                    "${data.profiles[latest.actorId]?.shownName ?: "好友"} 赞了你的动态"
+                else ->
+                    "${data.profiles[latest.actorId]?.shownName ?: "好友"} 评论了你的动态"
+            }
         }
     }
 
@@ -179,6 +210,22 @@ fun MomentsScreen(
         if (highlightId != null) {
             delay(1800)
             highlightId = null
+        }
+    }
+
+    // A tap in the interaction inbox lands here with a moment id:
+    // scroll to it and pulse-highlight it (design card §12.5). If
+    // the moment is not in the loaded feed the jump is just dropped.
+    val pendingJump by MomentJumpBus.pending.collectAsState()
+    LaunchedEffect(pendingJump, feedItems, ui) {
+        val target = pendingJump ?: return@LaunchedEffect
+        if (ui != MomentsUi.Ready) return@LaunchedEffect
+        val index = feedItems.indexOfFirst { it.moment.id == target }
+        MomentJumpBus.pending.value = null
+        if (index >= 0) {
+            val headerItems = 1 + if (interactionCount > 0) 1 else 0
+            runCatching { listState.animateScrollToItem(headerItems + index) }
+            highlightId = target
         }
     }
 
@@ -314,6 +361,57 @@ fun MomentsScreen(
                         modifier = Modifier.fillMaxSize()
                     ) {
                         item(key = "cover") { MomentsCover(app = app, profile = profile) }
+                        if (interactionCount > 0) {
+                            item(key = "interactions") {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickableRow {
+                                            app.haptics.perform(HapticLevel.L1)
+                                            onOpenInteractions()
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                                ) {
+                                    Box {
+                                        Icon(
+                                            Icons.Filled.Notifications,
+                                            contentDescription = "互动提醒",
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                        if (interactionUnread > 0) {
+                                            Badge(
+                                                modifier = Modifier.align(Alignment.TopEnd)
+                                            ) {
+                                                Text(
+                                                    if (interactionUnread > 99) {
+                                                        "99+"
+                                                    } else {
+                                                        interactionUnread.toString()
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Spacer(Modifier.size(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            "互动提醒",
+                                            style = MaterialTheme.typography.titleMedium
+                                        )
+                                        if (interactionSummary.isNotBlank()) {
+                                            Text(
+                                                interactionSummary,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme
+                                                    .colorScheme.onSurfaceVariant,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         if (feedItems.isEmpty()) {
                             item(key = "empty") {
                                 EmptyState(

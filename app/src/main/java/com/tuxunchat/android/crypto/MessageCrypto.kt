@@ -79,12 +79,18 @@ class MessageCrypto(private val sodium: Sodium) {
         override fun hashCode(): Int = 31 * fileBytes.contentHashCode() + payload.hashCode()
     }
 
-    /** Encrypts [imageBytes] for the peer; [path] is the storage object path. */
+    /**
+     * Encrypts [imageBytes] for the peer; [path] is the storage object
+     * path. A forwarded image uses the `img2:` pointer prefix — same
+     * layout as `img1:`, the prefix itself is the honest "this was
+     * forwarded" flag (design card §12.3).
+     */
     fun encryptImage(
         imageBytes: ByteArray,
         path: String,
         mySecret: ByteArray,
-        theirPublic: ByteArray
+        theirPublic: ByteArray,
+        forwarded: Boolean = false
     ): SealedImage {
         val key = randomBytes(SECRETBOX_KEY_BYTES)
         val fileNonce = randomBytes(NONCE_BYTES)
@@ -99,28 +105,36 @@ class MessageCrypto(private val sodium: Sodium) {
             wrapped, key, key.size.toLong(), boxNonce, theirPublic, mySecret
         )
         check(rc2 == 0) { "crypto_box_easy(key wrap) failed" }
-        val payload = PREFIX_IMAGE + encode(boxNonce) + ":" + encode(wrapped) + ":" + path
+        val prefix = if (forwarded) PREFIX_IMAGE_FORWARDED else PREFIX_IMAGE
+        val payload = prefix + encode(boxNonce) + ":" + encode(wrapped) + ":" + path
         return SealedImage(fileBytes = fileNonce + sealed, payload = payload)
     }
 
-    data class ImagePointer(val boxNonce: ByteArray, val wrappedKey: ByteArray, val path: String) {
+    data class ImagePointer(
+        val boxNonce: ByteArray,
+        val wrappedKey: ByteArray,
+        val path: String,
+        val forwarded: Boolean = false
+    ) {
         override fun equals(other: Any?): Boolean =
             other is ImagePointer && boxNonce.contentEquals(other.boxNonce) &&
-                wrappedKey.contentEquals(other.wrappedKey) && path == other.path
+                wrappedKey.contentEquals(other.wrappedKey) && path == other.path &&
+                forwarded == other.forwarded
 
         override fun hashCode(): Int =
-            31 * (31 * boxNonce.contentHashCode() + wrappedKey.contentHashCode()) + path.hashCode()
+            31 * (31 * (31 * boxNonce.contentHashCode() + wrappedKey.contentHashCode()) +
+                path.hashCode()) + forwarded.hashCode()
     }
 
     fun parseImagePayload(payload: String): ImagePointer? {
         val parts = payload.trim().split(":", limit = 4)
-        if (parts.size != 4 || parts[0] != "img1") return null
+        if (parts.size != 4 || (parts[0] != "img1" && parts[0] != "img2")) return null
         val nonce = decode(parts[1]) ?: return null
         val wrapped = decode(parts[2]) ?: return null
         val path = parts[3]
         if (nonce.size != NONCE_BYTES || wrapped.size != SECRETBOX_KEY_BYTES + MAC_BYTES) return null
         if (path.isBlank() || !path.contains("/")) return null
-        return ImagePointer(nonce, wrapped, path)
+        return ImagePointer(nonce, wrapped, path, forwarded = parts[0] == "img2")
     }
 
     /** The plaintext image bytes, or null when anything does not check out. */
@@ -160,13 +174,17 @@ class MessageCrypto(private val sodium: Sodium) {
         override fun hashCode(): Int = 31 * fileBytes.contentHashCode() + payload.hashCode()
     }
 
-    /** Encrypts [audioBytes] for the peer; [path] is the storage object path. */
+    /**
+     * Encrypts [audioBytes] for the peer; [path] is the storage object
+     * path. Forwarded clips use the `aud2:` prefix (see §12.3).
+     */
     fun encryptVoice(
         audioBytes: ByteArray,
         path: String,
         durationSec: Int,
         mySecret: ByteArray,
-        theirPublic: ByteArray
+        theirPublic: ByteArray,
+        forwarded: Boolean = false
     ): SealedVoice {
         val key = randomBytes(SECRETBOX_KEY_BYTES)
         val fileNonce = randomBytes(NONCE_BYTES)
@@ -181,7 +199,8 @@ class MessageCrypto(private val sodium: Sodium) {
             wrapped, key, key.size.toLong(), boxNonce, theirPublic, mySecret
         )
         check(rc2 == 0) { "crypto_box_easy(voice key wrap) failed" }
-        val payload = PREFIX_VOICE + encode(boxNonce) + ":" + encode(wrapped) +
+        val prefix = if (forwarded) PREFIX_VOICE_FORWARDED else PREFIX_VOICE
+        val payload = prefix + encode(boxNonce) + ":" + encode(wrapped) +
             ":" + path + ":" + durationSec.coerceAtLeast(1)
         return SealedVoice(fileBytes = fileNonce + sealed, payload = payload)
     }
@@ -190,21 +209,22 @@ class MessageCrypto(private val sodium: Sodium) {
         val boxNonce: ByteArray,
         val wrappedKey: ByteArray,
         val path: String,
-        val durationSec: Int
+        val durationSec: Int,
+        val forwarded: Boolean = false
     ) {
         override fun equals(other: Any?): Boolean =
             other is VoicePointer && boxNonce.contentEquals(other.boxNonce) &&
                 wrappedKey.contentEquals(other.wrappedKey) && path == other.path &&
-                durationSec == other.durationSec
+                durationSec == other.durationSec && forwarded == other.forwarded
 
         override fun hashCode(): Int =
-            31 * (31 * (31 * boxNonce.contentHashCode() + wrappedKey.contentHashCode()) +
-                path.hashCode()) + durationSec
+            31 * (31 * (31 * (31 * boxNonce.contentHashCode() + wrappedKey.contentHashCode()) +
+                path.hashCode()) + durationSec) + forwarded.hashCode()
     }
 
     fun parseVoicePayload(payload: String): VoicePointer? {
         val parts = payload.trim().split(":", limit = 5)
-        if (parts.size != 5 || parts[0] != "aud1") return null
+        if (parts.size != 5 || (parts[0] != "aud1" && parts[0] != "aud2")) return null
         val nonce = decode(parts[1]) ?: return null
         val wrapped = decode(parts[2]) ?: return null
         val path = parts[3]
@@ -212,7 +232,7 @@ class MessageCrypto(private val sodium: Sodium) {
         if (nonce.size != NONCE_BYTES || wrapped.size != SECRETBOX_KEY_BYTES + MAC_BYTES) return null
         if (path.isBlank() || !path.contains("/")) return null
         if (duration < 1) return null
-        return VoicePointer(nonce, wrapped, path, duration)
+        return VoicePointer(nonce, wrapped, path, duration, forwarded = parts[0] == "aud2")
     }
 
     /** The plaintext audio bytes, or null when anything does not check out. */
@@ -328,12 +348,16 @@ class MessageCrypto(private val sodium: Sodium) {
         override fun hashCode(): Int = 31 * fileBytes.contentHashCode() + payload.hashCode()
     }
 
-    /** Seals an image directly under the group key (no per-image key wrap needed). */
+    /**
+     * Seals an image directly under the group key (no per-image key
+     * wrap needed). Forwarded images use the `gimg2:` prefix (§12.3).
+     */
     fun encryptGroupImage(
         imageBytes: ByteArray,
         path: String,
         groupKey: ByteArray,
-        keyVersion: Int
+        keyVersion: Int,
+        forwarded: Boolean = false
     ): SealedGroupImage {
         val nonce = randomBytes(NONCE_BYTES)
         val sealed = ByteArray(imageBytes.size + MAC_BYTES)
@@ -341,22 +365,27 @@ class MessageCrypto(private val sodium: Sodium) {
             sealed, imageBytes, imageBytes.size.toLong(), nonce, groupKey
         )
         check(rc == 0) { "crypto_secretbox_easy(group image) failed" }
+        val prefix = if (forwarded) PREFIX_GROUP_IMAGE_FORWARDED else PREFIX_GROUP_IMAGE
         return SealedGroupImage(
             fileBytes = nonce + sealed,
-            payload = PREFIX_GROUP_IMAGE + keyVersion + ":" + path
+            payload = prefix + keyVersion + ":" + path
         )
     }
 
-    data class GroupImagePointer(val keyVersion: Int, val path: String)
+    data class GroupImagePointer(
+        val keyVersion: Int,
+        val path: String,
+        val forwarded: Boolean = false
+    )
 
     fun parseGroupImagePayload(payload: String): GroupImagePointer? {
         val parts = payload.trim().split(":", limit = 3)
-        if (parts.size != 3 || parts[0] != "gimg1") return null
+        if (parts.size != 3 || (parts[0] != "gimg1" && parts[0] != "gimg2")) return null
         val version = parts[1].toIntOrNull() ?: return null
         if (version < 1) return null
         val path = parts[2]
         if (path.isBlank() || !path.contains("/")) return null
-        return GroupImagePointer(version, path)
+        return GroupImagePointer(version, path, forwarded = parts[0] == "gimg2")
     }
 
     // ---- group voice (design card §11.3) ----
@@ -374,13 +403,17 @@ class MessageCrypto(private val sodium: Sodium) {
         override fun hashCode(): Int = 31 * fileBytes.contentHashCode() + payload.hashCode()
     }
 
-    /** Seals a voice clip directly under the group key. */
+    /**
+     * Seals a voice clip directly under the group key. Forwarded
+     * clips use the `gaud2:` prefix (§12.3).
+     */
     fun encryptGroupVoice(
         audioBytes: ByteArray,
         path: String,
         durationSec: Int,
         groupKey: ByteArray,
-        keyVersion: Int
+        keyVersion: Int,
+        forwarded: Boolean = false
     ): SealedGroupVoice {
         val nonce = randomBytes(NONCE_BYTES)
         val sealed = ByteArray(audioBytes.size + MAC_BYTES)
@@ -388,25 +421,31 @@ class MessageCrypto(private val sodium: Sodium) {
             sealed, audioBytes, audioBytes.size.toLong(), nonce, groupKey
         )
         check(rc == 0) { "crypto_secretbox_easy(group voice) failed" }
+        val prefix = if (forwarded) PREFIX_GROUP_VOICE_FORWARDED else PREFIX_GROUP_VOICE
         return SealedGroupVoice(
             fileBytes = nonce + sealed,
-            payload = PREFIX_GROUP_VOICE + keyVersion + ":" + path +
+            payload = prefix + keyVersion + ":" + path +
                 ":" + durationSec.coerceAtLeast(1)
         )
     }
 
-    data class GroupVoicePointer(val keyVersion: Int, val path: String, val durationSec: Int)
+    data class GroupVoicePointer(
+        val keyVersion: Int,
+        val path: String,
+        val durationSec: Int,
+        val forwarded: Boolean = false
+    )
 
     fun parseGroupVoicePayload(payload: String): GroupVoicePointer? {
         val parts = payload.trim().split(":", limit = 4)
-        if (parts.size != 4 || parts[0] != "gaud1") return null
+        if (parts.size != 4 || (parts[0] != "gaud1" && parts[0] != "gaud2")) return null
         val version = parts[1].toIntOrNull() ?: return null
         if (version < 1) return null
         val path = parts[2]
         if (path.isBlank() || !path.contains("/")) return null
         val duration = parts[3].toIntOrNull() ?: return null
         if (duration < 1) return null
-        return GroupVoicePointer(version, path, duration)
+        return GroupVoicePointer(version, path, duration, forwarded = parts[0] == "gaud2")
     }
 
     /** The plaintext audio bytes, or null when the file does not open under [groupKey]. */
@@ -461,17 +500,27 @@ class MessageCrypto(private val sodium: Sodium) {
         const val SECRETBOX_KEY_BYTES = 32
         const val PREFIX_TEXT = "v1:"
         const val PREFIX_IMAGE = "img1:"
+        const val PREFIX_IMAGE_FORWARDED = "img2:"
         const val PREFIX_VOICE = "aud1:"
+        const val PREFIX_VOICE_FORWARDED = "aud2:"
         const val PREFIX_GROUP_WRAP = "gw1:"
         const val PREFIX_GROUP_TEXT = "gv1:"
         const val PREFIX_GROUP_IMAGE = "gimg1:"
+        const val PREFIX_GROUP_IMAGE_FORWARDED = "gimg2:"
         const val PREFIX_GROUP_VOICE = "gaud1:"
+        const val PREFIX_GROUP_VOICE_FORWARDED = "gaud2:"
 
         fun isTextPayload(payload: String): Boolean = payload.startsWith(PREFIX_TEXT)
-        fun isImagePayload(payload: String): Boolean = payload.startsWith(PREFIX_IMAGE)
-        fun isVoicePayload(payload: String): Boolean = payload.startsWith(PREFIX_VOICE)
+        fun isImagePayload(payload: String): Boolean =
+            payload.startsWith(PREFIX_IMAGE) || payload.startsWith(PREFIX_IMAGE_FORWARDED)
+        fun isVoicePayload(payload: String): Boolean =
+            payload.startsWith(PREFIX_VOICE) || payload.startsWith(PREFIX_VOICE_FORWARDED)
         fun isGroupTextPayload(payload: String): Boolean = payload.startsWith(PREFIX_GROUP_TEXT)
-        fun isGroupImagePayload(payload: String): Boolean = payload.startsWith(PREFIX_GROUP_IMAGE)
-        fun isGroupVoicePayload(payload: String): Boolean = payload.startsWith(PREFIX_GROUP_VOICE)
+        fun isGroupImagePayload(payload: String): Boolean =
+            payload.startsWith(PREFIX_GROUP_IMAGE) ||
+                payload.startsWith(PREFIX_GROUP_IMAGE_FORWARDED)
+        fun isGroupVoicePayload(payload: String): Boolean =
+            payload.startsWith(PREFIX_GROUP_VOICE) ||
+                payload.startsWith(PREFIX_GROUP_VOICE_FORWARDED)
     }
 }

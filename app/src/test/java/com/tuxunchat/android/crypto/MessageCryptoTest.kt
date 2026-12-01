@@ -162,4 +162,61 @@ class MessageCryptoTest {
         val sealed = crypto.encryptVoice(audio, "a/b/v.bin", 0, alice.second, bob.first)
         assertEquals(1, crypto.parseVoicePayload(sealed.payload)?.durationSec)
     }
+
+    // ---- forwarded attachments (v1.7.0, design card §12.3) ----
+
+    @Test
+    fun forwardedImage_usesImg2PrefixAndRoundtrips() {
+        val image = ByteArray(500) { (it % 251).toByte() }
+        val sealed = crypto.encryptImage(
+            image, "a/b/f.bin", alice.second, bob.first, forwarded = true
+        )
+        assertTrue(sealed.payload.startsWith("img2:"))
+        assertTrue(MessageCrypto.isImagePayload(sealed.payload))
+        val pointer = crypto.parseImagePayload(sealed.payload)
+        assertTrue(pointer != null && pointer.forwarded)
+        assertArrayEquals(
+            image,
+            crypto.decryptImage(sealed.fileBytes, sealed.payload, bob.second, alice.first)
+        )
+    }
+
+    @Test
+    fun plainImage_isNotMarkedForwarded() {
+        val image = ByteArray(64) { it.toByte() }
+        val sealed = crypto.encryptImage(image, "a/b/i.bin", alice.second, bob.first)
+        assertTrue(sealed.payload.startsWith("img1:"))
+        val pointer = crypto.parseImagePayload(sealed.payload)
+        assertTrue(pointer != null && !pointer.forwarded)
+    }
+
+    @Test
+    fun forwardedVoice_usesAud2PrefixAndRoundtrips() {
+        val audio = ByteArray(300) { (it % 253).toByte() }
+        val sealed = crypto.encryptVoice(
+            audio, "a/b/fv.bin", 7, alice.second, bob.first, forwarded = true
+        )
+        assertTrue(sealed.payload.startsWith("aud2:"))
+        assertTrue(MessageCrypto.isVoicePayload(sealed.payload))
+        val pointer = crypto.parseVoicePayload(sealed.payload)
+        assertTrue(pointer != null && pointer.forwarded)
+        assertEquals(7, pointer!!.durationSec)
+        assertArrayEquals(
+            audio,
+            crypto.decryptVoice(sealed.fileBytes, sealed.payload, bob.second, alice.first)
+        )
+    }
+
+    @Test
+    fun forwardedPayloads_doNotCrossParse() {
+        val bytes = ByteArray(64) { it.toByte() }
+        val fwdImage = crypto.encryptImage(
+            bytes, "a/b/f.bin", alice.second, bob.first, forwarded = true
+        )
+        assertNull(crypto.parseVoicePayload(fwdImage.payload))
+        val fwdVoice = crypto.encryptVoice(
+            bytes, "a/b/fv.bin", 3, alice.second, bob.first, forwarded = true
+        )
+        assertNull(crypto.parseImagePayload(fwdVoice.payload))
+    }
 }

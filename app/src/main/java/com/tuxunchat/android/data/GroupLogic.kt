@@ -24,10 +24,10 @@ data class LocalGroupMessage(
 ) {
     fun isMine(myId: String): Boolean = senderId == myId
 
-    /** Voice rows are msg_type 'image' with a gaud1: prefix (design card §11.3). */
+    /** Voice rows are msg_type 'image' with a gaud1:/gaud2: prefix (§11.3, §12.3). */
     fun isVoice(): Boolean =
         msgType == MessageRow.TYPE_IMAGE &&
-            ciphertext.startsWith(com.tuxunchat.android.crypto.MessageCrypto.PREFIX_GROUP_VOICE)
+            com.tuxunchat.android.crypto.MessageCrypto.isGroupVoicePayload(ciphertext)
 
     fun isImage(): Boolean = msgType == MessageRow.TYPE_IMAGE && !isVoice()
 }
