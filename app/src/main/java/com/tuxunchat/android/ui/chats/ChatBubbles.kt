@@ -1681,7 +1681,7 @@ fun ChatInputBar(
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            "${quoteSender ?: ""}：$quoteSummary",
+                            "${quoteSender ?: ""}${androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.label_separator)}$quoteSummary",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,

@@ -40,6 +40,7 @@ import androidx.compose.ui.res.stringResource
 import com.tuxunchat.android.R
 import com.tuxunchat.android.TuxunChatApp
 import com.tuxunchat.android.data.GroupRow
+import com.tuxunchat.android.data.displayName
 import com.tuxunchat.android.data.GroupsOutcome
 import com.tuxunchat.android.data.Profile
 import com.tuxunchat.android.data.Relations
@@ -436,7 +437,7 @@ fun GroupListScreen(
                     itemsIndexed(groups, key = { _, item -> item.id }) { index, group ->
                         Column {
                                                     ListItem(
-                            headlineContent = { Text(group.name) },
+                            headlineContent = { Text(group.displayName) },
                             supportingContent = {
                                 Text(stringResource(R.string.picker_group_meta, memberCounts[group.id] ?: 1))
                             },

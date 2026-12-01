@@ -720,4 +720,111 @@ class StructureGuardTest {
             declaration.contains("loadKeyPair() != null")
         )
     }
+
+    /**
+     * §35 guards (v2.2.4 polish sweep): quote summaries resolve
+     * through the shared main_summary_* resources with the legacy
+     * constants as fallback — and the zh resource values must stay
+     * byte-identical to those constants, or old snapshots and the
+     * Chinese UI drift apart. The group-row decode default stays
+     * blank with the display fallback in GroupLogic. The three
+     * label colons stay on the shared label_separator resource —
+     * the full-width colon U+FF1A sits outside the CJK range the
+     * older guards scan, which is exactly how it slipped through.
+     * The unknown-name floor resolves through resources, and the
+     * empty group-avatar tile takes its glyph from resources.
+     */
+    @Test
+    fun polishSweepStaysLocalized() {
+        val root = mainSourceRoot()
+        // 1) TextEnvelope routes the kind summaries through resources.
+        val envelope = File(root, "data/TextEnvelope.kt").readText()
+        for (key in listOf(
+            "main_summary_image", "main_summary_voice",
+            "main_summary_video", "main_summary_undecryptable"
+        )) {
+            assertTrue(
+                "TextEnvelope: summarize must resolve R.string.$key",
+                envelope.contains("R.string.$key")
+            )
+        }
+        // The zh values of the shared summary resources must equal
+        // the legacy constants byte for byte.
+        val coreFile = File(root, "../../../../res/values/strings_core.xml")
+            .canonicalFile
+        assertTrue(
+            "strings_core.xml must be locatable from the source root",
+            coreFile.isFile
+        )
+        val core = coreFile.readText()
+        for ((key, value) in listOf(
+            "main_summary_image" to "[图片]",
+            "main_summary_voice" to "[语音]",
+            "main_summary_video" to "[视频]",
+            "main_summary_loc" to "[位置]",
+            "main_summary_call" to "[通话]",
+            "main_summary_undecryptable" to "这条消息解不开",
+            "label_separator" to "："
+        )) {
+            assertTrue(
+                "strings_core zh: $key must stay \"$value\"",
+                core.contains("<string name=\"$key\">$value</string>")
+            )
+        }
+        // ChatHistoryScreen must not render the location constant
+        // directly — it resolves through the resource like the rest.
+        val history = File(root, "ui/chats/ChatHistoryScreen.kt").readText()
+        assertTrue(
+            "ChatHistoryScreen: the location summary must resolve " +
+                "through R.string.main_summary_loc",
+            history.contains("R.string.main_summary_loc")
+        )
+        // 2) GroupRow decode default stays blank; displayName falls
+        // back through the notification label resource.
+        val models = File(root, "data/Models.kt").readText()
+        val groupRowStart = models.indexOf("data class GroupRow")
+        assertTrue("Models: GroupRow must exist", groupRowStart >= 0)
+        val groupRowHead = models.substring(
+            groupRowStart, minOf(groupRowStart + 700, models.length)
+        )
+        assertTrue(
+            "Models: GroupRow.name decode default must stay blank (§35.1)",
+            groupRowHead.contains("val name: String = \"\"")
+        )
+        val groupLogic = File(root, "data/GroupLogic.kt").readText()
+        assertTrue(
+            "GroupLogic: displayName must fall back to notif_group_fallback",
+            groupLogic.contains("val GroupRow.displayName") &&
+                groupLogic.contains("R.string.notif_group_fallback")
+        )
+        // 3) No full-width colon literals in the three swept files.
+        for (rel in listOf(
+            "ui/main/MainScreen.kt",
+            "ui/chats/ChatBubbles.kt",
+            "ui/groups/GroupChatScreen.kt"
+        )) {
+            val literals = stringLiterals(File(root, rel).readText())
+            val offenders = literals.filter { it.contains('：') }
+            assertTrue(
+                "$rel: label colons must come from " +
+                    "R.string.label_separator: $offenders",
+                offenders.isEmpty()
+            )
+        }
+        // 4) The unknown-name floor resolves through resources.
+        val displayNames = File(root, "data/DisplayNames.kt").readText()
+        assertTrue(
+            "DisplayNames: the unknown label must resolve through " +
+                "chat_peer_fallback",
+            displayNames.contains("R.string.chat_peer_fallback")
+        )
+        // 5) The empty group-avatar tile takes its glyph from resources.
+        val groupAvatarLiterals = stringLiterals(
+            File(root, "ui/common/GroupAvatar.kt").readText()
+        )
+        assertTrue(
+            "GroupAvatar: no hardcoded group glyph",
+            groupAvatarLiterals.none { it.contains("群") }
+        )
+    }
 }

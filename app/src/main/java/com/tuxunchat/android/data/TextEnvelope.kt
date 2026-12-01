@@ -1,5 +1,7 @@
 package com.tuxunchat.android.data
 
+import com.tuxunchat.android.R
+import com.tuxunchat.android.util.Str
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -111,6 +113,7 @@ object TextEnvelope {
     const val KIND_CALLOG = "callog"
     const val LOCATION_SUMMARY = "[位置]"
     const val CALL_SUMMARY = "[通话]"
+    const val UNDECRYPTABLE_SUMMARY = "这条消息解不开"
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -255,18 +258,28 @@ object TextEnvelope {
         }
     }
 
-    /** Summary for quoting any message kind. */
+    /**
+     * Summary for quoting any message kind. §35.1: the kind labels
+     * resolve through string resources (the same main_summary_*
+     * values the conversation list already uses), so the snapshot
+     * is written in the sender's language — the same snapshot
+     * semantics as the pat suffix. The constants stay as the
+     * resource-missing fallback, byte-identical to the historic
+     * values; nothing anywhere compares summary text for equality
+     * (quote lookup is by message id), so this cannot mismatch.
+     */
     fun summarize(
         isVoice: Boolean,
         isImage: Boolean,
         textBody: String?,
         isVideo: Boolean = false
     ): String = when {
-        isVideo -> VIDEO_SUMMARY
-        isVoice -> VOICE_SUMMARY
-        isImage -> IMAGE_SUMMARY
+        isVideo -> Str.get(R.string.main_summary_video).ifEmpty { VIDEO_SUMMARY }
+        isVoice -> Str.get(R.string.main_summary_voice).ifEmpty { VOICE_SUMMARY }
+        isImage -> Str.get(R.string.main_summary_image).ifEmpty { IMAGE_SUMMARY }
         textBody != null -> summarizeText(textBody)
-        else -> "这条消息解不开"
+        else -> Str.get(R.string.main_summary_undecryptable)
+            .ifEmpty { UNDECRYPTABLE_SUMMARY }
     }
 
     private val WHITESPACE = Regex("\\s+")

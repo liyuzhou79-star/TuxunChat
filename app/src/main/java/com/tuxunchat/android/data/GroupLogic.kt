@@ -1,8 +1,23 @@
 package com.tuxunchat.android.data
 
+import com.tuxunchat.android.R
+import com.tuxunchat.android.util.Str
 import kotlinx.serialization.Serializable
 import java.time.Instant
 import java.time.ZoneId
+
+/**
+ * The name to show for this group (§35.1): the row's own name, or —
+ * when a payload ever arrives without one (the column is NOT NULL
+ * server-side, so this is belt-and-braces) — the localized generic
+ * label, the same fallback the group notification title uses.
+ * Display surfaces read this, never [GroupRow.name] directly; the
+ * one exception is the rename field, which edits the raw value.
+ */
+val GroupRow.displayName: String
+    get() = name.ifBlank {
+        Str.get(R.string.notif_group_fallback).ifEmpty { "群聊" }
+    }
 
 /**
  * One group message as kept on this device. Only the ciphertext is

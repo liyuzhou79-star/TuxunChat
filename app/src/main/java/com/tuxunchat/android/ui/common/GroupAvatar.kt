@@ -12,7 +12,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.tuxunchat.android.R
 import com.tuxunchat.android.data.Profile
 
 /**
@@ -41,7 +43,11 @@ fun GroupAvatar(
             // Inner area is size-4; a 2×2 cell is (size-6)/2 with a 2dp gap.
             val cell = ((size - 6) / 2).coerceAtLeast(10)
             when (tiles.size) {
-                0 -> AvatarBlock(displayName = "群", username = "group", size = size - 4)
+                0 -> AvatarBlock(
+                    displayName = stringResource(R.string.main_group_fallback),
+                    username = "group",
+                    size = size - 4
+                )
                 1 -> Tile(tiles[0], size - 4)
                 2 -> Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     Tile(tiles[0], cell)

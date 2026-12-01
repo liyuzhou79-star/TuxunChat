@@ -275,7 +275,12 @@ data class MomentCommentInsert(
 @Serializable
 data class GroupRow(
     val id: String,
-    val name: String = "群聊",
+    // §35.1: the column is NOT NULL server-side, so this default
+    // only fires for a payload that omits the column entirely.
+    // It stays blank — display surfaces resolve the localized
+    // generic label through GroupRow.displayName instead of a
+    // hardcoded one baked into the model.
+    val name: String = "",
     @SerialName("owner_id") val ownerId: String,
     @SerialName("created_at") val createdAt: String? = null,
     /** Group announcement (schema-v6); edited by the owner only. */

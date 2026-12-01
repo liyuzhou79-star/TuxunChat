@@ -1053,7 +1053,7 @@ class GroupRepository(
         val senderName = rawSenderName?.let {
             DisplayNames.resolveName(it, remarksProvider()[row.senderId])
         }
-        val groupName = _myGroups.value.firstOrNull { it.id == row.groupId }?.name
+        val groupName = _myGroups.value.firstOrNull { it.id == row.groupId }?.displayName
         notifier.notifyGroupIncoming(row.groupId, groupName, senderName)
     }
 

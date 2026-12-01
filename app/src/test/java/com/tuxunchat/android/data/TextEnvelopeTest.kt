@@ -93,6 +93,51 @@ class TextEnvelopeTest {
     }
 
     @Test
+    fun summarize_kindLabelsFallBackToLegacyConstantsWithoutResources() {
+        // §35.1: unit tests run without Android resources, so
+        // Str.get returns "" and the historic constants must come
+        // through verbatim — Chinese-locale behaviour (and every
+        // snapshot written before this change) is byte-identical.
+        assertEquals(
+            "[图片]",
+            TextEnvelope.summarize(isVoice = false, isImage = true, textBody = null)
+        )
+        assertEquals(
+            "[语音]",
+            TextEnvelope.summarize(isVoice = true, isImage = false, textBody = null)
+        )
+        assertEquals(
+            "[视频]",
+            TextEnvelope.summarize(
+                isVoice = false, isImage = false, textBody = null, isVideo = true
+            )
+        )
+        assertEquals(
+            "这条消息解不开",
+            TextEnvelope.summarize(isVoice = false, isImage = false, textBody = null)
+        )
+        assertEquals(
+            TextEnvelope.UNDECRYPTABLE_SUMMARY,
+            TextEnvelope.summarize(isVoice = false, isImage = false, textBody = null)
+        )
+        assertEquals(
+            "正文",
+            TextEnvelope.summarize(isVoice = false, isImage = false, textBody = "正文")
+        )
+    }
+
+    @Test
+    fun quoteSummarySnapshotIsOpaqueToDecode() {
+        // A summary written by a sender in another language is a
+        // snapshot: decode must carry it verbatim, never rewrite
+        // it into the reader's language (§35.1).
+        val quote = QuoteData("m10", "Alice", "[Image]")
+        val decoded = TextEnvelope.decode(TextEnvelope.encode("look", quote = quote))
+        assertEquals("[Image]", decoded.quote?.summary)
+        assertEquals("Alice", decoded.quote?.senderName)
+    }
+
+    @Test
     fun pat_suffixRoundtrips() {
         val wire = TextEnvelope.encodePat("阿明", "阿龙", "user-2", "的手机")
         val decoded = TextEnvelope.decode(wire)

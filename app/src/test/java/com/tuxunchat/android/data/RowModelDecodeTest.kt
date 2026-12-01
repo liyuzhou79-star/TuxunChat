@@ -191,4 +191,38 @@ class RowModelDecodeTest {
         assertNull(moment.videoDurationSec)
         assertEquals("moments/x.mp4", moment.videoPath)
     }
+
+    @Test
+    fun groupRowWithoutNameDecodesToBlankAndFallsBackForDisplay() {
+        // §35.1: the groups.name column is NOT NULL server-side, so
+        // a payload without it is belt-and-braces only — decoding
+        // must yield a blank name, and the display fallback (no
+        // Android resources in unit tests, so the historic label)
+        // must step in instead of a blank title.
+        val group = json.decodeFromString<GroupRow>(
+            """
+            {
+              "id": "00000000-0000-0000-0000-0000000000aa",
+              "owner_id": "00000000-0000-0000-0000-000000000001"
+            }
+            """.trimIndent()
+        )
+        assertEquals("", group.name)
+        assertEquals("群聊", group.displayName)
+    }
+
+    @Test
+    fun groupRowWithNameKeepsItForDisplay() {
+        val group = json.decodeFromString<GroupRow>(
+            """
+            {
+              "id": "00000000-0000-0000-0000-0000000000ab",
+              "name": "周末棋局",
+              "owner_id": "00000000-0000-0000-0000-000000000001"
+            }
+            """.trimIndent()
+        )
+        assertEquals("周末棋局", group.name)
+        assertEquals("周末棋局", group.displayName)
+    }
 }

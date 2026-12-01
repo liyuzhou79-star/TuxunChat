@@ -59,6 +59,7 @@ import com.tuxunchat.android.ui.common.EmptyStateContent
 import com.tuxunchat.android.ui.common.GroupDivider
 import com.tuxunchat.android.ui.common.clickableRow
 import com.tuxunchat.android.util.HapticLevel
+import com.tuxunchat.android.util.Str
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -333,7 +334,7 @@ private fun groupHistoryItem(
 private fun historySummary(decoded: TextEnvelope.Decoded): String = when {
     decoded.isCard -> decoded.card?.name ?: ""
     decoded.isLoc -> decoded.location?.address?.takeIf { it.isNotBlank() }
-        ?: TextEnvelope.LOCATION_SUMMARY
+        ?: Str.get(R.string.main_summary_loc).ifEmpty { TextEnvelope.LOCATION_SUMMARY }
     else -> TextEnvelope.summarizeText(decoded.body)
 }
 

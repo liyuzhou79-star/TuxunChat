@@ -81,6 +81,7 @@ import com.tuxunchat.android.TuxunChatApp
 import com.tuxunchat.android.data.Backend
 import com.tuxunchat.android.data.GroupLogic
 import com.tuxunchat.android.data.GroupRow
+import com.tuxunchat.android.data.displayName
 import com.tuxunchat.android.data.GroupsOutcome
 import com.tuxunchat.android.data.LocalGroupMessage
 import com.tuxunchat.android.data.Profile
@@ -282,7 +283,7 @@ fun GroupChatScreen(
         com.tuxunchat.android.data.ForwardSource.Group(
             message = message,
             groupId = groupId,
-            groupName = group?.name ?: groupFallback,
+            groupName = group?.displayName ?: groupFallback,
             senderName = senderNameOf(message)
         )
 
@@ -306,7 +307,7 @@ fun GroupChatScreen(
             kind = com.tuxunchat.android.data.FavoriteEntry.KIND_TEXT,
             sourceKind = com.tuxunchat.android.data.FavoriteEntry.SOURCE_GROUP,
             sourceId = groupId,
-            sourceName = group?.name ?: com.tuxunchat.android.util.Str.get(R.string.group_title_default),
+            sourceName = group?.displayName ?: com.tuxunchat.android.util.Str.get(R.string.group_title_default),
             senderName = senderNameOf(message),
             originalMessageId = message.id,
             originalCreatedMs = message.createdMs,
@@ -746,7 +747,7 @@ fun GroupChatScreen(
                 title = {
                     Column {
                         Text(
-                            group?.name ?: stringResource(R.string.group_title_default),
+                            group?.displayName ?: stringResource(R.string.group_title_default),
                             // Audit U16: ellipsis, never push actions off.
                             maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
@@ -1045,7 +1046,9 @@ fun GroupChatScreen(
                         Text(
                             stringResource(
                                 com.tuxunchat.android.R.string.group_announcement
-                            ) + "：" + announcementText,
+                            ) + stringResource(
+                                com.tuxunchat.android.R.string.label_separator
+                            ) + announcementText,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onTertiaryContainer,
                             maxLines = 2

@@ -13,6 +13,4 @@ object MultiSelectLogic {
 
     /** The bottom action bar only acts on a non-empty selection. */
     fun canAct(selected: Set<String>): Boolean = selected.isNotEmpty()
-
-    fun countLabel(selected: Set<String>): String = "已选 ${selected.size} 条"
 }

@@ -75,6 +75,7 @@ import com.tuxunchat.android.R
 import com.tuxunchat.android.TuxunChatApp
 import com.tuxunchat.android.data.GroupLogic
 import com.tuxunchat.android.data.GroupRow
+import com.tuxunchat.android.data.displayName
 import com.tuxunchat.android.data.MomentsLogic
 import com.tuxunchat.android.data.MomentsOutcome
 import com.tuxunchat.android.data.Profile
@@ -1070,7 +1071,7 @@ private fun GroupConversationRow(
     val sender = memberProfiles[last.senderId]
     val summaryText = if (last.senderId != myId && sender != null) {
         // Remark wins over the nickname (§13.2).
-        "${com.tuxunchat.android.data.DisplayNames.resolve(sender, remarksMap[sender.id])}：$basePreview"
+        "${com.tuxunchat.android.data.DisplayNames.resolve(sender, remarksMap[sender.id])}${stringResource(R.string.label_separator)}$basePreview"
     } else {
         basePreview
     }
@@ -1155,7 +1156,7 @@ private fun GroupConversationRow(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                group?.name ?: stringResource(R.string.main_group_fallback),
+                                group?.displayName ?: stringResource(R.string.main_group_fallback),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.weight(1f),

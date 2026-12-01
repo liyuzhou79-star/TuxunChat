@@ -45,6 +45,7 @@ import com.tuxunchat.android.data.ForwardBus
 import com.tuxunchat.android.data.ForwardTarget
 import com.tuxunchat.android.data.Friendship
 import com.tuxunchat.android.data.GroupRow
+import com.tuxunchat.android.data.displayName
 import com.tuxunchat.android.data.GroupsOutcome
 import com.tuxunchat.android.data.Profile
 import com.tuxunchat.android.data.RepoOutcome
@@ -336,7 +337,7 @@ fun ForwardPickerScreen(
                             itemsIndexed(groups, key = { _, item -> "group-${item.id}" }) { index, group ->
                                 Column {
                                                                     ListItem(
-                                    headlineContent = { Text(group.name) },
+                                    headlineContent = { Text(group.displayName) },
                                     leadingContent = {
                                         val members = groupMembers[group.id]
                                         if (members != null) {

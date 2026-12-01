@@ -47,10 +47,4 @@ class DraftAndMultiSelectTest {
         assertTrue(!MultiSelectLogic.canAct(emptySet()))
         assertTrue(MultiSelectLogic.canAct(setOf("a")))
     }
-
-    @Test
-    fun countLabel_countsSelection() {
-        assertEquals("已选 0 条", MultiSelectLogic.countLabel(emptySet()))
-        assertEquals("已选 3 条", MultiSelectLogic.countLabel(setOf("a", "b", "c")))
-    }
 }

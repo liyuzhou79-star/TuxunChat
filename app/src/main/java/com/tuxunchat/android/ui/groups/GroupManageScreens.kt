@@ -61,6 +61,7 @@ import com.tuxunchat.android.TuxunChatApp
 import com.tuxunchat.android.data.GroupLogic
 import com.tuxunchat.android.data.GroupMemberRow
 import com.tuxunchat.android.data.GroupRow
+import com.tuxunchat.android.data.displayName
 import com.tuxunchat.android.data.GroupsOutcome
 import com.tuxunchat.android.data.Profile
 import com.tuxunchat.android.data.RepoOutcome
@@ -739,7 +740,7 @@ private fun GroupManageBody(
                     Spacer(Modifier.width(12.dp))
                     Column {
                         Text(
-                            group.name,
+                            group.displayName,
                             style = MaterialTheme.typography.titleLarge
                         )
                         Text(
@@ -877,7 +878,7 @@ private fun GroupManageBody(
                 ListItem(
                     colors = CardRowColors(),
                     headlineContent = { Text(stringResource(com.tuxunchat.android.R.string.gmanage_name)) },
-                    supportingContent = { Text(group.name) },
+                    supportingContent = { Text(group.displayName) },
                     trailingContent = {
                         Text(
                             if (iAmOwner) {

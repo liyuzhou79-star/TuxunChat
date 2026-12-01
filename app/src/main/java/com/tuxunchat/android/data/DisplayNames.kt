@@ -1,5 +1,8 @@
 package com.tuxunchat.android.data
 
+import com.tuxunchat.android.R
+import com.tuxunchat.android.util.Str
+
 /**
  * The single name-resolution rule of the app (design card §13.2):
  * my local remark for a person wins over their nickname, which wins
@@ -19,16 +22,22 @@ object DisplayNames {
      * resolved at all (§28.7): a neutral "we don't know", never a
      * generic role word like 好友/群成员 — those read as real names
      * in a list and once shipped as a fake liker in Moments.
+     * §35.3: the label itself follows the UI language through
+     * resources; this constant is the resource-missing fallback.
      */
     const val UNKNOWN = "未知用户"
 
-    /** A resolved name, or [UNKNOWN] when there is none to show. */
-    fun nameOrUnknown(shownName: String?): String =
-        shownName?.takeIf { it.isNotBlank() } ?: UNKNOWN
+    /** The unknown label in the current UI language. */
+    private fun unknownLabel(): String =
+        Str.get(R.string.chat_peer_fallback).ifEmpty { UNKNOWN }
 
-    /** [resolve] with the [UNKNOWN] floor for a missing profile. */
+    /** A resolved name, or the unknown label when there is none to show. */
+    fun nameOrUnknown(shownName: String?): String =
+        shownName?.takeIf { it.isNotBlank() } ?: unknownLabel()
+
+    /** [resolve] with the unknown-label floor for a missing profile. */
     fun resolveOrUnknown(profile: Profile?, remark: String?): String =
-        profile?.let { resolve(it, remark) } ?: UNKNOWN
+        profile?.let { resolve(it, remark) } ?: unknownLabel()
 
     /** The name to show for [profile], given my stored [remark] (may be null/blank). */
     fun resolve(profile: Profile, remark: String?): String {
