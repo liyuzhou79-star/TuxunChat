@@ -139,9 +139,11 @@ fun KeyRecoveryScreen(
                                 val hint = RecoveryLogic.failureHint(failedAttempts)
                             ) {
                                 RecoveryLogic.FailureHint.First ->
-                                    stringResource(R.string.recovery_hint_1)
+                                    com.tuxunchat.android.util.Str.get(
+                                        R.string.recovery_hint_1
+                                    )
                                 is RecoveryLogic.FailureHint.Again ->
-                                    stringResource(
+                                    com.tuxunchat.android.util.Str.get(
                                         R.string.recovery_hint_n, hint.attempts
                                     )
                             }
