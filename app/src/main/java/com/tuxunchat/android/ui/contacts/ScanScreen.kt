@@ -70,6 +70,8 @@ import com.google.zxing.LuminanceSource
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.HybridBinarizer
+import androidx.compose.ui.res.stringResource
+import com.tuxunchat.android.R
 import com.tuxunchat.android.TuxunChatApp
 import com.tuxunchat.android.data.Profile
 import com.tuxunchat.android.data.RelationState
@@ -106,6 +108,9 @@ fun ScanScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val notFoundText = stringResource(R.string.scan_not_found)
+    val requestSentText = stringResource(R.string.contacts_request_sent)
+    val notConfiguredText = stringResource(R.string.contacts_not_configured)
     var hasPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
@@ -144,9 +149,7 @@ fun ScanScreen(
         scope.launch {
             val profile = app.friends.profileByUsername(username)
             if (profile == null) {
-                outcome = ScanOutcome.Failed(
-                    "码是对的，但没找到这个用户。可能服务器还没配置好，或者对方账号已经不在了。"
-                )
+                outcome = ScanOutcome.Failed(notFoundText)
                 return@launch
             }
             val relation = when (val rel = app.friends.loadFriendships()) {
@@ -190,12 +193,12 @@ fun ScanScreen(
             IconButton(onClick = onBack) {
                 Icon(
                     Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "返回",
+                    contentDescription = stringResource(R.string.common_back),
                     tint = Color.White
                 )
             }
             Text(
-                "扫一扫",
+                stringResource(R.string.scan_title),
                 style = MaterialTheme.typography.titleLarge,
                 color = Color.White
             )
@@ -226,7 +229,7 @@ fun ScanScreen(
                                 is RepoOutcome.Ok -> {
                                     app.haptics.perform(HapticLevel.L2)
                                     Toast.makeText(
-                                        context, "申请已发出", Toast.LENGTH_SHORT
+                                        context, requestSentText, Toast.LENGTH_SHORT
                                     ).show()
                                     outcome = ScanOutcome.Found(
                                         state.profile, RelationState.OUTGOING_PENDING
@@ -239,7 +242,7 @@ fun ScanScreen(
                                     ).show()
                                 }
                                 RepoOutcome.NotConfigured -> Toast.makeText(
-                                    context, "服务器还没配置好", Toast.LENGTH_SHORT
+                                    context, notConfiguredText, Toast.LENGTH_SHORT
                                 ).show()
                             }
                             sending = false
@@ -248,13 +251,12 @@ fun ScanScreen(
                     onOpen = { onOpenFriendProfile(state.profile.id) },
                     onResume = { resumeScanning() }
                 )
-                is ScanOutcome.Foreign -> MessageCard(
-                    title = "这不是 TuxunChat 的加好友二维码",
-                    body = "扫到的内容是别的东西，这个页面只认 TuxunChat 的加好友码。",
+                is ScanOutcome.Foreign -> ForeignContentCard(
+                    content = state.content,
                     onResume = { resumeScanning() }
                 )
                 is ScanOutcome.Failed -> MessageCard(
-                    title = "没加上",
+                    title = stringResource(R.string.scan_failed_title),
                     body = state.message,
                     onResume = { resumeScanning() }
                 )
@@ -397,7 +399,7 @@ private fun ViewfinderOverlay() {
             )
         }
         Text(
-            "对准对方的加好友二维码",
+            stringResource(R.string.scan_aim),
             color = Color.White,
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.padding(top = 330.dp)
@@ -435,7 +437,7 @@ private fun FoundCard(
                 Column(modifier = Modifier.padding(start = 12.dp)) {
                     Text(profile.shownName, style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "用户名：${profile.username}",
+                        stringResource(R.string.me_username_line, profile.username),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -445,18 +447,18 @@ private fun FoundCard(
                 RelationState.FRIEND -> OutlinedButton(
                     onClick = onOpen,
                     modifier = Modifier.fillMaxWidth()
-                ) { Text("已是好友，查看资料") }
+                ) { Text(stringResource(R.string.scan_already_friend)) }
                 RelationState.OUTGOING_PENDING -> OutlinedButton(
                     onClick = {},
                     enabled = false,
                     modifier = Modifier.fillMaxWidth()
-                ) { Text("等待对方同意") }
+                ) { Text(stringResource(R.string.contacts_waiting)) }
                 RelationState.INCOMING_PENDING -> OutlinedButton(
                     onClick = onOpen,
                     modifier = Modifier.fillMaxWidth()
-                ) { Text("对方已申请你，去处理") }
+                ) { Text(stringResource(R.string.scan_incoming)) }
                 RelationState.SELF -> Text(
-                    "这是你自己的二维码",
+                    stringResource(R.string.scan_self),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -466,11 +468,11 @@ private fun FoundCard(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(Icons.Filled.PersonAdd, contentDescription = null)
-                    Text("添加好友", modifier = Modifier.padding(start = 8.dp))
+                    Text(stringResource(R.string.profile_add_friend), modifier = Modifier.padding(start = 8.dp))
                 }
             }
             OutlinedButton(onClick = onResume, modifier = Modifier.fillMaxWidth()) {
-                Text("继续扫描")
+                Text(stringResource(R.string.scan_resume))
             }
         }
     }
@@ -490,7 +492,63 @@ private fun MessageCard(title: String, body: String, onResume: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Button(onClick = onResume, modifier = Modifier.fillMaxWidth()) {
-                Text("继续扫描")
+                Text(stringResource(R.string.scan_resume))
+            }
+        }
+    }
+}
+
+/**
+ * Content card for a foreign QR code (§18.12): shows what was
+ * scanned, opens it when it is a web link, and always offers copy.
+ */
+@Composable
+private fun ForeignContentCard(content: String, onResume: () -> Unit) {
+    val context = LocalContext.current
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val trimmed = content.trim()
+    val isUrl = trimmed.startsWith("http://", ignoreCase = true) ||
+        trimmed.startsWith("https://", ignoreCase = true)
+    Card(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                stringResource(com.tuxunchat.android.R.string.scan_content_title),
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                trimmed,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (isUrl) {
+                Button(
+                    onClick = {
+                        val intent = Intent(
+                            Intent.ACTION_VIEW, Uri.parse(trimmed)
+                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        runCatching { context.startActivity(intent) }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(stringResource(com.tuxunchat.android.R.string.scan_open_url)) }
+            }
+            OutlinedButton(
+                onClick = {
+                    clipboard.setText(
+                        androidx.compose.ui.text.AnnotatedString(trimmed)
+                    )
+                    Toast.makeText(
+                        context,
+                        stringResource(com.tuxunchat.android.R.string.scan_copied),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(stringResource(com.tuxunchat.android.R.string.scan_copy)) }
+            OutlinedButton(onClick = onResume, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(com.tuxunchat.android.R.string.scan_continue))
             }
         }
     }
@@ -520,20 +578,20 @@ private fun PermissionGuide(
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(40.dp)
                 )
-                Text("扫码需要相机权限", style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.scan_permission_title), style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "刚才没给相机权限，扫一扫用不了。可以再问一次，或者去系统设置里手动打开。",
+                    stringResource(R.string.scan_permission_body),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Button(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
-                    Text("再问一次")
+                    Text(stringResource(R.string.scan_permission_retry))
                 }
                 OutlinedButton(onClick = onOpenSettings, modifier = Modifier.fillMaxWidth()) {
-                    Text("去系统设置")
+                    Text(stringResource(R.string.scan_permission_settings))
                 }
                 OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) {
-                    Text("返回")
+                    Text(stringResource(R.string.common_back))
                 }
             }
         }

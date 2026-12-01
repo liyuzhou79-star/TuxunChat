@@ -16,8 +16,8 @@ android {
         applicationId = "com.tuxunchat.android"
         minSdk = 29
         targetSdk = 36
-        versionCode = 12
-        versionName = "1.9.2"
+        versionCode = 13
+        versionName = "2.0.0"
     }
 
     // Pinned signing for every build: the keystore committed at
@@ -110,6 +110,11 @@ dependencies {
     // libsodium via Lazysodium (mature binding; no hand-rolled crypto).
     implementation("com.goterl:lazysodium-android:5.2.0@aar")
     implementation("net.java.dev.jna:jna:5.14.0@aar")
+
+    // WebRTC for 1:1 voice/video calls (§18.16); Stream's maintained
+    // fork of the official Android SDK, classic org.webrtc API.
+    implementation("io.getstream:webrtc-android:1.3.0")
+    implementation("androidx.biometric:biometric:1.1.0")
 
     // QR codes: ZXing core encodes and decodes; CameraX feeds it frames.
     implementation("com.google.zxing:core:3.5.3")

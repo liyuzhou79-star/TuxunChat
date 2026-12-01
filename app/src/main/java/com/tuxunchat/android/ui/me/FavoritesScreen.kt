@@ -52,6 +52,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import com.tuxunchat.android.R
 import com.tuxunchat.android.TuxunChatApp
 import com.tuxunchat.android.data.ChatLogic
 import com.tuxunchat.android.data.FavoriteEntry
@@ -78,6 +80,22 @@ fun FavoritesScreen(
     onBack: () -> Unit
 ) {
     val entries by app.favorites.entries.collectAsState()
+    // Local search over the favorites (§18.14).
+    var favQuery by remember { mutableStateOf("") }
+    val shownEntries = remember(entries, favQuery) {
+        val q = favQuery.trim()
+        if (q.isEmpty()) {
+            entries
+        } else {
+            entries.filter { entry ->
+                com.tuxunchat.android.data.SearchLogic.matches(entry.body, q) ||
+                    com.tuxunchat.android.data.SearchLogic.matches(entry.sourceName, q) ||
+                    com.tuxunchat.android.data.SearchLogic.matches(entry.senderName, q)
+            }
+        }
+    }
+    val removedText = stringResource(R.string.favorites_removed)
+    val undoText = stringResource(R.string.favorites_undo)
     val loaded by app.favorites.loaded.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -86,7 +104,7 @@ fun FavoritesScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) }
     ) { _ ->
-        DetailScaffold(title = "收藏", onBack = onBack) { padding ->
+        DetailScaffold(title = stringResource(R.string.favorites_title), onBack = onBack) { padding ->
             when {
                 !loaded -> Box(
                     modifier = Modifier
@@ -97,8 +115,8 @@ fun FavoritesScreen(
                 entries.isEmpty() -> Box(modifier = Modifier.padding(padding)) {
                     EmptyState(
                         icon = Icons.Filled.Star,
-                        title = "还没有收藏",
-                        subtitle = "在聊天里长按任意一条消息，选「收藏」就能存到这里"
+                        title = stringResource(R.string.favorites_empty_title),
+                        subtitle = stringResource(R.string.favorites_empty_sub)
                     )
                 }
                 else -> LazyColumn(
@@ -108,15 +126,32 @@ fun FavoritesScreen(
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    item(key = "search") {
+                        androidx.compose.material3.OutlinedTextField(
+                            value = favQuery,
+                            onValueChange = { favQuery = it },
+                            placeholder = {
+                                Text(stringResource(com.tuxunchat.android.R.string.favorites_search_hint))
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    androidx.compose.material.icons.Icons.Filled.Search,
+                                    contentDescription = null
+                                )
+                            },
+                            singleLine = true,
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                     item(key = "note") {
                         Text(
-                            "收藏的内容以明文只存在这台手机上，不上传、也不加密，" +
-                                "原消息删掉也不影响这里。介意的话，不要收藏敏感内容。",
+                            stringResource(R.string.favorites_note),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    items(entries, key = { it.id }) { entry ->
+                    items(shownEntries, key = { it.id }) { entry ->
                         FavoriteCard(
                             app = app,
                             entry = entry,
@@ -140,8 +175,8 @@ fun FavoritesScreen(
                                     app.favorites.remove(entry.id)
                                     app.haptics.perform(HapticLevel.L2)
                                     val result = snackbar.showSnackbar(
-                                        message = "已取消收藏",
-                                        actionLabel = "撤销"
+                                        message = removedText,
+                                        actionLabel = undoText
                                     )
                                     if (result == SnackbarResult.ActionPerformed) {
                                         app.favorites.add(entry, bytes)
@@ -186,9 +221,9 @@ private fun FavoriteCard(
                 Spacer(Modifier.width(8.dp))
                 Text(
                     when (entry.kind) {
-                        FavoriteEntry.KIND_IMAGE -> "图片"
-                        FavoriteEntry.KIND_VOICE -> "语音"
-                        else -> "文字"
+                        FavoriteEntry.KIND_IMAGE -> stringResource(R.string.favorites_kind_image)
+                        FavoriteEntry.KIND_VOICE -> stringResource(R.string.favorites_kind_voice)
+                        else -> stringResource(R.string.favorites_kind_text)
                     },
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary
@@ -199,14 +234,14 @@ private fun FavoriteCard(
                 IconButton(onClick = onOpenSource) {
                     Icon(
                         Icons.Filled.OpenInNew,
-                        contentDescription = "跳回原会话",
+                        contentDescription = stringResource(R.string.favorites_open_source),
                         modifier = Modifier.size(18.dp)
                     )
                 }
                 IconButton(onClick = onDelete) {
                     Icon(
                         Icons.Filled.Delete,
-                        contentDescription = "取消收藏",
+                        contentDescription = stringResource(R.string.favorites_remove),
                         modifier = Modifier.size(18.dp),
                         tint = MaterialTheme.colorScheme.error
                     )
@@ -241,6 +276,7 @@ private fun FavoriteImageContent(
     onOpenImage: () -> Unit
 ) {
     val bytes = remember(entry.id) { app.favorites.attachmentBytes(entry) }
+    val imageTitle = stringResource(R.string.favorites_image_title)
     val bitmap = remember(bytes) {
         bytes?.let {
             try {
@@ -257,7 +293,7 @@ private fun FavoriteImageContent(
             .clickable {
                 if (bitmap != null) {
                     ImageViewerState.bitmap = bitmap
-                    ImageViewerState.title = "收藏的图片"
+                    ImageViewerState.title = imageTitle
                     onOpenImage()
                 }
             },
@@ -266,7 +302,7 @@ private fun FavoriteImageContent(
         if (bitmap != null) {
             Image(
                 bitmap = bitmap,
-                contentDescription = "收藏的图片",
+                contentDescription = stringResource(R.string.favorites_image_title),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
@@ -278,7 +314,7 @@ private fun FavoriteImageContent(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    "这张图的文件不见了",
+                    stringResource(R.string.favorites_image_missing),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -318,19 +354,19 @@ private fun FavoriteVoiceContent(app: TuxunChatApp, entry: FavoriteEntry) {
         when {
             failed -> Icon(
                 Icons.Filled.Error,
-                contentDescription = "语音文件不见了",
+                contentDescription = stringResource(R.string.favorites_voice_missing_desc),
                 modifier = Modifier.size(22.dp),
                 tint = MaterialTheme.colorScheme.error
             )
             isCurrent && playback.playing -> Icon(
                 Icons.Filled.Pause,
-                contentDescription = "暂停",
+                contentDescription = stringResource(R.string.favorites_pause),
                 modifier = Modifier.size(22.dp),
                 tint = MaterialTheme.colorScheme.primary
             )
             else -> Icon(
                 Icons.Filled.PlayArrow,
-                contentDescription = "播放语音",
+                contentDescription = stringResource(R.string.favorites_play),
                 modifier = Modifier.size(22.dp),
                 tint = MaterialTheme.colorScheme.primary
             )
@@ -338,7 +374,7 @@ private fun FavoriteVoiceContent(app: TuxunChatApp, entry: FavoriteEntry) {
         Spacer(Modifier.width(8.dp))
         if (failed) {
             Text(
-                "这条语音的文件不见了",
+                stringResource(R.string.favorites_voice_missing),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

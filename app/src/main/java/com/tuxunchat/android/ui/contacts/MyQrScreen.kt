@@ -5,21 +5,22 @@ import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -30,8 +31,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.tuxunchat.android.R
 import com.tuxunchat.android.TuxunChatApp
 import com.tuxunchat.android.data.Profile
 import com.tuxunchat.android.ui.common.AvatarBlock
@@ -44,10 +48,14 @@ import com.tuxunchat.android.util.QrSave
 import kotlinx.coroutines.launch
 
 /**
- * My QR page with a real, scannable code: the payload is
- * `tuxunchat://user/<username>` (see QrContent). The card wears the
- * scanner-style viewfinder corners; the code itself stays a standard
- * QR so any TuxunChat install can read it.
+ * My QR page, WeChat-style since v2.0.0 (design card §17.7): one
+ * centred card — avatar + nickname + TChatID on a row (§17.8; the
+ * code payload still carries the username), the big
+ * code in the middle (scanner-style viewfinder corners kept) — a
+ * small hint line under the card, and a bottom row of icon actions
+ * (save image / share username / scan) instead of stacked
+ * full-width buttons. The payload is `tuxunchat://user/<username>`
+ * (see QrContent); save/share reuse the existing QrSave pipeline.
  */
 @Composable
 fun MyQrScreen(
@@ -58,10 +66,14 @@ fun MyQrScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val savedText = stringResource(R.string.qr_saved)
+    val saveFailedText = stringResource(R.string.qr_save_failed)
+    val shareText = stringResource(R.string.qr_share_text, profile.username)
+    val shareTitle = stringResource(R.string.qr_share)
     val qrBitmap = remember(profile.username) {
         QrBitmap.encode(QrContent.build(profile.username), 720)
     }
-    DetailScaffold(title = "我的二维码", onBack = onBack) { padding ->
+    DetailScaffold(title = stringResource(R.string.qr_title), onBack = onBack) { padding ->
         ScrollPage(padding) {
             Card(
                 shape = RoundedCornerShape(28.dp),
@@ -70,87 +82,116 @@ fun MyQrScreen(
                 Column(
                     modifier = Modifier.padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    AvatarBlock(
-                        displayName = profile.shownName,
-                        username = profile.username,
-                        size = 64,
-                        avatarPath = profile.avatarPath,
-                        localAvatarFile = if (profile.avatarPath == null) {
-                            app.localAvatarFile()
-                        } else {
-                            null
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        AvatarBlock(
+                            displayName = profile.shownName,
+                            username = profile.username,
+                            size = 56,
+                            avatarPath = profile.avatarPath,
+                            localAvatarFile = if (profile.avatarPath == null) {
+                                app.localAvatarFile()
+                            } else {
+                                null
+                            }
+                        )
+                        Column(modifier = Modifier.padding(start = 12.dp)) {
+                            Text(
+                                profile.shownName,
+                                style = MaterialTheme.typography.titleLarge
+                            )
+                            Text(
+                                stringResource(
+                                    R.string.me_tchatid_line, profile.shownTChatId
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
-                    )
-                    Text(profile.shownName, style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        "用户名：${profile.username}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    }
                     QrWithCorners(bitmap = qrBitmap)
                 }
             }
             Text(
-                text = "让对方打开 TuxunChat 扫一扫，就能直接加你为好友。",
-                style = MaterialTheme.typography.bodyMedium,
+                text = stringResource(R.string.qr_hint),
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Button(
-                onClick = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                QrAction(
+                    icon = Icons.Filled.Download,
+                    label = stringResource(R.string.qr_save)
+                ) {
                     app.haptics.perform(HapticLevel.L1)
                     scope.launch {
-                        val ok = QrSave.saveQrCard(context, profile.username, profile.shownName)
+                        val ok = QrSave.saveQrCard(
+                            context, profile.username, profile.shownName
+                        )
                         if (ok) {
                             app.haptics.perform(HapticLevel.L2)
                             Toast.makeText(
-                                context,
-                                "已保存到 Download/TuxunChat",
-                                Toast.LENGTH_SHORT
+                                context, savedText, Toast.LENGTH_SHORT
                             ).show()
                         } else {
                             app.haptics.perform(HapticLevel.L4)
                             Toast.makeText(
-                                context,
-                                "保存没成功，再试一次",
-                                Toast.LENGTH_SHORT
+                                context, saveFailedText, Toast.LENGTH_SHORT
                             ).show()
                         }
                     }
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Filled.Download, contentDescription = null)
-                Text("保存图片", modifier = Modifier.padding(start = 8.dp))
-            }
-            OutlinedButton(
-                onClick = {
+                }
+                QrAction(
+                    icon = Icons.Filled.Share,
+                    label = stringResource(R.string.qr_share)
+                ) {
                     app.haptics.perform(HapticLevel.L1)
                     val intent = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
-                        putExtra(
-                            Intent.EXTRA_TEXT,
-                            "我在 TuxunChat 的用户名是 ${profile.username}，加我好友吧"
-                        )
+                        putExtra(Intent.EXTRA_TEXT, shareText)
                     }
-                    context.startActivity(Intent.createChooser(intent, "分享用户名"))
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Filled.Share, contentDescription = null)
-                Text("分享用户名", modifier = Modifier.padding(start = 8.dp))
-            }
-            OutlinedButton(
-                onClick = {
+                    context.startActivity(Intent.createChooser(intent, shareTitle))
+                }
+                QrAction(
+                    icon = Icons.Filled.QrCodeScanner,
+                    label = stringResource(R.string.qr_scan)
+                ) {
                     app.haptics.perform(HapticLevel.L1)
                     onOpenScan()
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("扫一扫")
+                }
             }
         }
+    }
+}
+
+/** One icon-over-label action in the bottom row of the QR page. */
+@Composable
+private fun QrAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+    ) {
+        Icon(
+            icon,
+            contentDescription = label,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(26.dp)
+        )
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 6.dp)
+        )
     }
 }
 
@@ -158,6 +199,7 @@ fun MyQrScreen(
 @Composable
 private fun QrWithCorners(bitmap: android.graphics.Bitmap?) {
     val corner = MaterialTheme.colorScheme.primary
+    val imageDesc = stringResource(R.string.qr_image_desc)
     Box(
         modifier = Modifier
             .size(248.dp)
@@ -169,7 +211,7 @@ private fun QrWithCorners(bitmap: android.graphics.Bitmap?) {
         if (bitmap != null) {
             Image(
                 bitmap = bitmap.asImageBitmap(),
-                contentDescription = "我的加好友二维码",
+                contentDescription = imageDesc,
                 modifier = Modifier.size(220.dp)
             )
         }

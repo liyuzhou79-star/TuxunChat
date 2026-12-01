@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- English mirror of values/strings_call.xml: every key must exist
+     in both files. -->
+<resources>
+    <string name="call_voice_incoming">Voice call</string>
+    <string name="call_video_incoming">Video call</string>
+    <string name="call_voice_outgoing">Voice call</string>
+    <string name="call_video_outgoing">Video call</string>
+    <string name="call_friend_fallback">Friend</string>
+    <string name="call_waiting">Waiting for them to answer…</string>
+    <string name="call_accept">Answer</string>
+    <string name="call_reject">Decline</string>
+    <string name="call_hangup">End call</string>
+    <string name="call_mute">Mute</string>
+    <string name="call_unmute">Unmute</string>
+    <string name="call_speaker">Speaker</string>
+    <string name="call_camera">Camera</string>
+    <string name="call_switch_camera">Switch camera</string>
+</resources>

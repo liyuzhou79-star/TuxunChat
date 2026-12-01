@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Mood
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.VideoLibrary
@@ -146,11 +147,34 @@ fun QuoteBlock(
 @Composable
 fun ForwardedCaption(modifier: Modifier = Modifier) {
     Text(
-        "转发",
+        androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_forwarded),
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier
     )
+}
+
+/** A centred system line in the message list: recalls, pats, call logs (§17.6/§18.16). */
+@Composable
+fun SystemLine(text: String) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHighest
+        ) {
+            Text(
+                text,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -163,6 +187,8 @@ fun MessageBubble(
     peerKey: ByteArray?,
     fresh: Boolean,
     myName: String,
+    myId: String = "",
+    self: Profile? = null,
     highlighted: Boolean = false,
     onRetry: () -> Unit,
     onDelete: () -> Unit,
@@ -172,10 +198,28 @@ fun MessageBubble(
     onForward: (LocalMessage) -> Unit = {},
     onFavorite: (LocalMessage) -> Unit = {},
     onOpenVideo: () -> Unit = {},
-    onMultiSelect: (LocalMessage) -> Unit = {}
+    onMultiSelect: (LocalMessage) -> Unit = {},
+    onRecall: (LocalMessage) -> Unit = {},
+    onPatAvatar: (targetId: String, targetName: String) -> Unit = { _, _ -> },
+    onAddSticker: (LocalMessage) -> Unit = {},
+    onOpenCard: (com.tuxunchat.android.data.ContactCard) -> Unit = {},
+    onOpenLocation: (com.tuxunchat.android.data.LocationData) -> Unit = {}
 ) {
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    val bubbleScope = rememberCoroutineScope()
     var menuOpen by remember { mutableStateOf(false) }
+    // Voice transcription (§18.3): the result lives only in memory.
+    var transcript by remember(message.id) { mutableStateOf<String?>(null) }
+    var transcribing by remember(message.id) { mutableStateOf(false) }
+    val transcribeUnavailableText =
+        androidx.compose.ui.res.stringResource(
+            com.tuxunchat.android.R.string.chat_transcribe_unavailable
+        )
+    val transcribingText =
+        androidx.compose.ui.res.stringResource(
+            com.tuxunchat.android.R.string.chat_transcribing
+        )
     val decoded: com.tuxunchat.android.data.TextEnvelope.Decoded? =
         if (!message.isImage() && !message.isVoice() && !message.isVideo() && peerKey != null) {
             remember(message.id, message.ciphertext, peerKey) {
@@ -205,10 +249,14 @@ fun MessageBubble(
     val canFavorite = actionable &&
         (message.isImage() || message.isVoice() || decoded != null)
 
+    val peerFallback = androidx.compose.ui.res.stringResource(
+        com.tuxunchat.android.R.string.chat_peer_fallback
+    )
+
     fun quoteData(): com.tuxunchat.android.data.QuoteData =
         com.tuxunchat.android.data.QuoteData(
             messageId = message.id,
-            senderName = if (mine) myName else peer?.shownName ?: "对方",
+            senderName = if (mine) myName else peer?.shownName ?: peerFallback,
             summary = com.tuxunchat.android.data.TextEnvelope.summarize(
                 isVoice = message.isVoice(),
                 isImage = message.isImage(),
@@ -216,6 +264,63 @@ fun MessageBubble(
                 isVideo = message.isVideo()
             )
         )
+
+    // ---- system lines (§17.6/§18.16): recall / pat / call log ----
+    if (message.isRecalled) {
+        SystemLine(
+            if (mine) {
+                androidx.compose.ui.res.stringResource(
+                    com.tuxunchat.android.R.string.chat_recalled_self
+                )
+            } else {
+                androidx.compose.ui.res.stringResource(
+                    com.tuxunchat.android.R.string.chat_recalled_other,
+                    peer?.shownName ?: peerFallback
+                )
+            }
+        )
+        return
+    }
+    if (decoded?.isPat == true) {
+        val from = decoded.patFrom ?: ""
+        val to = decoded.patTo ?: ""
+        SystemLine(
+            when {
+                mine -> androidx.compose.ui.res.stringResource(
+                    com.tuxunchat.android.R.string.chat_pat_self, to
+                )
+                decoded.patTargetId != null && decoded.patTargetId == myId ->
+                    androidx.compose.ui.res.stringResource(
+                        com.tuxunchat.android.R.string.chat_pat_you, from
+                    )
+                else -> androidx.compose.ui.res.stringResource(
+                    com.tuxunchat.android.R.string.chat_pat_other, from, to
+                )
+            }
+        )
+        return
+    }
+    if (decoded?.isCallLog == true) {
+        SystemLine(
+            when (decoded.body) {
+                "ended" -> androidx.compose.ui.res.stringResource(
+                    com.tuxunchat.android.R.string.chat_call_ended,
+                    com.tuxunchat.android.util.VideoLimits
+                        .durationLabel(decoded.callDurationSec ?: 0)
+                )
+                "missed" -> androidx.compose.ui.res.stringResource(
+                    com.tuxunchat.android.R.string.chat_call_missed
+                )
+                "rejected" -> androidx.compose.ui.res.stringResource(
+                    com.tuxunchat.android.R.string.chat_call_rejected
+                )
+                else -> androidx.compose.ui.res.stringResource(
+                    com.tuxunchat.android.R.string.chat_call_cancelled
+                )
+            }
+        )
+        return
+    }
 
     val bubbleShape = if (mine) {
         RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)
@@ -242,13 +347,22 @@ fun MessageBubble(
         verticalAlignment = Alignment.Bottom
     ) {
         if (!mine && peer != null) {
-            AvatarBlock(
-                displayName = peer.shownName,
-                username = peer.username,
-                size = 32,
-                avatarPath = peer.avatarPath,
-                modifier = Modifier.padding(end = 8.dp)
-            )
+            // Double-tapping the avatar pats that person (§17.6).
+            Box(
+                modifier = Modifier
+                    .padding(end = 8.dp)
+                    .combinedClickable(
+                        onClick = {},
+                        onDoubleClick = { onPatAvatar(peer.id, peer.shownName) }
+                    )
+            ) {
+                AvatarBlock(
+                    displayName = peer.shownName,
+                    username = peer.username,
+                    size = 32,
+                    avatarPath = peer.avatarPath
+                )
+            }
         }
         if (mine) {
             SendStateMark(
@@ -261,7 +375,9 @@ fun MessageBubble(
             Box {
                 Surface(
                     shape = bubbleShape,
-                    color = bubbleColor,
+                    // Stickers render borderless (§17.6): no bubble
+                    // colour behind the image itself.
+                    color = if (message.isSticker()) Color.Transparent else bubbleColor,
                     modifier = Modifier
                         .widthIn(max = 280.dp)
                         .combinedClickable(
@@ -270,7 +386,14 @@ fun MessageBubble(
                         )
                 ) {
                     Column {
-                        if (message.isVideo()) {
+                        if (message.isSticker()) {
+                            StickerBubbleContent(
+                                app = app,
+                                message = message,
+                                peerKey = peerKey,
+                                onLongPress = { menuOpen = true }
+                            )
+                        } else if (message.isVideo()) {
                             VideoBubbleContent(
                                 app = app,
                                 message = message,
@@ -294,6 +417,18 @@ fun MessageBubble(
                                 onOpenImage = onOpenImage,
                                 onLongPress = { menuOpen = true }
                             )
+                        } else if (decoded?.isCard == true) {
+                            ContactCardContent(
+                                card = decoded.card!!,
+                                onClick = { onOpenCard(decoded.card!!) },
+                                onLongPress = { menuOpen = true }
+                            )
+                        } else if (decoded?.isLoc == true) {
+                            LocationContent(
+                                location = decoded.location!!,
+                                onClick = { onOpenLocation(decoded.location!!) },
+                                onLongPress = { menuOpen = true }
+                            )
                         } else {
                             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                                 val quote = decoded?.quote
@@ -305,7 +440,9 @@ fun MessageBubble(
                                     )
                                 }
                                 Text(
-                                    text = plain ?: "这条消息解不开（对方可能换了密钥）",
+                                    text = plain ?: androidx.compose.ui.res.stringResource(
+                                        com.tuxunchat.android.R.string.chat_undecryptable
+                                    ),
                                     style = MaterialTheme.typography.bodyLarge,
                                     color = if (plain != null) {
                                         MaterialTheme.colorScheme.onSurface
@@ -314,6 +451,20 @@ fun MessageBubble(
                                     }
                                 )
                             }
+                        }
+                        if (message.isVoice() && (transcribing || transcript != null)) {
+                            Text(
+                                text = if (transcribing) {
+                                    transcribingText
+                                } else {
+                                    transcript!!
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(
+                                    start = 14.dp, end = 14.dp, bottom = 8.dp
+                                )
+                            )
                         }
                         if (forwarded) {
                             ForwardedCaption(
@@ -324,28 +475,35 @@ fun MessageBubble(
                         }
                     }
                 }
+                // Long-press menu in WeChat's order (§17.6):
+                // copy / forward / favorite / quote / recall /
+                // (sticker, transcribe) / multi-select / delete.
+                // Items that cannot apply simply do not appear.
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     if (!message.isImage() && !message.isVoice() && !message.isVideo() && plain != null) {
                         DropdownMenuItem(
-                            text = { Text("复制") },
+                            text = {
+                                Text(
+                                    androidx.compose.ui.res.stringResource(
+                                        com.tuxunchat.android.R.string.chat_copy
+                                    )
+                                )
+                            },
                             onClick = {
                                 menuOpen = false
                                 clipboard.setText(AnnotatedString(plain))
                             }
                         )
                     }
-                    if (canQuote) {
-                        DropdownMenuItem(
-                            text = { Text("引用") },
-                            onClick = {
-                                menuOpen = false
-                                onQuote(quoteData())
-                            }
-                        )
-                    }
                     if (canForward) {
                         DropdownMenuItem(
-                            text = { Text("转发") },
+                            text = {
+                                Text(
+                                    androidx.compose.ui.res.stringResource(
+                                        com.tuxunchat.android.R.string.chat_forward
+                                    )
+                                )
+                            },
                             onClick = {
                                 menuOpen = false
                                 onForward(message)
@@ -354,16 +512,112 @@ fun MessageBubble(
                     }
                     if (canFavorite) {
                         DropdownMenuItem(
-                            text = { Text("收藏") },
+                            text = {
+                                Text(
+                                    androidx.compose.ui.res.stringResource(
+                                        com.tuxunchat.android.R.string.chat_favorite
+                                    )
+                                )
+                            },
                             onClick = {
                                 menuOpen = false
                                 onFavorite(message)
                             }
                         )
                     }
+                    if (canQuote) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    androidx.compose.ui.res.stringResource(
+                                        com.tuxunchat.android.R.string.chat_quote
+                                    )
+                                )
+                            },
+                            onClick = {
+                                menuOpen = false
+                                onQuote(quoteData())
+                            }
+                        )
+                    }
+                    if (actionable && com.tuxunchat.android.data.RecallLogic.canRecall(
+                            mine, message.createdMs, message.recalledAt,
+                            System.currentTimeMillis()
+                        )
+                    ) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    androidx.compose.ui.res.stringResource(
+                                        com.tuxunchat.android.R.string.chat_recall
+                                    )
+                                )
+                            },
+                            onClick = {
+                                menuOpen = false
+                                onRecall(message)
+                            }
+                        )
+                    }
+                    if (actionable && message.isImage() && !message.isSticker()) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    androidx.compose.ui.res.stringResource(
+                                        com.tuxunchat.android.R.string.chat_add_sticker
+                                    )
+                                )
+                            },
+                            onClick = {
+                                menuOpen = false
+                                onAddSticker(message)
+                            }
+                        )
+                    }
+                    if (actionable && message.isVoice()) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    androidx.compose.ui.res.stringResource(
+                                        com.tuxunchat.android.R.string.chat_transcribe
+                                    )
+                                )
+                            },
+                            onClick = {
+                                menuOpen = false
+                                if (!transcribing && peerKey != null) {
+                                    transcribing = true
+                                    bubbleScope.launch {
+                                        val bytes = app.chat
+                                            .voicePlainBytes(message, peerKey)
+                                        val outcome = if (bytes != null) {
+                                            com.tuxunchat.android.util
+                                                .VoiceTranscriber
+                                                .transcribe(context, bytes)
+                                        } else {
+                                            null
+                                        }
+                                        transcript = when (outcome) {
+                                            is com.tuxunchat.android.util
+                                                .VoiceTranscriber.Outcome.Ok ->
+                                                outcome.text
+                                            else -> transcribeUnavailableText
+                                        }
+                                        transcribing = false
+                                    }
+                                }
+                            }
+                        )
+                    }
                     if (actionable) {
                         DropdownMenuItem(
-                            text = { Text("多选") },
+                            text = {
+                                Text(
+                                    androidx.compose.ui.res.stringResource(
+                                        com.tuxunchat.android.R.string.chat_multi_select
+                                    )
+                                )
+                            },
                             onClick = {
                                 menuOpen = false
                                 onMultiSelect(message)
@@ -371,7 +625,13 @@ fun MessageBubble(
                         )
                     }
                     DropdownMenuItem(
-                        text = { Text("删除（仅这台手机）") },
+                        text = {
+                            Text(
+                                androidx.compose.ui.res.stringResource(
+                                    com.tuxunchat.android.R.string.chat_delete_local
+                                )
+                            )
+                        },
                         onClick = {
                             menuOpen = false
                             onDelete()
@@ -380,7 +640,210 @@ fun MessageBubble(
                 }
             }
         }
+        if (mine && self != null) {
+            // My own avatar on my bubbles (WeChat layout); double-
+            // tapping it pats myself (§17.6).
+            Box(
+                modifier = Modifier
+                    .padding(start = 8.dp)
+                    .combinedClickable(
+                        onClick = {},
+                        onDoubleClick = { onPatAvatar(self.id, self.shownName) }
+                    )
+            ) {
+                AvatarBlock(
+                    displayName = self.shownName,
+                    username = self.username,
+                    size = 32,
+                    avatarPath = self.avatarPath,
+                    localAvatarFile = if (self.avatarPath == null) {
+                        app.localAvatarFile()
+                    } else {
+                        null
+                    }
+                )
+            }
+        }
     }
+}
+
+/**
+ * A sent custom sticker (§17.6): the image itself, no bubble
+ * surface, ~120dp. Bytes come through the sticker payload path.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun StickerBubbleContent(
+    app: TuxunChatApp,
+    message: LocalMessage,
+    peerKey: ByteArray?,
+    onLongPress: () -> Unit = {}
+) {
+    var bytes by remember(message.id) { mutableStateOf<ByteArray?>(null) }
+    var failed by remember(message.id) { mutableStateOf(false) }
+    LaunchedEffect(message.id, peerKey) {
+        if (peerKey == null) {
+            failed = true
+            return@LaunchedEffect
+        }
+        val loaded = app.chat.stickerPlainBytes(message, peerKey)
+        if (loaded == null) failed = true else bytes = loaded
+    }
+    val bitmap = remember(bytes) {
+        bytes?.let {
+            runCatching {
+                val options = BitmapFactory.Options().apply { inSampleSize = 2 }
+                BitmapFactory.decodeByteArray(it, 0, it.size, options)?.asImageBitmap()
+            }.getOrNull()
+        }
+    }
+    Box(
+        modifier = Modifier
+            .size(120.dp)
+            .combinedClickable(onClick = {}, onLongClick = onLongPress),
+        contentAlignment = Alignment.Center
+    ) {
+        when {
+            bitmap != null -> androidx.compose.foundation.Image(
+                bitmap = bitmap,
+                contentDescription = androidx.compose.ui.res.stringResource(
+                    com.tuxunchat.android.R.string.main_summary_sticker
+                ),
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(120.dp)
+            )
+            failed -> Icon(
+                Icons.Filled.BrokenImage,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            else -> CircularProgressIndicator(modifier = Modifier.size(24.dp))
+        }
+    }
+}
+
+/** A contact-card bubble (§17.6): avatar + name + username + the "个人名片" caption. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun ContactCardContent(
+    card: com.tuxunchat.android.data.ContactCard,
+    onClick: () -> Unit,
+    onLongPress: () -> Unit = {}
+) {
+    Column(
+        modifier = Modifier
+            .widthIn(min = 200.dp, max = 240.dp)
+            .combinedClickable(onClick = onClick, onLongClick = onLongPress)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AvatarBlock(
+                displayName = card.name,
+                username = card.username,
+                size = 44,
+                avatarPath = card.avatarPath
+            )
+            Column(modifier = Modifier.padding(start = 10.dp)) {
+                Text(
+                    card.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
+                Text(
+                    card.username,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
+            }
+        }
+        Text(
+            androidx.compose.ui.res.stringResource(
+                com.tuxunchat.android.R.string.chat_card_label
+            ),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 8.dp)
+        )
+    }
+}
+
+/** A location bubble (§18.11): pin + address snapshot + the open hint. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun LocationContent(
+    location: com.tuxunchat.android.data.LocationData,
+    onClick: () -> Unit,
+    onLongPress: () -> Unit = {}
+) {
+    Column(
+        modifier = Modifier
+            .widthIn(min = 200.dp, max = 240.dp)
+            .combinedClickable(onClick = onClick, onLongClick = onLongPress)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                Icons.Filled.Place,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(28.dp)
+            )
+            Text(
+                if (location.address.isNotBlank()) {
+                    location.address
+                } else {
+                    "%.5f, %.5f".format(location.lat, location.lng)
+                },
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.padding(start = 8.dp)
+            )
+        }
+        Text(
+            androidx.compose.ui.res.stringResource(
+                com.tuxunchat.android.R.string.chat_location_open
+            ),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 6.dp)
+        )
+    }
+}
+
+/**
+ * Message text with @-mention highlighting (§17.6, group bubbles):
+ * mention runs render in the primary colour over the plain body.
+ */
+@Composable
+fun MentionText(body: String, mentionNames: Collection<String>) {
+    val segments = remember(body, mentionNames) {
+        com.tuxunchat.android.data.MentionLogic.segments(body, mentionNames)
+    }
+    val baseColor = MaterialTheme.colorScheme.onSurface
+    val mentionColor = MaterialTheme.colorScheme.primary
+    val annotated = remember(segments, baseColor, mentionColor) {
+        androidx.compose.ui.text.buildAnnotatedString {
+            for (segment in segments) {
+                if (segment.mention) {
+                    withStyle(
+                        androidx.compose.ui.text.SpanStyle(
+                            color = mentionColor,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                        )
+                    ) { append(segment.text) }
+                } else {
+                    append(segment.text)
+                }
+            }
+        }
+    }
+    Text(
+        text = annotated,
+        style = MaterialTheme.typography.bodyLarge,
+        color = baseColor
+    )
 }
 
 @Composable
@@ -397,13 +860,13 @@ private fun SendStateMark(
             )
             BubbleState.SENT -> Icon(
                 Icons.Filled.Check,
-                contentDescription = "已送达",
+                contentDescription = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_sent),
                 modifier = Modifier.size(14.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
             BubbleState.READ -> Icon(
                 Icons.Filled.DoneAll,
-                contentDescription = "已读",
+                contentDescription = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_read),
                 modifier = Modifier.size(14.dp),
                 tint = MaterialTheme.colorScheme.primary
             )
@@ -413,7 +876,7 @@ private fun SendStateMark(
             ) {
                 Icon(
                     Icons.Filled.Error,
-                    contentDescription = "发送失败，点按重发",
+                    contentDescription = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_send_failed),
                     modifier = Modifier.size(16.dp),
                     tint = MaterialTheme.colorScheme.error
                 )
@@ -468,7 +931,7 @@ private fun ImageBubbleContent(
                 onClick = {
                     if (bitmap != null) {
                         ImageViewerState.bitmap = bitmap
-                        ImageViewerState.title = "图片"
+                        ImageViewerState.title = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_image_desc)
                         onOpenImage()
                     } else if (failed) {
                         retryTick++
@@ -481,7 +944,7 @@ private fun ImageBubbleContent(
         when {
             bitmap != null -> Image(
                 bitmap = bitmap,
-                contentDescription = "图片消息",
+                contentDescription = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_image_desc),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxWidth().height(180.dp)
             )
@@ -496,7 +959,7 @@ private fun ImageBubbleContent(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    "图片没加载出来，点一下重试",
+                    androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_image_failed),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
@@ -598,7 +1061,7 @@ fun VideoBubbleContent(
         when {
             bitmap != null -> Image(
                 bitmap = bitmap,
-                contentDescription = "视频消息",
+                contentDescription = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_video_desc),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxWidth().height(165.dp)
             )
@@ -613,7 +1076,7 @@ fun VideoBubbleContent(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    "视频没加载出来，点一下重试",
+                    androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_video_failed),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
@@ -638,7 +1101,7 @@ fun VideoBubbleContent(
                     } else {
                         Icon(
                             Icons.Filled.PlayArrow,
-                            contentDescription = "播放视频",
+                            contentDescription = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_play_video),
                             tint = Color.White,
                             modifier = Modifier.size(28.dp)
                         )
@@ -662,7 +1125,7 @@ fun VideoBubbleContent(
             }
             if (openFailed) {
                 Text(
-                    "视频解不开",
+                    androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_video_undecryptable),
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.White,
                     modifier = Modifier
@@ -737,7 +1200,7 @@ fun SelectableRow(
             if (selected) {
                 Icon(
                     Icons.Filled.Check,
-                    contentDescription = "已选",
+                    contentDescription = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_selected),
                     tint = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier.size(16.dp)
                 )
@@ -769,7 +1232,7 @@ fun MultiSelectBar(
     Surface(tonalElevation = 2.dp) {
         Column(modifier = Modifier.imePadding()) {
             Text(
-                "已选 $count 条",
+                androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_selected_count, count),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -789,14 +1252,14 @@ fun MultiSelectBar(
                     enabled = enabled
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null)
-                    Text("转发", modifier = Modifier.padding(start = 6.dp))
+                    Text(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_forward), modifier = Modifier.padding(start = 6.dp))
                 }
                 androidx.compose.material3.TextButton(
                     onClick = onFavorite,
                     enabled = enabled
                 ) {
                     Icon(Icons.Filled.Star, contentDescription = null)
-                    Text("收藏", modifier = Modifier.padding(start = 6.dp))
+                    Text(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_favorite), modifier = Modifier.padding(start = 6.dp))
                 }
                 androidx.compose.material3.TextButton(
                     onClick = onDelete,
@@ -806,7 +1269,7 @@ fun MultiSelectBar(
                     )
                 ) {
                     Icon(Icons.Filled.Delete, contentDescription = null)
-                    Text("删除", modifier = Modifier.padding(start = 6.dp))
+                    Text(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.common_delete), modifier = Modifier.padding(start = 6.dp))
                 }
             }
         }
@@ -903,19 +1366,19 @@ fun VoiceBubbleContent(
                 )
                 failed -> Icon(
                     Icons.Filled.Error,
-                    contentDescription = "语音没加载出来，点一下重试",
+                    contentDescription = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_voice_failed),
                     modifier = Modifier.size(20.dp),
                     tint = MaterialTheme.colorScheme.error
                 )
                 isCurrent && playback.playing -> Icon(
                     Icons.Filled.Pause,
-                    contentDescription = "暂停",
+                    contentDescription = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_pause),
                     modifier = Modifier.size(22.dp),
                     tint = MaterialTheme.colorScheme.primary
                 )
                 else -> Icon(
                     Icons.Filled.PlayArrow,
-                    contentDescription = "播放语音",
+                    contentDescription = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_play_voice),
                     modifier = Modifier.size(22.dp),
                     tint = MaterialTheme.colorScheme.primary
                 )
@@ -923,7 +1386,7 @@ fun VoiceBubbleContent(
             Spacer(Modifier.width(8.dp))
             if (failed) {
                 Text(
-                    "语音解不开",
+                    androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_voice_undecryptable),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1025,6 +1488,11 @@ fun ChatInputBar(
     onTakePhoto: () -> Unit,
     onPickVideo: () -> Unit = {},
     onRecordVideo: () -> Unit = {},
+    onPickContactCard: () -> Unit = {},
+    onPickLocation: () -> Unit = {},
+    onSendSticker: (ByteArray) -> Unit = {},
+    onAddStickerFromAlbum: () -> Unit = {},
+    app: TuxunChatApp? = null,
     onPickEmoji: (String) -> Unit,
     onSendVoice: (audioBytes: ByteArray, durationSec: Int) -> Unit,
     onTooShortVoice: () -> Unit,
@@ -1182,7 +1650,7 @@ fun ChatInputBar(
                         ) {
                             Icon(
                                 Icons.Filled.Close,
-                                contentDescription = "取消引用",
+                                contentDescription = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_cancel_quote),
                                 modifier = Modifier.size(16.dp)
                             )
                         }
@@ -1222,7 +1690,7 @@ fun ChatInputBar(
                             }
                         )
                         Text(
-                            if (armed) "松开手指，取消发送" else "松开结束，上滑取消",
+                            if (armed) androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_rec_cancel) else androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_rec_hint),
                             style = MaterialTheme.typography.bodySmall,
                             color = if (armed) {
                                 MaterialTheme.colorScheme.onErrorContainer
@@ -1242,7 +1710,7 @@ fun ChatInputBar(
                         .padding(horizontal = 16.dp, vertical = 6.dp)
                 ) {
                     Text(
-                        "麦克风权限没开，去设置里打开才能发语音",
+                        androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_mic_denied),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f)
@@ -1253,7 +1721,7 @@ fun ChatInputBar(
                             android.net.Uri.fromParts("package", context.packageName, null)
                         ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                         runCatching { context.startActivity(intent) }
-                    }) { Text("去设置") }
+                    }) { Text(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_go_settings)) }
                 }
             }
             Row(
@@ -1268,7 +1736,7 @@ fun ChatInputBar(
                 ) {
                     Icon(
                         if (voiceMode) Icons.Filled.Keyboard else Icons.Filled.Mic,
-                        contentDescription = if (voiceMode) "切回键盘" else "切到语音"
+                        contentDescription = if (voiceMode) androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_voice_keyboard) else androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_voice_mode)
                     )
                 }
                 if (voiceMode) {
@@ -1326,7 +1794,7 @@ fun ChatInputBar(
                             }
                     ) {
                         Text(
-                            "按住 说话",
+                            androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_hold_to_talk),
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -1336,13 +1804,13 @@ fun ChatInputBar(
                         onClick = onToggleEmoji,
                         enabled = blockedReason == null
                     ) {
-                        Icon(Icons.Filled.Mood, contentDescription = "表情")
+                        Icon(Icons.Filled.Mood, contentDescription = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_emoji))
                     }
                     TextField(
                         value = input,
                         onValueChange = onInputChange,
                         enabled = blockedReason == null,
-                        placeholder = { Text("发消息") },
+                        placeholder = { Text(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_input_hint)) },
                         shape = RoundedCornerShape(24.dp),
                         colors = TextFieldDefaults.colors(
                             focusedIndicatorColor = Color.Transparent,
@@ -1364,14 +1832,14 @@ fun ChatInputBar(
                         ),
                         modifier = Modifier.height(40.dp)
                     ) {
-                        Text("发送")
+                        Text(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_send))
                     }
                 } else {
                     IconButton(
                         onClick = onToggleAttach,
                         enabled = blockedReason == null
                     ) {
-                        Icon(Icons.Filled.Add, contentDescription = "附件")
+                        Icon(Icons.Filled.Add, contentDescription = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_attach))
                     }
                 }
             }
@@ -1380,32 +1848,57 @@ fun ChatInputBar(
                 enter = expandVertically(spring()),
                 exit = shrinkVertically(spring())
             ) {
-                Row(
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(4),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(28.dp)
+                        .height(190.dp)
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    AttachItem(
-                        icon = { Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(28.dp)) },
-                        label = "相册",
-                        onClick = onPickAlbum
-                    )
-                    AttachItem(
-                        icon = { Icon(Icons.Filled.CameraAlt, contentDescription = null, modifier = Modifier.size(28.dp)) },
-                        label = "拍摄",
-                        onClick = onTakePhoto
-                    )
-                    AttachItem(
-                        icon = { Icon(Icons.Filled.VideoLibrary, contentDescription = null, modifier = Modifier.size(28.dp)) },
-                        label = "视频",
-                        onClick = onPickVideo
-                    )
-                    AttachItem(
-                        icon = { Icon(Icons.Filled.Videocam, contentDescription = null, modifier = Modifier.size(28.dp)) },
-                        label = "拍视频",
-                        onClick = onRecordVideo
-                    )
+                    item {
+                        AttachItem(
+                            icon = { Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(28.dp)) },
+                            label = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_attach_album),
+                            onClick = onPickAlbum
+                        )
+                    }
+                    item {
+                        AttachItem(
+                            icon = { Icon(Icons.Filled.CameraAlt, contentDescription = null, modifier = Modifier.size(28.dp)) },
+                            label = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_attach_camera),
+                            onClick = onTakePhoto
+                        )
+                    }
+                    item {
+                        AttachItem(
+                            icon = { Icon(Icons.Filled.VideoLibrary, contentDescription = null, modifier = Modifier.size(28.dp)) },
+                            label = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_attach_video),
+                            onClick = onPickVideo
+                        )
+                    }
+                    item {
+                        AttachItem(
+                            icon = { Icon(Icons.Filled.Videocam, contentDescription = null, modifier = Modifier.size(28.dp)) },
+                            label = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_attach_record),
+                            onClick = onRecordVideo
+                        )
+                    }
+                    item {
+                        AttachItem(
+                            icon = { Icon(Icons.Filled.Person, contentDescription = null, modifier = Modifier.size(28.dp)) },
+                            label = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_attach_card),
+                            onClick = onPickContactCard
+                        )
+                    }
+                    item {
+                        AttachItem(
+                            icon = { Icon(Icons.Filled.Place, contentDescription = null, modifier = Modifier.size(28.dp)) },
+                            label = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_attach_location),
+                            onClick = onPickLocation
+                        )
+                    }
                 }
             }
             AnimatedVisibility(
@@ -1413,20 +1906,132 @@ fun ChatInputBar(
                 enter = expandVertically(spring()),
                 exit = shrinkVertically(spring())
             ) {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(8),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(180.dp)
-                        .padding(horizontal = 8.dp)
-                ) {
-                    items(EMOJI_PANEL) { emoji ->
-                        Box(
+                // Two tabs (§17.6): the emoji grid inserts into the
+                // input; the sticker grid sends immediately.
+                var panelTab by remember { mutableIntStateOf(0) }
+                Column {
+                    androidx.compose.material3.TabRow(selectedTabIndex = panelTab) {
+                        androidx.compose.material3.Tab(
+                            selected = panelTab == 0,
+                            onClick = { panelTab = 0 },
+                            text = {
+                                Text(
+                                    androidx.compose.ui.res.stringResource(
+                                        com.tuxunchat.android.R.string.chat_emoji_tab
+                                    )
+                                )
+                            }
+                        )
+                        androidx.compose.material3.Tab(
+                            selected = panelTab == 1,
+                            onClick = { panelTab = 1 },
+                            text = {
+                                Text(
+                                    androidx.compose.ui.res.stringResource(
+                                        com.tuxunchat.android.R.string.chat_sticker_tab
+                                    )
+                                )
+                            }
+                        )
+                    }
+                    if (panelTab == 0) {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(8),
                             modifier = Modifier
-                                .combinedClickable(onClick = { onPickEmoji(emoji) }),
-                            contentAlignment = Alignment.Center
+                                .fillMaxWidth()
+                                .height(180.dp)
+                                .padding(horizontal = 8.dp)
                         ) {
-                            Text(emoji, style = MaterialTheme.typography.headlineSmall)
+                            items(EMOJI_PANEL) { emoji ->
+                                Box(
+                                    modifier = Modifier
+                                        .combinedClickable(
+                                            onClick = { onPickEmoji(emoji) }
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        emoji,
+                                        style = MaterialTheme.typography.headlineSmall
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        val stickerNames by
+                            (app?.stickers?.stickers
+                                ?: remember { kotlinx.coroutines.flow.MutableStateFlow(emptyList<String>()) })
+                                .collectAsState()
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(4),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(180.dp)
+                                .padding(horizontal = 8.dp)
+                        ) {
+                            item {
+                                Box(
+                                    modifier = Modifier
+                                        .size(72.dp)
+                                        .combinedClickable(
+                                            onClick = onAddStickerFromAlbum
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.Add,
+                                            contentDescription = androidx.compose.ui.res
+                                                .stringResource(
+                                                    com.tuxunchat.android.R
+                                                        .string.chat_sticker_add
+                                                ),
+                                            modifier = Modifier.size(28.dp),
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            androidx.compose.ui.res.stringResource(
+                                                com.tuxunchat.android.R
+                                                    .string.chat_sticker_add
+                                            ),
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+                                }
+                            }
+                            items(stickerNames) { name ->
+                                val stickerBytes = remember(name) {
+                                    app?.stickers?.bytes(name)
+                                }
+                                val stickerBitmap = remember(stickerBytes) {
+                                    stickerBytes?.let {
+                                        runCatching {
+                                            BitmapFactory.decodeByteArray(
+                                                it, 0, it.size
+                                            )?.asImageBitmap()
+                                        }.getOrNull()
+                                    }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(72.dp)
+                                        .combinedClickable(onClick = {
+                                            stickerBytes?.let { onSendSticker(it) }
+                                        }),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (stickerBitmap != null) {
+                                        androidx.compose.foundation.Image(
+                                            bitmap = stickerBitmap,
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.size(64.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }

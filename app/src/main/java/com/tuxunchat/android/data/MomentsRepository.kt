@@ -199,12 +199,48 @@ class MomentsRepository {
         }.getOrNull()
     }
 
-    suspend fun publish(body: String, imagePaths: List<String>): MomentsOutcome<Unit> {
+    /** Uploads one moment video (already size-checked); returns its bucket path. */
+    suspend fun uploadVideo(bytes: ByteArray): MomentsOutcome<String> {
+        val client = Backend.client ?: return MomentsOutcome.NotConfigured
+        val me = myId() ?: return MomentsOutcome.Failed("登录状态丢了，重新登录再试")
+        val path = "$me/${UUID.randomUUID()}.mp4"
+        return try {
+            client.storage.from(BUCKET).upload(path, bytes)
+            MomentsOutcome.Ok(path)
+        } catch (e: Exception) {
+            classify(e, "视频没传上去，检查一下网络再试")
+        }
+    }
+
+    /** Downloads one moment video (plaintext MP4 bytes), or null. */
+    suspend fun downloadVideo(path: String): ByteArray? {
+        val client = Backend.client ?: return null
+        return runCatching {
+            client.storage.from(BUCKET).downloadAuthenticated(path)
+        }.getOrNull()
+    }
+
+    suspend fun publish(
+        body: String,
+        imagePaths: List<String>,
+        visibility: String = Moment.VISIBILITY_PUBLIC,
+        videoPath: String? = null,
+        videoDurationSec: Int = 0,
+        remindUserIds: List<String> = emptyList()
+    ): MomentsOutcome<Unit> {
         val client = Backend.client ?: return MomentsOutcome.NotConfigured
         val me = myId() ?: return MomentsOutcome.Failed("登录状态丢了，重新登录再试")
         return try {
             client.from("moments").insert(
-                MomentInsert(authorId = me, body = body.trim(), imagePaths = imagePaths)
+                MomentInsert(
+                    authorId = me,
+                    body = body.trim(),
+                    imagePaths = imagePaths,
+                    visibility = visibility,
+                    videoPath = videoPath,
+                    videoDurationSec = videoDurationSec,
+                    remindUserIds = remindUserIds.distinct().take(10)
+                )
             )
             MomentsOutcome.Ok(Unit)
         } catch (e: Exception) {

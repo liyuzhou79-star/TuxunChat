@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Admin tools + account security strings (v2.0.0). Keys are prefixed
+     admin_ / account_ and live ONLY in this file. -->
+<resources>
+    <string name="admin_tools_title">站长工具</string>
+    <string name="admin_not_admin_title">这个页面只有站长能用</string>
+    <string name="admin_not_admin_sub">你不是站长，这个页面对你没有用处，返回就行。</string>
+    <string name="admin_invite_codes">邀请码管理</string>
+    <string name="admin_invite_codes_sub">生成邀请码、查看使用情况、作废没用过的码</string>
+    <string name="admin_invite_title">邀请码管理</string>
+    <string name="admin_storage_title">服务器存储用量</string>
+    <string name="admin_storage_db">数据库：%1$s</string>
+    <string name="admin_storage_files">文件存储：%1$s</string>
+    <string name="admin_storage_estimate_note">服务器估算值，和后台数字可能有小差别</string>
+    <string name="admin_storage_loading">正在加载用量…</string>
+    <string name="admin_storage_failed">用量没加载出来</string>
+    <string name="admin_generate_title">生成邀请码</string>
+    <string name="admin_count_label">数量</string>
+    <string name="admin_count_decrease">减少数量</string>
+    <string name="admin_count_increase">增加数量</string>
+    <string name="admin_note_label">备注（可不填）</string>
+    <string name="admin_generate">生成</string>
+    <string name="admin_generating">生成中…</string>
+    <string name="admin_generated_title">刚生成的邀请码</string>
+    <string name="admin_generated_hint">点右边的复制按钮，把邀请码发给要邀请的人。</string>
+    <string name="admin_copy">复制</string>
+    <string name="admin_copied">已复制</string>
+    <string name="admin_clip_label">邀请码</string>
+    <string name="admin_all_title">全部邀请码</string>
+    <string name="admin_empty_title">还没有邀请码</string>
+    <string name="admin_empty_sub">在上面生成一批，就能发给别人注册了。</string>
+    <string name="admin_status_unused">未使用</string>
+    <string name="admin_status_used">已使用</string>
+    <string name="admin_used_by">使用者：%1$s</string>
+    <string name="admin_created_at">生成于 %1$s</string>
+    <string name="admin_used_at">使用于 %1$s</string>
+    <string name="admin_revoke">作废</string>
+    <string name="admin_revoke_title">作废这个邀请码？</string>
+    <string name="admin_revoke_body">作废后 %1$s 就不能再用来注册了。</string>
+    <string name="admin_revoke_done">已作废</string>
+    <string name="admin_not_configured">服务器还没配置好，暂时用不了</string>
+    <string name="admin_load_failed">没加载出来，稍后再试</string>
+    <string name="admin_operation_failed">操作没成功，稍后再试</string>
+
+    <string name="account_change_password">修改密码</string>
+    <string name="account_delete_account">注销账号</string>
+    <string name="account_current_password">现在的密码</string>
+    <string name="account_new_password">新密码</string>
+    <string name="account_confirm_password">再输一遍新密码</string>
+    <string name="account_password_mismatch">两遍新密码不一样，再检查一下</string>
+    <string name="account_change_submit">保存新密码</string>
+    <string name="account_changing">保存中…</string>
+    <string name="account_change_done">密码已修改</string>
+    <string name="account_change_note">改完后，其他设备上要重新登录。</string>
+    <string name="account_change_failed">密码没改成功，稍后再试</string>
+    <string name="account_password_wrong">现在的密码不对</string>
+    <string name="account_delete_title">注销账号</string>
+    <string name="account_delete_points_title">注销后会发生什么</string>
+    <string name="account_delete_point_account">账号和资料会被删除</string>
+    <string name="account_delete_point_friends">好友和朋友圈会一起清掉</string>
+    <string name="account_delete_point_peer">对方手机上和你的聊天记录，还留在对方那边</string>
+    <string name="account_delete_point_local">本机这个账号的数据会一并清掉</string>
+    <string name="account_delete_point_irreversible">删了不能恢复</string>
+    <string name="account_delete_password_label">输入密码，确认是你本人</string>
+    <string name="account_delete_button">注销账号</string>
+    <string name="account_delete_confirm_title">再确认一次</string>
+    <string name="account_delete_confirm_body">注销后账号和资料都会被删除，不能恢复。确定要注销吗？</string>
+    <string name="account_delete_confirm_button">确定注销</string>
+    <string name="account_deleting">正在注销…</string>
+    <string name="account_delete_failed">注销没成功，稍后再试</string>
+</resources>

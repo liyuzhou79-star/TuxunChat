@@ -88,11 +88,19 @@ object ImageShrink {
      * Decodes [raw] and rotates/flips it upright according to its
      * EXIF orientation tag. Returns the (possibly same) bitmap, or
      * null when the bytes are not a decodable image.
+     *
+     * The decode is two-pass and bounded (design card §17.1): the
+     * bounds are read first and a sample size chosen so the decoded
+     * bitmap stays near [DECODE_TARGET_EDGE]. A full-size decode of
+     * a modern phone photo (50MP+) needs hundreds of MB and dies
+     * with OutOfMemoryError — an Error, not an Exception — which is
+     * why every entry point here catches Throwable: a picture that
+     * cannot be prepared must degrade to "not sent", never crash.
      */
     private fun decodeUpright(raw: ByteArray): Bitmap? {
         val bitmap = try {
-            BitmapFactory.decodeByteArray(raw, 0, raw.size)
-        } catch (e: Exception) {
+            decodeBounded(raw)
+        } catch (e: Throwable) {
             null
         } ?: return null
         val orientation = try {
@@ -115,10 +123,29 @@ object ImageShrink {
         }
         val rotated = try {
             Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             null
         } ?: return bitmap
         if (rotated !== bitmap) bitmap.recycle()
         return rotated
+    }
+
+    /** Longest edge the preparation decode aims for; the final cap is [MAX_EDGE]. */
+    private const val DECODE_TARGET_EDGE = 2048
+
+    /**
+     * Bounds-first sampled decode of [raw] (design card §17.1), also
+     * used by the read-only image surfaces (moment grids, remote
+     * cache) with a smaller [targetEdge]. Null when undecodable.
+     */
+    fun decodeBounded(raw: ByteArray, targetEdge: Int = DECODE_TARGET_EDGE): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(raw, 0, raw.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        val longest = maxOf(bounds.outWidth, bounds.outHeight)
+        while (longest / (sample * 2) >= targetEdge) sample *= 2
+        val options = BitmapFactory.Options().apply { inSampleSize = sample }
+        return BitmapFactory.decodeByteArray(raw, 0, raw.size, options)
     }
 }

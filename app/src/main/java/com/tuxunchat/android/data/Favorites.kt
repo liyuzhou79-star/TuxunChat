@@ -88,7 +88,12 @@ object FavoritesLogic {
 
     /** Source line for the favorites page: where this entry came from. */
     fun sourceLabel(entry: FavoriteEntry): String = when (entry.sourceKind) {
-        FavoriteEntry.SOURCE_GROUP -> "来自群「${entry.sourceName}」 · ${entry.senderName}"
-        else -> "来自与 ${entry.sourceName} 的聊天"
+        FavoriteEntry.SOURCE_GROUP -> com.tuxunchat.android.util.Str.get(
+            com.tuxunchat.android.R.string.favorites_source_group,
+            entry.sourceName, entry.senderName
+        ).ifEmpty { "来自群「${entry.sourceName}」 · ${entry.senderName}" }
+        else -> com.tuxunchat.android.util.Str.get(
+            com.tuxunchat.android.R.string.favorites_source_peer, entry.sourceName
+        ).ifEmpty { "来自与 ${entry.sourceName} 的聊天" }
     }
 }

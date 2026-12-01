@@ -18,10 +18,24 @@ data class Profile(
      * Null on servers that have not run schema-v2 yet, and for
      * accounts that never uploaded a backup.
      */
-    @SerialName("key_backup") val keyBackup: String? = null
+    @SerialName("key_backup") val keyBackup: String? = null,
+    /**
+     * TChatID (schema-v6, §17.8): the WeChat-ID-style handle.
+     * Defaults to the username; changeable exactly once. Empty on
+     * servers that have not run schema-v6 yet.
+     */
+    @SerialName("tchat_id") val tchatId: String = ""
 ) {
     val shownName: String
         get() = displayName.ifBlank { username }
+
+    /** The handle to display: the TChatID, or the username while unset. */
+    val shownTChatId: String
+        get() = tchatId.ifBlank { username }
+
+    /** True once the one allowed TChatID change has been used. */
+    val tchatIdLocked: Boolean
+        get() = tchatId.isNotBlank() && tchatId != username
 }
 
 /**
@@ -65,7 +79,9 @@ data class MessageRow(
     @SerialName("msg_type") val msgType: String = TYPE_TEXT,
     @SerialName("created_at") val createdAt: String? = null,
     @SerialName("delivered_at") val deliveredAt: String? = null,
-    @SerialName("read_at") val readAt: String? = null
+    @SerialName("read_at") val readAt: String? = null,
+    /** Recall stamp (schema-v6); null while the message stands. */
+    @SerialName("recalled_at") val recalledAt: String? = null
 ) {
     companion object {
         const val TYPE_TEXT = "text"
@@ -112,15 +128,33 @@ data class Moment(
     @SerialName("author_id") val authorId: String,
     val body: String = "",
     @SerialName("image_paths") val imagePaths: List<String> = emptyList(),
-    @SerialName("created_at") val createdAt: String? = null
-)
+    @SerialName("created_at") val createdAt: String? = null,
+    /** Who may read it (schema-v6): "public" = all friends, "private" = author only. */
+    val visibility: String = VISIBILITY_PUBLIC,
+    /** Optional video attachment (schema-v6 §18.8): bucket path + length. */
+    @SerialName("video_path") val videoPath: String? = null,
+    @SerialName("video_duration_sec") val videoDurationSec: Int = 0,
+    /** Friends reminded to look at this post (§18.8); they can read it too. */
+    @SerialName("remind_user_ids") val remindUserIds: List<String> = emptyList()
+) {
+    companion object {
+        const val VISIBILITY_PUBLIC = "public"
+        const val VISIBILITY_PRIVATE = "private"
+    }
+
+    val isPrivate: Boolean get() = visibility == VISIBILITY_PRIVATE
+}
 
 /** Insert body for a new moment; id and timestamps are server-assigned. */
 @Serializable
 data class MomentInsert(
     @SerialName("author_id") val authorId: String,
     val body: String,
-    @SerialName("image_paths") val imagePaths: List<String> = emptyList()
+    @SerialName("image_paths") val imagePaths: List<String> = emptyList(),
+    val visibility: String = Moment.VISIBILITY_PUBLIC,
+    @SerialName("video_path") val videoPath: String? = null,
+    @SerialName("video_duration_sec") val videoDurationSec: Int = 0,
+    @SerialName("remind_user_ids") val remindUserIds: List<String> = emptyList()
 )
 
 /** Row of the `moment_likes` table (see schema-v2.sql). */
@@ -155,7 +189,12 @@ data class GroupRow(
     val id: String,
     val name: String = "群聊",
     @SerialName("owner_id") val ownerId: String,
-    @SerialName("created_at") val createdAt: String? = null
+    @SerialName("created_at") val createdAt: String? = null,
+    /** Group announcement (schema-v6); edited by the owner only. */
+    val announcement: String = "",
+    @SerialName("announcement_at") val announcementAt: String? = null,
+    /** All-member mute (schema-v6 §18.7): plain members cannot post while on. */
+    @SerialName("all_muted") val allMuted: Boolean = false
 )
 
 /** Insert body for a new group; identical shape to the row (client id). */
@@ -172,10 +211,23 @@ data class GroupMemberRow(
     @SerialName("group_id") val groupId: String,
     @SerialName("user_id") val userId: String,
     val role: String = ROLE_MEMBER,
-    @SerialName("joined_at") val joinedAt: String? = null
+    @SerialName("joined_at") val joinedAt: String? = null,
+    /** In-group nickname (schema-v6); blank means "use the global name". */
+    val nickname: String = "",
+    /** Member mute deadline (schema-v6 §18.7); null or past means free to post. */
+    @SerialName("muted_until") val mutedUntil: String? = null
 ) {
+    /** True while this member's mute deadline is still in the future. */
+    fun isMuted(nowMs: Long): Boolean {
+        val until = mutedUntil ?: return false
+        val ms = runCatching { java.time.Instant.parse(until).toEpochMilli() }
+            .getOrNull() ?: return false
+        return ms > nowMs
+    }
+
     companion object {
         const val ROLE_OWNER = "owner"
+        const val ROLE_ADMIN = "admin"
         const val ROLE_MEMBER = "member"
     }
 
@@ -201,7 +253,9 @@ data class GroupMessageRow(
     @SerialName("sender_id") val senderId: String,
     val ciphertext: String,
     @SerialName("msg_type") val msgType: String = MessageRow.TYPE_TEXT,
-    @SerialName("created_at") val createdAt: String? = null
+    @SerialName("created_at") val createdAt: String? = null,
+    /** Recall stamp (schema-v6); null while the message stands. */
+    @SerialName("recalled_at") val recalledAt: String? = null
 )
 
 /** Insert body for a group message; identical shape to the row (client id). */

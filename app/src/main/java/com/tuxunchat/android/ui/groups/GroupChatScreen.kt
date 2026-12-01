@@ -68,6 +68,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
@@ -108,6 +109,7 @@ fun GroupChatScreen(
     onOpenImage: () -> Unit,
     onOpenVideo: () -> Unit,
     onOpenForward: () -> Unit,
+    onOpenCardProfile: (String) -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -120,6 +122,9 @@ fun GroupChatScreen(
     var senderProfiles by remember { mutableStateOf<Map<String, Profile>>(emptyMap()) }
     var headerLoaded by remember { mutableStateOf(false) }
     var hasKey by remember { mutableStateOf(false) }
+    var members by remember {
+        mutableStateOf<List<com.tuxunchat.android.data.GroupMemberRow>>(emptyList())
+    }
 
     val allMessages by app.groupStore.messages.collectAsState()
     val storeLoaded by app.groupStore.loaded.collectAsState()
@@ -133,15 +138,27 @@ fun GroupChatScreen(
     val senderDisplay = remember(senderProfiles, remarks) {
         senderProfiles.mapValues { (_, profile) -> app.displayProfile(profile) }
     }
+    val memberFallback = stringResource(com.tuxunchat.android.R.string.group_member_fallback)
+    val groupNicknames = remember(members) {
+        members.mapNotNull { row ->
+            row.nickname.trim().takeIf { it.isNotEmpty() }?.let { row.userId to it }
+        }.toMap()
+    }
+    val myMember = members.firstOrNull { it.userId == myProfile.id }
+    fun groupDisplayName(userId: String): String =
+        groupNicknames[userId]
+            ?: senderProfiles[userId]?.let { app.displayName(it) }
+            ?: if (userId == myProfile.id) myProfile.shownName else memberFallback
 
     LaunchedEffect(groupId) {
         group = app.groups.groupById(groupId)
         val membersOutcome = app.groups.loadMembers(groupId)
         if (membersOutcome is GroupsOutcome.Ok) {
-            val members = membersOutcome.value
-            memberCount = members.size
-            iAmMember = members.any { it.userId == myProfile.id }
-            val loaded = app.friends.loadProfiles(members.map { it.userId })
+            val loadedMembers = membersOutcome.value
+            members = loadedMembers
+            memberCount = loadedMembers.size
+            iAmMember = loadedMembers.any { it.userId == myProfile.id }
+            val loaded = app.friends.loadProfiles(loadedMembers.map { it.userId })
             if (loaded is RepoOutcome.Ok) senderProfiles = loaded.value
         }
         if (group == null) {
@@ -173,6 +190,9 @@ fun GroupChatScreen(
     var quoteTarget by remember {
         mutableStateOf<com.tuxunchat.android.data.QuoteData?>(null)
     }
+    var pendingMentions by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var mentionPickerOpen by remember { mutableStateOf(false) }
+    var cardPickerOpen by remember { mutableStateOf(false) }
 
     // ---- draft (§13.4): restore once, debounce-save, clear on send ----
     val draftKey = remember(groupId) {
@@ -201,9 +221,21 @@ fun GroupChatScreen(
         }
     }
 
+    val sendFailedText = stringResource(com.tuxunchat.android.R.string.group_send_failed)
+    val favAddedText = stringResource(com.tuxunchat.android.R.string.chat_fav_added)
+    val favDuplicateText = stringResource(com.tuxunchat.android.R.string.chat_fav_duplicate)
+    val favFailedText = stringResource(com.tuxunchat.android.R.string.chat_fav_failed)
+    val deletedLocalText = stringResource(com.tuxunchat.android.R.string.group_deleted_local)
+    val quoteMissingText = stringResource(com.tuxunchat.android.R.string.group_quote_missing)
+    val stickerAddedText = stringResource(com.tuxunchat.android.R.string.chat_sticker_added)
+    val favMultiAllText = stringResource(com.tuxunchat.android.R.string.chat_fav_multi_all)
+    val favMultiNoneText = stringResource(com.tuxunchat.android.R.string.chat_fav_multi_none)
+    val favMultiPartialText = stringResource(com.tuxunchat.android.R.string.chat_fav_multi_partial)
+    val locationFailedText = stringResource(com.tuxunchat.android.R.string.chat_location_failed)
+
     fun reportSendFailure() {
         app.haptics.perform(HapticLevel.L4)
-        scope.launch { snackbar.showSnackbar("没发出去，检查一下网络再试") }
+        scope.launch { snackbar.showSnackbar(sendFailedText) }
     }
 
     fun sendText() {
@@ -215,23 +247,31 @@ fun GroupChatScreen(
         emojiOpen = false
         val quote = quoteTarget
         quoteTarget = null
+        val mentionIds = pendingMentions
+            .filterKeys { name -> text.contains("@$name") }
+            .values.toList()
+        pendingMentions = emptyMap()
         app.haptics.perform(HapticLevel.L2)
         scope.launch {
-            if (!app.groups.sendText(groupId, text, quote = quote)) reportSendFailure()
+            if (!app.groups.sendText(
+                    groupId, text, quote = quote, mentions = mentionIds
+                )
+            ) {
+                reportSendFailure()
+            }
         }
     }
 
     // ---- quote / forward / favorite (§12) ----
 
     fun senderNameOf(message: LocalGroupMessage): String =
-        senderProfiles[message.senderId]?.let { app.displayName(it) }
-            ?: if (message.senderId == myProfile.id) myProfile.shownName else "群成员"
+        groupDisplayName(message.senderId)
 
     fun forwardSourceOf(message: LocalGroupMessage) =
         com.tuxunchat.android.data.ForwardSource.Group(
             message = message,
             groupId = groupId,
-            groupName = group?.name ?: "群聊",
+            groupName = group?.name ?: memberFallback,
             senderName = senderNameOf(message)
         )
 
@@ -312,13 +352,13 @@ fun GroupChatScreen(
             when (favoriteOne(message)) {
                 com.tuxunchat.android.ui.chats.FavOutcome.ADDED -> {
                     app.haptics.perform(HapticLevel.L2)
-                    snackbar.showSnackbar("已收藏")
+                    snackbar.showSnackbar(favAddedText)
                 }
                 com.tuxunchat.android.ui.chats.FavOutcome.DUPLICATE ->
-                    snackbar.showSnackbar("已经收藏过了")
+                    snackbar.showSnackbar(favDuplicateText)
                 else -> {
                     app.haptics.perform(HapticLevel.L4)
-                    snackbar.showSnackbar("这条消息现在收藏不了")
+                    snackbar.showSnackbar(favFailedText)
                 }
             }
         }
@@ -328,6 +368,84 @@ fun GroupChatScreen(
         app.haptics.perform(HapticLevel.L2)
         scope.launch {
             if (!app.groups.sendImage(groupId, bytes)) reportSendFailure()
+        }
+    }
+
+    fun sendGroupStickerBytes(bytes: ByteArray) {
+        app.haptics.perform(HapticLevel.L2)
+        scope.launch {
+            if (!app.groups.sendSticker(groupId, bytes)) reportSendFailure()
+        }
+    }
+
+    val pickGroupSticker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        attachOpen = false
+        if (uri != null) {
+            scope.launch {
+                val bytes = ImageShrink.shrinkPickedImage(context, uri)
+                val name = bytes?.let { app.stickers.add(it) }
+                if (name != null) {
+                    snackbar.showSnackbar(stickerAddedText)
+                }
+            }
+        }
+    }
+
+    fun pickGroupLocation() {
+        attachOpen = false
+        val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+            context, android.Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                context, android.Manifest.permission.ACCESS_FINE_LOCATION
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            groupLocationPermission.launch(
+                arrayOf(
+                    android.Manifest.permission.ACCESS_COARSE_LOCATION,
+                    android.Manifest.permission.ACCESS_FINE_LOCATION
+                )
+            )
+            return
+        }
+        scope.launch {
+            val fix = com.tuxunchat.android.util.LocationHelper.currentFix(context)
+            if (fix == null) {
+                snackbar.showSnackbar(locationFailedText)
+            } else if (!app.groups.sendLocation(
+                    groupId,
+                    com.tuxunchat.android.data.LocationData(
+                        lat = fix.lat, lng = fix.lng, address = fix.address
+                    )
+                )
+            ) {
+                reportSendFailure()
+            }
+        }
+    }
+
+    val groupLocationPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        if (result.values.any { it }) {
+            scope.launch {
+                val fix = com.tuxunchat.android.util.LocationHelper.currentFix(context)
+                if (fix == null) {
+                    snackbar.showSnackbar(locationFailedText)
+                } else if (!app.groups.sendLocation(
+                        groupId,
+                        com.tuxunchat.android.data.LocationData(
+                            lat = fix.lat, lng = fix.lng, address = fix.address
+                        )
+                    )
+                ) {
+                    reportSendFailure()
+                }
+            }
+        } else {
+            scope.launch { snackbar.showSnackbar(locationFailedText) }
         }
     }
 
@@ -503,9 +621,9 @@ fun GroupChatScreen(
             if (added > 0) app.haptics.perform(HapticLevel.L2)
             snackbar.showSnackbar(
                 when {
-                    skipped == 0 -> "已收藏 $added 条"
-                    added == 0 -> "选中的都没收藏成（已收藏过或暂不支持）"
-                    else -> "已收藏 $added 条，$skipped 条已收藏过或跳过"
+                    skipped == 0 -> favMultiAllText.format(added)
+                    added == 0 -> favMultiNoneText
+                    else -> favMultiPartialText.format(added, skipped)
                 }
             )
         }
@@ -519,7 +637,7 @@ fun GroupChatScreen(
             }
             exitMultiSelect()
             app.haptics.perform(HapticLevel.L2)
-            snackbar.showSnackbar("已在这台手机上删除，群里其他人那边还在")
+            snackbar.showSnackbar(deletedLocalText)
         }
     }
 
@@ -528,8 +646,13 @@ fun GroupChatScreen(
     }
 
     val blockedReason = when {
-        !Backend.isReady -> "服务器还没配置好"
-        iAmMember == false -> "你已不在这个群里，只能看之前的记录"
+        !Backend.isReady -> stringResource(com.tuxunchat.android.R.string.group_not_configured)
+        iAmMember == false -> stringResource(com.tuxunchat.android.R.string.group_not_member)
+        myMember?.isMuted(System.currentTimeMillis()) == true ->
+            stringResource(com.tuxunchat.android.R.string.group_muted)
+        group?.allMuted == true &&
+            myMember?.role == com.tuxunchat.android.data.GroupMemberRow.ROLE_MEMBER ->
+            stringResource(com.tuxunchat.android.R.string.group_all_muted)
         else -> null
     }
 
@@ -538,7 +661,7 @@ fun GroupChatScreen(
         topBar = {
             if (multiSelect) {
                 TopAppBar(
-                    title = { Text("已选 ${selectedIds.size} 条") },
+                    title = { Text(stringResource(com.tuxunchat.android.R.string.group_selected_count, selectedIds.size)) },
                     navigationIcon = {
                         IconButton(onClick = { exitMultiSelect() }) {
                             Icon(
@@ -571,9 +694,9 @@ fun GroupChatScreen(
                             Spacer(Modifier.width(4.dp))
                             Text(
                                 if (memberCount > 0) {
-                                    "群聊 · $memberCount 人 · 消息已端到端加密"
+                                    stringResource(com.tuxunchat.android.R.string.group_subtitle, memberCount)
                                 } else {
-                                    "消息已端到端加密"
+                                    stringResource(com.tuxunchat.android.R.string.group_subtitle_enc)
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -583,7 +706,7 @@ fun GroupChatScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(com.tuxunchat.android.R.string.group_back))
                     }
                 },
                 actions = {
@@ -591,7 +714,7 @@ fun GroupChatScreen(
                         app.haptics.perform(HapticLevel.L1)
                         onOpenManage()
                     }) {
-                        Icon(Icons.Filled.MoreVert, contentDescription = "群管理")
+                        Icon(Icons.Filled.MoreVert, contentDescription = stringResource(com.tuxunchat.android.R.string.group_manage))
                     }
                 }
             )
@@ -608,7 +731,12 @@ fun GroupChatScreen(
             } else {
             ChatInputBar(
                 input = input,
-                onInputChange = { input = it },
+                onInputChange = { newValue ->
+                    val typedAt = newValue.text.length > input.text.length &&
+                        newValue.text.endsWith("@")
+                    input = newValue
+                    if (typedAt && iAmMember == true) mentionPickerOpen = true
+                },
                 blockedReason = blockedReason,
                 attachOpen = attachOpen,
                 emojiOpen = emojiOpen,
@@ -649,7 +777,7 @@ fun GroupChatScreen(
                 },
                 onSendVoice = { bytes, durationSec -> sendVoiceBytes(bytes, durationSec) },
                 onTooShortVoice = {
-                    scope.launch { snackbar.showSnackbar("说话时间太短") }
+                    scope.launch { snackbar.showSnackbar(stringResource(com.tuxunchat.android.R.string.group_voice_too_short)) }
                 },
                 haptics = app.haptics,
                 quoteSender = quoteTarget?.senderName,
@@ -657,7 +785,18 @@ fun GroupChatScreen(
                 onClearQuote = {
                     quoteTarget = null
                     app.haptics.perform(HapticLevel.L1)
-                }
+                },
+                onPickContactCard = { cardPickerOpen = true },
+                onPickLocation = { pickGroupLocation() },
+                onSendSticker = { bytes -> sendGroupStickerBytes(bytes) },
+                onAddStickerFromAlbum = {
+                    pickGroupSticker.launch(
+                        PickVisualMediaRequest(
+                            ActivityResultContracts.PickVisualMedia.ImageOnly
+                        )
+                    )
+                },
+                app = app
             )
             }
         }
@@ -671,8 +810,8 @@ fun GroupChatScreen(
             when {
                 !Backend.isReady -> EmptyState(
                     icon = Icons.Filled.WifiOff,
-                    title = "服务器还没配置好",
-                    subtitle = "填好服务器钥匙后，加密群聊就能用了"
+                    title = stringResource(com.tuxunchat.android.R.string.group_not_configured),
+                    subtitle = stringResource(com.tuxunchat.android.R.string.group_not_configured_sub)
                 )
                 !storeLoaded || !headerLoaded -> Box(
                     modifier = Modifier.fillMaxSize(),
@@ -695,12 +834,12 @@ fun GroupChatScreen(
                                 modifier = Modifier.size(28.dp)
                             )
                             Text(
-                                "群建好了，发第一条消息吧",
+                                stringResource(com.tuxunchat.android.R.string.group_empty_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 textAlign = TextAlign.Center
                             )
                             Text(
-                                "群里的消息用一把只有成员才有的群密钥锁着，服务器看不到内容",
+                                stringResource(com.tuxunchat.android.R.string.group_empty_body),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
@@ -738,21 +877,222 @@ fun GroupChatScreen(
                     },
                     onForward = { message -> forwardMessage(message) },
                     onFavorite = { message -> favoriteMessage(message) },
+                    myProfile = myProfile,
                     onQuoteMissing = {
                         app.haptics.perform(HapticLevel.L4)
-                        scope.launch { snackbar.showSnackbar("原消息不在这台手机上") }
+                        scope.launch { snackbar.showSnackbar(quoteMissingText) }
+                    },
+                    onRecall = { message ->
+                        scope.launch {
+                            app.groups.recall(message)
+                        }
+                    },
+                    onPatAvatar = { message ->
+                        val targetName = groupDisplayName(message.senderId)
+                        scope.launch {
+                            app.groups.sendPat(
+                                groupId,
+                                myProfile.shownName,
+                                targetName,
+                                message.senderId
+                            )
+                        }
+                    },
+                    onPatSelf = {
+                        scope.launch {
+                            app.groups.sendPat(
+                                groupId,
+                                myProfile.shownName,
+                                myProfile.shownName,
+                                myProfile.id
+                            )
+                        }
+                    },
+                    onAddSticker = { message ->
+                        scope.launch {
+                            val bytes = app.groups.imagePlainBytes(message)
+                            if (bytes != null && app.stickers.add(bytes) != null) {
+                                snackbar.showSnackbar(stickerAddedText)
+                            }
+                        }
+                    },
+                    onOpenCardProfile = onOpenCardProfile,
+                    groupNicknames = groupNicknames,
+                    mentionNames = members.associate {
+                        it.userId to groupDisplayName(it.userId)
                     }
                 )
             }
+            val announcementText = group?.announcement?.trim().orEmpty()
+            if (announcementText.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .fillMaxWidth()
+                        .combinedClickable(onClick = {
+                            app.haptics.perform(HapticLevel.L1)
+                            onOpenManage()
+                        }, onLongClick = {})
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Icon(
+                            androidx.compose.material.icons.Icons.Filled.Campaign,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            stringResource(
+                                com.tuxunchat.android.R.string.group_announcement
+                            ) + "：" + announcementText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            maxLines = 2
+                        )
+                    }
+                }
+            }
         }
+    }
+
+    if (mentionPickerOpen) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { mentionPickerOpen = false },
+            title = {
+                Text(stringResource(com.tuxunchat.android.R.string.group_mention_title))
+            },
+            text = {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(400.dp)
+                ) {
+                    items(
+                        members.filter { it.userId != myProfile.id },
+                        key = { it.userId }
+                    ) { member ->
+                        androidx.compose.material3.ListItem(
+                            headlineContent = {
+                                Text(groupDisplayName(member.userId))
+                            },
+                            modifier = Modifier.combinedClickable(
+                                onClick = {
+                                    val name = groupDisplayName(member.userId)
+                                    val base = input.text.removeSuffix("@")
+                                    val newText = "$base@$name "
+                                    input = TextFieldValue(
+                                        newText, TextRange(newText.length)
+                                    )
+                                    pendingMentions =
+                                        pendingMentions + (name to member.userId)
+                                    mentionPickerOpen = false
+                                    app.haptics.perform(HapticLevel.L1)
+                                },
+                                onLongClick = {}
+                            )
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { mentionPickerOpen = false }
+                ) { Text(stringResource(com.tuxunchat.android.R.string.common_cancel)) }
+            }
+        )
+    }
+
+    if (cardPickerOpen) {
+        var cardFriends by remember {
+            mutableStateOf<List<Profile>>(emptyList())
+        }
+        LaunchedEffect(cardPickerOpen) {
+            val friendships = app.friends.loadFriendships()
+            if (friendships is RepoOutcome.Ok) {
+                val profiles = app.friends.loadProfiles(
+                    friendships.value.map { it.otherId(myProfile.id) }
+                )
+                if (profiles is RepoOutcome.Ok) {
+                    cardFriends = profiles.value.map { app.displayProfile(it) }
+                }
+            }
+        }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { cardPickerOpen = false },
+            title = {
+                Text(stringResource(com.tuxunchat.android.R.string.chat_attach_card))
+            },
+            text = {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(400.dp)
+                ) {
+                    items(cardFriends, key = { it.id }) { friend ->
+                        androidx.compose.material3.ListItem(
+                            headlineContent = { Text(friend.shownName) },
+                            supportingContent = {
+                                Text(
+                                    stringResource(
+                                        com.tuxunchat.android.R.string.me_username_line,
+                                        friend.username
+                                    )
+                                )
+                            },
+                            leadingContent = {
+                                AvatarBlock(
+                                    displayName = friend.shownName,
+                                    username = friend.username,
+                                    size = 40,
+                                    avatarPath = friend.avatarPath
+                                )
+                            },
+                            modifier = Modifier.combinedClickable(
+                                onClick = {
+                                    cardPickerOpen = false
+                                    attachOpen = false
+                                    scope.launch {
+                                        if (!app.groups.sendContactCard(
+                                                groupId,
+                                                com.tuxunchat.android.data.ContactCard(
+                                                    userId = friend.id,
+                                                    name = friend.shownName,
+                                                    username = friend.username,
+                                                    avatarPath = friend.avatarPath
+                                                )
+                                            )
+                                        ) {
+                                            reportSendFailure()
+                                        }
+                                    }
+                                },
+                                onLongClick = {}
+                            )
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { cardPickerOpen = false }
+                ) { Text(stringResource(com.tuxunchat.android.R.string.common_cancel)) }
+            }
+        )
     }
 
     if (confirmMultiDelete) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { confirmMultiDelete = false },
-            title = { Text("删除选中的消息") },
+            title = { Text(stringResource(com.tuxunchat.android.R.string.chat_delete_selected_title)) },
             text = {
-                Text("删掉选中的 ${selectedIds.size} 条？只删这台手机上的，群里其他人那边还在。")
+                Text(stringResource(com.tuxunchat.android.R.string.group_delete_selected_body, selectedIds.size))
             },
             confirmButton = {
                 androidx.compose.material3.TextButton(
@@ -763,12 +1103,12 @@ fun GroupChatScreen(
                     colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
                         contentColor = MaterialTheme.colorScheme.error
                     )
-                ) { Text("删除") }
+                ) { Text(stringResource(com.tuxunchat.android.R.string.common_delete)) }
             },
             dismissButton = {
                 androidx.compose.material3.TextButton(
                     onClick = { confirmMultiDelete = false }
-                ) { Text("取消") }
+                ) { Text(stringResource(com.tuxunchat.android.R.string.common_cancel)) }
             }
         )
     }
@@ -793,7 +1133,15 @@ private fun GroupMessageList(
     onQuote: (com.tuxunchat.android.data.QuoteData) -> Unit,
     onForward: (LocalGroupMessage) -> Unit,
     onFavorite: (LocalGroupMessage) -> Unit,
-    onQuoteMissing: () -> Unit
+    onQuoteMissing: () -> Unit,
+    onRecall: (LocalGroupMessage) -> Unit = {},
+    onPatAvatar: (LocalGroupMessage) -> Unit = {},
+    onPatSelf: () -> Unit = {},
+    onAddSticker: (LocalGroupMessage) -> Unit = {},
+    onOpenCardProfile: (String) -> Unit = {},
+    groupNicknames: Map<String, String> = emptyMap(),
+    mentionNames: Map<String, String> = emptyMap(),
+    myProfile: Profile? = null
 ) {
     val scope = rememberCoroutineScope()
     val timeline = remember(messages) {
@@ -878,7 +1226,15 @@ private fun GroupMessageList(
                             onForward = onForward,
                             onFavorite = onFavorite,
                             onOpenVideo = onOpenVideo,
-                            onMultiSelect = onMultiSelect
+                            onMultiSelect = onMultiSelect,
+                            onRecall = { onRecall(item.message) },
+                            onPatAvatar = { onPatAvatar(item.message) },
+                            onPatSelf = onPatSelf,
+                            onAddSticker = { onAddSticker(item.message) },
+                            onOpenCardProfile = onOpenCardProfile,
+                            groupNicknames = groupNicknames,
+                            mentionNames = mentionNames,
+                            myProfile = myProfile
                         )
                     }
             }
@@ -925,10 +1281,22 @@ private fun GroupMessageBubble(
     onForward: (LocalGroupMessage) -> Unit = {},
     onFavorite: (LocalGroupMessage) -> Unit = {},
     onOpenVideo: () -> Unit = {},
-    onMultiSelect: (LocalGroupMessage) -> Unit = {}
+    onMultiSelect: (LocalGroupMessage) -> Unit = {},
+    onRecall: () -> Unit = {},
+    onPatAvatar: () -> Unit = {},
+    onPatSelf: () -> Unit = {},
+    onAddSticker: () -> Unit = {},
+    onOpenCardProfile: (String) -> Unit = {},
+    groupNicknames: Map<String, String> = emptyMap(),
+    mentionNames: Map<String, String> = emptyMap(),
+    myProfile: Profile? = null
 ) {
     val clipboard = LocalClipboardManager.current
+    val bubbleContext = LocalContext.current
+    val bubbleScope = rememberCoroutineScope()
     var menuOpen by remember { mutableStateOf(false) }
+    var transcribing by remember(message.id) { mutableStateOf(false) }
+    var transcript by remember(message.id) { mutableStateOf<String?>(null) }
     val decoded: com.tuxunchat.android.data.TextEnvelope.Decoded? =
         if (!message.isImage() && !message.isVoice() && !message.isVideo()) {
             remember(message.id, message.ciphertext, hasKey) {
@@ -967,6 +1335,54 @@ private fun GroupMessageBubble(
             )
         )
 
+    // System lines first (§17.6): recalls and pats are not bubbles.
+    if (message.isRecalled()) {
+        Box(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            com.tuxunchat.android.ui.chats.SystemLine(
+                text = if (mine) {
+                    stringResource(com.tuxunchat.android.R.string.chat_recalled_self)
+                } else {
+                    stringResource(
+                        com.tuxunchat.android.R.string.chat_recalled_other,
+                        groupNicknames[message.senderId] ?: sender?.shownName
+                            ?: stringResource(
+                                com.tuxunchat.android.R.string.group_member_fallback
+                            )
+                    )
+                }
+            )
+        }
+        return
+    }
+    if (decoded?.isPat == true) {
+        val pat = decoded
+        Box(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            com.tuxunchat.android.ui.chats.SystemLine(
+                text = when {
+                    mine && pat.patTargetId == message.senderId ->
+                        stringResource(com.tuxunchat.android.R.string.chat_pat_self)
+                    pat.patTargetId != null && pat.patTargetId != message.senderId &&
+                        pat.patTargetId == myProfile?.id ->
+                        stringResource(
+                            com.tuxunchat.android.R.string.chat_pat_you,
+                            pat.patFrom ?: ""
+                        )
+                    else -> stringResource(
+                        com.tuxunchat.android.R.string.chat_pat_other,
+                        pat.patFrom ?: "", pat.patTo ?: ""
+                    )
+                }
+            )
+        }
+        return
+    }
+
     val bubbleShape = if (mine) {
         RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)
     } else {
@@ -992,13 +1408,24 @@ private fun GroupMessageBubble(
         verticalAlignment = Alignment.Bottom
     ) {
         if (!mine && sender != null) {
-            AvatarBlock(
-                displayName = sender.shownName,
-                username = sender.username,
-                size = 32,
-                avatarPath = sender.avatarPath,
-                modifier = Modifier.padding(end = 8.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .padding(end = 8.dp)
+                    .combinedClickable(
+                        onClick = {},
+                        onDoubleClick = {
+                            app.haptics.perform(HapticLevel.L1)
+                            onPatAvatar()
+                        }
+                    )
+            ) {
+                AvatarBlock(
+                    displayName = groupNicknames[message.senderId] ?: sender.shownName,
+                    username = sender.username,
+                    size = 32,
+                    avatarPath = sender.avatarPath
+                )
+            }
         }
         if (mine) {
             GroupSendStateMark(
@@ -1013,7 +1440,7 @@ private fun GroupMessageBubble(
             ) {
                 if (!mine && sender != null) {
                     Text(
-                        sender.shownName,
+                        groupNicknames[message.senderId] ?: sender.shownName,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = 4.dp, bottom = 2.dp)
@@ -1045,12 +1472,44 @@ private fun GroupMessageBubble(
                                     mine = mine,
                                     onLongPress = { menuOpen = true }
                                 )
+                            } else if (message.isSticker()) {
+                                GroupStickerBubbleContent(
+                                    app = app,
+                                    message = message,
+                                    onLongPress = { menuOpen = true }
+                                )
                             } else if (message.isImage()) {
                                 GroupImageBubbleContent(
                                     app = app,
                                     message = message,
                                     onOpenImage = onOpenImage,
                                     onLongPress = { menuOpen = true }
+                                )
+                            } else if (decoded?.card != null) {
+                                val card = decoded.card!!
+                                com.tuxunchat.android.ui.chats.ContactCardContent(
+                                    card = card,
+                                    onClick = { onOpenCardProfile(card.userId) },
+                                    onLongPress = { menuOpen = true }
+                                )
+                            } else if (decoded?.location != null) {
+                                val loc = decoded.location!!
+                                com.tuxunchat.android.ui.chats.LocationContent(
+                                    location = loc,
+                                    onClick = {
+                                        val intent = android.content.Intent(
+                                            android.content.Intent.ACTION_VIEW,
+                                            android.net.Uri.parse(
+                                                "geo:${loc.lat},${loc.lng}?q=" +
+                                                    "${loc.lat},${loc.lng}"
+                                            )
+                                        ).addFlags(
+                                            android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+                                        )
+                                        runCatching {
+                                            bubbleContext.startActivity(intent)
+                                        }
+                                    }
                                 )
                             } else {
                                 Column(
@@ -1066,19 +1525,57 @@ private fun GroupMessageBubble(
                                             modifier = Modifier.padding(bottom = 6.dp)
                                         )
                                     }
-                                    Text(
-                                        text = plain ?: if (!hasKey) {
-                                            "这条消息解不开（群密钥还没同步到这台手机）"
-                                        } else {
-                                            "这条消息解不开"
-                                        },
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = if (plain != null) {
-                                            MaterialTheme.colorScheme.onSurface
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        }
+                                    if (plain != null) {
+                                        com.tuxunchat.android.ui.chats.MentionText(
+                                            body = plain,
+                                            mentionNames =
+                                                (decoded?.mentions ?: emptyList())
+                                                    .mapNotNull { mentionNames[it] }
+                                        )
+                                    } else {
+                                        Text(
+                                            text = if (!hasKey) {
+                                                stringResource(
+                                                    com.tuxunchat.android.R.string.group_no_key
+                                                )
+                                            } else {
+                                                stringResource(
+                                                    com.tuxunchat.android.R.string.chat_undecryptable
+                                                )
+                                            },
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                            if (transcribing || transcript != null) {
+                                Column(
+                                    modifier = Modifier.padding(
+                                        start = 14.dp, end = 14.dp, bottom = 8.dp
                                     )
+                                ) {
+                                    if (transcribing) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(12.dp),
+                                                strokeWidth = 2.dp
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                stringResource(
+                                                    com.tuxunchat.android.R.string.chat_transcribing
+                                                ),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    } else {
+                                        Text(
+                                            transcript ?: "",
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                    }
                                 }
                             }
                             if (forwarded) {
@@ -1093,25 +1590,16 @@ private fun GroupMessageBubble(
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         if (!message.isImage() && !message.isVoice() && !message.isVideo() && plain != null) {
                             DropdownMenuItem(
-                                text = { Text("复制") },
+                                text = { Text(stringResource(com.tuxunchat.android.R.string.chat_copy)) },
                                 onClick = {
                                     menuOpen = false
                                     clipboard.setText(AnnotatedString(plain))
                                 }
                             )
                         }
-                        if (canQuote) {
-                            DropdownMenuItem(
-                                text = { Text("引用") },
-                                onClick = {
-                                    menuOpen = false
-                                    onQuote(quoteData())
-                                }
-                            )
-                        }
                         if (canForward) {
                             DropdownMenuItem(
-                                text = { Text("转发") },
+                                text = { Text(stringResource(com.tuxunchat.android.R.string.chat_forward)) },
                                 onClick = {
                                     menuOpen = false
                                     onForward(message)
@@ -1120,16 +1608,72 @@ private fun GroupMessageBubble(
                         }
                         if (canFavorite) {
                             DropdownMenuItem(
-                                text = { Text("收藏") },
+                                text = { Text(stringResource(com.tuxunchat.android.R.string.chat_favorite)) },
                                 onClick = {
                                     menuOpen = false
                                     onFavorite(message)
                                 }
                             )
                         }
+                        if (canQuote) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(com.tuxunchat.android.R.string.chat_quote)) },
+                                onClick = {
+                                    menuOpen = false
+                                    onQuote(quoteData())
+                                }
+                            )
+                        }
+                        if (mine && com.tuxunchat.android.data.RecallLogic.canRecall(
+                                message.createdMs, System.currentTimeMillis()
+                            )
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(com.tuxunchat.android.R.string.chat_recall)) },
+                                onClick = {
+                                    menuOpen = false
+                                    onRecall()
+                                }
+                            )
+                        }
+                        if (message.isImage() && !message.isSticker() && actionable) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(com.tuxunchat.android.R.string.chat_add_sticker)) },
+                                onClick = {
+                                    menuOpen = false
+                                    onAddSticker()
+                                }
+                            )
+                        }
+                        if (message.isVoice() && actionable) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(com.tuxunchat.android.R.string.chat_transcribe)) },
+                                onClick = {
+                                    menuOpen = false
+                                    bubbleScope.launch {
+                                        transcribing = true
+                                        val voiceBytes = app.groups.voicePlainBytes(message)
+                                        val outcome = if (voiceBytes != null) {
+                                            com.tuxunchat.android.util.VoiceTranscriber
+                                                .transcribe(bubbleContext, voiceBytes)
+                                        } else {
+                                            com.tuxunchat.android.util.VoiceTranscriber.Outcome.Failed
+                                        }
+                                        transcribing = false
+                                        transcript = when (outcome) {
+                                            is com.tuxunchat.android.util.VoiceTranscriber.Outcome.Ok ->
+                                                outcome.text
+                                            else -> bubbleContext.getString(
+                                                com.tuxunchat.android.R.string.chat_transcribe_unavailable
+                                            )
+                                        }
+                                    }
+                                }
+                            )
+                        }
                         if (actionable) {
                             DropdownMenuItem(
-                                text = { Text("多选") },
+                                text = { Text(stringResource(com.tuxunchat.android.R.string.chat_multi_select)) },
                                 onClick = {
                                     menuOpen = false
                                     onMultiSelect(message)
@@ -1137,7 +1681,7 @@ private fun GroupMessageBubble(
                             )
                         }
                         DropdownMenuItem(
-                            text = { Text("删除（仅这台手机）") },
+                            text = { Text(stringResource(com.tuxunchat.android.R.string.chat_delete_local)) },
                             onClick = {
                                 menuOpen = false
                                 onDelete()
@@ -1145,6 +1689,31 @@ private fun GroupMessageBubble(
                         )
                     }
                 }
+            }
+        }
+        if (mine && myProfile != null) {
+            Box(
+                modifier = Modifier
+                    .padding(start = 8.dp)
+                    .combinedClickable(
+                        onClick = {},
+                        onDoubleClick = {
+                            app.haptics.perform(HapticLevel.L1)
+                            onPatSelf()
+                        }
+                    )
+            ) {
+                AvatarBlock(
+                    displayName = myProfile.shownName,
+                    username = myProfile.username,
+                    size = 32,
+                    avatarPath = myProfile.avatarPath,
+                    localAvatarFile = if (myProfile.avatarPath == null) {
+                        app.localAvatarFile()
+                    } else {
+                        null
+                    }
+                )
             }
         }
     }
@@ -1176,7 +1745,7 @@ private fun GroupSendStateMark(
             }
             else -> Icon(
                 Icons.Filled.Check,
-                contentDescription = "已发送",
+                contentDescription = stringResource(com.tuxunchat.android.R.string.chat_sent),
                 modifier = Modifier.size(14.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1278,7 +1847,7 @@ private fun GroupVoiceBubbleContent(
                 )
                 else -> Icon(
                     Icons.Filled.PlayArrow,
-                    contentDescription = "播放语音",
+                    contentDescription = stringResource(com.tuxunchat.android.R.string.chat_play_voice),
                     modifier = Modifier.size(22.dp),
                     tint = MaterialTheme.colorScheme.primary
                 )
@@ -1389,7 +1958,7 @@ private fun GroupImageBubbleContent(
         when {
             bitmap != null -> Image(
                 bitmap = bitmap,
-                contentDescription = "图片消息",
+                contentDescription = stringResource(com.tuxunchat.android.R.string.chat_image_desc),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxWidth().height(180.dp)
             )
@@ -1563,6 +2132,46 @@ private fun GroupVideoBubbleContent(
                         .padding(8.dp)
                 )
             }
+        }
+    }
+}
+
+/**
+ * Group sticker bubble body (§17.6): transparent, uncropped,
+ * smaller than a photo — same treatment as the one-to-one side.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun GroupStickerBubbleContent(
+    app: TuxunChatApp,
+    message: LocalGroupMessage,
+    onLongPress: () -> Unit = {}
+) {
+    var bytes by remember(message.id) { mutableStateOf<ByteArray?>(null) }
+    LaunchedEffect(message.id) {
+        bytes = app.groups.stickerPlainBytes(message)
+    }
+    val bitmap = remember(bytes) {
+        bytes?.let {
+            runCatching {
+                val options = BitmapFactory.Options().apply { inSampleSize = 2 }
+                BitmapFactory.decodeByteArray(it, 0, it.size, options)?.asImageBitmap()
+            }.getOrNull()
+        }
+    }
+    Box(
+        modifier = Modifier
+            .size(120.dp)
+            .combinedClickable(onClick = {}, onLongClick = onLongPress),
+        contentAlignment = Alignment.Center
+    ) {
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize()
+            )
         }
     }
 }

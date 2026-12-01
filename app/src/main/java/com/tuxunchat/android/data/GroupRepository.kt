@@ -488,6 +488,181 @@ class GroupRepository(
         }
     }
 
+    /**
+     * Sets the group announcement (§17.6). The groups_update policy
+     * only lets the owner write the row; members get a classified
+     * failure, never a silent no-op.
+     */
+    suspend fun updateAnnouncement(groupId: String, text: String): GroupsOutcome<Unit> {
+        val client = Backend.client ?: return GroupsOutcome.NotConfigured
+        // Admins (not the owner) go through the schema-v6 definer RPC;
+        // the groups row UPDATE policy itself stays owner-only.
+        val me = myId()
+        val iAmOwner = me != null &&
+            _myGroups.value.firstOrNull { it.id == groupId }?.ownerId == me
+        if (!iAmOwner) {
+            return try {
+                client.postgrest.rpc(
+                    "group_set_announcement",
+                    kotlinx.serialization.json.buildJsonObject {
+                        put("p_group", groupId)
+                        put("p_text", text.trim())
+                    }
+                )
+                val stamp = ChatLogic.nowIso()
+                _myGroups.value = _myGroups.value.map {
+                    if (it.id == groupId) {
+                        it.copy(announcement = text.trim(), announcementAt = stamp)
+                    } else {
+                        it
+                    }
+                }
+                GroupsOutcome.Ok(Unit)
+            } catch (e: Exception) {
+                classify(e, "公告没保存成功，稍后再试")
+            }
+        }
+        return try {
+            val stamp = ChatLogic.nowIso()
+            client.from("groups").update({
+                set("announcement", text.trim())
+                set("announcement_at", stamp)
+            }) {
+                filter { eq("id", groupId) }
+            }
+            _myGroups.value = _myGroups.value.map {
+                if (it.id == groupId) {
+                    it.copy(announcement = text.trim(), announcementAt = stamp)
+                } else {
+                    it
+                }
+            }
+            GroupsOutcome.Ok(Unit)
+        } catch (e: Exception) {
+            classify(e, "群公告没保存成功，稍后再试")
+        }
+    }
+
+    /**
+     * Sets MY in-group nickname (§17.6): one column of my own
+     * member row, the only member-row write the schema allows.
+     */
+    suspend fun setMyGroupNickname(groupId: String, nickname: String): GroupsOutcome<Unit> {
+        val client = Backend.client ?: return GroupsOutcome.NotConfigured
+        val me = myId() ?: return GroupsOutcome.Failed("登录状态丢了，重新登录再试")
+        return try {
+            client.from("group_members").update({
+                set("nickname", nickname.trim())
+            }) {
+                filter {
+                    eq("group_id", groupId)
+                    eq("user_id", me)
+                }
+            }
+            membersCache[groupId]?.let { rows ->
+                membersCache[groupId] = rows.map {
+                    if (it.userId == me) it.copy(nickname = nickname.trim()) else it
+                }
+            }
+            GroupsOutcome.Ok(Unit)
+        } catch (e: Exception) {
+            classify(e, "群昵称没保存成功，稍后再试")
+        }
+    }
+
+    // ---- group management (§18.7): schema-v6 SECURITY DEFINER RPCs ----
+
+    /** Owner appoints or removes a group admin. True on success. */
+    suspend fun setMemberRole(
+        groupId: String,
+        userId: String,
+        role: String
+    ): Boolean {
+        val client = Backend.client ?: return false
+        return runCatching {
+            client.postgrest.rpc(
+                "group_set_member_role",
+                kotlinx.serialization.json.buildJsonObject {
+                    put("p_group", groupId)
+                    put("p_user", userId)
+                    put("p_role", role)
+                }
+            )
+            true
+        }.getOrDefault(false)
+    }
+
+    /** Mutes ([untilMs] epoch) or unmutes (null) a member. Owner/admin gated server-side. */
+    suspend fun setMemberMute(
+        groupId: String,
+        userId: String,
+        untilMs: Long?
+    ): Boolean {
+        val client = Backend.client ?: return false
+        return runCatching {
+            client.postgrest.rpc(
+                "group_set_member_mute",
+                kotlinx.serialization.json.buildJsonObject {
+                    put("p_group", groupId)
+                    put("p_user", userId)
+                    if (untilMs != null) {
+                        put(
+                            "p_until",
+                            java.time.Instant.ofEpochMilli(untilMs).toString()
+                        )
+                    }
+                }
+            )
+            true
+        }.getOrDefault(false)
+    }
+
+    /** Toggles all-member mute (owner/admin). True on success. */
+    suspend fun setAllMuted(groupId: String, muted: Boolean): Boolean {
+        val client = Backend.client ?: return false
+        val ok = runCatching {
+            client.postgrest.rpc(
+                "group_set_all_muted",
+                kotlinx.serialization.json.buildJsonObject {
+                    put("p_group", groupId)
+                    put("p_muted", muted)
+                }
+            )
+            true
+        }.getOrDefault(false)
+        if (ok) {
+            _myGroups.value = _myGroups.value.map {
+                if (it.id == groupId) it.copy(allMuted = muted) else it
+            }
+        }
+        return ok
+    }
+
+    /** Transfers ownership to [userId] (must be a member). True on success. */
+    suspend fun transferOwnership(groupId: String, userId: String): Boolean {
+        val client = Backend.client ?: return false
+        return runCatching {
+            client.postgrest.rpc(
+                "group_transfer_ownership",
+                kotlinx.serialization.json.buildJsonObject {
+                    put("p_group", groupId)
+                    put("p_user", userId)
+                }
+            )
+            true
+        }.getOrDefault(false)
+    }
+
+    /** In-group nicknames by user id, from the freshest member load available. */
+    suspend fun memberNicknames(groupId: String): Map<String, String> {
+        val rows = (loadMembers(groupId) as? GroupsOutcome.Ok)?.value
+            ?: membersCache[groupId]
+            ?: return emptyMap()
+        return rows.mapNotNull { row ->
+            row.nickname.trim().takeIf { it.isNotEmpty() }?.let { row.userId to it }
+        }.toMap()
+    }
+
     // ---- messages: sync ----
 
     fun startSync() {
@@ -510,6 +685,10 @@ class GroupRepository(
         val messageInserts = channel.postgresChangeFlow<PostgresAction.Insert>("public") {
             table = "group_messages"
         }
+        // Recalls arrive as UPDATEs (§17.6); merge them like inserts.
+        val messageUpdates = channel.postgresChangeFlow<PostgresAction.Update>("public") {
+            table = "group_messages"
+        }
         val memberInserts = channel.postgresChangeFlow<PostgresAction.Insert>("public") {
             table = "group_members"
             filter("user_id", FilterOperator.EQ, me)
@@ -522,9 +701,19 @@ class GroupRepository(
                 store.mergeServerRows(listOf(row))
                 if (openGroupId == row.groupId) {
                     store.markRead(row.groupId)
+                } else if (row.senderId != me) {
+                    detectMention(row, me)
                 }
                 recomputeUnread()
                 maybeNotifyGroup(row, me)
+            }
+        }
+        scope.launch {
+            messageUpdates.collect { action ->
+                val row = action.decodeRecordOrNull<GroupMessageRow>() ?: return@collect
+                if (_myGroups.value.none { it.id == row.groupId }) return@collect
+                store.mergeServerRows(listOf(row))
+                recomputeUnread()
             }
         }
         scope.launch {
@@ -590,12 +779,29 @@ class GroupRepository(
         store.mergeServerRows(rows)
     }
 
+    /**
+     * @-mention detection (§17.6): a fresh group row from someone
+     * else is decrypted on arrival; when its envelope names me, the
+     * conversation row grows the red "[有人@我]" tag until I open
+     * the group. Rows I cannot decrypt yet (key still in flight)
+     * are skipped — the tag is a hint, never a guarantee.
+     */
+    private suspend fun detectMention(row: GroupMessageRow, me: String) {
+        if (row.msgType != MessageRow.TYPE_TEXT || row.recalledAt != null) return
+        runCatching { ensureMyKeys(row.groupId) }
+        val envelope = decryptEnvelope(GroupLogic.toLocal(row)) ?: return
+        if (me in envelope.mentions) {
+            store.updateConvState(row.groupId) { it.copy(mentionAlert = true) }
+        }
+    }
+
     /** Opens a group chat: pull history, fetch keys, heal wrap gaps, mark read. */
     suspend fun openGroup(groupId: String) {
         openGroupId = groupId
         notifier?.cancelForGroup(groupId)
         fetchAndMergeMessages(groupId)
         store.markRead(groupId)
+        store.updateConvState(groupId) { it.copy(mentionAlert = false) }
         recomputeUnread()
         scope.launch {
             runCatching { ensureMyKeys(groupId) }
@@ -639,19 +845,41 @@ class GroupRepository(
         groupId: String,
         text: String,
         quote: QuoteData? = null,
-        forwarded: Boolean = false
-    ): Boolean {
+        forwarded: Boolean = false,
+        mentions: List<String> = emptyList()
+    ): Boolean = sendGroupEnvelope(
+        groupId,
+        TextEnvelope.encode(text, quote, forwarded, mentions)
+    )
+
+    /** Sends a pat in a group (§17.6): a gv1 text row with a pat envelope. */
+    suspend fun sendPat(
+        groupId: String,
+        fromName: String,
+        toName: String,
+        targetId: String
+    ): Boolean = sendGroupEnvelope(
+        groupId,
+        TextEnvelope.encodePat(fromName, toName, targetId)
+    )
+
+    /** Sends a contact card in a group (§17.6). */
+    suspend fun sendContactCard(groupId: String, card: ContactCard): Boolean =
+        sendGroupEnvelope(groupId, TextEnvelope.encodeCard(card))
+
+    /** Sends a location message in a group (§18.11). */
+    suspend fun sendLocation(groupId: String, location: LocationData): Boolean =
+        sendGroupEnvelope(groupId, TextEnvelope.encodeLocation(location))
+
+    /** Shared body of every group text-row send: seal [plaintext] under the current group key. */
+    private suspend fun sendGroupEnvelope(groupId: String, plaintext: String): Boolean {
         val client = Backend.client ?: return false
         val me = myId() ?: return false
         val held = ensureMyKeys(groupId)
         val version = GroupLogic.pickEncryptVersion(held) ?: return false
         val key = keyVault.keyFor(groupId, version) ?: return false
         val payload = try {
-            crypto.encryptGroupText(
-                TextEnvelope.encode(text, quote, forwarded),
-                key,
-                version
-            )
+            crypto.encryptGroupText(plaintext, key, version)
         } catch (e: Exception) {
             return false
         }
@@ -668,6 +896,80 @@ class GroupRepository(
         )
         store.addLocal(local)
         return insertGroupMessage(client, local)
+    }
+
+    /**
+     * Recalls one of my group messages (§17.6): same 2-minute rule
+     * as one-to-one, enforced again by the schema-v6 guard.
+     */
+    suspend fun recall(message: LocalGroupMessage): Boolean {
+        val client = Backend.client ?: return false
+        val me = myId() ?: return false
+        if (message.senderId != me || message.recalledAt != null || message.pending) return false
+        val stamp = ChatLogic.nowIso()
+        val ok = runCatching {
+            client.from("group_messages").update({
+                set("recalled_at", stamp)
+            }) {
+                filter { eq("id", message.id) }
+            }
+            true
+        }.getOrDefault(false)
+        if (ok) {
+            store.updateLocal(message.id) { it.copy(recalledAt = stamp) }
+        }
+        return ok
+    }
+
+    /**
+     * Sends a custom sticker in a group (§17.6): sealed under the
+     * group key like a group image, gstk1: pointer, same bucket path.
+     */
+    suspend fun sendSticker(groupId: String, imageBytes: ByteArray): Boolean {
+        val client = Backend.client ?: return false
+        val me = myId() ?: return false
+        val held = ensureMyKeys(groupId)
+        val version = GroupLogic.pickEncryptVersion(held) ?: return false
+        val key = keyVault.keyFor(groupId, version) ?: return false
+        val fileName = UUID.randomUUID().toString() + ".bin"
+        val path = "$me/group-$groupId/$fileName"
+        val sealed = try {
+            crypto.encryptGroupSticker(imageBytes, path, key, version)
+        } catch (e: Exception) {
+            return false
+        }
+        runCatching { File(imageCacheDir, fileName).writeBytes(sealed.fileBytes) }
+        val now = System.currentTimeMillis()
+        val local = LocalGroupMessage(
+            id = UUID.randomUUID().toString(),
+            groupId = groupId,
+            senderId = me,
+            msgType = MessageRow.TYPE_IMAGE,
+            ciphertext = sealed.payload,
+            createdAt = ChatLogic.isoOf(now),
+            createdMs = now,
+            pending = true
+        )
+        pendingImageBytes[local.id] = imageBytes
+        store.addLocal(local)
+        val uploaded = runCatching {
+            client.storage.from(ChatRepository.BUCKET).upload(path, sealed.fileBytes)
+            true
+        }.getOrDefault(false)
+        if (!uploaded) {
+            store.updateLocal(local.id) { it.copy(pending = false, failed = true) }
+            return false
+        }
+        return insertGroupMessage(client, local)
+    }
+
+    /** Plaintext bytes of a group sticker: same pipeline as group images. */
+    suspend fun stickerPlainBytes(message: LocalGroupMessage): ByteArray? {
+        pendingImageBytes[message.id]?.let { return it }
+        val pointer = crypto.parseGroupStickerPayload(message.ciphertext) ?: return null
+        val key = keyVault.keyFor(message.groupId, pointer.keyVersion) ?: return null
+        val sealedBytes = loadGroupSealedFile(pointer.path) ?: return null
+        return crypto.decryptGroupImage(sealedBytes, key)
     }
 
     suspend fun sendImage(
@@ -847,6 +1149,7 @@ class GroupRepository(
 
     /** Bucket paths a group attachment row points at (empty for text rows). */
     private fun groupAttachmentPaths(ciphertext: String): List<String> {
+        crypto.parseGroupStickerPayload(ciphertext)?.let { return listOf(it.path) }
         crypto.parseGroupImagePayload(ciphertext)?.let { return listOf(it.path) }
         crypto.parseGroupVoicePayload(ciphertext)?.let { return listOf(it.path) }
         crypto.parseGroupVideoPayload(ciphertext)?.let { return listOf(it.videoPath, it.thumbPath) }

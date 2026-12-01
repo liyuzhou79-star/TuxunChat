@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Admin tools + account security strings (v2.0.0). Keys are prefixed
+     admin_ / account_ and live ONLY in this file. -->
+<resources>
+    <string name="admin_tools_title">Admin tools</string>
+    <string name="admin_not_admin_title">This page is for the admin only</string>
+    <string name="admin_not_admin_sub">You are not the admin, so there is nothing here for you. Just go back.</string>
+    <string name="admin_invite_codes">Invite codes</string>
+    <string name="admin_invite_codes_sub">Create invite codes, see who used them, revoke unused ones</string>
+    <string name="admin_invite_title">Invite codes</string>
+    <string name="admin_storage_title">Server storage usage</string>
+    <string name="admin_storage_db">Database: %1$s</string>
+    <string name="admin_storage_files">File storage: %1$s</string>
+    <string name="admin_storage_estimate_note">Estimated by the server; the numbers may differ slightly from the dashboard</string>
+    <string name="admin_storage_loading">Loading usage…</string>
+    <string name="admin_storage_failed">Usage could not be loaded</string>
+    <string name="admin_generate_title">Create invite codes</string>
+    <string name="admin_count_label">Count</string>
+    <string name="admin_count_decrease">Decrease count</string>
+    <string name="admin_count_increase">Increase count</string>
+    <string name="admin_note_label">Note (optional)</string>
+    <string name="admin_generate">Create</string>
+    <string name="admin_generating">Creating…</string>
+    <string name="admin_generated_title">Newly created invite codes</string>
+    <string name="admin_generated_hint">Tap the copy button next to a code and send it to the person you want to invite.</string>
+    <string name="admin_copy">Copy</string>
+    <string name="admin_copied">Copied</string>
+    <string name="admin_clip_label">Invite code</string>
+    <string name="admin_all_title">All invite codes</string>
+    <string name="admin_empty_title">No invite codes yet</string>
+    <string name="admin_empty_sub">Create a batch above and you can send them out for sign-ups.</string>
+    <string name="admin_status_unused">Unused</string>
+    <string name="admin_status_used">Used</string>
+    <string name="admin_used_by">Used by: %1$s</string>
+    <string name="admin_created_at">Created %1$s</string>
+    <string name="admin_used_at">Used %1$s</string>
+    <string name="admin_revoke">Revoke</string>
+    <string name="admin_revoke_title">Revoke this invite code?</string>
+    <string name="admin_revoke_body">Once revoked, %1$s can no longer be used to sign up.</string>
+    <string name="admin_revoke_done">Revoked</string>
+    <string name="admin_not_configured">The server isn\'t set up yet, so this doesn\'t work right now</string>
+    <string name="admin_load_failed">Could not load. Try again later.</string>
+    <string name="admin_operation_failed">That didn\'t work. Try again later.</string>
+
+    <string name="account_change_password">Change password</string>
+    <string name="account_delete_account">Delete account</string>
+    <string name="account_current_password">Current password</string>
+    <string name="account_new_password">New password</string>
+    <string name="account_confirm_password">Enter the new password again</string>
+    <string name="account_password_mismatch">The two new passwords don\'t match. Check them and try again.</string>
+    <string name="account_change_submit">Save new password</string>
+    <string name="account_changing">Saving…</string>
+    <string name="account_change_done">Password changed</string>
+    <string name="account_change_note">After the change, you will need to sign in again on other devices.</string>
+    <string name="account_change_failed">The password wasn\'t changed. Try again later.</string>
+    <string name="account_password_wrong">The current password is wrong</string>
+    <string name="account_delete_title">Delete account</string>
+    <string name="account_delete_points_title">What happens after deletion</string>
+    <string name="account_delete_point_account">Your account and profile will be deleted</string>
+    <string name="account_delete_point_friends">Your friends and Moments will be cleared along with it</string>
+    <string name="account_delete_point_peer">Chat history with you stays on the other person\'s phone</string>
+    <string name="account_delete_point_local">This account\'s data on this phone will be cleared too</string>
+    <string name="account_delete_point_irreversible">Deletion cannot be undone</string>
+    <string name="account_delete_password_label">Enter your password to confirm it\'s you</string>
+    <string name="account_delete_button">Delete account</string>
+    <string name="account_delete_confirm_title">One more check</string>
+    <string name="account_delete_confirm_body">After deletion, your account and data will be gone and cannot be recovered. Delete it?</string>
+    <string name="account_delete_confirm_button">Delete for good</string>
+    <string name="account_deleting">Deleting…</string>
+    <string name="account_delete_failed">The account wasn\'t deleted. Try again later.</string>
+</resources>

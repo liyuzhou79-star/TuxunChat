@@ -35,6 +35,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import com.tuxunchat.android.R
 import com.tuxunchat.android.TuxunChatApp
 import com.tuxunchat.android.data.GroupRow
 import com.tuxunchat.android.data.GroupsOutcome
@@ -53,8 +55,8 @@ import kotlinx.coroutines.launch
 fun GroupNeedsUpgradeState() {
     EmptyState(
         icon = Icons.Filled.Groups,
-        title = "群聊还差一步",
-        subtitle = "服务器还没开通群聊的表（需要先跑 schema-v3.sql），跑完就能建群聊天了"
+        title = stringResource(R.string.picker_needs_upgrade_title),
+        subtitle = stringResource(R.string.picker_needs_upgrade_sub)
     )
 }
 
@@ -91,7 +93,7 @@ private fun rememberFriends(app: TuxunChatApp, myId: String): FriendsUi {
 /**
  * Friend multi-picker (create-group and invite share it): checkbox
  * rows, a live count in the confirm button, proper empty/failed
- * states. [excludeIds] are greyed out as "已在群里" on the invite page.
+ * states. [excludeIds] are greyed out as stringResource(R.string.picker_in_group) on the invite page.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -114,7 +116,7 @@ fun FriendMultiPicker(
                 title = { Text(title) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back))
                     }
                 }
             )
@@ -149,21 +151,21 @@ fun FriendMultiPicker(
                 ) { CircularProgressIndicator() }
                 FriendsUi.NotConfigured -> EmptyState(
                     icon = Icons.Filled.WifiOff,
-                    title = "服务器还没配置好",
-                    subtitle = "填好服务器钥匙后，好友和群聊就能用了"
+                    title = stringResource(R.string.picker_not_configured_title),
+                    subtitle = stringResource(R.string.picker_not_configured_sub)
                 )
                 is FriendsUi.Failed -> EmptyState(
                     icon = Icons.Filled.WifiOff,
                     title = state.message,
-                    subtitle = "检查一下网络，或者等会儿再试"
+                    subtitle = stringResource(R.string.contacts_check_network)
                 )
                 is FriendsUi.Loaded -> {
                     if (state.friends.isEmpty()) {
                         EmptyState(
                             icon = Icons.Filled.People,
-                            title = "还没有好友",
-                            subtitle = "先加几位好友，才能拉他们进群",
-                            buttonText = "去加好友",
+                            title = stringResource(R.string.picker_no_friends_title),
+                            subtitle = stringResource(R.string.picker_no_friends_sub),
+                            buttonText = stringResource(R.string.picker_go_add_friends),
                             onButton = onBack
                         )
                     } else {
@@ -175,9 +177,9 @@ fun FriendMultiPicker(
                                     supportingContent = {
                                         Text(
                                             if (inGroup) {
-                                                "已在群里"
+                                                stringResource(R.string.picker_in_group)
                                             } else {
-                                                "用户名：${friend.username}"
+                                                stringResource(R.string.me_username_line, friend.username)
                                             }
                                         )
                                     },
@@ -238,15 +240,19 @@ fun CreateGroupScreen(
     val snackbar = remember { SnackbarHostState() }
     var working by remember { mutableStateOf(false) }
     var needsUpgrade by remember { mutableStateOf(false) }
+    val creatingText = stringResource(R.string.picker_creating)
+    val needTwoText = stringResource(R.string.picker_need_two)
+    val createConfirmText = stringResource(R.string.picker_create_confirm)
+    val notConfiguredText = stringResource(R.string.contacts_not_configured)
 
     if (needsUpgrade) {
         Scaffold(
             topBar = {
                 TopAppBar(
-                    title = { Text("发起群聊") },
+                    title = { Text(stringResource(R.string.picker_create_title)) },
                     navigationIcon = {
                         IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back))
                         }
                     }
                 )
@@ -263,13 +269,13 @@ fun CreateGroupScreen(
         FriendMultiPicker(
             app = app,
             myProfile = myProfile,
-            title = "发起群聊",
+            title = stringResource(R.string.picker_create_title),
             minSelection = 2,
             confirmLabel = { count ->
                 when {
-                    working -> "正在建群…"
-                    count < 2 -> "再选至少 2 位好友"
-                    else -> "完成建群（${count + 1} 人）"
+                    working -> creatingText
+                    count < 2 -> needTwoText
+                    else -> createConfirmText.format(count + 1)
                 }
             },
             onConfirm = { picked ->
@@ -289,7 +295,7 @@ fun CreateGroupScreen(
                         GroupsOutcome.NotConfigured -> {
                             working = false
                             app.haptics.perform(HapticLevel.L4)
-                            snackbar.showSnackbar("服务器还没配置好")
+                            snackbar.showSnackbar(notConfiguredText)
                         }
                         GroupsOutcome.NeedsUpgrade -> {
                             working = false
@@ -324,6 +330,7 @@ fun GroupListScreen(
     val groups by app.groups.myGroups.collectAsState()
     var memberProfiles by remember { mutableStateOf<Map<String, List<Profile>>>(emptyMap()) }
     var memberCounts by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    val notConfiguredText = stringResource(R.string.contacts_not_configured)
 
     suspend fun load() {
         loading = true
@@ -355,7 +362,7 @@ fun GroupListScreen(
                 loading = false
             }
             GroupsOutcome.NotConfigured -> {
-                failed = "服务器还没配置好"
+                failed = notConfiguredText
                 loading = false
             }
             GroupsOutcome.NeedsUpgrade -> {
@@ -370,10 +377,10 @@ fun GroupListScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("群聊") },
+                title = { Text(stringResource(R.string.picker_groups_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back))
                     }
                 }
             )
@@ -393,15 +400,15 @@ fun GroupListScreen(
                 failed != null -> EmptyState(
                     icon = Icons.Filled.WifiOff,
                     title = failed!!,
-                    subtitle = "检查一下网络，或者等会儿再试",
-                    buttonText = "重试",
+                    subtitle = stringResource(R.string.contacts_check_network),
+                    buttonText = stringResource(R.string.common_retry),
                     onButton = { scope.launch { load() } }
                 )
                 groups.isEmpty() -> EmptyState(
                     icon = Icons.Filled.Groups,
-                    title = "还没有群聊",
-                    subtitle = "选几位好友，就能建一个加密群一起聊",
-                    buttonText = "发起群聊",
+                    title = stringResource(R.string.picker_groups_empty_title),
+                    subtitle = stringResource(R.string.picker_groups_empty_sub),
+                    buttonText = stringResource(R.string.picker_create_title),
                     onButton = {
                         app.haptics.perform(HapticLevel.L1)
                         onOpenCreateGroup()
@@ -412,7 +419,7 @@ fun GroupListScreen(
                         ListItem(
                             headlineContent = { Text(group.name) },
                             supportingContent = {
-                                Text("${memberCounts[group.id] ?: 1} 人 · 消息已端到端加密")
+                                Text(stringResource(R.string.picker_group_meta, memberCounts[group.id] ?: 1))
                             },
                             leadingContent = {
                                 GroupAvatar(

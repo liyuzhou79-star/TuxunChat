@@ -37,6 +37,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import com.tuxunchat.android.R
 import com.tuxunchat.android.TuxunChatApp
 import com.tuxunchat.android.ui.common.DetailScaffold
 import com.tuxunchat.android.ui.common.ScrollPage
@@ -58,6 +60,8 @@ fun ChatBackgroundScreen(app: TuxunChatApp, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val currentPath by app.settings.chatBackgroundPath.collectAsState(initial = null)
+    val unreadableText = stringResource(R.string.background_unreadable)
+    val unprocessableText = stringResource(R.string.background_unprocessable)
     var tick by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -81,7 +85,7 @@ fun ChatBackgroundScreen(app: TuxunChatApp, onBack: () -> Unit) {
             }
             if (bitmap == null) {
                 busy = false
-                error = "这张图读不出来，换一张试试"
+                error = unreadableText
                 app.haptics.perform(HapticLevel.L4)
                 return@launch
             }
@@ -101,7 +105,7 @@ fun ChatBackgroundScreen(app: TuxunChatApp, onBack: () -> Unit) {
             }.getOrDefault(false)
             if (!encoded) {
                 busy = false
-                error = "这张图处理不了，换一张试试"
+                error = unprocessableText
                 app.haptics.perform(HapticLevel.L4)
                 return@launch
             }
@@ -114,7 +118,7 @@ fun ChatBackgroundScreen(app: TuxunChatApp, onBack: () -> Unit) {
         }
     }
 
-    DetailScaffold(title = "聊天背景", onBack = onBack) { padding ->
+    DetailScaffold(title = stringResource(R.string.background_title), onBack = onBack) { padding ->
         ScrollPage(padding) {
             // Live preview: the same layering the chat pages use —
             // photo under a mostly-opaque surface scrim, sample
@@ -168,7 +172,7 @@ fun ChatBackgroundScreen(app: TuxunChatApp, onBack: () -> Unit) {
                                 modifier = Modifier.widthIn(max = 220.dp)
                             ) {
                                 Text(
-                                    "背景就是这样，气泡还看得清吧",
+                                    stringResource(R.string.background_sample_other),
                                     style = MaterialTheme.typography.bodyLarge,
                                     modifier = Modifier.padding(
                                         horizontal = 14.dp, vertical = 10.dp
@@ -189,7 +193,7 @@ fun ChatBackgroundScreen(app: TuxunChatApp, onBack: () -> Unit) {
                                 modifier = Modifier.widthIn(max = 220.dp)
                             ) {
                                 Text(
-                                    "看得清，挺好的",
+                                    stringResource(R.string.background_sample_mine),
                                     style = MaterialTheme.typography.bodyLarge,
                                     modifier = Modifier.padding(
                                         horizontal = 14.dp, vertical = 10.dp
@@ -212,7 +216,7 @@ fun ChatBackgroundScreen(app: TuxunChatApp, onBack: () -> Unit) {
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(if (busy) "正在处理…" else "从相册选一张")
+                Text(if (busy) stringResource(R.string.background_processing) else stringResource(R.string.background_pick))
             }
             if (currentPath != null) {
                 TextButton(
@@ -228,7 +232,7 @@ fun ChatBackgroundScreen(app: TuxunChatApp, onBack: () -> Unit) {
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("恢复默认", color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.background_reset), color = MaterialTheme.colorScheme.error)
                 }
             }
             if (error != null) {
@@ -239,8 +243,7 @@ fun ChatBackgroundScreen(app: TuxunChatApp, onBack: () -> Unit) {
                 )
             }
             Text(
-                "背景图只存在这台手机上，所有聊天共用这一张；" +
-                    "图上会盖一层半透明的底色，保证消息看得清。",
+                stringResource(R.string.background_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

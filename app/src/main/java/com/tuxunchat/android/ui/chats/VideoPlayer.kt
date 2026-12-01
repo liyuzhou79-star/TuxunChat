@@ -23,6 +23,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.tuxunchat.android.R
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import java.io.File
@@ -75,7 +77,7 @@ fun VideoPlayerScreen(onBack: () -> Unit) {
     ) {
         when {
             failed -> Text(
-                text = "视频打不开，可能下载不完整，回去再点一次试试",
+                text = stringResource(R.string.viewer_video_failed),
                 color = Color.White,
                 modifier = Modifier
                     .align(Alignment.Center)
@@ -110,7 +112,7 @@ fun VideoPlayerScreen(onBack: () -> Unit) {
         ) {
             Icon(
                 Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "返回",
+                contentDescription = stringResource(R.string.common_back),
                 tint = Color.White
             )
         }

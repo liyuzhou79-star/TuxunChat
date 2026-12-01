@@ -137,6 +137,67 @@ class MessageCrypto(private val sodium: Sodium) {
         return ImagePointer(nonce, wrapped, path, forwarded = parts[0] == "img2")
     }
 
+    // ---- custom stickers (design card §17.6) ----
+    //
+    // A sticker is sealed exactly like an image (one-time secretbox
+    // key, box-wrapped for the peer); only the pointer prefix
+    // differs — stk1: — so bubbles can render it borderless and the
+    // conversation summary can say [表情].
+
+    fun encryptSticker(
+        imageBytes: ByteArray,
+        path: String,
+        mySecret: ByteArray,
+        theirPublic: ByteArray
+    ): SealedImage {
+        val key = randomBytes(SECRETBOX_KEY_BYTES)
+        val fileNonce = randomBytes(NONCE_BYTES)
+        val sealed = ByteArray(imageBytes.size + MAC_BYTES)
+        val rc = sodium.crypto_secretbox_easy(
+            sealed, imageBytes, imageBytes.size.toLong(), fileNonce, key
+        )
+        check(rc == 0) { "crypto_secretbox_easy failed" }
+        val boxNonce = randomBytes(NONCE_BYTES)
+        val wrapped = ByteArray(key.size + MAC_BYTES)
+        val rc2 = sodium.crypto_box_easy(
+            wrapped, key, key.size.toLong(), boxNonce, theirPublic, mySecret
+        )
+        check(rc2 == 0) { "crypto_box_easy(key wrap) failed" }
+        val payload = PREFIX_STICKER + encode(boxNonce) + ":" + encode(wrapped) + ":" + path
+        return SealedImage(fileBytes = fileNonce + sealed, payload = payload)
+    }
+
+    fun parseStickerPayload(payload: String): ImagePointer? {
+        val parts = payload.trim().split(":", limit = 4)
+        if (parts.size != 4 || parts[0] != "stk1") return null
+        val nonce = decode(parts[1]) ?: return null
+        val wrapped = decode(parts[2]) ?: return null
+        val path = parts[3]
+        if (nonce.size != NONCE_BYTES || wrapped.size != SECRETBOX_KEY_BYTES + MAC_BYTES) return null
+        if (path.isBlank() || !path.contains("/")) return null
+        return ImagePointer(nonce, wrapped, path, forwarded = false)
+    }
+
+    /** The plaintext sticker bytes, or null when anything does not check out. */
+    fun decryptSticker(
+        fileBytes: ByteArray,
+        payload: String,
+        mySecret: ByteArray,
+        theirPublic: ByteArray
+    ): ByteArray? {
+        val pointer = parseStickerPayload(payload) ?: return null
+        if (fileBytes.size < NONCE_BYTES + MAC_BYTES) return null
+        val key = openBox(pointer.wrappedKey, pointer.boxNonce, theirPublic, mySecret) ?: return null
+        if (key.size != SECRETBOX_KEY_BYTES) return null
+        val fileNonce = fileBytes.copyOfRange(0, NONCE_BYTES)
+        val sealed = fileBytes.copyOfRange(NONCE_BYTES, fileBytes.size)
+        val plain = ByteArray(sealed.size - MAC_BYTES)
+        val rc = sodium.crypto_secretbox_open_easy(
+            plain, sealed, sealed.size.toLong(), fileNonce, key
+        )
+        return if (rc == 0) plain else null
+    }
+
     /** The plaintext image bytes, or null when anything does not check out. */
     fun decryptImage(
         fileBytes: ByteArray,
@@ -669,6 +730,40 @@ class MessageCrypto(private val sodium: Sodium) {
         return openSecretbox(sealed, nonce, groupKey)
     }
 
+    // ---- group custom stickers (design card §17.6) ----
+    //
+    // Sealed directly under the group key like a group image; the
+    // gstk1: prefix is what marks the row as a sticker:
+    //   gstk1:<key_version>:<storage path>
+
+    fun encryptGroupSticker(
+        imageBytes: ByteArray,
+        path: String,
+        groupKey: ByteArray,
+        keyVersion: Int
+    ): SealedGroupImage {
+        val nonce = randomBytes(NONCE_BYTES)
+        val sealed = ByteArray(imageBytes.size + MAC_BYTES)
+        val rc = sodium.crypto_secretbox_easy(
+            sealed, imageBytes, imageBytes.size.toLong(), nonce, groupKey
+        )
+        check(rc == 0) { "crypto_secretbox_easy(group sticker) failed" }
+        return SealedGroupImage(
+            fileBytes = nonce + sealed,
+            payload = PREFIX_GROUP_STICKER + keyVersion + ":" + path
+        )
+    }
+
+    fun parseGroupStickerPayload(payload: String): GroupImagePointer? {
+        val parts = payload.trim().split(":", limit = 3)
+        if (parts.size != 3 || parts[0] != "gstk1") return null
+        val version = parts[1].toIntOrNull() ?: return null
+        if (version < 1) return null
+        val path = parts[2]
+        if (path.isBlank() || !path.contains("/")) return null
+        return GroupImagePointer(version, path, forwarded = false)
+    }
+
     private fun openSecretbox(cipher: ByteArray, nonce: ByteArray, key: ByteArray): ByteArray? {
         if (cipher.size < MAC_BYTES || key.size != SECRETBOX_KEY_BYTES) return null
         val plain = ByteArray(cipher.size - MAC_BYTES)
@@ -722,8 +817,14 @@ class MessageCrypto(private val sodium: Sodium) {
         const val PREFIX_GROUP_VOICE_FORWARDED = "gaud2:"
         const val PREFIX_GROUP_VIDEO = "gvid1:"
         const val PREFIX_GROUP_VIDEO_FORWARDED = "gvid2:"
+        const val PREFIX_STICKER = "stk1:"
+        const val PREFIX_GROUP_STICKER = "gstk1:"
 
         fun isTextPayload(payload: String): Boolean = payload.startsWith(PREFIX_TEXT)
+        fun isStickerPayload(payload: String): Boolean =
+            payload.startsWith(PREFIX_STICKER)
+        fun isGroupStickerPayload(payload: String): Boolean =
+            payload.startsWith(PREFIX_GROUP_STICKER)
         fun isImagePayload(payload: String): Boolean =
             payload.startsWith(PREFIX_IMAGE) || payload.startsWith(PREFIX_IMAGE_FORWARDED)
         fun isVoicePayload(payload: String): Boolean =

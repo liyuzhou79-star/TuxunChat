@@ -70,6 +70,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -121,6 +122,7 @@ fun MomentsScreen(
     profile: Profile,
     onOpenCompose: () -> Unit,
     onOpenImage: () -> Unit,
+    onOpenVideo: () -> Unit,
     onOpenInteractions: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -484,6 +486,7 @@ fun MomentsScreen(
                                         }
                                     },
                                     onOpenImage = onOpenImage,
+                                    onOpenVideo = onOpenVideo,
                                     modifier = Modifier.animateItem()
                                 )
                             }
@@ -511,7 +514,7 @@ fun MomentsScreen(
                         }
                     }
                 }) {
-                    Text("删除", color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(com.tuxunchat.android.R.string.moments_delete), color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
@@ -704,10 +707,11 @@ private fun MomentCard(
     onDeleteMoment: () -> Unit,
     onDeleteComment: (MomentComment) -> Unit,
     onOpenImage: () -> Unit,
+    onOpenVideo: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val moment = item.moment
-    val authorName = author?.shownName ?: "好友"
+    val authorName = author?.shownName ?: stringResource(com.tuxunchat.android.R.string.moments_friend_fallback)
     val authorUsername = author?.username ?: moment.authorId
     var expanded by remember(moment.id) { mutableStateOf(false) }
     var actionsOpen by remember(moment.id) { mutableStateOf(false) }
@@ -751,7 +755,7 @@ private fun MomentCard(
                         )
                         if (needsExpand) {
                             TextButton(onClick = { expanded = !expanded }) {
-                                Text(if (expanded) "收起" else "全文")
+                                Text(if (expanded) stringResource(com.tuxunchat.android.R.string.moments_collapse) else stringResource(com.tuxunchat.android.R.string.moments_expand))
                             }
                         }
                     }
@@ -763,6 +767,42 @@ private fun MomentCard(
                     paths = moment.imagePaths,
                     onOpenImage = onOpenImage,
                     modifier = Modifier.padding(top = 10.dp)
+                )
+            }
+            if (moment.videoPath != null) {
+                MomentVideoTile(
+                    app = app,
+                    path = moment.videoPath,
+                    durationSec = moment.videoDurationSec,
+                    onOpenVideo = onOpenVideo,
+                    modifier = Modifier.padding(top = 10.dp)
+                )
+            }
+            if (myId in moment.remindUserIds && moment.authorId != myId) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(top = 8.dp)
+                ) {
+                    Icon(
+                        androidx.compose.material.icons.Icons.Filled.Campaign,
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.size(4.dp))
+                    Text(
+                        stringResource(com.tuxunchat.android.R.string.moments_remind_label).format(authorName),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+            if (moment.isPrivate && moment.authorId == myId) {
+                Text(
+                    stringResource(com.tuxunchat.android.R.string.moments_private_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp)
                 )
             }
             Row(
@@ -788,7 +828,7 @@ private fun MomentCard(
                     actionsOpen = !actionsOpen
                     app.haptics.perform(HapticLevel.L1)
                 }) {
-                    Icon(Icons.Filled.MoreHoriz, contentDescription = "点赞和评论")
+                    Icon(Icons.Filled.MoreHoriz, contentDescription = stringResource(com.tuxunchat.android.R.string.moments_actions))
                 }
             }
             AnimatedVisibility(
@@ -996,3 +1036,75 @@ private fun MomentImageCell(
     }
 }
 
+
+/**
+ * Video tile of a video moment (§18.8): a plain cover with a play
+ * button and the duration; the bytes download only when tapped,
+ * then the shared video player takes over.
+ */
+@Composable
+private fun MomentVideoTile(
+    app: TuxunChatApp,
+    path: String,
+    durationSec: Int,
+    onOpenVideo: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val scope = rememberCoroutineScope()
+    var loading by remember(path) { mutableStateOf(false) }
+    var failed by remember(path) { mutableStateOf(false) }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .aspectRatio(16f / 9f)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .clickable {
+                if (loading) return@clickable
+                loading = true
+                failed = false
+                scope.launch {
+                    val bytes = app.moments.downloadVideo(path)
+                    loading = false
+                    if (bytes == null) {
+                        failed = true
+                    } else {
+                        com.tuxunchat.android.ui.chats.VideoPlayerState.bytes = bytes
+                        onOpenVideo()
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        when {
+            loading -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                Text(
+                    stringResource(com.tuxunchat.android.R.string.moments_video_loading),
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+            }
+            failed -> Text(
+                stringResource(com.tuxunchat.android.R.string.moments_video_failed_load),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.error
+            )
+            else -> Icon(
+                androidx.compose.material.icons.Icons.Filled.PlayArrow,
+                contentDescription = null,
+                modifier = Modifier.size(44.dp),
+                tint = MaterialTheme.colorScheme.primary
+            )
+        }
+        if (durationSec > 0) {
+            Text(
+                com.tuxunchat.android.util.VideoLimits.durationLabel(durationSec),
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(10.dp)
+            )
+        }
+    }
+}

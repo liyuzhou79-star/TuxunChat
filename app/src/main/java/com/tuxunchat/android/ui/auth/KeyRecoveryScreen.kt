@@ -33,6 +33,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import com.tuxunchat.android.R
 import com.tuxunchat.android.TuxunChatApp
 import com.tuxunchat.android.crypto.RecoveryLogic
 import com.tuxunchat.android.data.AuthOutcome
@@ -67,6 +69,7 @@ fun KeyRecoveryScreen(
     var showNewKeyDialog by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
+    val notConfiguredText = stringResource(R.string.auth_recovery_not_configured)
     val hasBackup = !profile.keyBackup.isNullOrBlank()
     val mismatch = app.auth.identityMismatch(profile)
 
@@ -76,25 +79,16 @@ fun KeyRecoveryScreen(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 32.dp)
     ) {
-        Text(text = "找回你的加密密钥", style = MaterialTheme.typography.headlineSmall)
+        Text(text = stringResource(R.string.auth_recovery_title), style = MaterialTheme.typography.headlineSmall)
         Text(
-            text = when {
-                mismatch && hasBackup ->
-                    "这台手机上的密钥，和你账号现在用的对不上（可能是在另一台手机上" +
-                        "生成过新密钥）。服务器上存着一份用恢复密码锁好的备份，" +
-                        "把恢复密码输进来，就能换回账号现在用的那把，聊天记录也能解开。"
-                mismatch ->
-                    "这台手机上的密钥，和你账号现在用的对不上（可能是在另一台手机上" +
-                        "生成过新密钥），而且服务器上没有密钥备份，没法从备份找回。" +
-                        "只能在本机生成新密钥，或者先去那台手机上做一次备份再回来。"
-                hasBackup ->
-                    "这台手机上还没有你的加密密钥。好消息是：服务器上存着一份你以前用" +
-                        "恢复密码锁好的密钥备份。把恢复密码输进来，就能把原来的密钥找回来，" +
-                        "以前的聊天记录也能重新解开。"
-                else ->
-                    "这台手机上还没有你的加密密钥，服务器上也没有密钥备份。" +
-                        "只能生成一把新密钥继续用。"
-            },
+            text = stringResource(
+                when {
+                    mismatch && hasBackup -> R.string.auth_recovery_mismatch_backup
+                    mismatch -> R.string.auth_recovery_mismatch_nobackup
+                    hasBackup -> R.string.auth_recovery_fresh_backup
+                    else -> R.string.auth_recovery_fresh_nobackup
+                }
+            ),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 8.dp)
@@ -116,7 +110,7 @@ fun KeyRecoveryScreen(
                             password = it
                             error = null
                         },
-                        label = { Text("恢复密码") },
+                        label = { Text(stringResource(R.string.auth_recovery_password)) },
                         leadingIcon = { Icon(Icons.Filled.Key, contentDescription = null) },
                         singleLine = true,
                         isError = error != null,
@@ -158,9 +152,9 @@ fun KeyRecoveryScreen(
                         color = MaterialTheme.colorScheme.onPrimary,
                         strokeWidth = 2.dp
                     )
-                    Text("正在找回…", modifier = Modifier.padding(start = 12.dp))
+                    Text(stringResource(R.string.auth_recovery_working), modifier = Modifier.padding(start = 12.dp))
                 } else {
-                    Text("用这个密码找回密钥")
+                    Text(stringResource(R.string.auth_recovery_submit))
                 }
             }
         }
@@ -169,25 +163,20 @@ fun KeyRecoveryScreen(
             modifier = Modifier.padding(top = 8.dp)
         ) {
             Text(
-                if (hasBackup) "恢复密码想不起来了，生成新密钥" else "生成新密钥，继续使用"
+                if (hasBackup) stringResource(R.string.auth_recovery_forgot) else stringResource(R.string.auth_recovery_new_key)
             )
         }
         TextButton(onClick = onLogout) {
-            Text("换个账号登录")
+            Text(stringResource(R.string.auth_recovery_switch_account))
         }
     }
 
     if (showNewKeyDialog) {
         AlertDialog(
             onDismissRequest = { showNewKeyDialog = false },
-            title = { Text("真的要生成新密钥？") },
+            title = { Text(stringResource(R.string.auth_recovery_dialog_title)) },
             text = {
-                Text(
-                    "生成新密钥之后，这台手机会用一把全新的钥匙。代价说清楚：" +
-                        "以前的聊天记录再也解不开了（会显示「这条消息解不开」），" +
-                        "好友那边看到的也会是新钥匙。恢复密码只要还有一点印象，" +
-                        "都建议先多试几次。"
-                )
+                Text(stringResource(R.string.auth_recovery_dialog_body))
             },
             confirmButton = {
                 TextButton(
@@ -207,19 +196,19 @@ fun KeyRecoveryScreen(
                                 }
                                 else -> {
                                     working = false
-                                    error = "服务器还没配置好，暂时恢复不了"
+                                    error = notConfiguredText
                                     app.haptics.perform(HapticLevel.L4)
                                 }
                             }
                         }
                     }
                 ) {
-                    Text("生成新密钥", color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.auth_recovery_generate), color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showNewKeyDialog = false }) {
-                    Text("再想想密码")
+                    Text(stringResource(R.string.auth_recovery_think))
                 }
             }
         )

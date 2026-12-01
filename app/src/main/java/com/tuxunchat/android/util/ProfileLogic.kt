@@ -1,5 +1,7 @@
 package com.tuxunchat.android.util
 
+import com.tuxunchat.android.R
+
 /**
  * Pure profile-editing logic: display-name validation, the avatar /
  * cover storage-path conventions and the notification text rules.
@@ -14,13 +16,23 @@ object DisplayNameRules {
         data class Error(val message: String) : Result
     }
 
-    /** Trims and validates a new display name (1–20 chars after trim). */
+    /** Trims and validates a new display name (1–20 chars after trim).
+     *  Copy comes from string resources (§17.4) via [Str]; the
+     *  Chinese literals are fallbacks for uninitialised [Str]
+     *  (JVM unit tests). */
     fun validate(raw: String): Result {
         val name = raw.trim()
         return when {
-            name.isEmpty() -> Result.Error("昵称不能为空")
-            name.length > MAX_LENGTH -> Result.Error("昵称最多 $MAX_LENGTH 个字")
-            name.any { it == '\n' || it == '\r' } -> Result.Error("昵称不能带换行")
+            name.isEmpty() -> Result.Error(
+                Str.get(R.string.validation_name_empty).ifEmpty { "昵称不能为空" }
+            )
+            name.length > MAX_LENGTH -> Result.Error(
+                Str.get(R.string.validation_name_too_long, MAX_LENGTH)
+                    .ifEmpty { "昵称最多 $MAX_LENGTH 个字" }
+            )
+            name.any { it == '\n' || it == '\r' } -> Result.Error(
+                Str.get(R.string.validation_name_newline).ifEmpty { "昵称不能带换行" }
+            )
             else -> Result.Ok(name)
         }
     }
@@ -63,12 +75,21 @@ object ProfileMediaPaths {
  */
 object NotifyRules {
 
+    /** Default-locale body text; production code should prefer
+     *  [bodyText], which resolves the localised string resource.
+     *  Kept as the fallback for uninitialised [Str] (unit tests). */
     const val BODY_TEXT = "发来一条消息"
+
+    /** Localised one-to-one notification body (§17.4). */
+    fun bodyText(): String =
+        Str.get(R.string.notif_body).ifEmpty { BODY_TEXT }
+
     /** Realtime rows older than this are backlog, not news. */
     const val FRESH_WINDOW_MS = 5 * 60 * 1000L
 
     fun titleFor(senderShownName: String?): String =
-        senderShownName?.takeIf { it.isNotBlank() } ?: "好友"
+        senderShownName?.takeIf { it.isNotBlank() }
+            ?: Str.get(R.string.notif_friend_fallback).ifEmpty { "好友" }
 
     fun shouldNotify(
         appInForeground: Boolean,
@@ -101,11 +122,16 @@ object NotifyRules {
 
     /** Notification title for a group message: the group name, nothing else. */
     fun groupTitleFor(groupName: String?): String =
-        groupName?.takeIf { it.isNotBlank() } ?: "群聊"
+        groupName?.takeIf { it.isNotBlank() }
+            ?: Str.get(R.string.notif_group_fallback).ifEmpty { "群聊" }
 
     /** Notification body for a group message: who wrote, never what. */
-    fun groupBodyFor(senderShownName: String?): String =
-        "${senderShownName?.takeIf { it.isNotBlank() } ?: "群成员"} $BODY_TEXT"
+    fun groupBodyFor(senderShownName: String?): String {
+        val name = senderShownName?.takeIf { it.isNotBlank() }
+            ?: Str.get(R.string.notif_member_fallback).ifEmpty { "群成员" }
+        val formatted = Str.get(R.string.notif_group_body, name)
+        return formatted.ifEmpty { "$name $BODY_TEXT" }
+    }
 
     /**
      * The group twin of [shouldNotify]: same gates (master switch,

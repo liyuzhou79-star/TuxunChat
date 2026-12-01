@@ -19,11 +19,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Label
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
@@ -66,6 +68,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import com.tuxunchat.android.R
 import com.tuxunchat.android.TuxunChatApp
 import com.tuxunchat.android.data.GroupLogic
 import com.tuxunchat.android.data.GroupRow
@@ -98,13 +102,13 @@ import java.time.ZoneId
 import java.util.Base64
 import kotlinx.coroutines.flow.first
 
-private data class TabDef(val label: String, val icon: ImageVector)
+private data class TabDef(val labelRes: Int, val icon: ImageVector)
 
 private val TABS = listOf(
-    TabDef("聊天", Icons.Filled.ChatBubble),
-    TabDef("通讯录", Icons.Filled.Contacts),
-    TabDef("发现", Icons.Filled.Explore),
-    TabDef("我", Icons.Filled.Person)
+    TabDef(com.tuxunchat.android.R.string.main_tab_chats, Icons.Filled.ChatBubble),
+    TabDef(com.tuxunchat.android.R.string.main_tab_contacts, Icons.Filled.Contacts),
+    TabDef(com.tuxunchat.android.R.string.main_tab_discover, Icons.Filled.Explore),
+    TabDef(com.tuxunchat.android.R.string.main_tab_me, Icons.Filled.Person)
 )
 
 @Composable
@@ -124,7 +128,9 @@ fun MainScreen(
     onOpenChat: (String) -> Unit,
     onOpenCreateGroup: () -> Unit,
     onOpenGroups: () -> Unit,
-    onOpenGroupChat: (String) -> Unit
+    onOpenGroupChat: (String) -> Unit,
+    onOpenTags: () -> Unit,
+    onOpenBroadcast: () -> Unit
 ) {
     var tab by remember { mutableIntStateOf(0) }
     var pendingCount by remember { mutableIntStateOf(0) }
@@ -225,17 +231,31 @@ fun MainScreen(
                                         Badge { Text(badgeCount.toString()) }
                                     }
                                 ) {
-                                    Icon(def.icon, contentDescription = def.label)
+                                    Icon(
+                                        def.icon,
+                                        contentDescription =
+                                            androidx.compose.ui.res.stringResource(def.labelRes)
+                                    )
                                 }
                                 index == 2 && momentsUnseen -> BadgedBox(
                                     badge = { Badge() }
                                 ) {
-                                    Icon(def.icon, contentDescription = def.label)
+                                    Icon(
+                                        def.icon,
+                                        contentDescription =
+                                            androidx.compose.ui.res.stringResource(def.labelRes)
+                                    )
                                 }
-                                else -> Icon(def.icon, contentDescription = def.label)
+                                else -> Icon(
+                                    def.icon,
+                                    contentDescription =
+                                        androidx.compose.ui.res.stringResource(def.labelRes)
+                                )
                             }
                         },
-                        label = { Text(def.label) }
+                        label = {
+                            Text(androidx.compose.ui.res.stringResource(def.labelRes))
+                        }
                     )
                 }
             }
@@ -268,7 +288,9 @@ fun MainScreen(
                     onOpenMyQr = onOpenMyQr,
                     onOpenScan = onOpenScan,
                     onOpenFriendProfile = onOpenFriendProfile,
-                    onOpenGroups = onOpenGroups
+                    onOpenGroups = onOpenGroups,
+                    onOpenTags = onOpenTags,
+                    onOpenBroadcast = onOpenBroadcast
                 )
                 2 -> DiscoverTab(
                     app = app,
@@ -411,17 +433,23 @@ private fun ChatsTab(
                     app.haptics.perform(HapticLevel.L1)
                     onOpenSearch()
                 }) {
-                    Icon(Icons.Filled.Search, contentDescription = "搜索")
+                    Icon(
+                        Icons.Filled.Search,
+                        contentDescription = stringResource(R.string.main_search)
+                    )
                 }
                 IconButton(onClick = {
                     app.haptics.perform(HapticLevel.L1)
                     menuOpen = true
                 }) {
-                    Icon(Icons.Filled.Add, contentDescription = "更多")
+                    Icon(
+                        Icons.Filled.Add,
+                        contentDescription = stringResource(R.string.main_more)
+                    )
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     DropdownMenuItem(
-                        text = { Text("发起群聊") },
+                        text = { Text(stringResource(R.string.main_create_group)) },
                         leadingIcon = { Icon(Icons.Filled.GroupAdd, contentDescription = null) },
                         onClick = {
                             menuOpen = false
@@ -429,7 +457,7 @@ private fun ChatsTab(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("添加朋友") },
+                        text = { Text(stringResource(R.string.main_add_friend)) },
                         leadingIcon = { Icon(Icons.Filled.PersonAdd, contentDescription = null) },
                         onClick = {
                             menuOpen = false
@@ -437,7 +465,7 @@ private fun ChatsTab(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("扫一扫") },
+                        text = { Text(stringResource(R.string.main_scan)) },
                         leadingIcon = { Icon(Icons.Filled.QrCodeScanner, contentDescription = null) },
                         onClick = {
                             menuOpen = false
@@ -452,16 +480,27 @@ private fun ChatsTab(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) { CircularProgressIndicator() }
-            merged.isEmpty() -> EmptyState(
-                icon = Icons.Filled.ChatBubble,
-                title = "还没有聊天",
-                subtitle = "加个好友，就能开始第一段加密对话了",
-                buttonText = "去加好友",
-                onButton = {
-                    app.haptics.perform(HapticLevel.L1)
-                    onGoContacts()
-                }
-            )
+            merged.isEmpty() -> Column(modifier = Modifier.fillMaxSize()) {
+                // The self-chat row is always there (§17.6), even
+                // before the first conversation exists.
+                SelfConversationRow(
+                    app = app,
+                    profile = profile,
+                    summary = null,
+                    zone = zone,
+                    onOpenChat = onOpenChat
+                )
+                EmptyState(
+                    icon = Icons.Filled.ChatBubble,
+                    title = stringResource(R.string.main_no_chats_title),
+                    subtitle = stringResource(R.string.main_no_chats_sub),
+                    buttonText = stringResource(R.string.main_go_add_friend),
+                    onButton = {
+                        app.haptics.perform(HapticLevel.L1)
+                        onGoContacts()
+                    }
+                )
+            }
             else -> PullToRefreshBox(
                 isRefreshing = refreshing,
                 onRefresh = {
@@ -476,9 +515,33 @@ private fun ChatsTab(
                 modifier = Modifier.fillMaxSize()
             ) {
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    // Self-chat (§17.6): a real conversation row when
+                    // self messages exist, a standing entry row when
+                    // they do not — either way it is always here.
+                    if (conversations.none { it.peerId == profile.id }) {
+                        item(key = "self-chat") {
+                            SelfConversationRow(
+                                app = app,
+                                profile = profile,
+                                summary = null,
+                                zone = zone,
+                                onOpenChat = onOpenChat
+                            )
+                        }
+                    }
                     items(merged, key = { it.key }) { row ->
                         when (row) {
-                            is MergedConv.Peer -> ConversationRow(
+                            is MergedConv.Peer ->
+                                if (row.summary.peerId == profile.id) {
+                                    SelfConversationRow(
+                                        app = app,
+                                        profile = profile,
+                                        summary = row.summary,
+                                        zone = zone,
+                                        onOpenChat = onOpenChat
+                                    )
+                                } else {
+                                    ConversationRow(
                                 app = app,
                                 summary = row.summary,
                                 peerProfile = profiles[row.summary.peerId],
@@ -493,12 +556,16 @@ private fun ChatsTab(
                                 muted = convStates[row.summary.peerId]?.muted == true,
                                 zone = zone,
                                 onOpenChat = onOpenChat
-                            )
+                                    )
+                                }
                             is MergedConv.Group -> GroupConversationRow(
                                 app = app,
                                 myId = profile.id,
                                 summary = row.summary,
                                 muted = groupConvStates[row.summary.groupId]?.muted == true,
+                                mentionAlert =
+                                    groupConvStates[row.summary.groupId]?.mentionAlert == true &&
+                                        row.summary.unread > 0,
                                 group = myGroups.firstOrNull { it.id == row.summary.groupId },
                                 memberProfiles = groupProfiles[row.summary.groupId]
                                     ?: emptyMap(),
@@ -513,6 +580,164 @@ private fun ChatsTab(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Localised one-line preview for a conversation's last message:
+ * kind labels win over the raw body (§17.6/§18.11/§18.16), the
+ * decrypted body serves plain text, and anything undecryptable
+ * says so instead of showing ciphertext.
+ */
+@Composable
+private fun summaryTextFor(
+    isVideo: Boolean,
+    isVoice: Boolean,
+    isImage: Boolean,
+    isSticker: Boolean,
+    isRecalled: Boolean,
+    decoded: com.tuxunchat.android.data.TextEnvelope.Decoded?
+): String = when {
+    isRecalled -> stringResource(R.string.main_summary_recalled)
+    isVideo -> stringResource(R.string.main_summary_video)
+    isVoice -> stringResource(R.string.main_summary_voice)
+    isSticker -> stringResource(R.string.main_summary_sticker)
+    isImage -> stringResource(R.string.main_summary_image)
+    decoded?.isPat == true -> stringResource(R.string.main_summary_pat)
+    decoded?.isCard == true -> stringResource(R.string.main_summary_card)
+    decoded?.isLoc == true -> stringResource(R.string.main_summary_loc)
+    decoded?.isCallLog == true -> stringResource(R.string.main_summary_call)
+    decoded != null -> decoded.body
+    else -> stringResource(R.string.main_summary_undecryptable)
+}
+
+/**
+ * The standing self-chat row (§17.6): own avatar, the fixed
+ * feature name, and — once self messages exist — the same kind
+ * of preview as any other conversation. Long-press pins it.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@Composable
+private fun SelfConversationRow(
+    app: TuxunChatApp,
+    profile: Profile,
+    summary: ChatLogic.ConversationSummary?,
+    zone: ZoneId,
+    onOpenChat: (String) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var menuOpen by remember { mutableStateOf(false) }
+    val last = summary?.lastMessage
+    val myKey = remember(profile.publicKey) {
+        profile.publicKey.takeIf { it.isNotBlank() }?.let {
+            runCatching { Base64.getDecoder().decode(it) }.getOrNull()
+        }
+    }
+    val decoded = remember(last?.id, last?.ciphertext, myKey) {
+        if (last != null && myKey != null && !last.isVideo() &&
+            !last.isVoice() && !last.isImage()
+        ) {
+            app.chat.decryptEnvelope(last, myKey)
+        } else {
+            null
+        }
+    }
+    val preview = if (last == null) {
+        stringResource(R.string.main_self_chat_sub)
+    } else {
+        summaryTextFor(
+            last.isVideo(), last.isVoice(), last.isImage(),
+            last.isSticker(), last.isRecalled, decoded
+        )
+    }
+    Surface(
+        color = if (summary?.pinned == true) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+        } else {
+            MaterialTheme.colorScheme.surface
+        }
+    ) {
+        Box {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .combinedClickable(
+                        onClick = {
+                            app.haptics.perform(HapticLevel.L1)
+                            onOpenChat(profile.id)
+                        },
+                        onLongClick = { menuOpen = true }
+                    )
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AvatarBlock(
+                    displayName = profile.shownName,
+                    username = profile.username,
+                    size = 52,
+                    avatarPath = profile.avatarPath,
+                    localAvatarFile = if (profile.avatarPath == null) {
+                        app.localAvatarFile()
+                    } else {
+                        null
+                    }
+                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            stringResource(R.string.main_self_chat_name),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (last != null) {
+                            Text(
+                                ChatLogic.listTimeLabel(
+                                    last.createdMs, zone, System.currentTimeMillis()
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Text(
+                        preview,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            if (summary?.pinned == true) {
+                                stringResource(R.string.main_unpin)
+                            } else {
+                                stringResource(R.string.main_pin)
+                            }
+                        )
+                    },
+                    onClick = {
+                        menuOpen = false
+                        scope.launch {
+                            app.chatStore.updateConvState(profile.id) {
+                                it.copy(pinned = summary?.pinned != true)
+                            }
+                        }
+                    }
+                )
             }
         }
     }
@@ -540,20 +765,21 @@ private fun ConversationRow(
             runCatching { Base64.getDecoder().decode(it) }.getOrNull()
         }
     }
-    val summaryText = remember(last.id, last.ciphertext, peerKey) {
-        when {
-            last.isVideo() -> "[视频]"
-            last.isVoice() -> "[语音]"
-            last.isImage() -> "[图片]"
-            peerKey != null -> app.chat.decryptEnvelope(last, peerKey)?.body
-                ?: "这条消息解不开"
-            else -> "这条消息解不开"
+    val decoded = remember(last.id, last.ciphertext, peerKey) {
+        if (peerKey != null && !last.isVideo() && !last.isVoice() && !last.isImage()) {
+            app.chat.decryptEnvelope(last, peerKey)
+        } else {
+            null
         }
     }
+    val summaryText = summaryTextFor(
+        last.isVideo(), last.isVoice(), last.isImage(),
+        last.isSticker(), last.isRecalled, decoded
+    )
     // Remark wins over the nickname (§13.2).
     val shownName = peerProfile?.let {
         com.tuxunchat.android.data.DisplayNames.resolve(it, remark)
-    } ?: "好友"
+    } ?: stringResource(R.string.notif_friend_fallback)
     val notFriend = peerState == Relations.PeerConvState.NOT_FRIEND
 
     LaunchedEffect(dismissState.currentValue) {
@@ -591,7 +817,7 @@ private fun ConversationRow(
                 contentAlignment = if (isDelete) Alignment.CenterEnd else Alignment.CenterStart
             ) {
                 Text(
-                    if (isDelete) "删除" else "标已读",
+                    if (isDelete) stringResource(R.string.main_delete) else stringResource(R.string.main_mark_read),
                     style = MaterialTheme.typography.labelLarge,
                     color = if (isDelete) {
                         MaterialTheme.colorScheme.onErrorContainer
@@ -651,7 +877,7 @@ private fun ConversationRow(
                                     modifier = Modifier.padding(end = 8.dp)
                                 ) {
                                     Text(
-                                        "已不是好友",
+                                        stringResource(R.string.main_not_friend),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onErrorContainer,
                                         modifier = Modifier.padding(
@@ -673,7 +899,7 @@ private fun ConversationRow(
                                 // Draft marker wins over the last-message
                                 // summary (§13.4), in red like WeChat.
                                 Text(
-                                    "[草稿] $draft",
+                                    stringResource(R.string.main_draft_prefix) + " " + draft,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.error,
                                     maxLines = 1,
@@ -695,7 +921,7 @@ private fun ConversationRow(
                             if (muted) {
                                 Icon(
                                     Icons.Filled.NotificationsOff,
-                                    contentDescription = "消息免打扰",
+                                    contentDescription = stringResource(R.string.main_mute),
                                     modifier = Modifier
                                         .padding(start = 8.dp)
                                         .size(16.dp),
@@ -711,7 +937,7 @@ private fun ConversationRow(
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     DropdownMenuItem(
-                        text = { Text(if (summary.pinned) "取消置顶" else "置顶") },
+                        text = { Text(if (summary.pinned) stringResource(R.string.main_unpin) else stringResource(R.string.main_pin)) },
                         onClick = {
                             menuOpen = false
                             scope.launch {
@@ -722,7 +948,7 @@ private fun ConversationRow(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text(if (muted) "取消免打扰" else "消息免打扰") },
+                        text = { Text(if (muted) stringResource(R.string.main_unmute) else stringResource(R.string.main_mute)) },
                         onClick = {
                             menuOpen = false
                             app.haptics.perform(HapticLevel.L2)
@@ -734,14 +960,14 @@ private fun ConversationRow(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("标为已读") },
+                        text = { Text(stringResource(R.string.main_mark_read)) },
                         onClick = {
                             menuOpen = false
                             scope.launch { app.chat.markRead(summary.peerId) }
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("删除会话") },
+                        text = { Text(stringResource(R.string.main_delete_conv)) },
                         onClick = {
                             menuOpen = false
                             scope.launch {
@@ -765,6 +991,7 @@ private fun GroupConversationRow(
     myId: String,
     summary: GroupLogic.GroupConversationSummary,
     muted: Boolean,
+    mentionAlert: Boolean,
     group: GroupRow?,
     memberProfiles: Map<String, Profile>,
     remarksMap: Map<String, String>,
@@ -778,14 +1005,17 @@ private fun GroupConversationRow(
     val last = summary.lastMessage
     val groupId = summary.groupId
 
-    val basePreview = remember(last.id, last.ciphertext) {
-        when {
-            last.isVideo() -> "[视频]"
-            last.isVoice() -> "[语音]"
-            last.isImage() -> "[图片]"
-            else -> app.groups.decryptEnvelope(last)?.body ?: "这条消息解不开"
+    val groupDecoded = remember(last.id, last.ciphertext) {
+        if (!last.isVideo() && !last.isVoice() && !last.isImage()) {
+            app.groups.decryptEnvelope(last)
+        } else {
+            null
         }
     }
+    val basePreview = summaryTextFor(
+        last.isVideo(), last.isVoice(), last.isImage(),
+        last.isSticker(), last.isRecalled, groupDecoded
+    )
     val sender = memberProfiles[last.senderId]
     val summaryText = if (last.senderId != myId && sender != null) {
         // Remark wins over the nickname (§13.2).
@@ -833,7 +1063,7 @@ private fun GroupConversationRow(
                 contentAlignment = if (isDelete) Alignment.CenterEnd else Alignment.CenterStart
             ) {
                 Text(
-                    if (isDelete) "删除" else "标已读",
+                    if (isDelete) stringResource(R.string.main_delete) else stringResource(R.string.main_mark_read),
                     style = MaterialTheme.typography.labelLarge,
                     color = if (isDelete) {
                         MaterialTheme.colorScheme.onErrorContainer
@@ -874,7 +1104,7 @@ private fun GroupConversationRow(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                group?.name ?: "群聊",
+                                group?.name ?: stringResource(R.string.main_group_fallback),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.weight(1f),
@@ -892,7 +1122,7 @@ private fun GroupConversationRow(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (draft != null) {
                                 Text(
-                                    "[草稿] $draft",
+                                    stringResource(R.string.main_draft_prefix) + " " + draft,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.error,
                                     maxLines = 1,
@@ -900,6 +1130,17 @@ private fun GroupConversationRow(
                                     modifier = Modifier.weight(1f)
                                 )
                             } else {
+                                // An unread @-mention leads the
+                                // preview in red, WeChat-style (§17.6).
+                                if (mentionAlert) {
+                                    Text(
+                                        stringResource(R.string.main_mention_tag),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.error,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(end = 4.dp)
+                                    )
+                                }
                                 Text(
                                     summaryText,
                                     style = MaterialTheme.typography.bodyMedium,
@@ -912,7 +1153,7 @@ private fun GroupConversationRow(
                             if (muted) {
                                 Icon(
                                     Icons.Filled.NotificationsOff,
-                                    contentDescription = "消息免打扰",
+                                    contentDescription = stringResource(R.string.main_mute),
                                     modifier = Modifier
                                         .padding(start = 8.dp)
                                         .size(16.dp),
@@ -928,7 +1169,7 @@ private fun GroupConversationRow(
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     DropdownMenuItem(
-                        text = { Text(if (summary.pinned) "取消置顶" else "置顶") },
+                        text = { Text(if (summary.pinned) stringResource(R.string.main_unpin) else stringResource(R.string.main_pin)) },
                         onClick = {
                             menuOpen = false
                             scope.launch {
@@ -939,7 +1180,7 @@ private fun GroupConversationRow(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text(if (muted) "取消免打扰" else "消息免打扰") },
+                        text = { Text(if (muted) stringResource(R.string.main_unmute) else stringResource(R.string.main_mute)) },
                         onClick = {
                             menuOpen = false
                             app.haptics.perform(HapticLevel.L2)
@@ -951,14 +1192,14 @@ private fun GroupConversationRow(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("标为已读") },
+                        text = { Text(stringResource(R.string.main_mark_read)) },
                         onClick = {
                             menuOpen = false
                             scope.launch { app.groupStore.markRead(groupId) }
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("删除会话") },
+                        text = { Text(stringResource(R.string.main_delete_conv)) },
                         onClick = {
                             menuOpen = false
                             scope.launch {
@@ -990,10 +1231,16 @@ private fun ContactsTab(
     onOpenMyQr: () -> Unit,
     onOpenScan: () -> Unit,
     onOpenFriendProfile: (String) -> Unit,
-    onOpenGroups: () -> Unit
+    onOpenGroups: () -> Unit,
+    onOpenTags: () -> Unit,
+    onOpenBroadcast: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     var ui by remember { mutableStateOf<ContactsUi>(ContactsUi.Loading) }
+    // Friend tags (§18.10): the filter chips above the list.
+    val tagsState by app.tags.state.collectAsState()
+    var selectedTag by remember { mutableStateOf<String?>(null) }
+    val contactsNotReadyText = stringResource(R.string.main_contacts_not_ready)
     // Remarks rename + re-sort the contact list live (§13.2).
     val remarksMap by app.remarks.remarks.collectAsState()
 
@@ -1014,19 +1261,19 @@ private fun ContactsTab(
                     }
                     is RepoOutcome.Failed -> ui = ContactsUi.Failed(profiles.message)
                     RepoOutcome.NotConfigured ->
-                        ui = ContactsUi.Failed("服务器还没配置好，暂时看不了好友")
+                        ui = ContactsUi.Failed(contactsNotReadyText)
                 }
             }
             is RepoOutcome.Failed -> ui = ContactsUi.Failed(outcome.message)
             RepoOutcome.NotConfigured ->
-                ui = ContactsUi.Failed("服务器还没配置好，暂时看不了好友")
+                ui = ContactsUi.Failed(contactsNotReadyText)
         }
     }
 
     LaunchedEffect(remarksMap) { load() }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        TopAppBar(title = { Text("通讯录") })
+        TopAppBar(title = { Text(stringResource(R.string.main_contacts_title)) })
         Card(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1034,7 +1281,7 @@ private fun ContactsTab(
         ) {
             Column {
                 ListItem(
-                    headlineContent = { Text("新的朋友") },
+                    headlineContent = { Text(stringResource(R.string.main_new_friends)) },
                     leadingContent = {
                         Icon(Icons.Filled.PersonAdd, contentDescription = null)
                     },
@@ -1049,7 +1296,7 @@ private fun ContactsTab(
                     }
                 )
                 ListItem(
-                    headlineContent = { Text("群聊") },
+                    headlineContent = { Text(stringResource(R.string.main_groups)) },
                     leadingContent = {
                         Icon(Icons.Filled.Groups, contentDescription = null)
                     },
@@ -1059,13 +1306,39 @@ private fun ContactsTab(
                     }
                 )
                 ListItem(
-                    headlineContent = { Text("我的二维码") },
+                    headlineContent = { Text(stringResource(R.string.main_my_qr)) },
                     leadingContent = {
                         Icon(Icons.Filled.QrCode, contentDescription = null)
                     },
                     modifier = Modifier.clickableRow {
                         app.haptics.perform(HapticLevel.L1)
                         onOpenMyQr()
+                    }
+                )
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.main_broadcast)) },
+                    supportingContent = {
+                        Text(stringResource(R.string.main_broadcast_sub))
+                    },
+                    leadingContent = {
+                        Icon(Icons.Filled.Campaign, contentDescription = null)
+                    },
+                    modifier = Modifier.clickableRow {
+                        app.haptics.perform(HapticLevel.L1)
+                        onOpenBroadcast()
+                    }
+                )
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.main_tags)) },
+                    supportingContent = {
+                        Text(stringResource(R.string.main_tags_sub))
+                    },
+                    leadingContent = {
+                        Icon(Icons.Filled.Label, contentDescription = null)
+                    },
+                    modifier = Modifier.clickableRow {
+                        app.haptics.perform(HapticLevel.L1)
+                        onOpenTags()
                     }
                 )
             }
@@ -1079,8 +1352,8 @@ private fun ContactsTab(
                 is ContactsUi.Failed -> EmptyState(
                     icon = Icons.Filled.WifiOff,
                     title = state.message,
-                    subtitle = "检查一下网络，或者等会儿再试",
-                    buttonText = "重试",
+                    subtitle = stringResource(R.string.main_load_failed_sub),
+                    buttonText = stringResource(R.string.common_retry),
                     onButton = {
                         ui = ContactsUi.Loading
                         scope.launch { load() }
@@ -1090,20 +1363,43 @@ private fun ContactsTab(
                     if (state.groups.isEmpty()) {
                         EmptyState(
                             icon = Icons.Filled.Contacts,
-                            title = "还没有好友",
-                            subtitle = "扫对方的二维码，或者搜用户名把人加上",
-                            buttonText = "扫码加好友",
+                            title = stringResource(R.string.main_no_friends_title),
+                            subtitle = stringResource(R.string.main_no_friends_sub),
+                            buttonText = stringResource(R.string.main_scan_add_friend),
                             onButton = {
                                 app.haptics.perform(HapticLevel.L1)
                                 onOpenScan()
                             }
                         )
                     } else {
-                        GroupedFriendList(
-                            app = app,
-                            groups = state.groups,
-                            onOpenFriendProfile = onOpenFriendProfile
-                        )
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            if (tagsState.tags.isNotEmpty()) {
+                                com.tuxunchat.android.ui.contacts.TagFilterChips(
+                                    tags = tagsState.tags,
+                                    selected = selectedTag,
+                                    onSelect = { selectedTag = it }
+                                )
+                            }
+                            val visibleGroups = if (selectedTag == null) {
+                                state.groups
+                            } else {
+                                val memberIds = app.tags.friendsWithTag(selectedTag!!)
+                                state.groups.mapNotNull { group ->
+                                    val kept = group.friends
+                                        .filter { it.id in memberIds }
+                                    if (kept.isEmpty()) {
+                                        null
+                                    } else {
+                                        group.copy(friends = kept)
+                                    }
+                                }
+                            }
+                            GroupedFriendList(
+                                app = app,
+                                groups = visibleGroups,
+                                onOpenFriendProfile = onOpenFriendProfile
+                            )
+                        }
                     }
                 }
             }
@@ -1162,7 +1458,7 @@ private fun GroupedFriendList(
                 items(group.friends, key = { it.id }) { friend ->
                     ListItem(
                         headlineContent = { Text(friend.shownName) },
-                        supportingContent = { Text("用户名：${friend.username}") },
+                        supportingContent = { Text(stringResource(R.string.me_username_line, friend.username)) },
                         leadingContent = {
                             AvatarBlock(
                                 displayName = friend.shownName,
@@ -1266,7 +1562,7 @@ private fun DiscoverTab(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        TopAppBar(title = { Text("发现") })
+        TopAppBar(title = { Text(stringResource(R.string.main_discover_title)) })
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -1276,8 +1572,8 @@ private fun DiscoverTab(
         ) {
             Card {
                 ListItem(
-                    headlineContent = { Text("朋友圈") },
-                    supportingContent = { Text("看看朋友们最近在忙什么") },
+                    headlineContent = { Text(stringResource(R.string.main_moments)) },
+                    supportingContent = { Text(stringResource(R.string.main_moments_sub)) },
                     leadingContent = {
                         Icon(Icons.Filled.PhotoLibrary, contentDescription = null)
                     },
@@ -1312,8 +1608,8 @@ private fun DiscoverTab(
             Card {
                 Column {
                     ListItem(
-                        headlineContent = { Text("扫一扫") },
-                        supportingContent = { Text("扫好友的二维码加好友") },
+                        headlineContent = { Text(stringResource(R.string.main_scan)) },
+                        supportingContent = { Text(stringResource(R.string.main_scan_sub)) },
                         leadingContent = {
                             Icon(Icons.Filled.QrCodeScanner, contentDescription = null)
                         },
@@ -1323,8 +1619,8 @@ private fun DiscoverTab(
                         }
                     )
                     ListItem(
-                        headlineContent = { Text("搜一搜") },
-                        supportingContent = { Text("搜联系人和聊天记录") },
+                        headlineContent = { Text(stringResource(R.string.main_search_title)) },
+                        supportingContent = { Text(stringResource(R.string.main_search_sub)) },
                         leadingContent = {
                             Icon(Icons.Filled.Search, contentDescription = null)
                         },
@@ -1350,7 +1646,7 @@ private fun MeTab(
     onOpenSettings: () -> Unit
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
-        TopAppBar(title = { Text("我") })
+        TopAppBar(title = { Text(stringResource(R.string.main_tab_me)) })
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -1358,10 +1654,19 @@ private fun MeTab(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // Profile card (§17.7, modelled on the owner's WeChat
+            // reference): avatar + nickname + TChatID line; the row
+            // opens the profile, the QR glyph opens My QR directly.
             Card {
                 ListItem(
                     headlineContent = { Text(profile.shownName) },
-                    supportingContent = { Text("用户名：${profile.username}") },
+                    supportingContent = {
+                        Text(
+                            stringResource(
+                                R.string.me_tchatid_line, profile.shownTChatId
+                            )
+                        )
+                    },
                     leadingContent = {
                         AvatarBlock(
                             displayName = profile.shownName,
@@ -1376,7 +1681,15 @@ private fun MeTab(
                         )
                     },
                     trailingContent = {
-                        Icon(Icons.Filled.QrCode, contentDescription = "我的二维码")
+                        IconButton(onClick = {
+                            app.haptics.perform(HapticLevel.L1)
+                            onOpenMyQr()
+                        }) {
+                            Icon(
+                                Icons.Filled.QrCode,
+                                contentDescription = stringResource(R.string.main_my_qr)
+                            )
+                        }
                     },
                     modifier = Modifier.clickableRow {
                         app.haptics.perform(HapticLevel.L1)
@@ -1384,46 +1697,38 @@ private fun MeTab(
                     }
                 )
             }
+            // Favorites stands alone as its own group, Settings as
+            // another (§17.7). WeChat's status row and its service /
+            // album / shop entries have no counterpart here and are
+            // deliberately not faked — see the checkpoint's
+            // screenshot-confirmation list.
             Card {
-                Column {
-                    ListItem(
-                        headlineContent = { Text("我的二维码") },
-                        leadingContent = {
-                            Icon(Icons.Filled.QrCode, contentDescription = null)
-                        },
-                        modifier = Modifier.clickableRow {
-                            app.haptics.perform(HapticLevel.L1)
-                            onOpenMyQr()
-                        }
-                    )
-                    ListItem(
-                        headlineContent = { Text("收藏") },
-                        supportingContent = { Text("长按消息收藏的文字、图片和语音") },
-                        leadingContent = {
-                            Icon(Icons.Filled.Star, contentDescription = null)
-                        },
-                        modifier = Modifier.clickableRow {
-                            app.haptics.perform(HapticLevel.L1)
-                            onOpenFavorites()
-                        }
-                    )
-                    ListItem(
-                        headlineContent = { Text("设置") },
-                        leadingContent = {
-                            Icon(Icons.Filled.Settings, contentDescription = null)
-                        },
-                        modifier = Modifier.clickableRow {
-                            app.haptics.perform(HapticLevel.L1)
-                            onOpenSettings()
-                        }
-                    )
-                }
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.main_favorites)) },
+                    supportingContent = {
+                        Text(stringResource(R.string.main_favorites_sub))
+                    },
+                    leadingContent = {
+                        Icon(Icons.Filled.Star, contentDescription = null)
+                    },
+                    modifier = Modifier.clickableRow {
+                        app.haptics.perform(HapticLevel.L1)
+                        onOpenFavorites()
+                    }
+                )
             }
-            Text(
-                text = if (profile.activated) "账号已激活" else "账号还没激活",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Card {
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.main_settings)) },
+                    leadingContent = {
+                        Icon(Icons.Filled.Settings, contentDescription = null)
+                    },
+                    modifier = Modifier.clickableRow {
+                        app.haptics.perform(HapticLevel.L1)
+                        onOpenSettings()
+                    }
+                )
+            }
         }
     }
 }

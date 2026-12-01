@@ -157,6 +157,27 @@ class LocalChatStore(context: Context) {
         }
     }
 
+    /**
+     * "Clear chat history" (design card §17.6): every local row of
+     * the conversation goes, and the server ids are remembered in
+     * the deleted set so the next sync does not resurrect them. New
+     * messages arriving afterwards still show — clearing is a
+     * snapshot, not a block.
+     */
+    suspend fun clearConversation(peerId: String, myId: String) {
+        mutex.withLock {
+            val doomed = data.messages.filter { it.peerId(myId) == peerId }
+            if (doomed.isEmpty()) return
+            val serverIds = doomed.map { it.id }
+                .filterNot { it.startsWith(LOCAL_ID_PREFIX) }
+            data = data.copy(
+                messages = data.messages.filterNot { it.peerId(myId) == peerId },
+                deletedIds = data.deletedIds + serverIds
+            )
+            persist()
+        }
+    }
+
     suspend fun updateConvState(peerId: String, transform: (ConvState) -> ConvState) {
         mutex.withLock {
             val current = data.convStates[peerId] ?: ConvState()

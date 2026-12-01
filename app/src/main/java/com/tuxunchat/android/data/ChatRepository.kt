@@ -201,6 +201,13 @@ class ChatRepository(
             table = "messages"
             filter("sender_id", FilterOperator.EQ, me)
         }
+        // Recalls land as UPDATEs on rows I received (§17.6): without
+        // this second subscription the recipient only learns about a
+        // recall on the next manual pull.
+        val updatesForMe = channel.postgresChangeFlow<PostgresAction.Update>("public") {
+            table = "messages"
+            filter("recipient_id", FilterOperator.EQ, me)
+        }
         runCatching { channel.subscribe() }
         scope.launch {
             inserts.collect { action ->
@@ -209,6 +216,13 @@ class ChatRepository(
         }
         scope.launch {
             updates.collect { action ->
+                action.decodeRecordOrNull<MessageRow>()?.let {
+                    store.mergeServerRows(listOf(it))
+                }
+            }
+        }
+        scope.launch {
+            updatesForMe.collect { action ->
                 action.decodeRecordOrNull<MessageRow>()?.let {
                     store.mergeServerRows(listOf(it))
                 }
@@ -236,6 +250,9 @@ class ChatRepository(
         store.mergeServerRows(listOf(row))
         val me = myId() ?: return
         if (row.recipientId != me) return
+        // Self-chat rows (§17.6) are mine on both ends: no receipts,
+        // no notification, no unread — the merge above is all they need.
+        if (row.senderId == me) return
         markDelivered(row)
         if (openPeerId == row.senderId) {
             markRead(row.senderId)
@@ -358,18 +375,44 @@ class ChatRepository(
         peerId: String,
         text: String,
         quote: QuoteData? = null,
-        forwarded: Boolean = false
-    ): Boolean {
+        forwarded: Boolean = false,
+        mentions: List<String> = emptyList()
+    ): Boolean = sendEnvelopePlaintext(
+        peerId,
+        TextEnvelope.encode(text, quote, forwarded, mentions)
+    )
+
+    /** Sends a pat (§17.6): a text row whose envelope carries who patted whom. */
+    suspend fun sendPat(
+        peerId: String,
+        fromName: String,
+        toName: String,
+        targetId: String
+    ): Boolean = sendEnvelopePlaintext(
+        peerId,
+        TextEnvelope.encodePat(fromName, toName, targetId)
+    )
+
+    /** Sends a contact card (§17.6): a text row whose envelope carries the profile snapshot. */
+    suspend fun sendContactCard(peerId: String, card: ContactCard): Boolean =
+        sendEnvelopePlaintext(peerId, TextEnvelope.encodeCard(card))
+
+    /** Sends a location message (§18.11): coordinates + address snapshot in the envelope. */
+    suspend fun sendLocation(peerId: String, location: LocationData): Boolean =
+        sendEnvelopePlaintext(peerId, TextEnvelope.encodeLocation(location))
+
+    /** Sends a call-log system entry (§18.16) after a call ends. */
+    suspend fun sendCallog(peerId: String, subKind: String, durationSec: Int): Boolean =
+        sendEnvelopePlaintext(peerId, TextEnvelope.encodeCallLog(subKind, durationSec))
+
+    /** Shared body of every text-row send: seal [plaintext] (already enveloped) and insert. */
+    private suspend fun sendEnvelopePlaintext(peerId: String, plaintext: String): Boolean {
         val client = Backend.client ?: return false
         val me = myId() ?: return false
         val keys = myKeyPair() ?: return false
         val peerKey = peerPublicKey(peerId) ?: return false
         val payload = try {
-            crypto.encryptText(
-                TextEnvelope.encode(text, quote, forwarded),
-                keys.secretKey,
-                peerKey
-            )
+            crypto.encryptText(plaintext, keys.secretKey, peerKey)
         } catch (e: Exception) {
             return false
         }
@@ -386,6 +429,84 @@ class ChatRepository(
         )
         store.addLocal(local)
         return insertAndSwap(client, local)
+    }
+
+    /**
+     * Recalls one of my messages (§17.6): stamps recalled_at on the
+     * server row (the schema-v6 guard only allows this inside the
+     * 2-minute window) and mirrors it locally at once. The peer's
+     * client picks the same stamp up through its update channel.
+     */
+    suspend fun recall(message: LocalMessage): Boolean {
+        val client = Backend.client ?: return false
+        val me = myId() ?: return false
+        if (message.senderId != me || message.recalledAt != null) return false
+        if (message.id.startsWith(LocalChatStore.LOCAL_ID_PREFIX)) return false
+        val stamp = ChatLogic.nowIso()
+        val ok = runCatching {
+            client.from("messages").update({
+                set("recalled_at", stamp)
+            }) {
+                filter { eq("id", message.id) }
+            }
+            true
+        }.getOrDefault(false)
+        if (ok) {
+            store.updateLocal(message.id) { it.copy(recalledAt = stamp) }
+        }
+        return ok
+    }
+
+    /**
+     * Sends a custom sticker (§17.6): sealed exactly like an image
+     * (the row is msg_type 'image' with an stk1: pointer), uploaded
+     * to the same bucket path convention.
+     */
+    suspend fun sendSticker(peerId: String, imageBytes: ByteArray): Boolean {
+        val client = Backend.client ?: return false
+        val me = myId() ?: return false
+        val keys = myKeyPair() ?: return false
+        val peerKey = peerPublicKey(peerId) ?: return false
+        val fileName = UUID.randomUUID().toString() + ".bin"
+        val path = "$me/$peerId/$fileName"
+        val sealed = try {
+            crypto.encryptSticker(imageBytes, path, keys.secretKey, peerKey)
+        } catch (e: Exception) {
+            return false
+        }
+        runCatching { File(imageCacheDir, fileName).writeBytes(sealed.fileBytes) }
+        val now = System.currentTimeMillis()
+        val tempId = LocalChatStore.LOCAL_ID_PREFIX + UUID.randomUUID().toString()
+        val local = LocalMessage(
+            id = tempId,
+            senderId = me,
+            recipientId = peerId,
+            msgType = MessageRow.TYPE_IMAGE,
+            ciphertext = sealed.payload,
+            createdAt = ChatLogic.isoOf(now),
+            createdMs = now,
+            pending = true
+        )
+        pendingImageBytes[tempId] = imageBytes
+        store.addLocal(local)
+        val uploaded = runCatching {
+            client.storage.from(BUCKET).upload(path, sealed.fileBytes)
+            true
+        }.getOrDefault(false)
+        if (!uploaded) {
+            store.updateLocal(tempId) { it.copy(pending = false, failed = true) }
+            return false
+        }
+        return insertAndSwap(client, local)
+    }
+
+    /** Plaintext bytes of a sticker message: same pipeline as images. */
+    suspend fun stickerPlainBytes(message: LocalMessage, peerKey: ByteArray): ByteArray? {
+        pendingImageBytes[message.id]?.let { return it }
+        val pointer = crypto.parseStickerPayload(message.ciphertext) ?: return null
+        val secret = myKeyPair()?.secretKey ?: return null
+        val sealedBytes = loadSealedFile(pointer.path) ?: return null
+        return crypto.decryptSticker(sealedBytes, message.ciphertext, secret, peerKey)
     }
 
     suspend fun sendImage(
@@ -582,6 +703,7 @@ class ChatRepository(
 
     /** Bucket paths an attachment row points at (empty for text rows). */
     private fun attachmentPaths(ciphertext: String): List<String> {
+        crypto.parseStickerPayload(ciphertext)?.let { return listOf(it.path) }
         crypto.parseImagePayload(ciphertext)?.let { return listOf(it.path) }
         crypto.parseVoicePayload(ciphertext)?.let { return listOf(it.path) }
         crypto.parseVideoPayload(ciphertext)?.let { return listOf(it.videoPath, it.thumbPath) }

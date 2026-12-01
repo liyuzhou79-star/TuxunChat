@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.AlertDialog
@@ -35,6 +36,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.ui.res.stringResource
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -81,6 +83,7 @@ fun GroupManageScreen(
     myProfile: Profile,
     groupId: String,
     onOpenInvite: () -> Unit,
+    onOpenChatFiles: () -> Unit,
     onLeftGroup: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -96,6 +99,12 @@ fun GroupManageScreen(
     var needsUpgrade by remember { mutableStateOf(false) }
 
     var renameOpen by remember { mutableStateOf(false) }
+    var announcementOpen by remember { mutableStateOf(false) }
+    var nicknameOpen by remember { mutableStateOf(false) }
+    var clearOpen by remember { mutableStateOf(false) }
+    var transferTarget by remember {
+        mutableStateOf<Pair<GroupMemberRow, Profile>?>(null)
+    }
     var kickTarget by remember { mutableStateOf<Profile?>(null) }
     var leaveOpen by remember { mutableStateOf(false) }
     var dissolveOpen by remember { mutableStateOf(false) }
@@ -118,7 +127,7 @@ fun GroupManageScreen(
                 loading = false
             }
             GroupsOutcome.NotConfigured -> {
-                failed = "服务器还没配置好"
+                failed = notConfiguredText
                 loading = false
             }
             GroupsOutcome.NeedsUpgrade -> {
@@ -139,6 +148,11 @@ fun GroupManageScreen(
         if (fresh != null) group = fresh
     }
 
+    val notConfiguredText = stringResource(com.tuxunchat.android.R.string.gmanage_not_configured)
+    val needsUpgradeText = stringResource(com.tuxunchat.android.R.string.gmanage_needs_upgrade)
+    val updatedText = stringResource(com.tuxunchat.android.R.string.gmanage_updated)
+    val actionFailedText = stringResource(com.tuxunchat.android.R.string.gmanage_action_failed)
+
     fun reportFailed(message: String) {
         app.haptics.perform(HapticLevel.L4)
         scope.launch { snackbar.showSnackbar(message) }
@@ -148,10 +162,10 @@ fun GroupManageScreen(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
-                title = { Text("群管理") },
+                title = { Text(stringResource(com.tuxunchat.android.R.string.gmanage_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(com.tuxunchat.android.R.string.gmanage_back))
                     }
                 }
             )
@@ -171,8 +185,8 @@ fun GroupManageScreen(
                 failed != null -> EmptyState(
                     icon = Icons.Filled.WifiOff,
                     title = failed!!,
-                    subtitle = "检查一下网络，或者等会儿再试",
-                    buttonText = "重试",
+                    subtitle = stringResource(com.tuxunchat.android.R.string.gmanage_load_sub),
+                    buttonText = stringResource(com.tuxunchat.android.R.string.gmanage_retry),
                     onButton = { scope.launch { load() } }
                 )
                 else -> {
@@ -180,8 +194,8 @@ fun GroupManageScreen(
                     if (current == null) {
                         EmptyState(
                             icon = Icons.Filled.Groups,
-                            title = "这个群找不到了",
-                            subtitle = "可能已经被解散，或者你已经不在群里"
+                            title = stringResource(com.tuxunchat.android.R.string.gmanage_gone),
+                            subtitle = stringResource(com.tuxunchat.android.R.string.gmanage_gone_sub)
                         )
                     } else {
                         GroupManageBody(
@@ -204,7 +218,7 @@ fun GroupManageScreen(
                                     renameOpen = true
                                 } else {
                                     scope.launch {
-                                        snackbar.showSnackbar("只有群主能改群名")
+                                        snackbar.showSnackbar(stringResource(com.tuxunchat.android.R.string.gmanage_only_owner_rename))
                                     }
                                 }
                             },
@@ -214,7 +228,61 @@ fun GroupManageScreen(
                             },
                             onKickTarget = { kickTarget = it },
                             onLeaveClick = { leaveOpen = true },
-                            onDissolveClick = { dissolveOpen = true }
+                            onDissolveClick = { dissolveOpen = true },
+                            onAnnouncementClick = { announcementOpen = true },
+                            onNicknameClick = { nicknameOpen = true },
+                            onToggleAllMuted = { checked ->
+                                app.haptics.perform(HapticLevel.L2)
+                                scope.launch {
+                                    if (!app.groups.setAllMuted(groupId, checked)) {
+                                        reportFailed(actionFailedText)
+                                    }
+                                }
+                            },
+                            onOpenChatFiles = onOpenChatFiles,
+                            onClearClick = { clearOpen = true },
+                            onToggleAdmin = { member ->
+                                scope.launch {
+                                    val newRole = if (member.role ==
+                                        GroupMemberRow.ROLE_ADMIN
+                                    ) {
+                                        GroupMemberRow.ROLE_MEMBER
+                                    } else {
+                                        GroupMemberRow.ROLE_ADMIN
+                                    }
+                                    if (app.groups.setMemberRole(
+                                            groupId, member.userId, newRole
+                                        )
+                                    ) {
+                                        snackbar.showSnackbar(updatedText)
+                                        load()
+                                    } else {
+                                        reportFailed(actionFailedText)
+                                    }
+                                }
+                            },
+                            onToggleMuteMember = { member ->
+                                scope.launch {
+                                    val until = if (member.isMuted(
+                                            System.currentTimeMillis()
+                                        )
+                                    ) {
+                                        null
+                                    } else {
+                                        System.currentTimeMillis() + 3_600_000L
+                                    }
+                                    if (app.groups.setMemberMute(
+                                            groupId, member.userId, until
+                                        )
+                                    ) {
+                                        snackbar.showSnackbar(updatedText)
+                                        load()
+                                    } else {
+                                        reportFailed(actionFailedText)
+                                    }
+                                }
+                            },
+                            onTransferTarget = { pair -> transferTarget = pair }
                         )
                     }
                 }
@@ -228,12 +296,12 @@ fun GroupManageScreen(
         var name by remember { mutableStateOf(group!!.name) }
         AlertDialog(
             onDismissRequest = { renameOpen = false },
-            title = { Text("改群名") },
+            title = { Text(stringResource(com.tuxunchat.android.R.string.gmanage_rename)) },
             text = {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { if (it.length <= 30) name = it },
-                    label = { Text("群名称") },
+                    label = { Text(stringResource(com.tuxunchat.android.R.string.gmanage_name_label)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -248,19 +316,19 @@ fun GroupManageScreen(
                                 is GroupsOutcome.Ok -> {
                                     app.haptics.perform(HapticLevel.L2)
                                     renameOpen = false
-                                    snackbar.showSnackbar("群名改好了")
+                                    snackbar.showSnackbar(stringResource(com.tuxunchat.android.R.string.gmanage_name_saved))
                                 }
                                 is GroupsOutcome.Failed -> reportFailed(outcome.message)
-                                GroupsOutcome.NotConfigured -> reportFailed("服务器还没配置好")
-                                GroupsOutcome.NeedsUpgrade -> reportFailed("服务器还没开通群聊")
+                                GroupsOutcome.NotConfigured -> reportFailed(notConfiguredText)
+                                GroupsOutcome.NeedsUpgrade -> reportFailed(needsUpgradeText)
                             }
                             working = false
                         }
                     }
-                ) { Text("保存") }
+                ) { Text(stringResource(com.tuxunchat.android.R.string.gmanage_save)) }
             },
             dismissButton = {
-                TextButton(onClick = { renameOpen = false }) { Text("取消") }
+                TextButton(onClick = { renameOpen = false }) { Text(stringResource(com.tuxunchat.android.R.string.common_cancel)) }
             }
         )
     }
@@ -269,12 +337,9 @@ fun GroupManageScreen(
     if (target != null) {
         AlertDialog(
             onDismissRequest = { kickTarget = null },
-            title = { Text("移出群聊") },
+            title = { Text(stringResource(com.tuxunchat.android.R.string.gmanage_kick_title)) },
             text = {
-                Text(
-                    "把 ${target.shownName} 移出群聊？他将不能再看新消息，" +
-                        "之前的聊天记录在他手机上还留着。"
-                )
+                Text(stringResource(com.tuxunchat.android.R.string.gmanage_kick_body).format(target.shownName))
             },
             confirmButton = {
                 TextButton(
@@ -286,20 +351,20 @@ fun GroupManageScreen(
                                 is GroupsOutcome.Ok -> {
                                     app.haptics.perform(HapticLevel.L2)
                                     kickTarget = null
-                                    snackbar.showSnackbar("已移出，并换上了新群密钥")
+                                    snackbar.showSnackbar(stringResource(com.tuxunchat.android.R.string.gmanage_kicked))
                                     load()
                                 }
                                 is GroupsOutcome.Failed -> reportFailed(outcome.message)
-                                GroupsOutcome.NotConfigured -> reportFailed("服务器还没配置好")
-                                GroupsOutcome.NeedsUpgrade -> reportFailed("服务器还没开通群聊")
+                                GroupsOutcome.NotConfigured -> reportFailed(notConfiguredText)
+                                GroupsOutcome.NeedsUpgrade -> reportFailed(needsUpgradeText)
                             }
                             working = false
                         }
                     }
-                ) { Text("移出") }
+                ) { Text(stringResource(com.tuxunchat.android.R.string.gmanage_kick)) }
             },
             dismissButton = {
-                TextButton(onClick = { kickTarget = null }) { Text("取消") }
+                TextButton(onClick = { kickTarget = null }) { Text(stringResource(com.tuxunchat.android.R.string.common_cancel)) }
             }
         )
     }
@@ -307,9 +372,9 @@ fun GroupManageScreen(
     if (leaveOpen) {
         AlertDialog(
             onDismissRequest = { leaveOpen = false },
-            title = { Text("退出群聊") },
+            title = { Text(stringResource(com.tuxunchat.android.R.string.gmanage_leave_title)) },
             text = {
-                Text("退出后你将收不到新消息，本机的群密钥会删掉，这个群也会从你的列表里消失。")
+                Text(stringResource(com.tuxunchat.android.R.string.gmanage_leave_body))
             },
             confirmButton = {
                 TextButton(
@@ -324,16 +389,16 @@ fun GroupManageScreen(
                                     onLeftGroup()
                                 }
                                 is GroupsOutcome.Failed -> reportFailed(outcome.message)
-                                GroupsOutcome.NotConfigured -> reportFailed("服务器还没配置好")
-                                GroupsOutcome.NeedsUpgrade -> reportFailed("服务器还没开通群聊")
+                                GroupsOutcome.NotConfigured -> reportFailed(notConfiguredText)
+                                GroupsOutcome.NeedsUpgrade -> reportFailed(needsUpgradeText)
                             }
                             working = false
                         }
                     }
-                ) { Text("退出") }
+                ) { Text(stringResource(com.tuxunchat.android.R.string.gmanage_leave)) }
             },
             dismissButton = {
-                TextButton(onClick = { leaveOpen = false }) { Text("取消") }
+                TextButton(onClick = { leaveOpen = false }) { Text(stringResource(com.tuxunchat.android.R.string.common_cancel)) }
             }
         )
     }
@@ -341,18 +406,18 @@ fun GroupManageScreen(
     if (dissolveOpen) {
         AlertDialog(
             onDismissRequest = { dissolveOpen = false },
-            title = { Text("解散群聊") },
+            title = { Text(stringResource(com.tuxunchat.android.R.string.gmanage_dissolve)) },
             text = {
-                Text("解散后所有成员都进不了这个群，服务器上的群资料会删掉；大家手机上已存的记录还留着。")
+                Text(stringResource(com.tuxunchat.android.R.string.gmanage_dissolve_body))
             },
             confirmButton = {
                 TextButton(onClick = {
                     dissolveOpen = false
                     dissolveConfirmOpen = true
-                }) { Text("继续") }
+                }) { Text(stringResource(com.tuxunchat.android.R.string.gmanage_continue)) }
             },
             dismissButton = {
-                TextButton(onClick = { dissolveOpen = false }) { Text("取消") }
+                TextButton(onClick = { dissolveOpen = false }) { Text(stringResource(com.tuxunchat.android.R.string.common_cancel)) }
             }
         )
     }
@@ -360,8 +425,8 @@ fun GroupManageScreen(
     if (dissolveConfirmOpen) {
         AlertDialog(
             onDismissRequest = { dissolveConfirmOpen = false },
-            title = { Text("真的要解散吗") },
-            text = { Text("这一步不能撤销。") },
+            title = { Text(stringResource(com.tuxunchat.android.R.string.gmanage_dissolve_confirm_title)) },
+            text = { Text(stringResource(com.tuxunchat.android.R.string.gmanage_dissolve_confirm_body)) },
             confirmButton = {
                 TextButton(
                     enabled = !working,
@@ -375,21 +440,214 @@ fun GroupManageScreen(
                                     onLeftGroup()
                                 }
                                 is GroupsOutcome.Failed -> reportFailed(outcome.message)
-                                GroupsOutcome.NotConfigured -> reportFailed("服务器还没配置好")
-                                GroupsOutcome.NeedsUpgrade -> reportFailed("服务器还没开通群聊")
+                                GroupsOutcome.NotConfigured -> reportFailed(notConfiguredText)
+                                GroupsOutcome.NeedsUpgrade -> reportFailed(needsUpgradeText)
                             }
                             working = false
                         }
                     }
                 ) {
                     Text(
-                        "解散",
+                        stringResource(com.tuxunchat.android.R.string.gmanage_dissolve),
                         color = MaterialTheme.colorScheme.error
                     )
                 }
             },
             dismissButton = {
-                TextButton(onClick = { dissolveConfirmOpen = false }) { Text("再想想") }
+                TextButton(onClick = { dissolveConfirmOpen = false }) { Text(stringResource(com.tuxunchat.android.R.string.gmanage_think_again)) }
+            }
+        )
+    }
+}
+
+    if (announcementOpen && group != null) {
+        var text by remember { mutableStateOf(group!!.announcement) }
+        AlertDialog(
+            onDismissRequest = { announcementOpen = false },
+            title = { Text(stringResource(com.tuxunchat.android.R.string.gmanage_announcement_title)) },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = { if (it.length <= 500) text = it },
+                        label = { Text(stringResource(com.tuxunchat.android.R.string.gmanage_announcement_title)) },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 3
+                    )
+                    Text(
+                        stringResource(com.tuxunchat.android.R.string.gmanage_announcement_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !working,
+                    onClick = {
+                        working = true
+                        scope.launch {
+                            when (val outcome = app.groups.updateAnnouncement(
+                                groupId, text
+                            )) {
+                                is GroupsOutcome.Ok -> {
+                                    app.haptics.perform(HapticLevel.L2)
+                                    announcementOpen = false
+                                    snackbar.showSnackbar(
+                                        stringResource(com.tuxunchat.android.R.string.gmanage_announcement_saved)
+                                    )
+                                }
+                                is GroupsOutcome.Failed -> reportFailed(outcome.message)
+                                GroupsOutcome.NotConfigured ->
+                                    reportFailed(notConfiguredText)
+                                GroupsOutcome.NeedsUpgrade ->
+                                    reportFailed(needsUpgradeText)
+                            }
+                            working = false
+                        }
+                    }
+                ) { Text(stringResource(com.tuxunchat.android.R.string.gmanage_save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { announcementOpen = false }) {
+                    Text(stringResource(com.tuxunchat.android.R.string.common_cancel))
+                }
+            }
+        )
+    }
+
+    if (nicknameOpen) {
+        var text by remember {
+            mutableStateOf(
+                members.firstOrNull { it.userId == myProfile.id }?.nickname.orEmpty()
+            )
+        }
+        AlertDialog(
+            onDismissRequest = { nicknameOpen = false },
+            title = { Text(stringResource(com.tuxunchat.android.R.string.gmanage_nickname_title)) },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = { if (it.length <= 30) text = it },
+                        label = { Text(stringResource(com.tuxunchat.android.R.string.gmanage_nickname_title)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        stringResource(com.tuxunchat.android.R.string.gmanage_nickname_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !working,
+                    onClick = {
+                        working = true
+                        scope.launch {
+                            when (val outcome = app.groups.setMyGroupNickname(
+                                groupId, text
+                            )) {
+                                is GroupsOutcome.Ok -> {
+                                    app.haptics.perform(HapticLevel.L2)
+                                    nicknameOpen = false
+                                    snackbar.showSnackbar(
+                                        stringResource(com.tuxunchat.android.R.string.gmanage_nickname_saved)
+                                    )
+                                    load()
+                                }
+                                is GroupsOutcome.Failed -> reportFailed(outcome.message)
+                                GroupsOutcome.NotConfigured ->
+                                    reportFailed(notConfiguredText)
+                                GroupsOutcome.NeedsUpgrade ->
+                                    reportFailed(needsUpgradeText)
+                            }
+                            working = false
+                        }
+                    }
+                ) { Text(stringResource(com.tuxunchat.android.R.string.gmanage_save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { nicknameOpen = false }) {
+                    Text(stringResource(com.tuxunchat.android.R.string.common_cancel))
+                }
+            }
+        )
+    }
+
+    val transfer = transferTarget
+    if (transfer != null) {
+        AlertDialog(
+            onDismissRequest = { transferTarget = null },
+            title = { Text(stringResource(com.tuxunchat.android.R.string.gmanage_transfer_title)) },
+            text = {
+                Text(
+                    stringResource(com.tuxunchat.android.R.string.gmanage_transfer_body).format(
+                        app.displayProfile(transfer.second).shownName
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !working,
+                    onClick = {
+                        working = true
+                        scope.launch {
+                            if (app.groups.transferOwnership(
+                                    groupId, transfer.first.userId
+                                )
+                            ) {
+                                app.haptics.perform(HapticLevel.L2)
+                                transferTarget = null
+                                snackbar.showSnackbar(
+                                    stringResource(com.tuxunchat.android.R.string.gmanage_transferred)
+                                )
+                                app.groups.refreshMyGroups()
+                                load()
+                            } else {
+                                reportFailed(actionFailedText)
+                            }
+                            working = false
+                        }
+                    }
+                ) { Text(stringResource(com.tuxunchat.android.R.string.gmanage_transfer)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { transferTarget = null }) {
+                    Text(stringResource(com.tuxunchat.android.R.string.common_cancel))
+                }
+            }
+        )
+    }
+
+    if (clearOpen) {
+        AlertDialog(
+            onDismissRequest = { clearOpen = false },
+            title = { Text(stringResource(com.tuxunchat.android.R.string.gmanage_clear)) },
+            text = { Text(stringResource(com.tuxunchat.android.R.string.chat_info_clear_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        clearOpen = false
+                        scope.launch {
+                            app.groupStore.clearGroupMessages(groupId)
+                            snackbar.showSnackbar(
+                                stringResource(com.tuxunchat.android.R.string.gmanage_cleared)
+                            )
+                            app.haptics.perform(HapticLevel.L2)
+                        }
+                    },
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    )
+                ) { Text(stringResource(com.tuxunchat.android.R.string.common_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { clearOpen = false }) {
+                    Text(stringResource(com.tuxunchat.android.R.string.common_cancel))
+                }
             }
         )
     }
@@ -409,9 +667,20 @@ private fun GroupManageBody(
     onInviteClick: () -> Unit,
     onKickTarget: (Profile) -> Unit,
     onLeaveClick: () -> Unit,
-    onDissolveClick: () -> Unit
+    onDissolveClick: () -> Unit,
+    onAnnouncementClick: () -> Unit = {},
+    onNicknameClick: () -> Unit = {},
+    onToggleAllMuted: (Boolean) -> Unit = {},
+    onOpenChatFiles: () -> Unit = {},
+    onClearClick: () -> Unit = {},
+    onToggleAdmin: (GroupMemberRow) -> Unit = {},
+    onToggleMuteMember: (GroupMemberRow) -> Unit = {},
+    onTransferTarget: (Pair<GroupMemberRow, Profile>) -> Unit = {}
 ) {
     val iAmOwner = GroupLogic.isOwner(group, myId)
+    val myMemberRow = members.firstOrNull { it.userId == myId }
+    val myRole = myMemberRow?.role ?: GroupMemberRow.ROLE_MEMBER
+    val myNickname = myMemberRow?.nickname?.trim().orEmpty()
     val canInvite = GroupLogic.canInvite(members, myId)
     val orderedProfiles = members.mapNotNull { member ->
         profiles[member.userId]?.let { member to it }
@@ -442,12 +711,12 @@ private fun GroupManageBody(
                             style = MaterialTheme.typography.titleLarge
                         )
                         Text(
-                            "${members.size} 位成员 · 消息已端到端加密",
+                            stringResource(com.tuxunchat.android.R.string.gmanage_members_count).format(members.size),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            "群编号 ${group.id.take(8)}",
+                            stringResource(com.tuxunchat.android.R.string.gmanage_group_no).format(group.id.take(8)),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -458,9 +727,9 @@ private fun GroupManageBody(
         item {
             Card {
                 ListItem(
-                    headlineContent = { Text("消息免打扰") },
+                    headlineContent = { Text(stringResource(com.tuxunchat.android.R.string.gmanage_dnd)) },
                     supportingContent = {
-                        Text("开了之后，这个群的新消息不弹通知，也不计入底部未读总数；列表里照常能看到")
+                        Text(stringResource(com.tuxunchat.android.R.string.gmanage_dnd_sub))
                     },
                     trailingContent = {
                         Switch(
@@ -473,12 +742,96 @@ private fun GroupManageBody(
         }
         item {
             Card {
+                Column {
+                    ListItem(
+                        headlineContent = { Text(stringResource(com.tuxunchat.android.R.string.gmanage_announcement)) },
+                        supportingContent = {
+                            Text(
+                                group.announcement.trim().ifEmpty {
+                                    stringResource(com.tuxunchat.android.R.string.gmanage_announcement_none)
+                                },
+                                maxLines = 2
+                            )
+                        },
+                        trailingContent = {
+                            if (iAmOwner || myRole == GroupMemberRow.ROLE_ADMIN) {
+                                Icon(
+                                    Icons.Filled.ChevronRight,
+                                    contentDescription = null
+                                )
+                            }
+                        },
+                        modifier = if (iAmOwner ||
+                            myRole == GroupMemberRow.ROLE_ADMIN
+                        ) {
+                            Modifier.clickableRow(onClick = onAnnouncementClick)
+                        } else {
+                            Modifier
+                        }
+                    )
+                    ListItem(
+                        headlineContent = { Text(stringResource(com.tuxunchat.android.R.string.gmanage_my_nickname)) },
+                        supportingContent = {
+                            Text(
+                                myNickname.ifEmpty {
+                                    stringResource(com.tuxunchat.android.R.string.gmanage_my_nickname_none)
+                                }
+                            )
+                        },
+                        trailingContent = {
+                            Icon(Icons.Filled.ChevronRight, contentDescription = null)
+                        },
+                        modifier = Modifier.clickableRow(onClick = onNicknameClick)
+                    )
+                }
+            }
+        }
+        item {
+            Card {
+                Column {
+                    ListItem(
+                        headlineContent = { Text(stringResource(com.tuxunchat.android.R.string.gmanage_all_mute)) },
+                        supportingContent = { Text(stringResource(com.tuxunchat.android.R.string.gmanage_all_mute_sub)) },
+                        trailingContent = {
+                            Switch(
+                                checked = group.allMuted,
+                                enabled = iAmOwner ||
+                                    myRole == GroupMemberRow.ROLE_ADMIN,
+                                onCheckedChange = onToggleAllMuted
+                            )
+                        }
+                    )
+                    ListItem(
+                        headlineContent = { Text(stringResource(com.tuxunchat.android.R.string.gmanage_files)) },
+                        trailingContent = {
+                            Icon(Icons.Filled.ChevronRight, contentDescription = null)
+                        },
+                        modifier = Modifier.clickableRow(onClick = onOpenChatFiles)
+                    )
+                    ListItem(
+                        headlineContent = {
+                            Text(
+                                stringResource(com.tuxunchat.android.R.string.gmanage_clear),
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        },
+                        modifier = Modifier.clickableRow(onClick = onClearClick)
+                    )
+                }
+            }
+        }
+        item {
+            Card {
                 ListItem(
-                    headlineContent = { Text("群名称") },
+                    headlineContent = { Text(stringResource(com.tuxunchat.android.R.string.gmanage_name)) },
                     supportingContent = { Text(group.name) },
                     trailingContent = {
                         Text(
-                            if (iAmOwner) "群主可改" else "只有群主能改",
+                            if (iAmOwner) {
+                                stringResource(com.tuxunchat.android.R.string.gmanage_owner_can_edit)
+                            } else {
+                                stringResource(com.tuxunchat.android.R.string.gmanage_only_owner)
+                            },
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -490,7 +843,7 @@ private fun GroupManageBody(
         item {
             Card {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text("群成员", style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(com.tuxunchat.android.R.string.gmanage_members_title), style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(12.dp))
                     val cells: List<Pair<GroupMemberRow, Profile>?> =
                         orderedProfiles.map { it.first to it.second } +
@@ -515,6 +868,25 @@ private fun GroupManageBody(
                                             group, members, myId, cell.first.userId
                                         ),
                                         onKick = { onKickTarget(cell.second) },
+                                        canManage = cell.first.userId != myId &&
+                                            (iAmOwner ||
+                                                (myRole == GroupMemberRow.ROLE_ADMIN &&
+                                                    cell.first.role ==
+                                                    GroupMemberRow.ROLE_MEMBER)),
+                                        isAdminMember = cell.first.role ==
+                                            GroupMemberRow.ROLE_ADMIN,
+                                        memberMuted = cell.first.isMuted(
+                                            System.currentTimeMillis()
+                                        ),
+                                        canTransfer = iAmOwner &&
+                                            cell.first.role == GroupMemberRow.ROLE_ADMIN,
+                                        onToggleAdmin = { onToggleAdmin(cell.first) },
+                                        onToggleMuteMember = {
+                                            onToggleMuteMember(cell.first)
+                                        },
+                                        onTransfer = {
+                                            onTransferTarget(cell.first to cell.second)
+                                        },
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
@@ -526,13 +898,13 @@ private fun GroupManageBody(
                         Spacer(Modifier.height(12.dp))
                     }
                     Text(
-                        "新成员进群后能看到之前的聊天记录。",
+                        stringResource(com.tuxunchat.android.R.string.gmanage_history_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     if (iAmOwner) {
                         Text(
-                            "你是群主：群主不能直接退群，只能解散群聊。",
+                            stringResource(com.tuxunchat.android.R.string.gmanage_owner_note),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -548,14 +920,14 @@ private fun GroupManageBody(
                         containerColor = MaterialTheme.colorScheme.error
                     ),
                     modifier = Modifier.fillMaxWidth()
-                ) { Text("解散群聊") }
+                ) { Text(stringResource(com.tuxunchat.android.R.string.gmanage_dissolve)) }
                 GroupLogic.canLeave(group, members, myId) -> Button(
                     onClick = onLeaveClick,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error
                     ),
                     modifier = Modifier.fillMaxWidth()
-                ) { Text("退出群聊") }
+                ) { Text(stringResource(com.tuxunchat.android.R.string.gmanage_leave)) }
             }
         }
         item { Spacer(Modifier.height(8.dp)) }
@@ -570,7 +942,14 @@ private fun MemberTile(
     profile: Profile,
     kickable: Boolean,
     onKick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    canManage: Boolean = false,
+    isAdminMember: Boolean = false,
+    memberMuted: Boolean = false,
+    canTransfer: Boolean = false,
+    onToggleAdmin: () -> Unit = {},
+    onToggleMuteMember: () -> Unit = {},
+    onTransfer: () -> Unit = {}
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Column(
@@ -584,7 +963,7 @@ private fun MemberTile(
                 username = profile.username,
                 size = 52,
                 avatarPath = profile.avatarPath,
-                modifier = if (kickable) {
+                modifier = if (kickable || canManage) {
                     Modifier.combinedClickable(
                         onClick = {},
                         onLongClick = { menuOpen = true }
@@ -600,7 +979,7 @@ private fun MemberTile(
                     modifier = Modifier.align(Alignment.BottomEnd)
                 ) {
                     Text(
-                        "群主",
+                        stringResource(com.tuxunchat.android.R.string.gmanage_owner_badge),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
@@ -608,14 +987,60 @@ private fun MemberTile(
                 }
             }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                DropdownMenuItem(
-                    text = { Text("移出群聊") },
-                    onClick = {
-                        menuOpen = false
-                        app.haptics.perform(HapticLevel.L1)
-                        onKick()
-                    }
-                )
+                if (canManage) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                if (isAdminMember) {
+                                    stringResource(com.tuxunchat.android.R.string.gmanage_unset_admin)
+                                } else {
+                                    stringResource(com.tuxunchat.android.R.string.gmanage_set_admin)
+                                }
+                            )
+                        },
+                        onClick = {
+                            menuOpen = false
+                            app.haptics.perform(HapticLevel.L1)
+                            onToggleAdmin()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                if (memberMuted) {
+                                    stringResource(com.tuxunchat.android.R.string.gmanage_unmute)
+                                } else {
+                                    stringResource(com.tuxunchat.android.R.string.gmanage_mute_1h)
+                                }
+                            )
+                        },
+                        onClick = {
+                            menuOpen = false
+                            app.haptics.perform(HapticLevel.L1)
+                            onToggleMuteMember()
+                        }
+                    )
+                }
+                if (canTransfer) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(com.tuxunchat.android.R.string.gmanage_transfer)) },
+                        onClick = {
+                            menuOpen = false
+                            app.haptics.perform(HapticLevel.L1)
+                            onTransfer()
+                        }
+                    )
+                }
+                if (kickable) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(com.tuxunchat.android.R.string.gmanage_kick_title)) },
+                        onClick = {
+                            menuOpen = false
+                            app.haptics.perform(HapticLevel.L1)
+                            onKick()
+                        }
+                    )
+                }
             }
         }
         Text(
@@ -625,6 +1050,14 @@ private fun MemberTile(
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center
         )
+        if (isAdminMember) {
+            Text(
+                stringResource(com.tuxunchat.android.R.string.gmanage_admin_badge),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                textAlign = TextAlign.Center
+            )
+        }
     }
 }
 
@@ -646,9 +1079,9 @@ private fun InviteTile(modifier: Modifier = Modifier, onClick: () -> Unit) {
                 .clickableRow(onClick = onClick),
             contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.Filled.Add, contentDescription = "邀请成员")
+            Icon(Icons.Filled.Add, contentDescription = stringResource(com.tuxunchat.android.R.string.gmanage_members_title))
         }
-        Text("邀请", style = MaterialTheme.typography.labelMedium)
+        Text(stringResource(com.tuxunchat.android.R.string.gmanage_invite), style = MaterialTheme.typography.labelMedium)
     }
 }
 

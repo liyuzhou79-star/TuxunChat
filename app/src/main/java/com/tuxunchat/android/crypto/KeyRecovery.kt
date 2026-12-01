@@ -49,10 +49,16 @@ object RecoveryLogic {
     /** Plain-language hint shown after a failed restore attempt. */
     fun failureHint(failedAttempts: Int): String =
         if (failedAttempts <= 1) {
-            "恢复密码不对，再想想试试"
+            com.tuxunchat.android.util.Str.get(
+                com.tuxunchat.android.R.string.recovery_hint_1
+            ).ifEmpty { "恢复密码不对，再想想试试" }
         } else {
-            "恢复密码不对（已经错了 $failedAttempts 次）。" +
-                "这个密码没有找回办法，实在想不起来，只能生成新密钥，旧消息会解不开。"
+            com.tuxunchat.android.util.Str.get(
+                com.tuxunchat.android.R.string.recovery_hint_n, failedAttempts
+            ).ifEmpty {
+                "恢复密码不对（已经错了 $failedAttempts 次）。" +
+                    "这个密码没有找回办法，实在想不起来，只能生成新密钥，旧消息会解不开。"
+            }
         }
 }
 

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Call strings (§18.16): every key is prefixed call_ and mirrored
+     one-for-one in values-en/strings_call.xml. -->
+<resources>
+    <string name="call_voice_incoming">语音来电</string>
+    <string name="call_video_incoming">视频来电</string>
+    <string name="call_voice_outgoing">语音通话</string>
+    <string name="call_video_outgoing">视频通话</string>
+    <string name="call_friend_fallback">好友</string>
+    <string name="call_waiting">等待对方接听…</string>
+    <string name="call_accept">接听</string>
+    <string name="call_reject">拒接</string>
+    <string name="call_hangup">挂断</string>
+    <string name="call_mute">静音</string>
+    <string name="call_unmute">取消静音</string>
+    <string name="call_speaker">免提</string>
+    <string name="call_camera">摄像头</string>
+    <string name="call_switch_camera">切换摄像头</string>
+</resources>

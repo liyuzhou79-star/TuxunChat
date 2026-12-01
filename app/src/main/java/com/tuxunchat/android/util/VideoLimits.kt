@@ -1,9 +1,15 @@
 package com.tuxunchat.android.util
 
+import com.tuxunchat.android.R
+
 /**
  * The hard video-message limits of design card §13.1, checked the
  * moment a video is picked or recorded — before any upload starts.
  * Pure logic, unit-tested.
+ *
+ * The violation copy comes from string resources (§17.4) via [Str];
+ * the Chinese literal after each lookup is only a fallback for when
+ * [Str] has not been initialised (JVM unit tests).
  */
 object VideoLimits {
 
@@ -17,9 +23,11 @@ object VideoLimits {
      */
     fun violation(durationMs: Long?, sizeBytes: Long): String? = when {
         durationMs != null && durationMs > MAX_DURATION_SEC * 1000L ->
-            "视频太长了，最长 $MAX_DURATION_SEC 秒"
+            Str.get(R.string.validation_video_too_long, MAX_DURATION_SEC)
+                .ifEmpty { "视频太长了，最长 $MAX_DURATION_SEC 秒" }
         sizeBytes > MAX_BYTES ->
-            "视频太大了，最大 25 MB"
+            Str.get(R.string.validation_video_too_big)
+                .ifEmpty { "视频太大了，最大 25 MB" }
         else -> null
     }
 

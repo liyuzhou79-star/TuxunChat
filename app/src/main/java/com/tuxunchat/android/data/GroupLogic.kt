@@ -19,6 +19,8 @@ data class LocalGroupMessage(
     val ciphertext: String,
     val createdAt: String,
     val createdMs: Long,
+    /** Recall stamp (schema-v6); when set the row renders as a recall system line. */
+    val recalledAt: String? = null,
     val pending: Boolean = false,
     val failed: Boolean = false
 ) {
@@ -34,7 +36,16 @@ data class LocalGroupMessage(
         msgType == MessageRow.TYPE_IMAGE &&
             com.tuxunchat.android.crypto.MessageCrypto.isGroupVideoPayload(ciphertext)
 
-    fun isImage(): Boolean = msgType == MessageRow.TYPE_IMAGE && !isVoice() && !isVideo()
+    /** Custom-sticker rows are msg_type 'image' with a gstk1: prefix (§17.6). */
+    fun isSticker(): Boolean =
+        msgType == MessageRow.TYPE_IMAGE &&
+            com.tuxunchat.android.crypto.MessageCrypto.isGroupStickerPayload(ciphertext)
+
+    fun isImage(): Boolean =
+        msgType == MessageRow.TYPE_IMAGE && !isVoice() && !isVideo() && !isSticker()
+
+    /** A recalled row shows the recall system line instead of its content. */
+    val isRecalled: Boolean get() = recalledAt != null
 }
 
 /**
@@ -55,7 +66,8 @@ object GroupLogic {
         msgType = row.msgType,
         ciphertext = row.ciphertext,
         createdAt = row.createdAt ?: "",
-        createdMs = ChatLogic.parseIsoMs(row.createdAt)
+        createdMs = ChatLogic.parseIsoMs(row.createdAt),
+        recalledAt = row.recalledAt
     )
 
     /** A server row always wins over a local pending copy of itself. */
@@ -66,6 +78,7 @@ object GroupLogic {
             msgType = server.msgType,
             createdAt = server.createdAt,
             createdMs = server.createdMs,
+            recalledAt = local.recalledAt ?: server.recalledAt,
             pending = false,
             failed = false
         )

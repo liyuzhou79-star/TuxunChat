@@ -1,0 +1,112 @@
+package com.tuxunchat.android.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The v2 envelope's newer kinds (§17.6 / §18.11 / §18.16): pat,
+ * contact card, location and call log must round-trip through
+ * encode/decode, and plain text must stay exactly what it was.
+ */
+class EnvelopeKindsTest {
+
+    @Test
+    fun patRoundTrips() {
+        val encoded = TextEnvelope.encodePat("小明", "小红", "user-2")
+        val decoded = TextEnvelope.decode(encoded)
+        assertTrue(decoded.isPat)
+        assertEquals("小明", decoded.patFrom)
+        assertEquals("小红", decoded.patTo)
+        assertEquals("user-2", decoded.patTargetId)
+        assertFalse(decoded.isCard)
+        assertFalse(decoded.isLoc)
+        assertFalse(decoded.isCallLog)
+    }
+
+    @Test
+    fun contactCardRoundTrips() {
+        val card = ContactCard(
+            userId = "user-9",
+            name = "阿华",
+            username = "ahua",
+            avatarPath = "user-9/avatar.jpg"
+        )
+        val decoded = TextEnvelope.decode(TextEnvelope.encodeCard(card))
+        assertTrue(decoded.isCard)
+        assertEquals(card, decoded.card)
+    }
+
+    @Test
+    fun locationRoundTrips() {
+        val location = LocationData(
+            lat = 31.2304,
+            lng = 121.4737,
+            address = "上海市黄浦区"
+        )
+        val decoded = TextEnvelope.decode(TextEnvelope.encodeLocation(location))
+        assertTrue(decoded.isLoc)
+        assertEquals(location, decoded.location)
+    }
+
+    @Test
+    fun callLogRoundTrips() {
+        val decoded = TextEnvelope.decode(
+            TextEnvelope.encodeCallLog("ended", 125)
+        )
+        assertTrue(decoded.isCallLog)
+        assertEquals("ended", decoded.body)
+        assertEquals(125, decoded.callDurationSec)
+
+        val missed = TextEnvelope.decode(
+            TextEnvelope.encodeCallLog("missed", 0)
+        )
+        assertTrue(missed.isCallLog)
+        assertEquals("missed", missed.body)
+        assertEquals(0, missed.callDurationSec)
+    }
+
+    @Test
+    fun mentionsRoundTrip() {
+        val encoded = TextEnvelope.encode(
+            "出来玩 @阿华",
+            mentions = listOf("user-9")
+        )
+        val decoded = TextEnvelope.decode(encoded)
+        assertEquals(listOf("user-9"), decoded.mentions)
+        assertEquals("出来玩 @阿华", decoded.body)
+        assertNull(decoded.patFrom)
+    }
+
+    @Test
+    fun recallWindowIsTwoMinutes() {
+        val sent = 1_000_000L
+        assertTrue(RecallLogic.canRecall(sent, sent))
+        assertTrue(RecallLogic.canRecall(sent, sent + RecallLogic.WINDOW_MS))
+        assertFalse(RecallLogic.canRecall(sent, sent + RecallLogic.WINDOW_MS + 1))
+        assertFalse(RecallLogic.canRecall(sent, sent - 1))
+    }
+
+    @Test
+    fun mentionSegmentsHighlightOnlyWholeNames() {
+        val segments = MentionLogic.segments(
+            "hi @阿华 和 @阿华同学 好",
+            listOf("阿华", "阿华同学")
+        )
+        val highlighted = segments.filter { it.mention }.map { it.text }
+        assertEquals(listOf("@阿华", "@阿华同学"), highlighted)
+        // Reassembling the segments reproduces the body exactly.
+        assertEquals(
+            "hi @阿华 和 @阿华同学 好",
+            segments.joinToString("") { it.text }
+        )
+    }
+
+    @Test
+    fun mentionSegmentsIgnorePartialMatches() {
+        val segments = MentionLogic.segments("@阿华x 在吗", listOf("阿华"))
+        assertTrue(segments.none { it.mention })
+    }
+}

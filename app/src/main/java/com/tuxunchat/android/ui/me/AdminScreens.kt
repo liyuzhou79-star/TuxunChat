@@ -1,0 +1,838 @@
+package com.tuxunchat.android.ui.me
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import com.tuxunchat.android.R
+import com.tuxunchat.android.TuxunChatApp
+import com.tuxunchat.android.data.InviteCodeRow
+import com.tuxunchat.android.data.Profile
+import com.tuxunchat.android.data.RepoOutcome
+import com.tuxunchat.android.ui.common.DetailScaffold
+import com.tuxunchat.android.ui.common.EmptyState
+import com.tuxunchat.android.ui.common.ScrollPage
+import com.tuxunchat.android.ui.common.clickableRow
+import com.tuxunchat.android.util.HapticLevel
+import com.tuxunchat.android.util.Validation
+import kotlinx.coroutines.launch
+
+/** Byte count in the same plain style as the on-device storage page, plus GB. */
+internal fun adminFormatBytes(bytes: Long): String = when {
+    bytes < 1024 -> "$bytes B"
+    bytes < 1024 * 1024 -> String.format("%.1f KB", bytes / 1024.0)
+    bytes < 1024 * 1024 * 1024 -> String.format("%.1f MB", bytes / (1024.0 * 1024.0))
+    else -> String.format("%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0))
+}
+
+/** Server timestamps arrive as ISO strings; show date + hh:mm, nothing fancier. */
+private fun shortTime(raw: String?): String =
+    raw?.take(16)?.replace('T', ' ').orEmpty()
+
+/**
+ * The server storage card shared by the admin tools page and the
+ * storage settings page. [usage] is null while loading or after a
+ * failed load; [loaded] tells the two apart.
+ */
+@Composable
+internal fun ServerStorageCard(usage: Pair<Long, Long>?, loaded: Boolean) {
+    Card {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Filled.Storage,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(end = 12.dp)
+                )
+                Text(
+                    stringResource(R.string.admin_storage_title),
+                    style = MaterialTheme.typography.titleMedium
+                )
+            }
+            when {
+                !loaded -> Text(
+                    stringResource(R.string.admin_storage_loading),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                usage == null -> Text(
+                    stringResource(R.string.admin_storage_failed),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                else -> {
+                    Text(
+                        stringResource(
+                            R.string.admin_storage_db, adminFormatBytes(usage.first)
+                        ),
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                    Text(
+                        stringResource(
+                            R.string.admin_storage_files, adminFormatBytes(usage.second)
+                        ),
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                }
+            }
+            Text(
+                stringResource(R.string.admin_storage_estimate_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+fun AdminToolsScreen(
+    app: TuxunChatApp,
+    onOpenInviteCodes: () -> Unit,
+    onBack: () -> Unit
+) {
+    var isAdmin by remember { mutableStateOf<Boolean?>(null) }
+    var usage by remember { mutableStateOf<Pair<Long, Long>?>(null) }
+    var usageLoaded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        val admin = app.admin.amIAdmin()
+        isAdmin = admin
+        if (admin) {
+            usage = app.admin.storageUsage()
+            usageLoaded = true
+        }
+    }
+
+    DetailScaffold(title = stringResource(R.string.admin_tools_title), onBack = onBack) { padding ->
+        when {
+            isAdmin == null -> Box(
+                modifier = Modifier
+                    .padding(padding)
+                    .fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator()
+            }
+            isAdmin == false -> Box(modifier = Modifier.padding(padding)) {
+                EmptyState(
+                    icon = Icons.Filled.Lock,
+                    title = stringResource(R.string.admin_not_admin_title),
+                    subtitle = stringResource(R.string.admin_not_admin_sub)
+                )
+            }
+            else -> ScrollPage(padding) {
+                Card {
+                    ListItem(
+                        headlineContent = { Text(stringResource(R.string.admin_invite_codes)) },
+                        supportingContent = {
+                            Text(stringResource(R.string.admin_invite_codes_sub))
+                        },
+                        leadingContent = { Icon(Icons.Filled.Key, contentDescription = null) },
+                        trailingContent = {
+                            Icon(Icons.Filled.ChevronRight, contentDescription = null)
+                        },
+                        modifier = Modifier.clickableRow {
+                            app.haptics.perform(HapticLevel.L1)
+                            onOpenInviteCodes()
+                        }
+                    )
+                }
+                ServerStorageCard(usage = usage, loaded = usageLoaded)
+            }
+        }
+    }
+}
+
+@Composable
+fun InviteCodesScreen(app: TuxunChatApp, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
+    val notConfigured = stringResource(R.string.admin_not_configured)
+    val copiedText = stringResource(R.string.admin_copied)
+    val revokeDoneText = stringResource(R.string.admin_revoke_done)
+    val operationFailedText = stringResource(R.string.admin_operation_failed)
+
+    var count by remember { mutableIntStateOf(5) }
+    var note by remember { mutableStateOf("") }
+    var generating by remember { mutableStateOf(false) }
+    var generated by remember { mutableStateOf<List<String>>(emptyList()) }
+    var generateError by remember { mutableStateOf<String?>(null) }
+    var copiedCode by remember { mutableStateOf<String?>(null) }
+
+    var loading by remember { mutableStateOf(true) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    var codes by remember { mutableStateOf<List<InviteCodeRow>>(emptyList()) }
+    var revokeTarget by remember { mutableStateOf<InviteCodeRow?>(null) }
+    var revoking by remember { mutableStateOf(false) }
+
+    fun toast(text: String) {
+        android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    suspend fun loadCodes() {
+        loading = true
+        loadError = null
+        when (val outcome = app.admin.listInviteCodes()) {
+            is RepoOutcome.Ok -> codes = outcome.value
+            is RepoOutcome.Failed -> loadError = outcome.message
+            RepoOutcome.NotConfigured -> loadError = notConfigured
+        }
+        loading = false
+    }
+
+    LaunchedEffect(Unit) { loadCodes() }
+
+    DetailScaffold(title = stringResource(R.string.admin_invite_title), onBack = onBack) { padding ->
+        ScrollPage(padding) {
+            Card {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        stringResource(R.string.admin_generate_title),
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            stringResource(R.string.admin_count_label),
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                        IconButton(
+                            onClick = { if (count > 1) count-- },
+                            enabled = !generating && count > 1
+                        ) {
+                            Icon(
+                                Icons.Filled.Remove,
+                                contentDescription = stringResource(R.string.admin_count_decrease)
+                            )
+                        }
+                        Text(
+                            count.toString(),
+                            style = MaterialTheme.typography.titleLarge
+                        )
+                        IconButton(
+                            onClick = { if (count < 50) count++ },
+                            enabled = !generating && count < 50
+                        ) {
+                            Icon(
+                                Icons.Filled.Add,
+                                contentDescription = stringResource(R.string.admin_count_increase)
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = note,
+                        onValueChange = { note = it },
+                        label = { Text(stringResource(R.string.admin_note_label)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (generateError != null) {
+                        Text(
+                            generateError!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            generating = true
+                            generateError = null
+                            scope.launch {
+                                when (val outcome = app.admin.createInviteCodes(count, note)) {
+                                    is RepoOutcome.Ok -> {
+                                        generated = outcome.value
+                                        copiedCode = null
+                                        app.haptics.perform(HapticLevel.L2)
+                                        loadCodes()
+                                    }
+                                    is RepoOutcome.Failed -> {
+                                        generateError = outcome.message
+                                        app.haptics.perform(HapticLevel.L4)
+                                    }
+                                    RepoOutcome.NotConfigured -> {
+                                        generateError = notConfigured
+                                        app.haptics.perform(HapticLevel.L4)
+                                    }
+                                }
+                                generating = false
+                            }
+                        },
+                        enabled = !generating,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            if (generating) {
+                                stringResource(R.string.admin_generating)
+                            } else {
+                                stringResource(R.string.admin_generate)
+                            }
+                        )
+                    }
+                    if (generated.isNotEmpty()) {
+                        Text(
+                            stringResource(R.string.admin_generated_title),
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            stringResource(R.string.admin_generated_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        generated.forEach { code ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    code,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontFamily = FontFamily.Monospace,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(onClick = {
+                                    clipboard.setText(AnnotatedString(code))
+                                    copiedCode = code
+                                    app.haptics.perform(HapticLevel.L2)
+                                    toast(copiedText)
+                                }) {
+                                    Icon(
+                                        Icons.Filled.ContentCopy,
+                                        contentDescription = null,
+                                        modifier = Modifier.padding(end = 6.dp)
+                                    )
+                                    Text(
+                                        if (copiedCode == code) {
+                                            stringResource(R.string.admin_copied)
+                                        } else {
+                                            stringResource(R.string.admin_copy)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Text(
+                stringResource(R.string.admin_all_title),
+                style = MaterialTheme.typography.titleMedium
+            )
+            when {
+                loading -> Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CircularProgressIndicator()
+                    Text(stringResource(R.string.common_loading))
+                }
+                loadError != null -> Card {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            loadError!!,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        Button(onClick = { scope.launch { loadCodes() } }) {
+                            Text(stringResource(R.string.common_retry))
+                        }
+                    }
+                }
+                codes.isEmpty() -> Card {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            stringResource(R.string.admin_empty_title),
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            stringResource(R.string.admin_empty_sub),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                else -> Card {
+                    Column {
+                        codes.forEach { row ->
+                            InviteCodeRowItem(
+                                row = row,
+                                onRevoke = { revokeTarget = row }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (revokeTarget != null) {
+        val target = revokeTarget!!
+        AlertDialog(
+            onDismissRequest = { if (!revoking) revokeTarget = null },
+            title = { Text(stringResource(R.string.admin_revoke_title)) },
+            text = { Text(stringResource(R.string.admin_revoke_body, target.code)) },
+            confirmButton = {
+                TextButton(
+                    enabled = !revoking,
+                    onClick = {
+                        revoking = true
+                        scope.launch {
+                            when (val outcome = app.admin.revokeInviteCode(target.code)) {
+                                is RepoOutcome.Ok -> {
+                                    if (outcome.value) {
+                                        codes = codes.filterNot { it.code == target.code }
+                                        generated = generated.filterNot { it == target.code }
+                                        app.haptics.perform(HapticLevel.L2)
+                                        toast(revokeDoneText)
+                                    } else {
+                                        app.haptics.perform(HapticLevel.L4)
+                                        toast(operationFailedText)
+                                        loadCodes()
+                                    }
+                                }
+                                is RepoOutcome.Failed -> {
+                                    app.haptics.perform(HapticLevel.L4)
+                                    toast(outcome.message)
+                                }
+                                RepoOutcome.NotConfigured -> {
+                                    app.haptics.perform(HapticLevel.L4)
+                                    toast(notConfigured)
+                                }
+                            }
+                            revoking = false
+                            revokeTarget = null
+                        }
+                    }
+                ) {
+                    Text(
+                        stringResource(R.string.admin_revoke),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !revoking,
+                    onClick = { revokeTarget = null }
+                ) { Text(stringResource(R.string.common_cancel)) }
+            }
+        )
+    }
+}
+
+@Composable
+private fun InviteCodeRowItem(row: InviteCodeRow, onRevoke: () -> Unit) {
+    Column(
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                row.code,
+                style = MaterialTheme.typography.titleMedium,
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                if (row.used) {
+                    stringResource(R.string.admin_status_used)
+                } else {
+                    stringResource(R.string.admin_status_unused)
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (row.used) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.primary
+                }
+            )
+        }
+        if (row.note.isNotBlank()) {
+            Text(
+                row.note,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (shortTime(row.createdAt).isNotEmpty()) {
+            Text(
+                stringResource(R.string.admin_created_at, shortTime(row.createdAt)),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (row.used) {
+            Text(
+                stringResource(
+                    R.string.admin_used_by,
+                    row.usedByName?.takeIf { it.isNotBlank() } ?: row.usedBy.orEmpty()
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (shortTime(row.usedAt).isNotEmpty()) {
+                Text(
+                    stringResource(R.string.admin_used_at, shortTime(row.usedAt)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onRevoke) {
+                    Text(
+                        stringResource(R.string.admin_revoke),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ChangePasswordScreen(
+    app: TuxunChatApp,
+    profile: Profile,
+    onDone: () -> Unit,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val notConfigured = stringResource(R.string.admin_not_configured)
+    val mismatchText = stringResource(R.string.account_password_mismatch)
+    val doneText = stringResource(R.string.account_change_done)
+
+    var current by remember { mutableStateOf("") }
+    var newPassword by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var submitting by remember { mutableStateOf(false) }
+
+    DetailScaffold(
+        title = stringResource(R.string.account_change_password),
+        onBack = onBack
+    ) { padding ->
+        ScrollPage(padding) {
+            Card {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OutlinedTextField(
+                        value = current,
+                        onValueChange = {
+                            current = it
+                            error = null
+                        },
+                        label = { Text(stringResource(R.string.account_current_password)) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = newPassword,
+                        onValueChange = {
+                            newPassword = it
+                            error = null
+                        },
+                        label = { Text(stringResource(R.string.account_new_password)) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = confirm,
+                        onValueChange = {
+                            confirm = it
+                            error = null
+                        },
+                        label = { Text(stringResource(R.string.account_confirm_password)) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        stringResource(R.string.account_change_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (error != null) {
+                        Text(
+                            error!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            val passwordProblem = Validation.passwordError(newPassword)
+                            when {
+                                passwordProblem != null -> {
+                                    error = passwordProblem
+                                    app.haptics.perform(HapticLevel.L4)
+                                }
+                                newPassword != confirm -> {
+                                    error = mismatchText
+                                    app.haptics.perform(HapticLevel.L4)
+                                }
+                                else -> {
+                                    submitting = true
+                                    error = null
+                                    scope.launch {
+                                        when (val outcome = app.admin.changePassword(
+                                            profile.username, current, newPassword
+                                        )) {
+                                            is RepoOutcome.Ok -> {
+                                                app.haptics.perform(HapticLevel.L2)
+                                                android.widget.Toast.makeText(
+                                                    context,
+                                                    doneText,
+                                                    android.widget.Toast.LENGTH_SHORT
+                                                ).show()
+                                                submitting = false
+                                                onDone()
+                                            }
+                                            is RepoOutcome.Failed -> {
+                                                error = outcome.message
+                                                app.haptics.perform(HapticLevel.L4)
+                                                submitting = false
+                                            }
+                                            RepoOutcome.NotConfigured -> {
+                                                error = notConfigured
+                                                app.haptics.perform(HapticLevel.L4)
+                                                submitting = false
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        enabled = !submitting && current.isNotEmpty() &&
+                            newPassword.isNotEmpty() && confirm.isNotEmpty(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            if (submitting) {
+                                stringResource(R.string.account_changing)
+                            } else {
+                                stringResource(R.string.account_change_submit)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun DeleteAccountScreen(
+    app: TuxunChatApp,
+    profile: Profile,
+    onDeleted: () -> Unit,
+    onBack: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val notConfigured = stringResource(R.string.admin_not_configured)
+
+    var password by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var submitting by remember { mutableStateOf(false) }
+    var confirmOpen by remember { mutableStateOf(false) }
+
+    DetailScaffold(
+        title = stringResource(R.string.account_delete_title),
+        onBack = onBack
+    ) { padding ->
+        ScrollPage(padding) {
+            Card {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        stringResource(R.string.account_delete_points_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    Text(
+                        stringResource(R.string.account_delete_point_account),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        stringResource(R.string.account_delete_point_friends),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        stringResource(R.string.account_delete_point_peer),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        stringResource(R.string.account_delete_point_local),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        stringResource(R.string.account_delete_point_irreversible),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+            Card {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = {
+                            password = it
+                            error = null
+                        },
+                        label = { Text(stringResource(R.string.account_delete_password_label)) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (error != null) {
+                        Text(
+                            error!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    Button(
+                        onClick = { confirmOpen = true },
+                        enabled = !submitting && password.isNotEmpty(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            if (submitting) {
+                                stringResource(R.string.account_deleting)
+                            } else {
+                                stringResource(R.string.account_delete_button)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (confirmOpen) {
+        AlertDialog(
+            onDismissRequest = { if (!submitting) confirmOpen = false },
+            title = { Text(stringResource(R.string.account_delete_confirm_title)) },
+            text = { Text(stringResource(R.string.account_delete_confirm_body)) },
+            confirmButton = {
+                TextButton(
+                    enabled = !submitting,
+                    onClick = {
+                        submitting = true
+                        error = null
+                        scope.launch {
+                            when (val outcome =
+                                app.admin.deleteAccount(profile.username, password)) {
+                                is RepoOutcome.Ok -> {
+                                    app.haptics.perform(HapticLevel.L3)
+                                    confirmOpen = false
+                                    submitting = false
+                                    onDeleted()
+                                }
+                                is RepoOutcome.Failed -> {
+                                    error = outcome.message
+                                    app.haptics.perform(HapticLevel.L4)
+                                    confirmOpen = false
+                                    submitting = false
+                                }
+                                RepoOutcome.NotConfigured -> {
+                                    error = notConfigured
+                                    app.haptics.perform(HapticLevel.L4)
+                                    confirmOpen = false
+                                    submitting = false
+                                }
+                            }
+                        }
+                    }
+                ) {
+                    Text(
+                        stringResource(R.string.account_delete_confirm_button),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !submitting,
+                    onClick = { confirmOpen = false }
+                ) { Text(stringResource(R.string.common_cancel)) }
+            }
+        )
+    }
+}

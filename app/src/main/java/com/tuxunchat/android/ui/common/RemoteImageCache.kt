@@ -59,9 +59,15 @@ object RemoteImageCache {
         return runCatching { decode(file.readBytes()) }.getOrNull()
     }
 
+    /**
+     * Sampled decode (design card §17.1): avatars and covers never
+     * need more than ~1024px, and a full-size decode of a large
+     * upload can OOM — an Error the old Exception-only catch missed.
+     */
     private fun decode(bytes: ByteArray): ImageBitmap? = try {
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-    } catch (e: Exception) {
+        com.tuxunchat.android.util.ImageShrink.decodeBounded(bytes, targetEdge = 1024)
+            ?.asImageBitmap()
+    } catch (e: Throwable) {
         null
     }
 

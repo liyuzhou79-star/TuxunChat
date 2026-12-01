@@ -1,0 +1,449 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Strings owned by the me/settings/contacts/auth/pickers work
+     (v2.0.0 i18n pass, design card §17.4). Simplified Chinese is the
+     default; values-en/strings.xml mirrors every key. Shared
+     common_* keys live in strings_core.xml and are never redefined
+     here. -->
+<resources>
+    <!-- Validation / pure-logic messages (validation_) -->
+    <string name="validation_username_empty">先填个用户名吧</string>
+    <string name="validation_username_short">用户名至少 3 个字符</string>
+    <string name="validation_username_long">用户名最多 20 个字符</string>
+    <string name="validation_username_chars">只能用字母、数字和下划线</string>
+    <string name="validation_password_empty">先填个密码吧</string>
+    <string name="validation_password_short">密码至少 8 位</string>
+    <string name="validation_invite_empty">邀请码不能为空</string>
+    <string name="validation_name_empty">昵称不能为空</string>
+    <string name="validation_name_too_long">昵称最多 %1$d 个字</string>
+    <string name="validation_name_newline">昵称不能带换行</string>
+    <string name="validation_video_too_long">视频太长了，最长 %1$d 秒</string>
+    <string name="validation_video_too_big">视频太大了，最大 25 MB</string>
+
+    <!-- Notifications (notif_) -->
+    <string name="notif_body">发来一条消息</string>
+    <string name="notif_group_body">%1$s 发来一条消息</string>
+    <string name="notif_friend_fallback">好友</string>
+    <string name="notif_group_fallback">群聊</string>
+    <string name="notif_member_fallback">群成员</string>
+    <string name="notif_channel_name">消息提醒</string>
+    <string name="notif_channel_desc">有新消息时提醒你，只显示是谁发来的</string>
+
+    <!-- Friends repository errors (friends_) -->
+    <string name="friends_list_failed">好友列表没加载出来，稍后再试</string>
+    <string name="friends_profile_failed">资料没加载出来，稍后再试</string>
+    <string name="friends_search_failed">搜索没成功，检查一下网络再试</string>
+    <string name="friends_session_lost">登录状态丢了，重新登录再试</string>
+    <string name="friends_cannot_add_self">不能加自己为好友</string>
+    <string name="friends_request_duplicate">已经发出过申请了，等对方同意就行</string>
+    <string name="friends_request_failed">申请没发出去，稍后再试</string>
+    <string name="friends_accept_failed">没接受成功，稍后再试</string>
+    <string name="friends_remove_failed">没删成功，稍后再试</string>
+    <string name="friends_grant_patch">服务器还差一个授权补丁没跑，请联系管理员</string>
+
+    <!-- Profile repository errors (profile_) -->
+    <string name="profile_session_lost">登录状态丢了，重新登录再试</string>
+    <string name="profile_name_failed">昵称没存上，检查一下网络再试</string>
+    <string name="profile_avatar_failed">头像没传上去，检查一下网络再试</string>
+    <string name="profile_cover_failed">封面没传上去，检查一下网络再试</string>
+
+    <!-- Auth screens (auth_) -->
+    <string name="auth_tagline_register">和朋友们的小圈子，消息端到端加密</string>
+    <string name="auth_tagline_login">欢迎回来</string>
+    <string name="auth_server_not_ready">服务器还没配置好：这个版本还没填服务器钥匙，注册和登录暂时用不了，填好就能正常用了。</string>
+    <string name="auth_username">用户名</string>
+    <string name="auth_password">密码</string>
+    <string name="auth_invite_code">邀请码</string>
+    <string name="auth_hide_password">隐藏密码</string>
+    <string name="auth_show_password">显示密码</string>
+    <string name="auth_register">注册</string>
+    <string name="auth_login">登录</string>
+    <string name="auth_registering">正在生成加密密钥…</string>
+    <string name="auth_logging_in">登录中…</string>
+    <string name="auth_to_login">已有账号，去登录</string>
+    <string name="auth_to_register">还没有账号，去注册</string>
+    <string name="auth_passwords_differ">两次输的密码不一样</string>
+    <string name="auth_backup_title">备份你的密钥</string>
+    <string name="auth_backup_desc">你的加密密钥只存在这台手机里。设一个恢复密码，密钥会被它加密备份；以后换手机，靠这个密码就能把密钥找回来。密码丢了，备份就解不开，谁也帮不了你。</string>
+    <string name="auth_recovery_password_label">恢复密码（至少 8 位）</string>
+    <string name="auth_recovery_password_again">再输一次恢复密码</string>
+    <string name="auth_saved_checkbox">我已保存好恢复密码</string>
+    <string name="auth_backup_no_key">没找到本机密钥，重启应用再试一次</string>
+    <string name="auth_backup_upload_failed">备份已经存到这台手机上了，但传到服务器这一步没成功（可能服务器还没升级完）。换手机恢复要用到服务器上那份，等服务器弄好后，到「设置 → 密钥备份与恢复」里再存一次就行。</string>
+    <string name="auth_got_it">知道了</string>
+    <string name="auth_backup_finish_default">完成，进入 TuxunChat</string>
+    <string name="auth_activation_title">就差一步：激活账号</string>
+    <string name="auth_activation_body_named">你好，%1$s。这个小圈子用邀请码进门，把你拿到的邀请码填进来，激活之后就能加好友聊天了。</string>
+    <string name="auth_activation_body">你好。这个小圈子用邀请码进门，把你拿到的邀请码填进来，激活之后就能加好友聊天了。</string>
+    <string name="auth_activation_empty">先填邀请码</string>
+    <string name="auth_activation_bad">这个邀请码不对，或者已经被用过了</string>
+    <string name="auth_activate">激活</string>
+    <string name="auth_recovery_title">找回你的加密密钥</string>
+    <string name="auth_recovery_mismatch_backup">这台手机上的密钥，和你账号现在用的对不上（可能是在另一台手机上生成过新密钥）。服务器上存着一份用恢复密码锁好的备份，把恢复密码输进来，就能换回账号现在用的那把，聊天记录也能解开。</string>
+    <string name="auth_recovery_mismatch_nobackup">这台手机上的密钥，和你账号现在用的对不上（可能是在另一台手机上生成过新密钥），而且服务器上没有密钥备份，没法从备份找回。只能在本机生成新密钥，或者先去那台手机上做一次备份再回来。</string>
+    <string name="auth_recovery_fresh_backup">这台手机上还没有你的加密密钥。好消息是：服务器上存着一份你以前用恢复密码锁好的密钥备份。把恢复密码输进来，就能把原来的密钥找回来，以前的聊天记录也能重新解开。</string>
+    <string name="auth_recovery_fresh_nobackup">这台手机上还没有你的加密密钥，服务器上也没有密钥备份。只能生成一把新密钥继续用。</string>
+    <string name="auth_recovery_password">恢复密码</string>
+    <string name="auth_recovery_working">正在找回…</string>
+    <string name="auth_recovery_submit">用这个密码找回密钥</string>
+    <string name="auth_recovery_forgot">恢复密码想不起来了，生成新密钥</string>
+    <string name="auth_recovery_new_key">生成新密钥，继续使用</string>
+    <string name="auth_recovery_switch_account">换个账号登录</string>
+    <string name="auth_recovery_dialog_title">真的要生成新密钥？</string>
+    <string name="auth_recovery_dialog_body">生成新密钥之后，这台手机会用一把全新的钥匙。代价说清楚：以前的聊天记录再也解不开了（会显示「这条消息解不开」），好友那边看到的也会是新钥匙。恢复密码只要还有一点印象，都建议先多试几次。</string>
+    <string name="auth_recovery_generate">生成新密钥</string>
+    <string name="auth_recovery_think">再想想密码</string>
+    <string name="auth_recovery_not_configured">服务器还没配置好，暂时恢复不了</string>
+
+    <!-- Contacts screens (contacts_) -->
+    <string name="contacts_add_title">添加朋友</string>
+    <string name="contacts_server_not_ready">服务器还没配置好：现在搜不了人、发不了申请。等服务器钥匙填好就能用了。</string>
+    <string name="contacts_search_label">按用户名或 TChatID 搜索</string>
+    <string name="contacts_idle_title">搜用户名加好友</string>
+    <string name="contacts_idle_sub">输入对方的用户名或 TChatID，搜到就能发申请；也可以让对方扫你的二维码</string>
+    <string name="contacts_idle_button">看我的二维码</string>
+    <string name="contacts_check_network">检查一下网络，或者等会儿再试</string>
+    <string name="contacts_not_found_title">没找到这个用户名</string>
+    <string name="contacts_not_found_sub">确认一下拼写；也可以让对方把 TChatID 发给你照着输</string>
+    <string name="contacts_request_sent">申请已发出</string>
+    <string name="contacts_not_configured_send">服务器还没配置好，暂时发不了</string>
+    <string name="contacts_not_configured_search">服务器还没配置好，暂时搜不了</string>
+    <string name="contacts_not_configured">服务器还没配置好</string>
+    <string name="contacts_my_qr">我的二维码</string>
+    <string name="contacts_my_qr_sub">让对方扫一扫，直接加你</string>
+    <string name="contacts_self">这是你自己</string>
+    <string name="contacts_already_friend">已是好友</string>
+    <string name="contacts_waiting">等待对方同意</string>
+    <string name="contacts_handle">去处理</string>
+    <string name="contacts_new_title">新的朋友</string>
+    <string name="contacts_cannot_load_requests">服务器还没配置好，暂时看不了申请</string>
+    <string name="contacts_now_friends">已和 %1$s 成为好友</string>
+    <string name="contacts_rejected">已拒绝这条申请</string>
+    <string name="contacts_withdrawn">已撤回申请</string>
+    <string name="contacts_empty_title">没有新的好友申请</string>
+    <string name="contacts_empty_sub">别人向你发申请时，会出现在这里</string>
+    <string name="contacts_received">收到的申请</string>
+    <string name="contacts_sent">我发出的申请</string>
+    <string name="contacts_now_friends_short">你们已经是好友了</string>
+    <string name="contacts_reject">拒绝</string>
+    <string name="contacts_accept">接受</string>
+    <string name="contacts_added">已添加</string>
+    <string name="contacts_waiting_short">等待同意</string>
+    <string name="contacts_withdraw">撤回</string>
+
+    <!-- Friend profile (profile_) -->
+    <string name="profile_title">好友资料</string>
+    <string name="profile_not_configured_view">服务器还没配置好，暂时看不了资料</string>
+    <string name="profile_user_gone">没找到这个用户，可能账号已经不在了</string>
+    <string name="profile_fingerprint_title">加密公钥指纹</string>
+    <string name="profile_fingerprint_none">对方还没有生成公钥，等他下次登录后就会有了。</string>
+    <string name="profile_fingerprint_hint">点一下展开/收起。和对方当面对一对，指纹一致才说明没找错人、没被冒充。</string>
+    <string name="profile_fingerprint_copied">指纹已复制</string>
+    <string name="profile_copy_fingerprint">复制指纹</string>
+    <string name="profile_clip_label">公钥指纹</string>
+    <string name="profile_nickname_line">昵称：%1$s</string>
+    <string name="profile_remark">备注名</string>
+    <string name="profile_remark_current">当前备注：%1$s。备注只存在这台手机上，全 App 显示都以备注为准</string>
+    <string name="profile_remark_unset">未设置。备注只存在这台手机上，全 App 显示都以备注为准</string>
+    <string name="profile_edit_remark">编辑备注</string>
+    <string name="profile_remark_dialog_note">备注只存在这台手机上，对方看不到；清空就是取消备注。</string>
+    <string name="profile_remark_saved">备注已保存</string>
+    <string name="profile_mute">消息免打扰</string>
+    <string name="profile_mute_desc">开了之后，他的新消息不弹通知，也不计入底部未读总数；列表里照常能看到</string>
+    <string name="profile_send_message">发消息</string>
+    <string name="profile_delete_friend">删除好友</string>
+    <string name="profile_add_friend">添加好友</string>
+    <string name="profile_accepted">已成为好友</string>
+    <string name="profile_accept_request">接受好友申请</string>
+    <string name="profile_self_note">这是你自己的资料页。</string>
+    <string name="profile_delete_title">删除好友</string>
+    <string name="profile_delete_body">把 %1$s 从好友里删掉？删掉之后：\n· 好友关系双向解除，对方那边也不再是好友；\n· 以前的聊天记录在这台手机上保留，还能翻看，但对方的新消息不会再送达，你也发不出新消息；\n· 想恢复只能重新发好友申请，对方同意才行。</string>
+    <string name="profile_delete_cancel">先不删</string>
+    <string name="profile_deleted">已删除好友</string>
+
+    <!-- My QR (qr_) -->
+    <string name="qr_title">我的二维码</string>
+    <string name="qr_hint">让对方打开 TuxunChat 扫一扫，就能直接加你为好友。</string>
+    <string name="qr_save">保存图片</string>
+    <string name="qr_share">分享用户名</string>
+    <string name="qr_scan">扫一扫</string>
+    <string name="qr_saved">已保存到 Download/TuxunChat</string>
+    <string name="qr_save_failed">保存没成功，再试一次</string>
+    <string name="qr_share_text">我在 TuxunChat 的用户名是 %1$s，加我好友吧</string>
+    <string name="qr_image_desc">我的加好友二维码</string>
+
+    <!-- Scan (scan_) -->
+    <string name="scan_title">扫一扫</string>
+    <string name="scan_not_found">码是对的，但没找到这个用户。可能服务器还没配置好，或者对方账号已经不在了。</string>
+    <string name="scan_foreign_title">这不是 TuxunChat 的加好友二维码</string>
+    <string name="scan_foreign_body">扫到的内容是别的东西，这个页面只认 TuxunChat 的加好友码。</string>
+    <string name="scan_failed_title">没加上</string>
+    <string name="scan_aim">对准对方的加好友二维码</string>
+    <string name="scan_already_friend">已是好友，查看资料</string>
+    <string name="scan_incoming">对方已申请你，去处理</string>
+    <string name="scan_self">这是你自己的二维码</string>
+    <string name="scan_resume">继续扫描</string>
+    <string name="scan_permission_title">扫码需要相机权限</string>
+    <string name="scan_permission_body">刚才没给相机权限，扫一扫用不了。可以再问一次，或者去系统设置里手动打开。</string>
+    <string name="scan_permission_retry">再问一次</string>
+    <string name="scan_permission_settings">去系统设置</string>
+
+    <!-- me/settings/about/transfer/favorites/background/update -->
+    <!-- Me: profile / fingerprint / backup / encryption (me_) -->
+    <string name="me_profile_title">个人资料</string>
+    <string name="me_change_avatar">更换头像</string>
+    <string name="me_saving">正在保存…</string>
+    <string name="me_avatar_hint">选一张图，会自动裁成方形</string>
+    <string name="me_avatar_unreadable">这张图读不出来，换一张试试</string>
+    <string name="me_avatar_saved">头像换好了</string>
+    <string name="me_avatar_local_server">服务器的图片空间还没开，这张头像先只存在这台手机上，好友还看不到</string>
+    <string name="me_avatar_local_config">服务器还没配置好，这张头像先只存在这台手机上，好友还看不到</string>
+    <string name="me_avatar_local_failed">头像没传上去（%1$s），先只存在这台手机上，好友还看不到</string>
+    <string name="me_avatar_local_note">当前头像只存在这台手机上，好友还看不到；等服务器图片空间开了，重新保存一次就能传上去。</string>
+    <string name="me_nickname">昵称</string>
+    <string name="me_nickname_hint">最多 %1$d 个字，好友看到的就是它</string>
+    <string name="me_save_nickname">保存昵称</string>
+    <string name="me_nickname_saved">昵称保存好了</string>
+    <string name="me_not_configured">服务器还没配置好，暂时存不了</string>
+    <string name="me_username_line">用户名：%1$s</string>
+    <string name="me_username_note">用户名是登录用的账号，注册之后不能改。</string>
+    <string name="me_account_activated">账号状态：已激活</string>
+    <string name="me_account_not_activated">账号状态：还没激活</string>
+    <string name="me_registered_at">注册时间：%1$s</string>
+    <string name="me_fingerprint_title">我的公钥指纹</string>
+    <string name="me_fingerprint_desc">这是你加密身份的指纹。和好友当面或者用别的渠道对一对这串字符，对得上，就说明你们手里的密钥是真的，没有被中间人换掉。</string>
+    <string name="me_fingerprint_none">这台手机上还没有生成密钥。注册或登录一次就会有了。</string>
+    <string name="me_fingerprint_copy">复制指纹</string>
+    <string name="me_fingerprint_copied">已复制</string>
+    <string name="me_fingerprint_clip_label">TuxunChat 公钥指纹</string>
+    <string name="me_backup_title">密钥备份与恢复</string>
+    <string name="me_backup_finish">保存备份</string>
+    <string name="me_encryption_title">加密说明</string>
+    <string name="me_encryption_what_title">端到端加密是什么意思</string>
+    <string name="me_encryption_what_body">你和好友之间有一把只存在你们两台手机里的钥匙。消息在你的手机上锁好，服务器收到的、存的、转发的全是乱码，到对方手机上才解开。</string>
+    <string name="me_encryption_can_title">它能防住的</string>
+    <string name="me_encryption_can_body">· 服务器被黑或者被查，拿到的只是密文\n· 包括开发者在内，任何第三方都看不到聊天内容\n· 公钥指纹对得上，就能确认对方没被冒充</string>
+    <string name="me_encryption_cannot_title">它防不住的，也得跟你说清</string>
+    <string name="me_encryption_cannot_body">· 谁和谁聊、几点聊的，这类信息服务器还是能看到\n· 对方截图、转发消息，任何加密都防不住\n· 密钥和恢复密码都丢了，历史消息就再也解不开了</string>
+    <string name="me_encryption_favorites_title">收藏是明文存的</string>
+    <string name="me_encryption_favorites_body">你收藏的文字、图片和语音，是解密之后的明文，只存在这台手机上，不上传、也不再加密——这样原消息删掉也能看。介意的话，不要收藏敏感内容；手机丢了，先在「我 → 收藏」里把它们删掉。</string>
+
+    <!-- Settings (settings_) -->
+    <string name="settings_title">设置</string>
+    <string name="settings_account">账号与安全</string>
+    <string name="settings_account_sub">资料、二维码、密钥和加密</string>
+    <string name="settings_notifications">消息通知</string>
+    <string name="settings_notifications_sub">新消息提醒和通知权限</string>
+    <string name="settings_general">通用</string>
+    <string name="settings_general_sub">语言、字体、震动和外观</string>
+    <string name="settings_chat">聊天</string>
+    <string name="settings_chat_sub">聊天记录导出和导入</string>
+    <string name="settings_privacy">隐私</string>
+    <string name="settings_privacy_sub">收藏和加密的说明</string>
+    <string name="settings_storage">存储空间</string>
+    <string name="settings_storage_sub">缓存占用和清理</string>
+    <string name="settings_about">关于 TuxunChat</string>
+    <string name="settings_switch_account">切换账号</string>
+    <string name="settings_logout">退出登录</string>
+    <string name="settings_logout_title">退出登录？</string>
+    <string name="settings_logout_body">退出后，这个账号的聊天记录、收藏、草稿和加密密钥会留在这台手机上（按账号单独存放），下次用这个账号登录还能接着用；换另一个账号登录，看不到这个账号的任何东西。</string>
+    <string name="settings_logout_confirm">退出</string>
+    <string name="settings_logout_cancel">再想想</string>
+    <string name="settings_notif_switch">新消息通知</string>
+    <string name="settings_notif_desc">有新消息时在通知栏提醒你，只显示是谁发来的，不显示内容。App 在后台被系统杀掉后就收不到提醒了，重新打开会自动补齐。</string>
+    <string name="settings_notif_permission">通知权限</string>
+    <string name="settings_notif_permission_on">已开启</string>
+    <string name="settings_notif_permission_off">还没开启</string>
+    <string name="settings_notif_open">去开启</string>
+    <string name="settings_language">语言</string>
+    <string name="settings_language_zh">简体中文</string>
+    <string name="settings_language_en">English</string>
+    <string name="settings_font_size">字体大小</string>
+    <string name="settings_font_standard">标准</string>
+    <string name="settings_font_large">大</string>
+    <string name="settings_font_extra_large">特大</string>
+    <string name="settings_vibration">震动反馈</string>
+    <string name="settings_vibration_desc">点按、发送、成功失败都有手感</string>
+    <string name="settings_dynamic_color">动态取色</string>
+    <string name="settings_dynamic_color_desc">打开后跟随系统壁纸取色，关掉用默认紫色</string>
+    <string name="settings_chat_background_sub">给所有聊天页换一张背景图，只存在这台手机上</string>
+    <string name="settings_chat_desc">把这台手机上的聊天记录打包带走，或者把以前导出的记录搬进来。</string>
+    <string name="settings_privacy_favorites_desc">收藏的文字、图片和语音以明文只存在这台手机上，不上传、也不加密</string>
+    <string name="settings_privacy_encryption_desc">消息怎么加密、能防什么、防不住什么</string>
+    <string name="settings_storage_detail">消息库 %1$s · 图片缓存 %2$s · 临时缓存 %3$s</string>
+    <string name="settings_clear_cache">清理缓存</string>
+
+    <!-- Switch account (account_) -->
+    <string name="account_switch_title">切换账号</string>
+    <string name="account_current">当前账号</string>
+    <string name="account_expired">登录已过期</string>
+    <string name="account_remove">移除</string>
+    <string name="account_remove_title">移除这个账号？</string>
+    <string name="account_remove_body">移除后，%1$s 在这台手机上的聊天记录和密钥会一并删掉。之后想再用这个账号，要重新输密码登录，密钥靠恢复密码找回。</string>
+    <string name="account_remove_confirm">移除</string>
+    <string name="account_add">添加账号</string>
+    <string name="account_switching">正在切换…</string>
+    <string name="account_empty_title">还没有保存的账号</string>
+    <string name="account_empty_sub">登录过的账号会出现在这里，之后一键就能切换</string>
+
+    <!-- About + changelog (about_) -->
+    <string name="about_title">关于</string>
+    <string name="about_tagline">给小圈子的聊天工具：消息端到端加密，服务器只存密文。</string>
+    <string name="about_version">版本 %1$s</string>
+    <string name="about_changelog_title">更新记录</string>
+    <string name="about_current">当前版本</string>
+    <string name="about_history">历史版本</string>
+    <string name="about_expand">展开</string>
+    <string name="about_collapse">收起</string>
+    <string name="about_log_200">功能补齐、重新摆盘的一版
+· 语音/视频通话：一对一通话上线，聊天页右上角就能打
+· 消息撤回：发出去 2 分钟内，长按消息可以撤回
+· 拍一拍：双击头像就能拍一拍对方
+· 表情面板：常用表情随手发，还能把喜欢的图片存成自定义表情
+· 给自己发消息：多了一个自己的会话，记事、暂存文件都方便
+· 多账号切换：登录过的账号一键切换，不用反复输密码
+· TChatID：你的专属 ID，默认是用户名，一生只能改一次
+· 群聊：群公告、群内昵称、@成员提醒、群管理员与禁言都齐了
+· 名片分享：把好友名片发进聊天，点开就能加好友
+· 位置消息：把当前位置发给对方，点开用地图 App 打开
+· 朋友圈：能发视频动态、能选只有自己能看、能提醒好友来看
+· 群发助手与好友标签：按标签选人，一次发给多位好友
+· 深色模式三档、应用锁（指纹/PIN）、语音转文字
+· 聊天记录云备份：口令加密后存到你自己的云端空间
+· 扫一扫能认普通二维码；桌面长按图标有快捷入口
+· 设置重新分组；界面新增 English；检查更新更稳定；修复多处闪退与排版错位</string>
+    <string name="about_log_192">· 安全大修：本机数据按账号单独存放——同一台手机换账号登录，聊天、收藏、草稿和密钥各归各的账号，互相看不到；以前共用一份，换号会串\n· 服务器规则同步收紧：好友关系只能由被申请的一方同意，邀请码激活没法绕过，密钥备份改成只有自己能读，别人发给你的消息内容谁也改不了；需要服务器再跑一次补丁脚本\n· 修了消息补拉可能漏掉最新消息的问题：拉取改成从新到旧，超过上限时丢的是旧消息而不是新消息\n· 注册走到一半失败不再卡死：账号建好了但资料没写完时，再注册或登录会自动把剩下的步骤补完，不会再出现「名字被占用又登不进去」\n· 网络或服务器出错时不再误判成「没登录」：冷启动恢复登录会等会话真正恢复好，资料没加载出来会留在原地让你重试\n· 附件发送失败后点重试，会先确认文件真的传上去了再发消息，不会再出现对方点开是一片空白\n· 对方换过密钥时能自动察觉：解不开消息时自动去拿最新公钥重试一次；本机密钥和账号对不上时，会明确带你去恢复页，不再默默发不出去、收不下来\n· 导出的聊天记录文件现在记着是哪个账号导的，导错账号会直接拦下并说明，不会把解不开的记录塞进来\n· 好友申请有实时提醒了：应用开着时有人申请，通讯录角标马上亮，不用再切页刷新\n· 一批小修：服务器少跑授权补丁时提示会写明原因；邀请码核销失败会把原因带到备份页；内存里的解密缓存加了上限，长聊不涨内存</string>
+    <string name="about_log_191">· 紧急修复注册失败：账号邮箱的域名配置有误，服务器不认，导致注册一直走不通；这一版换成了正式域名，可以正常注册、登录了\n· 注册、登录失败时的提示更准确了：服务器发信太频繁、账号邮箱不被服务器接受等情况，都会直接说清是哪种，不再只是一句「稍后再试」</string>
+    <string name="about_log_190">· 本版已内置服务器钥匙，登录页不再显示「服务器还没配置好」；服务器侧还差最后几步设置，完成后即可注册登录\n· 聊天记录能自己带走了：设置里多了「导出聊天记录」，把这台手机上的记录打包成一个加密文件，用你设的口令锁着；换手机或重装后，用「导入聊天记录」输口令就能搬回来，已有的记录不会被覆盖\n· 先说清：导出的只是聊天记录，加密身份密钥不在里面，它在「密钥备份与恢复」那边单独备份；口令忘了，导出文件就再也打不开了\n· 关于页能检查更新了：点一下才查，有新版会告诉你并给出下载入口，不会在后台自己查\n· 全 App 做了一轮体检：每个页面在小屏幕上都能滑到底，空页面都有正经提示，几个太小的按钮加大了点按区域，朋友圈互动提醒里的评论改成全文显示</string>
+    <string name="about_log_180">· 视频消息来了：一对一和群聊都能发，附件里选「视频」从相册挑，或者「拍视频」现拍；最长 60 秒、最大 25 MB，超了会当场拦下说明\n· 视频和图片一样是端到端加密的：画面先在手机上锁好再上传，服务器只存密文；气泡上先看到第一帧画面和时长，点开才下载播放\n· 能给好友加备注了：好友资料页里写个你顺手的名字，会话列表、通讯录、聊天、朋友圈、通知里全都按备注显示；备注只存在这台手机上\n· 删除好友补完了：确认时会把后果逐条说清；删完会话还在列表里并标着「已不是好友」，聊天记录能翻看，但发不出新消息了\n· 草稿来了：消息没写完退出聊天页，会自动存成草稿，会话列表上红字标着，重进聊天页接着写；发出去或者清空就没了\n· 能多选消息了：长按选「多选」，勾上几条一起转发、收藏或者删除；删除只删这台手机上的，对方那边还在，确认时会写明</string>
+    <string name="about_log_170">· 引用回复来了：长按一条消息选「引用」，输入框上方会出现引用预览，发送后对方气泡上方带着引用小块，点一下就能跳回原消息\n· 转发来了：长按消息选「转发」，可以一次发给多个好友或群；内容在本机解密后按目标会话重新加密，转发来的消息会带一个小小的「转发」字样\n· 收藏来了：在「我」里点开，长按消息就能把文字、图片、语音存下来，原消息删了也不影响；先说清：收藏是明文只存在这台手机上的，不上传\n· 朋友圈有互动提醒了：谁赞了、评论了你的动态，朋友圈顶部有入口带未读数，点一条直接跳到那条动态\n· 能换聊天背景了：设置 → 聊天背景，从相册选一张，所有聊天共用；图只存在本机，上面盖了一层底色保证消息看得清</string>
+    <string name="about_log_160">· 语音消息来了：一对一和群聊都能发，输入框左边切到语音，按住说话、松开发送，上滑可以取消，最长 60 秒\n· 语音和图片一样是端到端加密的：先在手机上锁好再上传，服务器只存密文；点气泡就能听，没听过的语音右上角有个小红点\n· 消息免打扰能按会话开了：长按会话列表，或者在好友资料、群管理里打开；免打扰的会话不弹通知，也不计入底部未读总数，列表里会有一个小静音图标\n· 群消息也有通知了：只显示群名和谁发的，不显示内容，点一下直接进群；免打扰的群照样不弹\n· 朋友圈有新动态时，发现页的小红点会立刻亮起来，不用再等下次打开才看到</string>
+    <string name="about_log_150">· 群聊来了：选至少 2 位好友就能建群，群会出现在聊天列表里，头像是成员拼图\n· 群聊也是端到端加密：每个群有一把只有成员才有的群密钥，服务器只存密文，看不到内容\n· 群里任何成员都能邀请好友进群；新成员能看到之前的聊天记录，群管理页里写明了\n· 群主能改群名、移出成员、解散群聊；成员被移出后群会自动换新密钥，他看不到之后的新消息\n· 先说清两个暂缺：群消息暂时不显示逐人已读，也不弹通知，靠列表未读数字提醒\n· 群聊需要服务器先开通群聊功能，没开通之前群入口会如实显示「还差一步」</string>
+    <string name="about_log_140">· 能改昵称和头像了：个人资料里换头像会自动裁成方形，好友那边看到的就是新样子；用户名是登录账号，注册后不能改\n· 朋友圈能换封面了：点封面就能选一张自己的图\n· 照片方向修好了：竖着拍、横着拍，发出去都不会再躺着显示\n· 新消息有通知了：App 不在前台时，通知栏会提醒你是谁发来的——只显示名字，不显示内容；点通知直接进聊天\n· 时间显示跟微信对齐了：今天只显示时间，昨天显示「昨天」，最近几天显示星期几</string>
+    <string name="about_log_130">· 朋友圈来了：能发文字和图片动态，好友之间点赞、评论都齐了\n· 先说清：朋友圈是给好友看的，内容存在服务器上，没有私聊那样的端到端加密，发表页也会再提醒你一次\n· 换手机不怕丢密钥了：注册时的密钥备份会同步到服务器，新手机登录输恢复密码就能把原来的密钥找回来，老消息照样能解开\n· 发现页补齐：扫一扫和搜一搜都点亮了；搜一搜能搜联系人，也能在本机搜聊天记录，关键词会标出来\n· 朋友圈有新动态时，发现页和朋友圈入口会亮个小红点提醒你\n· 设置里的存储改成真账：消息库、图片缓存、临时缓存各占多少，一眼看清</string>
+    <string name="about_log_120">· 一对一加密聊天点亮：文字消息端到端加密，服务器只存密文\n· 图片也能加密发：照片先在手机上锁好再上传，对方手机上才解开\n· 消息状态看得见：发送中、已送达、已读，失败了点一下就能重发\n· 聊天列表是真的了：最后一条消息、未读数字、置顶、左滑标已读或删除\n· 对方正在看聊天时，你的消息会自动变成已读</string>
+    <string name="about_log_110">· 加好友全线开通：搜用户名发申请，在「新的朋友」里接受或拒绝\n· 通讯录是真名单了：好友按拼音首字母分组，右边有字母索引\n· 我的二维码换成真码，别人扫一扫就能加你；二维码图片能存到相册\n· 扫一扫上线：扫对方的码，定格弹卡，一键发申请\n· 好友资料页：能看对方的公钥指纹，也能删好友</string>
+    <string name="about_log_100">· 注册和登录，带邀请码激活\n· 加密密钥在手机本地生成，公钥指纹可以在设置里查看核对\n· 聊天、通讯录、发现、我四栏主界面，紫色新界面，支持深色模式\n· 震动反馈分级，设置里可以关</string>
+
+    <!-- Update check (update_) -->
+    <string name="update_title">检查更新</string>
+    <string name="update_current">当前版本 %1$s；想知道有没有新版，点一下才查，不会自己在后台查</string>
+    <string name="update_has_new">有新版本 %1$s 可以用了</string>
+    <string name="update_download">去下载新版</string>
+    <string name="update_up_to_date">已经是最新版了</string>
+    <string name="update_failed">没查到，可能是网络问题</string>
+
+    <!-- Chat history transfer (transfer_) -->
+    <string name="transfer_export_title">导出聊天记录</string>
+    <string name="transfer_export_desc">把这台手机里的聊天记录打包成一个加密文件，换手机或重装后能导回来。文件用你设的口令锁着，口令忘了就再也打不开了，我们也没办法。导出的只是记录，加密身份密钥不在里面——它在「密钥备份与恢复」那边单独备份。</string>
+    <string name="transfer_import_title">导入聊天记录</string>
+    <string name="transfer_import_desc">选一个之前导出的文件，输当时的口令，把记录搬进来。已有的记录不会被覆盖，导入不会上传到服务器。</string>
+    <string name="transfer_export_done">导出好了，文件用你设的口令锁着，口令忘了就打不开了</string>
+    <string name="transfer_export_failed">导出没成功，再试一次</string>
+    <string name="transfer_file_unreadable">这个文件读不出来</string>
+    <string name="transfer_file_not_export">这不是 TuxunChat 的聊天记录导出文件</string>
+    <string name="transfer_wrong_owner">这是另一个账号导出的文件，不能导入到当前账号</string>
+    <string name="transfer_wrong_password">口令不对，或者文件坏了</string>
+    <string name="transfer_import_done_title">导入完成</string>
+    <string name="transfer_import_done_body">新搬进来：一对一消息 %1$d 条、群消息 %2$d 条、收藏 %3$d 条、草稿 %4$d 条、备注 %5$d 条。原本就有的都自动跳过了。</string>
+    <string name="transfer_ok">好</string>
+    <string name="transfer_export_dialog_title">给导出文件设个口令</string>
+    <string name="transfer_export_dialog_desc">这个口令是打开文件的唯一钥匙，至少 %1$d 个字符。忘了就再也打不开了，先记好再导出。</string>
+    <string name="transfer_password">口令</string>
+    <string name="transfer_password_again">再输一遍</string>
+    <string name="transfer_next">下一步</string>
+    <string name="transfer_import_dialog_title">输入导出时的口令</string>
+    <string name="transfer_opening">正在打开…</string>
+    <string name="transfer_import">导入</string>
+    <string name="transfer_show_password">显示口令</string>
+    <string name="transfer_hide_password">隐藏口令</string>
+
+    <!-- Favorites (favorites_) -->
+    <string name="favorites_title">收藏</string>
+    <string name="favorites_empty_title">还没有收藏</string>
+    <string name="favorites_empty_sub">在聊天里长按任意一条消息，选「收藏」就能存到这里</string>
+    <string name="favorites_note">收藏的内容以明文只存在这台手机上，不上传、也不加密，原消息删掉也不影响这里。介意的话，不要收藏敏感内容。</string>
+    <string name="favorites_removed">已取消收藏</string>
+    <string name="favorites_undo">撤销</string>
+    <string name="favorites_kind_image">图片</string>
+    <string name="favorites_kind_voice">语音</string>
+    <string name="favorites_kind_text">文字</string>
+    <string name="favorites_open_source">跳回原会话</string>
+    <string name="favorites_remove">取消收藏</string>
+    <string name="favorites_image_title">收藏的图片</string>
+    <string name="favorites_image_missing">这张图的文件不见了</string>
+    <string name="favorites_voice_missing">这条语音的文件不见了</string>
+    <string name="favorites_voice_missing_desc">语音文件不见了</string>
+    <string name="favorites_pause">暂停</string>
+    <string name="favorites_play">播放语音</string>
+
+    <!-- Chat background (background_) -->
+    <string name="background_title">聊天背景</string>
+    <string name="background_sample_other">背景就是这样，气泡还看得清吧</string>
+    <string name="background_sample_mine">看得清，挺好的</string>
+    <string name="background_pick">从相册选一张</string>
+    <string name="background_processing">正在处理…</string>
+    <string name="background_reset">恢复默认</string>
+    <string name="background_unreadable">这张图读不出来，换一张试试</string>
+    <string name="background_unprocessable">这张图处理不了，换一张试试</string>
+    <string name="background_note">背景图只存在这台手机上，所有聊天共用这一张；图上会盖一层半透明的底色，保证消息看得清。</string>
+
+    <!-- pickers/search/viewer/interactions -->
+    <!-- Pickers: group create/list + forward (picker_) -->
+    <string name="picker_needs_upgrade_title">群聊还差一步</string>
+    <string name="picker_needs_upgrade_sub">服务器还没开通群聊，弄好之后就能建群聊天了</string>
+    <string name="picker_not_configured_title">服务器还没配置好</string>
+    <string name="picker_not_configured_sub">填好服务器钥匙后，好友和群聊就能用了</string>
+    <string name="picker_no_friends_title">还没有好友</string>
+    <string name="picker_no_friends_sub">先加几位好友，才能拉他们进群</string>
+    <string name="picker_go_add_friends">去加好友</string>
+    <string name="picker_in_group">已在群里</string>
+    <string name="picker_create_title">发起群聊</string>
+    <string name="picker_creating">正在建群…</string>
+    <string name="picker_need_two">再选至少 2 位好友</string>
+    <string name="picker_create_confirm">完成建群（%1$d 人）</string>
+    <string name="picker_groups_title">群聊</string>
+    <string name="picker_group_meta">%1$d 人 · 消息已端到端加密</string>
+    <string name="picker_groups_empty_title">还没有群聊</string>
+    <string name="picker_groups_empty_sub">选几位好友，就能建一个加密群一起聊</string>
+    <string name="picker_forward_title">转发到</string>
+    <string name="picker_forward_none_failed">一个都没发出去，检查一下网络再试</string>
+    <string name="picker_forward_partial">已转发 %1$d 条，%2$d 条没发出去</string>
+    <string name="picker_forward_no_source_title">没有要转发的消息</string>
+    <string name="picker_forward_no_source_sub">回聊天里长按一条消息，选「转发」再来</string>
+    <string name="picker_forward_no_targets_title">还没有可以转发的人</string>
+    <string name="picker_forward_no_targets_sub">先加个好友或者建个群，再来转发</string>
+    <string name="picker_forward_friends">好友</string>
+    <string name="picker_forward_groups">我的群</string>
+    <string name="picker_forward_note">转发出去的消息会带一个「转发」小标记，对方能看出来。</string>
+    <string name="picker_forward_sending">正在转发…</string>
+    <string name="picker_forward_send">发送（%1$d）</string>
+
+    <!-- Global search (search_) -->
+    <string name="search_title">搜一搜</string>
+    <string name="search_placeholder">搜索联系人、聊天记录</string>
+    <string name="search_recent">最近搜索</string>
+    <string name="search_empty_title">搜点什么试试</string>
+    <string name="search_empty_sub">能搜联系人的名字，也能搜你们聊过的话——在本机解密后搜，不经过服务器</string>
+    <string name="search_none_title">没有找到「%1$s」</string>
+    <string name="search_none_sub">换个词试试，或者先去聊几句，记录攒起来就好搜了</string>
+    <string name="search_contacts">联系人</string>
+    <string name="search_records">聊天记录</string>
+
+    <!-- Image / video viewers (viewer_) -->
+    <string name="viewer_image_gone">图片不在了，回去重新打开试试</string>
+    <string name="viewer_image">图片</string>
+    <string name="viewer_video_failed">视频打不开，可能下载不完整，回去再点一次试试</string>
+
+    <!-- Moments interactions (interactions_) -->
+    <string name="interactions_title">互动提醒</string>
+    <string name="interactions_not_configured_sub">填好服务器钥匙之后，互动提醒就能用了</string>
+    <string name="interactions_upgrade_title">互动提醒还差一步</string>
+    <string name="interactions_upgrade_sub">服务器那边还没升级好，弄好之后这里就能看谁赞了、评了你的动态</string>
+    <string name="interactions_empty_title">还没有互动</string>
+    <string name="interactions_empty_sub">朋友赞了或者评论了你的动态，会出现在这里</string>
+    <string name="interactions_liked">%1$s 赞了你的动态</string>
+    <string name="interactions_commented">%1$s 评论：%2$s</string>
+    <string name="interactions_my_post">我的动态：%1$s</string>
+    <string name="interactions_my_post_image">我的动态：[图片]</string>
+    <string name="profile_withdraw_request">撤回申请</string>
+</resources>

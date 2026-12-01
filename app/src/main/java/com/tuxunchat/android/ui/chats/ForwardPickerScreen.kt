@@ -37,6 +37,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import com.tuxunchat.android.R
 import com.tuxunchat.android.TuxunChatApp
 import com.tuxunchat.android.data.ForwardBus
 import com.tuxunchat.android.data.ForwardTarget
@@ -90,6 +92,9 @@ fun ForwardPickerScreen(
     var selectedPeers by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedGroups by remember { mutableStateOf<Set<String>>(emptySet()) }
     var sending by remember { mutableStateOf(false) }
+    val notConfiguredText = stringResource(R.string.contacts_not_configured)
+    val noneFailedText = stringResource(R.string.picker_forward_none_failed)
+    val partialText = stringResource(R.string.picker_forward_partial)
 
     suspend fun load() {
         if (source == null) {
@@ -115,7 +120,7 @@ fun ForwardPickerScreen(
                 return
             }
             RepoOutcome.NotConfigured -> {
-                ui = PickerUi.Failed("服务器还没配置好")
+                ui = PickerUi.Failed(notConfiguredText)
                 return
             }
         }
@@ -182,11 +187,11 @@ fun ForwardPickerScreen(
                 }
                 okCount == 0 -> {
                     app.haptics.perform(HapticLevel.L4)
-                    snackbar.showSnackbar("一个都没发出去，检查一下网络再试")
+                    snackbar.showSnackbar(noneFailedText)
                 }
                 else -> {
                     app.haptics.perform(HapticLevel.L4)
-                    snackbar.showSnackbar("已转发 $okCount 条，$failCount 条没发出去")
+                    snackbar.showSnackbar(partialText.format(okCount, failCount))
                 }
             }
         }
@@ -196,10 +201,10 @@ fun ForwardPickerScreen(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
-                title = { Text("转发到") },
+                title = { Text(stringResource(R.string.picker_forward_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back))
                     }
                 }
             )
@@ -215,7 +220,7 @@ fun ForwardPickerScreen(
                 ) {
                     Icon(Icons.Filled.Send, contentDescription = null)
                     Text(
-                        if (sending) "正在转发…" else "发送（$selectedCount）",
+                        if (sending) stringResource(R.string.picker_forward_sending) else stringResource(R.string.picker_forward_send, selectedCount),
                         modifier = Modifier.padding(start = 8.dp)
                     )
                 }
@@ -234,16 +239,16 @@ fun ForwardPickerScreen(
                 ) { CircularProgressIndicator() }
                 PickerUi.NoSource -> EmptyState(
                     icon = Icons.Filled.Send,
-                    title = "没有要转发的消息",
-                    subtitle = "回聊天里长按一条消息，选「转发」再来",
-                    buttonText = "返回",
+                    title = stringResource(R.string.picker_forward_no_source_title),
+                    subtitle = stringResource(R.string.picker_forward_no_source_sub),
+                    buttonText = stringResource(R.string.common_back),
                     onButton = onBack
                 )
                 is PickerUi.Failed -> EmptyState(
                     icon = Icons.Filled.WifiOff,
                     title = state.message,
-                    subtitle = "检查一下网络，或者等会儿再试",
-                    buttonText = "重试",
+                    subtitle = stringResource(R.string.contacts_check_network),
+                    buttonText = stringResource(R.string.common_retry),
                     onButton = {
                         ui = PickerUi.Loading
                         scope.launch { load() }
@@ -252,9 +257,9 @@ fun ForwardPickerScreen(
                 PickerUi.Ready -> if (friends.isEmpty() && groups.isEmpty()) {
                     EmptyState(
                         icon = Icons.Filled.PersonOff,
-                        title = "还没有可以转发的人",
-                        subtitle = "先加个好友或者建个群，再来转发",
-                        buttonText = "返回",
+                        title = stringResource(R.string.picker_forward_no_targets_title),
+                        subtitle = stringResource(R.string.picker_forward_no_targets_sub),
+                        buttonText = stringResource(R.string.common_back),
                         onButton = onBack
                     )
                 } else {
@@ -262,7 +267,7 @@ fun ForwardPickerScreen(
                         if (friends.isNotEmpty()) {
                             item(key = "friends-header") {
                                 Text(
-                                    "好友",
+                                    stringResource(R.string.picker_forward_friends),
                                     style = MaterialTheme.typography.titleSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(
@@ -273,7 +278,7 @@ fun ForwardPickerScreen(
                             items(friends, key = { "peer-${it.id}" }) { friend ->
                                 ListItem(
                                     headlineContent = { Text(friend.shownName) },
-                                    supportingContent = { Text("用户名：${friend.username}") },
+                                    supportingContent = { Text(stringResource(R.string.me_username_line, friend.username)) },
                                     leadingContent = {
                                         AvatarBlock(
                                             displayName = friend.shownName,
@@ -302,7 +307,7 @@ fun ForwardPickerScreen(
                         if (groups.isNotEmpty()) {
                             item(key = "groups-header") {
                                 Text(
-                                    "我的群",
+                                    stringResource(R.string.picker_forward_groups),
                                     style = MaterialTheme.typography.titleSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(
@@ -347,7 +352,7 @@ fun ForwardPickerScreen(
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
-                                    "转发出去的消息会带一个「转发」小标记，对方能看出来。",
+                                    stringResource(R.string.picker_forward_note),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

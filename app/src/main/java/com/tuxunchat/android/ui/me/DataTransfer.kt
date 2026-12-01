@@ -35,12 +35,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import com.tuxunchat.android.R
 import com.tuxunchat.android.TuxunChatApp
 import com.tuxunchat.android.crypto.ChatExportCrypto
 import com.tuxunchat.android.data.ChatExportLogic
 import com.tuxunchat.android.data.ImportStats
 import com.tuxunchat.android.ui.common.clickableRow
 import com.tuxunchat.android.util.HapticLevel
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.storage.storage
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -69,6 +73,13 @@ fun DataTransferCard(app: TuxunChatApp) {
         Toast.makeText(context, text, Toast.LENGTH_LONG).show()
     }
 
+    val exportDoneText = stringResource(R.string.transfer_export_done)
+    val exportFailedText = stringResource(R.string.transfer_export_failed)
+    val fileUnreadableText = stringResource(R.string.transfer_file_unreadable)
+    val fileNotExportText = stringResource(R.string.transfer_file_not_export)
+    val wrongOwnerText = stringResource(R.string.transfer_wrong_owner)
+    val wrongPasswordText = stringResource(R.string.transfer_wrong_password)
+
     val createDocument = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
@@ -88,10 +99,10 @@ fun DataTransferCard(app: TuxunChatApp) {
             busy = false
             if (ok) {
                 app.haptics.perform(HapticLevel.L2)
-                toast("导出好了，文件用你设的口令锁着，口令忘了就打不开了")
+                toast(exportDoneText)
             } else {
                 app.haptics.perform(HapticLevel.L4)
-                toast("导出没成功，再试一次")
+                toast(exportFailedText)
             }
         }
     }
@@ -113,11 +124,11 @@ fun DataTransferCard(app: TuxunChatApp) {
             when {
                 text == null -> {
                     app.haptics.perform(HapticLevel.L4)
-                    toast("这个文件读不出来")
+                    toast(fileUnreadableText)
                 }
                 !ChatExportCrypto.isExportText(text) -> {
                     app.haptics.perform(HapticLevel.L4)
-                    toast("这不是 TuxunChat 的聊天记录导出文件")
+                    toast(fileNotExportText)
                 }
                 else -> {
                     importText = text
@@ -130,13 +141,9 @@ fun DataTransferCard(app: TuxunChatApp) {
     Card {
         Column {
             ListItem(
-                headlineContent = { Text("导出聊天记录") },
+                headlineContent = { Text(stringResource(R.string.transfer_export_title)) },
                 supportingContent = {
-                    Text(
-                        "把这台手机里的聊天记录打包成一个加密文件，换手机或重装后能导回来。" +
-                            "文件用你设的口令锁着，口令忘了就再也打不开了，我们也没办法。" +
-                            "导出的只是记录，加密身份密钥不在里面——它在「密钥备份与恢复」那边单独备份。"
-                    )
+                    Text(stringResource(R.string.transfer_export_desc))
                 },
                 leadingContent = { Icon(Icons.Filled.Upload, contentDescription = null) },
                 trailingContent = {
@@ -154,12 +161,9 @@ fun DataTransferCard(app: TuxunChatApp) {
                 }
             )
             ListItem(
-                headlineContent = { Text("导入聊天记录") },
+                headlineContent = { Text(stringResource(R.string.transfer_import_title)) },
                 supportingContent = {
-                    Text(
-                        "选一个之前导出的文件，输当时的口令，把记录搬进来。" +
-                            "已有的记录不会被覆盖，导入不会上传到服务器。"
-                    )
+                    Text(stringResource(R.string.transfer_import_desc))
                 },
                 leadingContent = { Icon(Icons.Filled.Download, contentDescription = null) },
                 trailingContent = {
@@ -213,11 +217,11 @@ fun DataTransferCard(app: TuxunChatApp) {
                         // say exactly that instead of "wrong password".
                         com.tuxunchat.android.data.ChatExporter.ImportResult.WrongOwner -> {
                             app.haptics.perform(HapticLevel.L4)
-                            reportError("这是另一个账号导出的文件，不能导入到当前账号")
+                            reportError(wrongOwnerText)
                         }
                         else -> {
                             app.haptics.perform(HapticLevel.L4)
-                            reportError("口令不对，或者文件坏了")
+                            reportError(wrongPasswordText)
                         }
                     }
                 }
@@ -229,16 +233,20 @@ fun DataTransferCard(app: TuxunChatApp) {
         val stats = resultStats!!
         AlertDialog(
             onDismissRequest = { resultStats = null },
-            title = { Text("导入完成") },
+            title = { Text(stringResource(R.string.transfer_import_done_title)) },
             text = {
                 Text(
-                    "新搬进来：一对一消息 ${stats.chatAdded} 条、群消息 ${stats.groupAdded} 条、" +
-                        "收藏 ${stats.favoritesAdded} 条、草稿 ${stats.draftsAdded} 条、" +
-                        "备注 ${stats.remarksAdded} 条。原本就有的都自动跳过了。"
+                    stringResource(
+                        R.string.transfer_import_done_body,
+                        stats.chatAdded, stats.groupAdded, stats.favoritesAdded,
+                        stats.draftsAdded, stats.remarksAdded
+                    )
                 )
             },
             confirmButton = {
-                TextButton(onClick = { resultStats = null }) { Text("好") }
+                TextButton(onClick = { resultStats = null }) {
+                    Text(stringResource(R.string.transfer_ok))
+                }
             }
         )
     }
@@ -255,25 +263,27 @@ private fun ExportPasswordDialog(
     var visible by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("给导出文件设个口令") },
+        title = { Text(stringResource(R.string.transfer_export_dialog_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    "这个口令是打开文件的唯一钥匙，至少 ${ChatExportLogic.MIN_PASSWORD_LENGTH} 个字符。" +
-                        "忘了就再也打不开了，先记好再导出。",
+                    stringResource(
+                        R.string.transfer_export_dialog_desc,
+                        ChatExportLogic.MIN_PASSWORD_LENGTH
+                    ),
                     style = MaterialTheme.typography.bodyMedium
                 )
                 PasswordField(
                     value = password,
                     onValueChange = { password = it; error = null },
-                    label = "口令",
+                    label = stringResource(R.string.transfer_password),
                     visible = visible,
                     onToggleVisible = { visible = !visible }
                 )
                 PasswordField(
                     value = confirm,
                     onValueChange = { confirm = it; error = null },
-                    label = "再输一遍",
+                    label = stringResource(R.string.transfer_password_again),
                     visible = visible,
                     onToggleVisible = { visible = !visible }
                 )
@@ -294,10 +304,10 @@ private fun ExportPasswordDialog(
                 } else {
                     onConfirm(password)
                 }
-            }) { Text("下一步") }
+            }) { Text(stringResource(R.string.transfer_next)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
         }
     )
 }
@@ -313,13 +323,13 @@ private fun ImportPasswordDialog(
     var checking by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("输入导出时的口令") },
+        title = { Text(stringResource(R.string.transfer_import_dialog_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 PasswordField(
                     value = password,
                     onValueChange = { password = it; error = null },
-                    label = "口令",
+                    label = stringResource(R.string.transfer_password),
                     visible = visible,
                     onToggleVisible = { visible = !visible },
                     enabled = !checking
@@ -344,10 +354,10 @@ private fun ImportPasswordDialog(
                     }
                 },
                 enabled = !checking
-            ) { Text(if (checking) "正在打开…" else "导入") }
+            ) { Text(if (checking) stringResource(R.string.transfer_opening) else stringResource(R.string.transfer_import)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !checking) { Text("取消") }
+            TextButton(onClick = onDismiss, enabled = !checking) { Text(stringResource(R.string.common_cancel)) }
         }
     )
 }
@@ -376,7 +386,7 @@ private fun PasswordField(
             IconButton(onClick = onToggleVisible) {
                 Icon(
                     if (visible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                    contentDescription = if (visible) "隐藏口令" else "显示口令"
+                    contentDescription = if (visible) stringResource(R.string.transfer_hide_password) else stringResource(R.string.transfer_show_password)
                 )
             }
         },
@@ -384,4 +394,267 @@ private fun PasswordField(
             .fillMaxWidth()
             .padding(vertical = 2.dp)
     )
+}
+
+/**
+ * Cloud backup card (§18.15): the same TCEX1 sealed export as the
+ * local file flow, uploaded into the caller's own `backups` bucket
+ * folder. The server only ever holds ciphertext; the password is
+ * the only key, and the copy says so. Last-backup time and the
+ * periodic-reminder switch live in a small local prefs file.
+ */
+@Composable
+fun CloudBackupCard(app: TuxunChatApp) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val prefs = remember {
+        context.getSharedPreferences("cloud_backup", android.content.Context.MODE_PRIVATE)
+    }
+    var busy by remember { mutableStateOf(false) }
+    var showBackupDialog by remember { mutableStateOf(false) }
+    var cloudImportText by remember { mutableStateOf<String?>(null) }
+    var showCloudImportDialog by remember { mutableStateOf(false) }
+    var resultStats by remember { mutableStateOf<ImportStats?>(null) }
+    var lastMs by remember {
+        mutableStateOf(prefs.getLong("last_ms", 0L))
+    }
+    var remind by remember {
+        mutableStateOf(prefs.getBoolean("remind", false))
+    }
+
+    fun toast(text: String) {
+        Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+    }
+    val doneText = stringResource(R.string.cloud_done)
+    val failedText = stringResource(R.string.cloud_failed)
+    val noneText = stringResource(R.string.cloud_none)
+    val downloadFailedText = stringResource(R.string.cloud_download_failed)
+    val wrongOwnerText = stringResource(R.string.transfer_wrong_owner)
+    val wrongPasswordText = stringResource(R.string.transfer_wrong_password)
+
+    fun myUid(): String? =
+        com.tuxunchat.android.data.Backend.client?.auth?.currentUserOrNull()?.id
+
+    Card {
+        Column {
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.cloud_title)) },
+                supportingContent = { Text(stringResource(R.string.cloud_desc)) }
+            )
+            if (remind && lastMs > 0 &&
+                System.currentTimeMillis() - lastMs > 7L * 24 * 3600 * 1000
+            ) {
+                Text(
+                    stringResource(R.string.cloud_overdue),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+            }
+            Text(
+                if (lastMs > 0) {
+                    stringResource(
+                        R.string.cloud_last,
+                        SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+                            .format(Date(lastMs))
+                    )
+                } else {
+                    stringResource(R.string.cloud_never)
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            )
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.cloud_backup_now)) },
+                leadingContent = {
+                    Icon(
+                        androidx.compose.material.icons.Icons.Filled.CloudUpload,
+                        contentDescription = null
+                    )
+                },
+                trailingContent = {
+                    if (busy) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                    } else {
+                        Icon(Icons.Filled.ChevronRight, contentDescription = null)
+                    }
+                },
+                modifier = Modifier.clickableRow {
+                    if (!busy) {
+                        app.haptics.perform(HapticLevel.L1)
+                        showBackupDialog = true
+                    }
+                }
+            )
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.cloud_restore)) },
+                leadingContent = {
+                    Icon(
+                        androidx.compose.material.icons.Icons.Filled.CloudDownload,
+                        contentDescription = null
+                    )
+                },
+                trailingContent = {
+                    Icon(Icons.Filled.ChevronRight, contentDescription = null)
+                },
+                modifier = Modifier.clickableRow {
+                    if (!busy) {
+                        app.haptics.perform(HapticLevel.L1)
+                        val uid = myUid()
+                        val client = com.tuxunchat.android.data.Backend.client
+                        if (uid == null || client == null) {
+                            toast(failedText)
+                        } else {
+                            busy = true
+                            scope.launch {
+                                val bytes = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        client.storage.from("backups")
+                                            .downloadAuthenticated("$uid/chat-backup.tcex")
+                                    }.getOrNull()
+                                }
+                                busy = false
+                                when {
+                                    bytes == null -> {
+                                        app.haptics.perform(HapticLevel.L4)
+                                        toast(downloadFailedText)
+                                    }
+                                    !ChatExportCrypto.isExportText(
+                                        bytes.toString(Charsets.UTF_8)
+                                    ) -> {
+                                        app.haptics.perform(HapticLevel.L4)
+                                        toast(noneText)
+                                    }
+                                    else -> {
+                                        cloudImportText =
+                                            bytes.toString(Charsets.UTF_8)
+                                        showCloudImportDialog = true
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            )
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.cloud_reminder)) },
+                supportingContent = { Text(stringResource(R.string.cloud_reminder_sub)) },
+                trailingContent = {
+                    androidx.compose.material3.Switch(
+                        checked = remind,
+                        onCheckedChange = { on ->
+                            remind = on
+                            prefs.edit().putBoolean("remind", on).apply()
+                            app.haptics.perform(HapticLevel.L2)
+                        }
+                    )
+                }
+            )
+        }
+    }
+
+    if (showBackupDialog) {
+        ExportPasswordDialog(
+            onDismiss = { showBackupDialog = false },
+            onConfirm = { password ->
+                showBackupDialog = false
+                val uid = myUid()
+                val client = com.tuxunchat.android.data.Backend.client
+                if (uid == null || client == null) {
+                    toast(failedText)
+                } else {
+                    busy = true
+                    scope.launch {
+                        val ok = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val text = app.chatExporter.exportText(password)
+                                val bytes = text.toByteArray(Charsets.UTF_8)
+                                val bucket = client.storage.from("backups")
+                                val path = "$uid/chat-backup.tcex"
+                                // First backup uploads; later ones update
+                                // the same object (no options overload).
+                                if (runCatching {
+                                        bucket.downloadAuthenticated(path)
+                                    }.isSuccess
+                                ) {
+                                    bucket.update(path, bytes)
+                                } else {
+                                    bucket.upload(path, bytes)
+                                }
+                            }.isSuccess
+                        }
+                        busy = false
+                        if (ok) {
+                            lastMs = System.currentTimeMillis()
+                            prefs.edit().putLong("last_ms", lastMs).apply()
+                            app.haptics.perform(HapticLevel.L2)
+                            toast(doneText)
+                        } else {
+                            app.haptics.perform(HapticLevel.L4)
+                            toast(failedText)
+                        }
+                    }
+                }
+            }
+        )
+    }
+
+    if (showCloudImportDialog && cloudImportText != null) {
+        ImportPasswordDialog(
+            onDismiss = {
+                showCloudImportDialog = false
+                cloudImportText = null
+            },
+            onConfirm = { password, reportError ->
+                busy = true
+                scope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        runCatching {
+                            app.chatExporter.importText(cloudImportText!!, password)
+                        }.getOrNull()
+                    }
+                    busy = false
+                    when (result) {
+                        is com.tuxunchat.android.data.ChatExporter.ImportResult.Done -> {
+                            app.haptics.perform(HapticLevel.L3)
+                            showCloudImportDialog = false
+                            cloudImportText = null
+                            resultStats = result.stats
+                        }
+                        com.tuxunchat.android.data.ChatExporter.ImportResult.WrongOwner -> {
+                            app.haptics.perform(HapticLevel.L4)
+                            reportError(wrongOwnerText)
+                        }
+                        else -> {
+                            app.haptics.perform(HapticLevel.L4)
+                            reportError(wrongPasswordText)
+                        }
+                    }
+                }
+            }
+        )
+    }
+
+    if (resultStats != null) {
+        val stats = resultStats!!
+        AlertDialog(
+            onDismissRequest = { resultStats = null },
+            title = { Text(stringResource(R.string.transfer_import_done_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.transfer_import_done_body,
+                        stats.chatAdded, stats.groupAdded, stats.favoritesAdded,
+                        stats.draftsAdded, stats.remarksAdded
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { resultStats = null }) {
+                    Text(stringResource(R.string.transfer_ok))
+                }
+            }
+        )
+    }
 }

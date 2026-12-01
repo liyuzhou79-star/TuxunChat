@@ -9,11 +9,43 @@ import com.tuxunchat.android.util.Validation
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.exception.AuthRestException
 import io.github.jan.supabase.auth.providers.builtin.Email
+import io.github.jan.supabase.auth.user.UserSession
 import io.github.jan.supabase.exceptions.RestException
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import java.io.File
+
+/**
+ * One account remembered on this device for one-tap switching
+ * (design card §17.2). [sessionJson] is the serialized Supabase
+ * session — the reusable login. It never leaves the device, and
+ * removing the account deletes it together with the account's
+ * local data (see [AuthRepository.removeSavedAccount]).
+ */
+@Serializable
+data class SavedAccount(
+    val uid: String,
+    val username: String,
+    val displayName: String,
+    val avatarPath: String? = null,
+    /** True once a switch attempt found the stored session dead. */
+    val expired: Boolean = false,
+    val sessionJson: String = ""
+)
+
+/** Outcome of an account switch (design card §17.2). */
+sealed interface SwitchResult {
+    data class Ok(val profile: Profile) : SwitchResult
+    data class Failed(val message: String) : SwitchResult
+}
 
 sealed interface AuthOutcome {
     data class Success(val profile: Profile, val notice: String? = null) : AuthOutcome
@@ -56,7 +88,8 @@ sealed interface ProfileLookup {
  */
 class AuthRepository(
     private val identityKeys: IdentityKeyGenerator,
-    private val vault: KeyVault
+    private val vault: KeyVault,
+    private val registryFile: File? = null
 ) {
 
     suspend fun register(
@@ -187,6 +220,16 @@ class AuthRepository(
             )
         } catch (e: Exception) {
             return AuthOutcome.Failure(registerErrorMessage(e))
+        }
+        // TChatID default (§17.8): mirror the username into the new
+        // column. Best-effort — on a server without schema-v6 the
+        // column does not exist and this quietly does nothing.
+        runCatching {
+            client.from("profiles").update({
+                set("tchat_id", name)
+            }) {
+                filter { eq("id", uid) }
+            }
         }
         // Optional invite code redemption activates the account. A
         // code the server simply refuses (wrong / already used) is a
@@ -475,6 +518,138 @@ class AuthRepository(
         } catch (e: Exception) {
             // Signing out locally is enough for the UI to return to auth.
         }
+    }
+
+    // ---- multi-account registry (design card §17.2) ----
+
+    private val registryJson = Json { ignoreUnknownKeys = true }
+
+    private val _savedAccounts = MutableStateFlow<List<SavedAccount>>(emptyList())
+    val savedAccounts: StateFlow<List<SavedAccount>> = _savedAccounts
+
+    private var registryLoaded = false
+
+    private fun loadRegistry() {
+        if (registryLoaded) return
+        registryLoaded = true
+        val file = registryFile ?: return
+        val decoded = try {
+            if (file.exists()) {
+                registryJson.decodeFromString<List<SavedAccount>>(file.readText())
+            } else {
+                emptyList()
+            }
+        } catch (e: Exception) {
+            emptyList()
+        }
+        _savedAccounts.value = decoded
+    }
+
+    private fun persistRegistry() {
+        val file = registryFile ?: return
+        try {
+            file.writeText(registryJson.encodeToString(_savedAccounts.value))
+        } catch (e: Exception) {
+            // A failed registry write only loses the switch shortcut;
+            // the live session and the account itself are unaffected.
+        }
+    }
+
+    /**
+     * Remembers the CURRENT session under [profile]'s account (or
+     * refreshes the stored copy — refresh tokens rotate, so every
+     * gate pass re-saves). Called on cold-start restore, login and
+     * registration; cheap and silent by design.
+     */
+    fun rememberAccount(profile: Profile) {
+        loadRegistry()
+        val session = Backend.client?.auth?.currentSessionOrNull() ?: return
+        val json = try {
+            registryJson.encodeToString(UserSession.serializer(), session)
+        } catch (e: Exception) {
+            return
+        }
+        val entry = SavedAccount(
+            uid = profile.id,
+            username = profile.username,
+            displayName = profile.shownName,
+            avatarPath = profile.avatarPath,
+            expired = false,
+            sessionJson = json
+        )
+        _savedAccounts.value =
+            listOf(entry) + _savedAccounts.value.filterNot { it.uid == profile.id }
+        persistRegistry()
+    }
+
+    /**
+     * Switches to a remembered account: imports its stored session
+     * (no password needed), binds the local stores to it and loads
+     * its profile. A stored session the server no longer accepts is
+     * marked expired on the row — the switch never fakes success.
+     */
+    suspend fun switchToAccount(uid: String): SwitchResult {
+        val client = Backend.client
+            ?: return SwitchResult.Failed("服务器还没配置好，暂时用不了")
+        loadRegistry()
+        val entry = _savedAccounts.value.firstOrNull { it.uid == uid }
+            ?: return SwitchResult.Failed("这个帐号不在这台手机的列表里")
+        val session = try {
+            registryJson.decodeFromString(UserSession.serializer(), entry.sessionJson)
+        } catch (e: Exception) {
+            null
+        } ?: run {
+            markAccountExpired(uid)
+            return SwitchResult.Failed("这个帐号的登录过期了，重新登录一次")
+        }
+        try {
+            client.auth.importSession(session)
+        } catch (e: Exception) {
+            markAccountExpired(uid)
+            return SwitchResult.Failed(
+                if (isNetwork(e)) {
+                    "网络连不上，没切换成功，检查一下网络再试"
+                } else {
+                    "这个帐号的登录过期了，重新登录一次"
+                }
+            )
+        }
+        val currentUid = client.auth.currentUserOrNull()?.id
+        if (currentUid != uid) {
+            markAccountExpired(uid)
+            return SwitchResult.Failed("这个帐号的登录过期了，重新登录一次")
+        }
+        vault.bindAccount(uid)
+        return when (val lookup = fetchProfileOutcome(uid)) {
+            is ProfileLookup.Found -> {
+                rememberAccount(lookup.profile)
+                SwitchResult.Ok(lookup.profile)
+            }
+            is ProfileLookup.Failed -> SwitchResult.Failed(lookup.message)
+            ProfileLookup.NotFound ->
+                SwitchResult.Failed("这个帐号的资料不见了，重新登录一次")
+        }
+    }
+
+    private fun markAccountExpired(uid: String) {
+        _savedAccounts.value = _savedAccounts.value.map {
+            if (it.uid == uid) it.copy(expired = true) else it
+        }
+        persistRegistry()
+    }
+
+    /**
+     * Removes an account from this device (§17.2): its registry
+     * entry, its stored session and ALL of its per-account local
+     * files (chat stores, favorites, drafts, remarks, identity and
+     * group keys, local avatar, stickers). Removing the CURRENT
+     * account is the caller's cue to sign out right after.
+     */
+    fun removeSavedAccount(uid: String) {
+        loadRegistry()
+        _savedAccounts.value = _savedAccounts.value.filterNot { it.uid == uid }
+        persistRegistry()
+        registryFile?.parentFile?.let { AccountScope.deleteAccountFiles(it, uid) }
     }
 
     // ---- plain-language error mapping ----

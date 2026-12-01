@@ -38,6 +38,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import com.tuxunchat.android.R
 import com.tuxunchat.android.TuxunChatApp
 import com.tuxunchat.android.data.ChatLogic
 import com.tuxunchat.android.data.LocalMessage
@@ -77,6 +79,9 @@ fun SearchScreen(
     onBack: () -> Unit
 ) {
     var query by remember { mutableStateOf("") }
+    // Result filter (§18.14): all / contacts / records / favorites.
+    var filter by remember { mutableStateOf(0) }
+    val favoriteEntries by app.favorites.entries.collectAsState()
     val focusRequester = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     val messages by app.chatStore.messages.collectAsState()
@@ -84,6 +89,7 @@ fun SearchScreen(
     var friendsById by remember { mutableStateOf<Map<String, Profile>>(emptyMap()) }
     var recordHits by remember { mutableStateOf<List<RecordHit>>(emptyList()) }
     val zone = remember { ZoneId.systemDefault() }
+    val friendFallback = stringResource(R.string.notif_friend_fallback)
 
     LaunchedEffect(Unit) {
         focusRequester.requestFocus()
@@ -137,13 +143,31 @@ fun SearchScreen(
         }
     }
 
+    val favoriteHits = remember(trimmed, favoriteEntries) {
+        if (trimmed.isEmpty()) {
+            emptyList()
+        } else {
+            favoriteEntries.filter { entry ->
+                SearchLogic.matches(entry.body, trimmed) ||
+                    SearchLogic.matches(entry.sourceName, trimmed) ||
+                    SearchLogic.matches(entry.senderName, trimmed)
+            }
+        }
+    }
+    val showContacts = filter == 0 || filter == 1
+    val showRecords = filter == 0 || filter == 2
+    val showFavorites = filter == 0 || filter == 3
+    val nothingFound = (!showContacts || contactHits.isEmpty()) &&
+        (!showRecords || recordHits.isEmpty()) &&
+        (!showFavorites || favoriteHits.isEmpty())
+
     fun rememberAndGo(action: () -> Unit) {
         scope.launch { app.settings.rememberSearch(trimmed) }
         app.haptics.perform(HapticLevel.L1)
         action()
     }
 
-    DetailScaffold(title = "搜一搜", onBack = onBack) { padding ->
+    DetailScaffold(title = stringResource(R.string.search_title), onBack = onBack) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -152,7 +176,7 @@ fun SearchScreen(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("搜索联系人、聊天记录") },
+                placeholder = { Text(stringResource(R.string.search_placeholder)) },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 singleLine = true,
                 shape = RoundedCornerShape(24.dp),
@@ -169,13 +193,33 @@ fun SearchScreen(
                     .padding(16.dp)
                     .focusRequester(focusRequester)
             )
+            if (trimmed.isNotEmpty()) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                ) {
+                    val labels = listOf(
+                        stringResource(com.tuxunchat.android.R.string.search_filter_all),
+                        stringResource(com.tuxunchat.android.R.string.search_filter_contacts),
+                        stringResource(com.tuxunchat.android.R.string.search_filter_records),
+                        stringResource(com.tuxunchat.android.R.string.search_filter_favorites)
+                    )
+                    labels.forEachIndexed { index, label ->
+                        androidx.compose.material3.FilterChip(
+                            selected = filter == index,
+                            onClick = { filter = index },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+            }
             when {
                 trimmed.isEmpty() -> {
                     if (recentSearches.isEmpty()) {
                         EmptyState(
                             icon = Icons.Filled.Search,
-                            title = "搜点什么试试",
-                            subtitle = "能搜联系人的名字，也能搜你们聊过的话——在本机解密后搜，不经过服务器"
+                            title = stringResource(R.string.search_empty_title),
+                            subtitle = stringResource(R.string.search_empty_sub)
                         )
                     } else {
                         Column(
@@ -183,7 +227,7 @@ fun SearchScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                "最近搜索",
+                                stringResource(R.string.search_recent),
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -204,15 +248,15 @@ fun SearchScreen(
                         }
                     }
                 }
-                contactHits.isEmpty() && recordHits.isEmpty() -> EmptyState(
+                nothingFound -> EmptyState(
                     icon = Icons.Filled.Search,
-                    title = "没有找到「$trimmed」",
-                    subtitle = "换个词试试，或者先去聊几句，记录攒起来就好搜了"
+                    title = stringResource(R.string.search_none_title, trimmed),
+                    subtitle = stringResource(R.string.search_none_sub)
                 )
                 else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
-                    if (contactHits.isNotEmpty()) {
+                    if (showContacts && contactHits.isNotEmpty()) {
                         item(key = "contacts-header") {
-                            SectionHeader("联系人")
+                            SectionHeader(stringResource(R.string.search_contacts))
                         }
                         items(contactHits, key = { "c-" + it.id }) { friend ->
                             ListItem(
@@ -220,7 +264,7 @@ fun SearchScreen(
                                     HighlightedText(text = friend.shownName, query = trimmed)
                                 },
                                 supportingContent = {
-                                    Text("用户名：${friend.username}")
+                                    Text(stringResource(R.string.me_username_line, friend.username))
                                 },
                                 leadingContent = {
                                     AvatarBlock(
@@ -238,16 +282,16 @@ fun SearchScreen(
                             )
                         }
                     }
-                    if (recordHits.isNotEmpty()) {
+                    if (showRecords && recordHits.isNotEmpty()) {
                         item(key = "records-header") {
-                            SectionHeader("聊天记录")
+                            SectionHeader(stringResource(R.string.search_records))
                         }
                         items(recordHits, key = { "r-" + it.message.id }) { hit ->
                             val peer = hit.peer
                             ListItem(
                                 headlineContent = {
                                     Text(
-                                        peer?.let { app.displayName(it) } ?: "好友",
+                                        peer?.let { app.displayName(it) } ?: friendFallback,
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
@@ -283,6 +327,41 @@ fun SearchScreen(
                                     .clickableRow {
                                         rememberAndGo {
                                             onOpenChat(hit.message.peerId(profile.id))
+                                        }
+                                    }
+                            )
+                        }
+                    }
+                    if (showFavorites && favoriteHits.isNotEmpty()) {
+                        item(key = "favorites-header") {
+                            SectionHeader(stringResource(com.tuxunchat.android.R.string.search_filter_favorites))
+                        }
+                        items(favoriteHits, key = { "f-" + it.id }) { entry ->
+                            ListItem(
+                                headlineContent = {
+                                    HighlightedText(
+                                        text = entry.body.ifEmpty {
+                                            entry.sourceName
+                                        },
+                                        query = trimmed
+                                    )
+                                },
+                                supportingContent = {
+                                    Text(
+                                        com.tuxunchat.android.data.FavoritesLogic
+                                            .sourceLabel(entry)
+                                    )
+                                },
+                                modifier = Modifier
+                                    .animateItem()
+                                    .clickableRow {
+                                        if (entry.sourceKind ==
+                                            com.tuxunchat.android.data.FavoriteEntry
+                                                .SOURCE_PEER
+                                        ) {
+                                            rememberAndGo {
+                                                onOpenChat(entry.sourceId)
+                                            }
                                         }
                                     }
                             )

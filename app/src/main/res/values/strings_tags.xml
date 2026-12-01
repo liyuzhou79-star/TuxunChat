@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Friend tags (§18.10) and the broadcast helper (§18.9).
+     New strings for these two features live ONLY in this file
+     (keys prefixed tags_/broadcast_); the English mirror is
+     values-en/strings_tags.xml with the identical key set. -->
+<resources>
+    <string name="tags_title">标签</string>
+    <string name="tags_local_note">标签只存这台手机，不会传到服务器。</string>
+    <string name="tags_empty_title">还没有标签</string>
+    <string name="tags_empty_sub">给好友打个标签，找人、筛选和群发都更方便。</string>
+    <string name="tags_create">新建标签</string>
+    <string name="tags_new_title">新建标签</string>
+    <string name="tags_name_label">标签名</string>
+    <string name="tags_name_error">名字不能为空，也不能和已有标签重名。</string>
+    <string name="tags_members_count">%1$d 人</string>
+    <string name="tags_rename">改名</string>
+    <string name="tags_rename_title">改标签名</string>
+    <string name="tags_delete">删除</string>
+    <string name="tags_delete_title">删除标签？</string>
+    <string name="tags_delete_body">删掉「%1$s」这个标签？好友不会被删，只是这个标签没有了。</string>
+    <string name="tags_add_members">添加成员</string>
+    <string name="tags_edit_members">编辑成员</string>
+    <string name="tags_no_members">这个标签下还没有人，点下面添加。</string>
+    <string name="tags_no_friends">还没有好友。</string>
+    <string name="tags_all">全部</string>
+    <string name="tags_unset">未设置</string>
+    <string name="tags_new_inline">新建</string>
+    <string name="tags_edit_title">设置标签</string>
+    <string name="tags_created">标签建好了</string>
+
+    <string name="broadcast_title">群发助手</string>
+    <string name="broadcast_note">逐个单独发送，每个人收到的都是和你的单独对话。</string>
+    <string name="broadcast_text_label">要发的文字</string>
+    <string name="broadcast_add_image">加一张图</string>
+    <string name="broadcast_change_image">换一张图</string>
+    <string name="broadcast_remove_image">去掉图片</string>
+    <string name="broadcast_next">下一步</string>
+    <string name="broadcast_next_people">下一步（已选 %1$d 人）</string>
+    <string name="broadcast_selected_count">已选 %1$d 人</string>
+    <string name="broadcast_limit_note">一次最多发给 20 人。</string>
+    <string name="broadcast_limit_reached">一次最多发给 20 人，已经选满了。</string>
+    <string name="broadcast_send">发送</string>
+    <string name="broadcast_sending">发送中…</string>
+    <string name="broadcast_status_sending">发送中</string>
+    <string name="broadcast_status_sent">已发送</string>
+    <string name="broadcast_status_failed">没发出去</string>
+    <string name="broadcast_status_waiting">等待发送</string>
+    <string name="broadcast_done_title">发送完成</string>
+    <string name="broadcast_done_body">成功 %1$d 人，没发出去 %2$d 人。</string>
+    <string name="broadcast_ready_title">确认发送</string>
+    <string name="broadcast_ready_body">将逐个发给 %1$d 人，每个人收到的都是和你的单独对话。</string>
+    <string name="broadcast_no_friends">还没有好友可以发。</string>
+    <string name="broadcast_image_read_failed">这张图读不出来，换一张试试。</string>
+    <string name="broadcast_empty_content">先写点文字，或者加一张图。</string>
+    <string name="broadcast_progress">已处理 %1$d / %2$d 人</string>
+</resources>

@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- English mirror of values/strings_tags.xml: every key must
+     exist in both files. -->
+<resources>
+    <string name="tags_title">Tags</string>
+    <string name="tags_local_note">Tags live only on this phone and are never sent to the server.</string>
+    <string name="tags_empty_title">No tags yet</string>
+    <string name="tags_empty_sub">Tag your friends to find, filter and broadcast to them more easily.</string>
+    <string name="tags_create">New tag</string>
+    <string name="tags_new_title">New tag</string>
+    <string name="tags_name_label">Tag name</string>
+    <string name="tags_name_error">The name can\'t be empty or the same as an existing tag.</string>
+    <string name="tags_members_count">%1$d people</string>
+    <string name="tags_rename">Rename</string>
+    <string name="tags_rename_title">Rename tag</string>
+    <string name="tags_delete">Delete</string>
+    <string name="tags_delete_title">Delete this tag?</string>
+    <string name="tags_delete_body">Delete the tag “%1$s”? Your friends stay — only the tag goes away.</string>
+    <string name="tags_add_members">Add members</string>
+    <string name="tags_edit_members">Edit members</string>
+    <string name="tags_no_members">Nobody has this tag yet. Add people below.</string>
+    <string name="tags_no_friends">No friends yet.</string>
+    <string name="tags_all">All</string>
+    <string name="tags_unset">Not set</string>
+    <string name="tags_new_inline">New</string>
+    <string name="tags_edit_title">Set tags</string>
+    <string name="tags_created">Tag created</string>
+
+    <string name="broadcast_title">Broadcast helper</string>
+    <string name="broadcast_note">Sent one by one — everyone receives it as a private chat with you.</string>
+    <string name="broadcast_text_label">Message text</string>
+    <string name="broadcast_add_image">Add a picture</string>
+    <string name="broadcast_change_image">Change picture</string>
+    <string name="broadcast_remove_image">Remove picture</string>
+    <string name="broadcast_next">Next</string>
+    <string name="broadcast_next_people">Next (%1$d selected)</string>
+    <string name="broadcast_selected_count">%1$d selected</string>
+    <string name="broadcast_limit_note">Up to 20 people per broadcast.</string>
+    <string name="broadcast_limit_reached">Up to 20 people per broadcast — that\'s the limit.</string>
+    <string name="broadcast_send">Send</string>
+    <string name="broadcast_sending">Sending…</string>
+    <string name="broadcast_status_sending">Sending</string>
+    <string name="broadcast_status_sent">Sent</string>
+    <string name="broadcast_status_failed">Didn\'t go through</string>
+    <string name="broadcast_status_waiting">Waiting</string>
+    <string name="broadcast_done_title">Done sending</string>
+    <string name="broadcast_done_body">%1$d sent, %2$d didn\'t go through.</string>
+    <string name="broadcast_ready_title">Ready to send</string>
+    <string name="broadcast_ready_body">This will go to %1$d people, one by one, each as a private chat with you.</string>
+    <string name="broadcast_no_friends">No friends to send to yet.</string>
+    <string name="broadcast_image_read_failed">Couldn\'t read that picture. Try another one.</string>
+    <string name="broadcast_empty_content">Write some text or add a picture first.</string>
+    <string name="broadcast_progress">%1$d of %2$d people done</string>
+</resources>

@@ -80,31 +80,47 @@ object UpdateCheckLogic {
 }
 
 /**
- * The one network call of the update check: the public GitHub API
- * for this repo's latest release. Only ever fired when the user
- * taps 「检查更新」 — nothing polls in the background (§14.3).
+ * The network side of the update check, dual-channel since v2.0.0
+ * (design card §17.5): the CDN copy of the release manifest first
+ * (fast and reachable where api.github.com is not), the public
+ * GitHub API as the fallback; only when both fail does the caller
+ * see null. Only ever fired when the user taps "check for updates"
+ * — nothing polls in the background (§14.3).
  */
 object UpdateChecker {
 
-    private const val LATEST_URL =
+    /** CDN manifest, refreshed together with every GitHub Release. */
+    private const val CDN_LATEST_URL =
+        "https://cdn.jsdelivr.net/gh/liyuzhou79-star/TuxunChat@main/latest.json"
+
+    private const val GITHUB_LATEST_URL =
         "https://api.github.com/repos/liyuzhou79-star/TuxunChat/releases/latest"
 
-    /** The latest release, or null on any network/parse failure. */
-    suspend fun fetchLatest(): ReleaseInfo? = withContext(Dispatchers.IO) {
-        try {
-            val connection = URL(LATEST_URL).openConnection() as HttpURLConnection
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 10_000
-            connection.setRequestProperty("Accept", "application/vnd.github+json")
+    /** The latest release, or null when both channels fail. */
+    suspend fun fetchLatest(): ReleaseInfo? =
+        fetchFrom(CDN_LATEST_URL) ?: fetchFrom(GITHUB_LATEST_URL)
+
+    private suspend fun fetchFrom(url: String): ReleaseInfo? =
+        withContext(Dispatchers.IO) {
             try {
-                if (connection.responseCode != HttpURLConnection.HTTP_OK) return@withContext null
-                val text = connection.inputStream.bufferedReader().use { it.readText() }
-                UpdateCheckLogic.parseLatestRelease(text)
-            } finally {
-                connection.disconnect()
+                val connection = URL(url).openConnection() as HttpURLConnection
+                connection.connectTimeout = 10_000
+                connection.readTimeout = 10_000
+                connection.setRequestProperty("Accept", "application/json")
+                try {
+                    if (connection.responseCode != HttpURLConnection.HTTP_OK) {
+                        return@withContext null
+                    }
+                    val text = connection.inputStream.bufferedReader().use { it.readText() }
+                    // The CDN manifest carries the same field names
+                    // as the GitHub release JSON, so one parser
+                    // serves both channels.
+                    UpdateCheckLogic.parseLatestRelease(text)
+                } finally {
+                    connection.disconnect()
+                }
+            } catch (e: Exception) {
+                null
             }
-        } catch (e: Exception) {
-            null
         }
-    }
 }

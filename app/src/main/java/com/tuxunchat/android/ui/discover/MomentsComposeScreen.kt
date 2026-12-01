@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -46,10 +49,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.tuxunchat.android.TuxunChatApp
 import com.tuxunchat.android.data.MomentsOutcome
+import com.tuxunchat.android.data.Moment
 import com.tuxunchat.android.data.Profile
+import com.tuxunchat.android.data.RepoOutcome
 import com.tuxunchat.android.util.HapticLevel
 import com.tuxunchat.android.util.ImageShrink
 import kotlinx.coroutines.Dispatchers
@@ -74,8 +80,52 @@ fun MomentsComposeScreen(
     val scope = rememberCoroutineScope()
     var text by remember { mutableStateOf("") }
     var images by remember { mutableStateOf<List<ByteArray>>(emptyList()) }
+    var video by remember {
+        mutableStateOf<com.tuxunchat.android.util.VideoIntake.Loaded?>(null)
+    }
+    var visibility by remember { mutableStateOf(Moment.VISIBILITY_PUBLIC) }
+    var remindIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var remindPickerOpen by remember { mutableStateOf(false) }
+    var remindFriends by remember {
+        mutableStateOf<List<Profile>>(emptyList())
+    }
     var publishing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    val videoTooLongText = stringResource(com.tuxunchat.android.R.string.moments_video_too_long)
+    val videoFailedText = stringResource(com.tuxunchat.android.R.string.moments_video_failed)
+    val imageFailedText = stringResource(com.tuxunchat.android.R.string.moments_image_read_failed)
+    val notConfiguredText = stringResource(com.tuxunchat.android.R.string.moments_not_configured)
+    val needsUpgradeText = stringResource(com.tuxunchat.android.R.string.moments_needs_upgrade)
+
+    val videoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            when (val loaded = com.tuxunchat.android.util.VideoIntake.load(
+                context, uri
+            )) {
+                is com.tuxunchat.android.util.VideoIntake.Result.Ok -> {
+                    if (loaded.loaded.durationSec > 30) {
+                        error = videoTooLongText
+                        app.haptics.perform(HapticLevel.L4)
+                    } else {
+                        video = loaded.loaded
+                        images = emptyList()
+                        error = null
+                    }
+                }
+                is com.tuxunchat.android.util.VideoIntake.Result.Rejected -> {
+                    error = loaded.reason
+                    app.haptics.perform(HapticLevel.L4)
+                }
+                com.tuxunchat.android.util.VideoIntake.Result.Failed -> {
+                    error = videoFailedText
+                    app.haptics.perform(HapticLevel.L4)
+                }
+            }
+        }
+    }
 
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(MAX_IMAGES)
@@ -86,15 +136,17 @@ fun MomentsComposeScreen(
                 uris.mapNotNull { ImageShrink.readAndShrink(context, it) }
             }
             if (shrunk.isEmpty() && uris.isNotEmpty()) {
-                error = "选的图片没读出来，换一张试试"
+                error = imageFailedText
                 app.haptics.perform(HapticLevel.L4)
             } else {
                 images = (images + shrunk).take(MAX_IMAGES)
+                if (shrunk.isNotEmpty()) video = null
             }
         }
     }
 
-    val canPublish = !publishing && (text.isNotBlank() || images.isNotEmpty())
+    val canPublish = !publishing &&
+        (text.isNotBlank() || images.isNotEmpty() || video != null)
 
     fun publish() {
         if (!canPublish) return
@@ -111,17 +163,33 @@ fun MomentsComposeScreen(
                         break
                     }
                     MomentsOutcome.NotConfigured -> {
-                        failure = "服务器还没配置好，暂时发不了"
+                        failure = notConfiguredText
                         break
                     }
                     MomentsOutcome.NeedsUpgrade -> {
-                        failure = "服务器还没升级好，暂时发不了，过阵子再试"
+                        failure = needsUpgradeText
                         break
                     }
                 }
             }
+            var videoPath: String? = null
+            if (failure == null && video != null) {
+                when (val up = app.moments.uploadVideo(video!!.bytes)) {
+                    is MomentsOutcome.Ok -> videoPath = up.value
+                    is MomentsOutcome.Failed -> failure = up.message
+                    MomentsOutcome.NotConfigured -> failure = notConfiguredText
+                    MomentsOutcome.NeedsUpgrade -> failure = needsUpgradeText
+                }
+            }
             if (failure == null) {
-                when (val published = app.moments.publish(text, paths)) {
+                when (val published = app.moments.publish(
+                    text,
+                    paths,
+                    visibility = visibility,
+                    videoPath = videoPath,
+                    videoDurationSec = video?.durationSec ?: 0,
+                    remindUserIds = remindIds.toList()
+                )) {
                     is MomentsOutcome.Ok -> {
                         app.haptics.perform(HapticLevel.L2)
                         onPublished()
@@ -129,9 +197,9 @@ fun MomentsComposeScreen(
                     }
                     is MomentsOutcome.Failed -> failure = published.message
                     MomentsOutcome.NotConfigured ->
-                        failure = "服务器还没配置好，暂时发不了"
+                        failure = notConfiguredText
                     MomentsOutcome.NeedsUpgrade ->
-                        failure = "服务器还没升级好，暂时发不了，过阵子再试"
+                        failure = needsUpgradeText
                 }
             }
             publishing = false
@@ -143,10 +211,10 @@ fun MomentsComposeScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("发动态") },
+                title = { Text(stringResource(com.tuxunchat.android.R.string.moments_compose_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(com.tuxunchat.android.R.string.moments_back))
                     }
                 },
                 actions = {
@@ -159,7 +227,7 @@ fun MomentsComposeScreen(
                         )
                     } else {
                         TextButton(onClick = { publish() }, enabled = canPublish) {
-                            Text("发表")
+                            Text(stringResource(com.tuxunchat.android.R.string.moments_compose_publish))
                         }
                     }
                 }
@@ -180,7 +248,7 @@ fun MomentsComposeScreen(
                     text = it
                     error = null
                 },
-                placeholder = { Text("这一刻想说点什么…") },
+                placeholder = { Text(stringResource(com.tuxunchat.android.R.string.moments_compose_hint)) },
                 minLines = 4,
                 shape = RoundedCornerShape(24.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -197,9 +265,128 @@ fun MomentsComposeScreen(
                     )
                 }
             )
+            if (video != null) {
+                val loadedVideo = video!!
+                val thumb = remember(loadedVideo) {
+                    runCatching {
+                        BitmapFactory.decodeByteArray(
+                            loadedVideo.thumbJpeg, 0, loadedVideo.thumbJpeg.size
+                        )?.asImageBitmap()
+                    }.getOrNull()
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 9f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                ) {
+                    if (thumb != null) {
+                        Image(
+                            bitmap = thumb,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    Icon(
+                        androidx.compose.material.icons.Icons.Filled.PlayArrow,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(40.dp)
+                    )
+                    Text(
+                        com.tuxunchat.android.util.VideoLimits.durationLabel(
+                            loadedVideo.durationSec
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(10.dp)
+                    )
+                    IconButton(
+                        onClick = { video = null },
+                        modifier = Modifier.align(Alignment.TopEnd)
+                    ) {
+                        Icon(
+                            Icons.Filled.Close,
+                            contentDescription = stringResource(com.tuxunchat.android.R.string.moments_video_remove)
+                        )
+                    }
+                }
+            } else if (images.isEmpty()) {
+                androidx.compose.material3.ListItem(
+                    headlineContent = { Text(stringResource(com.tuxunchat.android.R.string.moments_add_video)) },
+                    leadingContent = {
+                        Icon(
+                            androidx.compose.material.icons.Icons.Filled.Videocam,
+                            contentDescription = null
+                        )
+                    },
+                    modifier = Modifier.clickable {
+                        app.haptics.perform(HapticLevel.L1)
+                        videoPicker.launch(
+                            PickVisualMediaRequest(
+                                ActivityResultContracts.PickVisualMedia.VideoOnly
+                            )
+                        )
+                    }
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    stringResource(com.tuxunchat.android.R.string.moments_visibility),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.FilterChip(
+                        selected = visibility == Moment.VISIBILITY_PUBLIC,
+                        onClick = { visibility = Moment.VISIBILITY_PUBLIC },
+                        label = { Text(stringResource(com.tuxunchat.android.R.string.moments_visibility_public)) }
+                    )
+                    androidx.compose.material3.FilterChip(
+                        selected = visibility == Moment.VISIBILITY_PRIVATE,
+                        onClick = { visibility = Moment.VISIBILITY_PRIVATE },
+                        label = { Text(stringResource(com.tuxunchat.android.R.string.moments_visibility_private)) }
+                    )
+                }
+                Text(
+                    if (visibility == Moment.VISIBILITY_PUBLIC) {
+                        stringResource(com.tuxunchat.android.R.string.moments_visibility_public_sub)
+                    } else {
+                        stringResource(com.tuxunchat.android.R.string.moments_visibility_private_sub)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            androidx.compose.material3.ListItem(
+                headlineContent = { Text(stringResource(com.tuxunchat.android.R.string.moments_remind)) },
+                supportingContent = {
+                    Text(
+                        if (remindIds.isEmpty()) {
+                            stringResource(com.tuxunchat.android.R.string.moments_remind_none)
+                        } else {
+                            stringResource(com.tuxunchat.android.R.string.moments_remind_count).format(remindIds.size)
+                        }
+                    )
+                },
+                trailingContent = {
+                    Icon(
+                        androidx.compose.material.icons.Icons.Filled.ChevronRight,
+                        contentDescription = null
+                    )
+                },
+                modifier = Modifier.clickable {
+                    app.haptics.perform(HapticLevel.L1)
+                    remindPickerOpen = true
+                }
+            )
             Text(
-                text = "发给谁看：只有你和你的好友能看见这条动态。动态存在服务器上，" +
-                    "没有像私聊那样的端到端加密，这一点和聊天不一样，先跟你说清楚。",
+                text = stringResource(com.tuxunchat.android.R.string.moments_privacy_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -211,6 +398,60 @@ fun MomentsComposeScreen(
                 )
             }
         }
+    }
+    if (remindPickerOpen) {
+        androidx.compose.runtime.LaunchedEffect(remindPickerOpen) {
+            val friendships = app.friends.loadFriendships()
+            if (friendships is RepoOutcome.Ok) {
+                val loaded = app.friends.loadProfiles(
+                    friendships.value.map { it.otherId(profile.id) }
+                )
+                if (loaded is RepoOutcome.Ok) {
+                    remindFriends = loaded.value.map { app.displayProfile(it) }
+                }
+            }
+        }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { remindPickerOpen = false },
+            title = { Text(stringResource(com.tuxunchat.android.R.string.moments_remind)) },
+            text = {
+                androidx.compose.foundation.lazy.LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(400.dp)
+                ) {
+                    items(remindFriends, key = { it.id }) { friend ->
+                        androidx.compose.material3.ListItem(
+                            headlineContent = { Text(friend.shownName) },
+                            trailingContent = {
+                                androidx.compose.material3.Checkbox(
+                                    checked = friend.id in remindIds,
+                                    onCheckedChange = { checked ->
+                                        remindIds = if (checked) {
+                                            (remindIds + friend.id).take(10).toSet()
+                                        } else {
+                                            remindIds - friend.id
+                                        }
+                                    }
+                                )
+                            },
+                            modifier = Modifier.clickable {
+                                remindIds = if (friend.id in remindIds) {
+                                    remindIds - friend.id
+                                } else {
+                                    (remindIds + friend.id).take(10).toSet()
+                                }
+                            }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { remindPickerOpen = false }
+                ) { Text(stringResource(com.tuxunchat.android.R.string.common_confirm)) }
+            }
+        )
     }
 }
 

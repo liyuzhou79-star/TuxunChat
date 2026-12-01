@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BrokenImage
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Check
@@ -114,12 +115,17 @@ fun ChatScreen(
     myProfile: Profile,
     peerId: String,
     onOpenEncryptionInfo: () -> Unit,
-    onOpenPeerProfile: () -> Unit,
+    onOpenChatInfo: () -> Unit,
+    onOpenCardProfile: (String) -> Unit,
+    onStartCall: (peerId: String, video: Boolean) -> Unit,
     onOpenImage: () -> Unit,
     onOpenVideo: () -> Unit,
     onOpenForward: () -> Unit,
     onBack: () -> Unit
 ) {
+    // Self-chat (§17.6): the peer is myself — the conversation runs
+    // through the same encrypted pipeline with my own key.
+    val isSelfChat = peerId == myProfile.id
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -141,6 +147,16 @@ fun ChatScreen(
     }
 
     LaunchedEffect(peerId) {
+        if (isSelfChat) {
+            peer = myProfile
+            relation = RelationState.FRIEND
+            peerKey = myProfile.publicKey.takeIf { it.isNotBlank() }?.let {
+                runCatching { java.util.Base64.getDecoder().decode(it) }.getOrNull()
+            }
+            headerLoaded = true
+            app.chat.openConversation(peerId)
+            return@LaunchedEffect
+        }
         val profileOutcome = app.friends.profileById(peerId)
         if (profileOutcome is RepoOutcome.Ok) peer = profileOutcome.value
         val relOutcome = app.friends.loadFriendships()
@@ -220,9 +236,34 @@ fun ChatScreen(
         }
     }
 
+    val favMultiAllText =
+        androidx.compose.ui.res.stringResource(
+            com.tuxunchat.android.R.string.chat_fav_multi_all
+        )
+    val favMultiNoneText =
+        androidx.compose.ui.res.stringResource(
+            com.tuxunchat.android.R.string.chat_fav_multi_none
+        )
+    val favMultiPartialText =
+        androidx.compose.ui.res.stringResource(
+            com.tuxunchat.android.R.string.chat_fav_multi_partial
+        )
+    val stickerAddedText =
+        androidx.compose.ui.res.stringResource(
+            com.tuxunchat.android.R.string.chat_sticker_added
+        )
+    val stickerFailedText =
+        androidx.compose.ui.res.stringResource(
+            com.tuxunchat.android.R.string.chat_sticker_failed
+        )
+    val locationFailedText =
+        androidx.compose.ui.res.stringResource(
+            com.tuxunchat.android.R.string.chat_location_failed
+        )
+
     fun reportSendFailure() {
         app.haptics.perform(HapticLevel.L4)
-        scope.launch { snackbar.showSnackbar("没发出去，检查一下网络再试") }
+        scope.launch { snackbar.showSnackbar(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_send_failed_snack)) }
     }
 
     fun sendText() {
@@ -342,12 +383,12 @@ fun ChatScreen(
             when (favoriteOne(message)) {
                 FavOutcome.ADDED -> {
                     app.haptics.perform(HapticLevel.L2)
-                    snackbar.showSnackbar("已收藏")
+                    snackbar.showSnackbar(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_fav_added))
                 }
-                FavOutcome.DUPLICATE -> snackbar.showSnackbar("已经收藏过了")
+                FavOutcome.DUPLICATE -> snackbar.showSnackbar(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_fav_duplicate))
                 FavOutcome.FAILED, FavOutcome.SKIPPED -> {
                     app.haptics.perform(HapticLevel.L4)
-                    snackbar.showSnackbar("这条消息现在收藏不了")
+                    snackbar.showSnackbar(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_fav_failed))
                 }
             }
         }
@@ -357,6 +398,120 @@ fun ChatScreen(
         app.haptics.perform(HapticLevel.L2)
         scope.launch {
             if (!app.chat.sendImage(peerId, bytes)) reportSendFailure()
+        }
+    }
+
+    // ---- stickers (§17.6) ----
+
+    fun sendStickerBytes(bytes: ByteArray) {
+        app.haptics.perform(HapticLevel.L2)
+        scope.launch {
+            if (!app.chat.sendSticker(peerId, bytes)) reportSendFailure()
+        }
+    }
+
+    val pickSticker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val bytes = ImageShrink.readAndShrink(context, uri)
+                if (bytes != null && app.stickers.add(bytes) != null) {
+                    app.haptics.perform(HapticLevel.L2)
+                    snackbar.showSnackbar(stickerAddedText)
+                } else {
+                    app.haptics.perform(HapticLevel.L4)
+                    snackbar.showSnackbar(stickerFailedText)
+                }
+            }
+        }
+    }
+
+    // ---- contact card (§17.6) ----
+
+    var cardPickerOpen by remember { mutableStateOf(false) }
+    var cardFriends by remember { mutableStateOf<List<Profile>>(emptyList()) }
+    LaunchedEffect(cardPickerOpen) {
+        if (cardPickerOpen) {
+            val rel = app.friends.loadFriendships()
+            if (rel is RepoOutcome.Ok) {
+                val ids = com.tuxunchat.android.data.Relations
+                    .friendIds(myProfile.id, rel.value)
+                val loaded = app.friends.loadProfiles(ids)
+                if (loaded is RepoOutcome.Ok) {
+                    cardFriends = loaded.value.values
+                        .sortedBy { it.shownName }
+                }
+            }
+        }
+    }
+
+    fun sendContactCard(target: Profile) {
+        val shown = app.displayProfile(target)
+        app.haptics.perform(HapticLevel.L2)
+        scope.launch {
+            val ok = app.chat.sendContactCard(
+                peerId,
+                com.tuxunchat.android.data.ContactCard(
+                    userId = target.id,
+                    name = shown.shownName,
+                    username = target.username,
+                    avatarPath = target.avatarPath
+                )
+            )
+            if (!ok) reportSendFailure()
+        }
+    }
+
+    // ---- location (§18.11) ----
+
+    fun fetchAndSendLocation() {
+        scope.launch {
+            val fix = com.tuxunchat.android.util.LocationHelper
+                .currentFix(context)
+            if (fix == null) {
+                app.haptics.perform(HapticLevel.L4)
+                snackbar.showSnackbar(locationFailedText)
+            } else {
+                val ok = app.chat.sendLocation(
+                    peerId,
+                    com.tuxunchat.android.data.LocationData(
+                        fix.lat, fix.lng, fix.address
+                    )
+                )
+                if (ok) {
+                    app.haptics.perform(HapticLevel.L2)
+                } else {
+                    reportSendFailure()
+                }
+            }
+        }
+    }
+
+    val locationPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            fetchAndSendLocation()
+        } else {
+            scope.launch { snackbar.showSnackbar(locationFailedText) }
+        }
+    }
+
+    fun pickLocation() {
+        attachOpen = false
+        val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+            context, android.Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                context, android.Manifest.permission.ACCESS_FINE_LOCATION
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            fetchAndSendLocation()
+        } else {
+            locationPermission.launch(
+                android.Manifest.permission.ACCESS_COARSE_LOCATION
+            )
         }
     }
 
@@ -439,7 +594,7 @@ fun ChatScreen(
                 }
                 com.tuxunchat.android.util.VideoIntake.Result.Failed -> {
                     app.haptics.perform(HapticLevel.L4)
-                    snackbar.showSnackbar("这个视频读不出来，换一个试试")
+                    snackbar.showSnackbar(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_video_unreadable))
                 }
             }
             deleteAfter?.let { runCatching { it.delete() } }
@@ -532,9 +687,9 @@ fun ChatScreen(
             if (added > 0) app.haptics.perform(HapticLevel.L2)
             snackbar.showSnackbar(
                 when {
-                    skipped == 0 -> "已收藏 $added 条"
-                    added == 0 -> "选中的都没收藏成（已收藏过或暂不支持）"
-                    else -> "已收藏 $added 条，$skipped 条已收藏过或跳过"
+                    skipped == 0 -> favMultiAllText.format(added)
+                    added == 0 -> favMultiNoneText
+                    else -> favMultiPartialText.format(added, skipped)
                 }
             )
         }
@@ -548,7 +703,7 @@ fun ChatScreen(
             }
             exitMultiSelect()
             app.haptics.perform(HapticLevel.L2)
-            snackbar.showSnackbar("已在这台手机上删除，对方那边还在")
+            snackbar.showSnackbar(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_deleted_local))
         }
     }
 
@@ -557,14 +712,27 @@ fun ChatScreen(
     }
 
     val isFriend = relation == RelationState.FRIEND
+    val notFriendBlockedText =
+        androidx.compose.ui.res.stringResource(
+            com.tuxunchat.android.R.string.chat_not_friend_blocked
+        )
+    val notFriendYetText =
+        androidx.compose.ui.res.stringResource(
+            com.tuxunchat.android.R.string.chat_not_friend_yet
+        )
+    val noKeyBlockedText =
+        androidx.compose.ui.res.stringResource(
+            com.tuxunchat.android.R.string.chat_no_key_blocked
+        )
     val inputBlockedReason = when {
+        isSelfChat -> null
         relation == null -> null
         !isFriend -> when (relation) {
             // Deleted-friend wording (§13.3): records stay, sending is blocked.
-            RelationState.NONE -> "你们已不是好友，发不出新消息；想聊天先重新加好友"
-            else -> "你们还不是好友，暂时不能发消息"
+            RelationState.NONE -> notFriendBlockedText
+            else -> notFriendYetText
         }
-        peerKey == null && headerLoaded -> "对方还没有加密密钥，暂时不能发消息"
+        peerKey == null && headerLoaded -> noKeyBlockedText
         else -> null
     }
 
@@ -573,12 +741,12 @@ fun ChatScreen(
         topBar = {
             if (multiSelect) {
                 TopAppBar(
-                    title = { Text("已选 ${selectedIds.size} 条") },
+                    title = { Text(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_selected_count, selectedIds.size)) },
                     navigationIcon = {
                         IconButton(onClick = { exitMultiSelect() }) {
                             Icon(
                                 Icons.Filled.Close,
-                                contentDescription = "退出多选"
+                                contentDescription = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_exit_multi)
                             )
                         }
                     }
@@ -587,7 +755,18 @@ fun ChatScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text(peerDisplay?.shownName ?: "聊天")
+                        Text(
+                            if (isSelfChat) {
+                                androidx.compose.ui.res.stringResource(
+                                    com.tuxunchat.android.R.string.chat_self_title
+                                )
+                            } else {
+                                peerDisplay?.shownName
+                                    ?: androidx.compose.ui.res.stringResource(
+                                        com.tuxunchat.android.R.string.chat_title_default
+                                    )
+                            }
+                        )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.combinedClickable(
@@ -605,7 +784,9 @@ fun ChatScreen(
                             )
                             Spacer(Modifier.width(4.dp))
                             Text(
-                                "消息已端到端加密",
+                                androidx.compose.ui.res.stringResource(
+                                    com.tuxunchat.android.R.string.chat_encrypted_note
+                                ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -614,15 +795,74 @@ fun ChatScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = androidx.compose.ui.res.stringResource(
+                                com.tuxunchat.android.R.string.common_back
+                            )
+                        )
                     }
                 },
                 actions = {
+                    if (!isSelfChat) {
+                        // Call (§18.16): voice / video from one menu.
+                        var callMenuOpen by remember { mutableStateOf(false) }
+                        IconButton(onClick = {
+                            app.haptics.perform(HapticLevel.L1)
+                            callMenuOpen = true
+                        }) {
+                            Icon(
+                                Icons.Filled.Call,
+                                contentDescription = androidx.compose.ui.res
+                                    .stringResource(
+                                        com.tuxunchat.android.R.string.chat_call_voice
+                                    )
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = callMenuOpen,
+                            onDismissRequest = { callMenuOpen = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        androidx.compose.ui.res.stringResource(
+                                            com.tuxunchat.android.R
+                                                .string.chat_call_voice
+                                        )
+                                    )
+                                },
+                                onClick = {
+                                    callMenuOpen = false
+                                    onStartCall(peerId, false)
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        androidx.compose.ui.res.stringResource(
+                                            com.tuxunchat.android.R
+                                                .string.chat_call_video
+                                        )
+                                    )
+                                },
+                                onClick = {
+                                    callMenuOpen = false
+                                    onStartCall(peerId, true)
+                                }
+                            )
+                        }
+                    }
                     IconButton(onClick = {
                         app.haptics.perform(HapticLevel.L1)
-                        onOpenPeerProfile()
+                        onOpenChatInfo()
                     }) {
-                        Icon(Icons.Filled.MoreVert, contentDescription = "对方资料")
+                        Icon(
+                            Icons.Filled.MoreVert,
+                            contentDescription = androidx.compose.ui.res.stringResource(
+                                com.tuxunchat.android.R.string.chat_info_title
+                            )
+                        )
                     }
                 }
             )
@@ -640,7 +880,7 @@ fun ChatScreen(
             ChatInputBar(
                 input = input,
                 onInputChange = { input = it },
-                blockedReason = if (Backend.isReady) inputBlockedReason else "服务器还没配置好",
+                blockedReason = if (Backend.isReady) inputBlockedReason else androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_server_not_ready),
                 attachOpen = attachOpen,
                 emojiOpen = emojiOpen,
                 onToggleAttach = {
@@ -668,6 +908,20 @@ fun ChatScreen(
                     )
                 },
                 onRecordVideo = { launchRecordVideo() },
+                onPickContactCard = {
+                    attachOpen = false
+                    cardPickerOpen = true
+                },
+                onPickLocation = { pickLocation() },
+                onSendSticker = { bytes -> sendStickerBytes(bytes) },
+                onAddStickerFromAlbum = {
+                    pickSticker.launch(
+                        PickVisualMediaRequest(
+                            ActivityResultContracts.PickVisualMedia.ImageOnly
+                        )
+                    )
+                },
+                app = app,
                 onPickEmoji = { emoji ->
                     val selection = input.selection
                     val newText = input.text.replaceRange(
@@ -680,7 +934,7 @@ fun ChatScreen(
                 },
                 onSendVoice = { bytes, durationSec -> sendVoiceBytes(bytes, durationSec) },
                 onTooShortVoice = {
-                    scope.launch { snackbar.showSnackbar("说话时间太短") }
+                    scope.launch { snackbar.showSnackbar(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_too_short)) }
                 },
                 haptics = app.haptics,
                 quoteSender = quoteTarget?.senderName,
@@ -702,8 +956,8 @@ fun ChatScreen(
             when {
                 !Backend.isReady -> EmptyState(
                     icon = Icons.Filled.WifiOff,
-                    title = "服务器还没配置好",
-                    subtitle = "填好服务器钥匙后，加密聊天就能用了"
+                    title = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_server_not_ready),
+                    subtitle = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_server_not_ready_sub)
                 )
                 !storeLoaded || !headerLoaded -> Box(
                     modifier = Modifier.fillMaxSize(),
@@ -727,15 +981,15 @@ fun ChatScreen(
                             )
                             Text(
                                 if (isFriend) {
-                                    "你们已是好友，发第一条消息吧"
+                                    androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_empty_friend)
                                 } else {
-                                    "成为好友后就能开始加密聊天"
+                                    androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_empty_not_friend)
                                 },
                                 style = MaterialTheme.typography.titleMedium,
                                 textAlign = TextAlign.Center
                             )
                             Text(
-                                "这段对话里的消息只有你们两台手机能解开",
+                                androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_empty_note),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
@@ -763,7 +1017,7 @@ fun ChatScreen(
                     onDelete = { message ->
                         scope.launch {
                             app.chatStore.deleteLocal(message.id)
-                            snackbar.showSnackbar("已在这台手机上删除，对方那边还在")
+                            snackbar.showSnackbar(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_deleted_local))
                         }
                     },
                     onOpenImage = onOpenImage,
@@ -773,21 +1027,120 @@ fun ChatScreen(
                     },
                     onForward = { message -> forwardMessage(message) },
                     onFavorite = { message -> favoriteMessage(message) },
+                    onRecall = { message ->
+                        scope.launch {
+                            if (!app.chat.recall(message)) {
+                                app.haptics.perform(HapticLevel.L4)
+                                snackbar.showSnackbar(
+                                    androidx.compose.ui.res.stringResource(
+                                        com.tuxunchat.android.R
+                                            .string.common_operation_failed
+                                    )
+                                )
+                            } else {
+                                app.haptics.perform(HapticLevel.L2)
+                            }
+                        }
+                    },
+                    onPatAvatar = { targetId, targetName ->
+                        app.haptics.perform(HapticLevel.L2)
+                        scope.launch {
+                            app.chat.sendPat(
+                                peerId,
+                                myProfile.shownName,
+                                targetName,
+                                targetId
+                            )
+                        }
+                    },
+                    onAddSticker = { message ->
+                        scope.launch {
+                            val key = peerKey
+                            val bytes = if (key != null) {
+                                app.chat.imagePlainBytes(message, key)
+                            } else {
+                                null
+                            }
+                            if (bytes != null && app.stickers.add(bytes) != null) {
+                                app.haptics.perform(HapticLevel.L2)
+                                snackbar.showSnackbar(stickerAddedText)
+                            } else {
+                                app.haptics.perform(HapticLevel.L4)
+                                snackbar.showSnackbar(stickerFailedText)
+                            }
+                        }
+                    },
+                    onOpenCardProfile = onOpenCardProfile,
+                    selfProfile = myProfile,
                     onQuoteMissing = {
                         app.haptics.perform(HapticLevel.L4)
-                        scope.launch { snackbar.showSnackbar("原消息不在这台手机上") }
+                        scope.launch { snackbar.showSnackbar(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_quote_missing)) }
                     }
                 )
             }
         }
     }
 
+    if (cardPickerOpen) {
+        // Contact-card picker (§17.6): tap a friend to send their card.
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { cardPickerOpen = false },
+            title = {
+                Text(
+                    androidx.compose.ui.res.stringResource(
+                        com.tuxunchat.android.R.string.chat_card_picker_title
+                    )
+                )
+            },
+            text = {
+                androidx.compose.foundation.lazy.LazyColumn(
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(cardFriends, key = { it.id }) { friend ->
+                        androidx.compose.material3.ListItem(
+                            headlineContent = {
+                                Text(app.displayProfile(friend).shownName)
+                            },
+                            supportingContent = { Text(friend.username) },
+                            leadingContent = {
+                                AvatarBlock(
+                                    displayName = friend.shownName,
+                                    username = friend.username,
+                                    size = 40,
+                                    avatarPath = friend.avatarPath
+                                )
+                            },
+                            modifier = Modifier.combinedClickable(
+                                onClick = {
+                                    cardPickerOpen = false
+                                    sendContactCard(friend)
+                                }
+                            )
+                        )
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { cardPickerOpen = false }
+                ) {
+                    Text(
+                        androidx.compose.ui.res.stringResource(
+                            com.tuxunchat.android.R.string.common_cancel
+                        )
+                    )
+                }
+            }
+        )
+    }
+
     if (confirmMultiDelete) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { confirmMultiDelete = false },
-            title = { Text("删除选中的消息") },
+            title = { Text(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_delete_selected_title)) },
             text = {
-                Text("删掉选中的 ${selectedIds.size} 条？只删这台手机上的，对方那边还在。")
+                Text(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_delete_selected_body, selectedIds.size))
             },
             confirmButton = {
                 androidx.compose.material3.TextButton(
@@ -798,12 +1151,24 @@ fun ChatScreen(
                     colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
                         contentColor = MaterialTheme.colorScheme.error
                     )
-                ) { Text("删除") }
+                ) {
+                    Text(
+                        androidx.compose.ui.res.stringResource(
+                            com.tuxunchat.android.R.string.common_delete
+                        )
+                    )
+                }
             },
             dismissButton = {
                 androidx.compose.material3.TextButton(
                     onClick = { confirmMultiDelete = false }
-                ) { Text("取消") }
+                ) {
+                    Text(
+                        androidx.compose.ui.res.stringResource(
+                            com.tuxunchat.android.R.string.common_cancel
+                        )
+                    )
+                }
             }
         )
     }
@@ -831,6 +1196,11 @@ private fun MessageList(
     onQuote: (com.tuxunchat.android.data.QuoteData) -> Unit,
     onForward: (LocalMessage) -> Unit,
     onFavorite: (LocalMessage) -> Unit,
+    onRecall: (LocalMessage) -> Unit,
+    onPatAvatar: (targetId: String, targetName: String) -> Unit,
+    onAddSticker: (LocalMessage) -> Unit,
+    onOpenCardProfile: (String) -> Unit,
+    selfProfile: Profile? = null,
     onQuoteMissing: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -909,6 +1279,8 @@ private fun MessageList(
                         fresh = seen != null && item.message.isMine(myId) &&
                             item.message.id !in seen,
                         myName = myName,
+                        myId = myId,
+                        self = selfProfile,
                         highlighted = item.message.id == highlightId,
                         onRetry = { onRetry(item.message) },
                         onDelete = { onDelete(item.message) },
@@ -918,7 +1290,30 @@ private fun MessageList(
                         onForward = onForward,
                         onFavorite = onFavorite,
                         onOpenVideo = onOpenVideo,
-                        onMultiSelect = onMultiSelect
+                        onMultiSelect = onMultiSelect,
+                        onRecall = onRecall,
+                        onPatAvatar = onPatAvatar,
+                        onAddSticker = onAddSticker,
+                        onOpenCard = { card ->
+                            onOpenCardProfile(card.userId)
+                        },
+                        onOpenLocation = { location ->
+                            val uri = android.net.Uri.parse(
+                                "geo:${location.lat},${location.lng}" +
+                                    "?q=${location.lat},${location.lng}"
+                            )
+                            val intent = android.content.Intent(
+                                android.content.Intent.ACTION_VIEW, uri
+                            )
+                            runCatching {
+                                app.applicationContext.startActivity(
+                                    intent.addFlags(
+                                        android.content.Intent
+                                            .FLAG_ACTIVITY_NEW_TASK
+                                    )
+                                )
+                            }
+                        }
                     )
                 }
             }

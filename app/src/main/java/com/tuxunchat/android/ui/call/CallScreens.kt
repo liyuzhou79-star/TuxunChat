@@ -1,0 +1,453 @@
+package com.tuxunchat.android.ui.call
+
+import android.content.Context
+import android.media.Ringtone
+import android.media.RingtoneManager
+import android.os.VibrationEffect
+import android.os.Vibrator
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.CallEnd
+import androidx.compose.material.icons.filled.Cameraswitch
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.VideocamOff
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.tuxunchat.android.R
+import com.tuxunchat.android.TuxunChatApp
+import com.tuxunchat.android.data.CallState
+import com.tuxunchat.android.data.Profile
+import com.tuxunchat.android.ui.common.AvatarBlock
+import kotlinx.coroutines.delay
+import org.webrtc.SurfaceViewRenderer
+
+/** WeChat-style call colours: green answers, red ends. */
+private val CallGreen = Color(0xFF07C160)
+private val CallRed = Color(0xFFE64340)
+
+/**
+ * Full-screen call overlay (§18.16). Renders nothing while the call
+ * controller is idle; the incoming / outgoing / in-call pages take
+ * over the whole screen otherwise. Mount once above the app root.
+ *
+ * [peerProfile] resolves a uid to a profile for the avatar/name; a
+ * null result falls back to a generic “好友” block. [myProfile] and
+ * [onOpenChat] are part of the fixed wiring signature (the host
+ * screen owns them); the overlay itself does not need them yet.
+ */
+@Composable
+fun CallHost(
+    app: TuxunChatApp,
+    myProfile: Profile,
+    peerProfile: (String) -> Profile?,
+    onOpenChat: (String) -> Unit
+) {
+    val state by app.callController.state.collectAsState()
+    when (val current = state) {
+        is CallState.Idle, is CallState.Ended -> Unit
+        is CallState.Incoming -> IncomingCallPage(app, current, peerProfile(current.peerId))
+        is CallState.Outgoing -> OutgoingCallPage(app, current, peerProfile(current.peerId))
+        is CallState.InCall -> InCallPage(app, current, peerProfile(current.peerId))
+    }
+}
+
+@Composable
+private fun PeerHeader(peer: Profile?, peerId: String, app: TuxunChatApp, avatarSize: Int) {
+    val name = peer?.let { app.displayName(it) }
+        ?: stringResource(R.string.call_friend_fallback)
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        AvatarBlock(
+            displayName = name,
+            username = peer?.username ?: peerId,
+            size = avatarSize,
+            avatarPath = peer?.avatarPath
+        )
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = name,
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
+/** Big round call-action button with a label under it. */
+@Composable
+private fun CallActionButton(
+    containerColor: Color,
+    icon: @Composable () -> Unit,
+    label: String,
+    onClick: () -> Unit
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Button(
+            onClick = onClick,
+            shape = CircleShape,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = containerColor,
+                contentColor = Color.White
+            ),
+            modifier = Modifier.size(72.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
+        ) { icon() }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
+@Composable
+private fun IncomingCallPage(app: TuxunChatApp, state: CallState.Incoming, peer: Profile?) {
+    RingAndVibrateEffect()
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surface)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Spacer(Modifier.height(72.dp))
+            PeerHeader(peer, state.peerId, app, avatarSize = 96)
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = stringResource(
+                    if (state.video) R.string.call_video_incoming
+                    else R.string.call_voice_incoming
+                ),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.weight(1f))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                CallActionButton(
+                    containerColor = CallRed,
+                    icon = {
+                        Icon(
+                            Icons.Filled.CallEnd,
+                            contentDescription = stringResource(R.string.call_reject),
+                            modifier = Modifier.size(32.dp)
+                        )
+                    },
+                    label = stringResource(R.string.call_reject),
+                    onClick = { app.callController.reject() }
+                )
+                CallActionButton(
+                    containerColor = CallGreen,
+                    icon = {
+                        Icon(
+                            Icons.Filled.Call,
+                            contentDescription = stringResource(R.string.call_accept),
+                            modifier = Modifier.size(32.dp)
+                        )
+                    },
+                    label = stringResource(R.string.call_accept),
+                    onClick = { app.callController.accept() }
+                )
+            }
+            Spacer(Modifier.height(48.dp))
+        }
+    }
+}
+
+@Composable
+private fun OutgoingCallPage(app: TuxunChatApp, state: CallState.Outgoing, peer: Profile?) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surface)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Spacer(Modifier.height(72.dp))
+            PeerHeader(peer, state.peerId, app, avatarSize = 96)
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = stringResource(
+                    if (state.video) R.string.call_video_outgoing
+                    else R.string.call_voice_outgoing
+                ),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.call_waiting),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.weight(1f))
+            CallActionButton(
+                containerColor = CallRed,
+                icon = {
+                    Icon(
+                        Icons.Filled.CallEnd,
+                        contentDescription = stringResource(R.string.common_cancel),
+                        modifier = Modifier.size(32.dp)
+                    )
+                },
+                label = stringResource(R.string.common_cancel),
+                onClick = { app.callController.hangup() }
+            )
+            Spacer(Modifier.height(48.dp))
+        }
+    }
+}
+
+@Composable
+private fun InCallPage(app: TuxunChatApp, state: CallState.InCall, peer: Profile?) {
+    val controller = app.callController
+    val context = LocalContext.current
+    var muted by remember { mutableStateOf(false) }
+    var speaker by remember { mutableStateOf(state.video) }
+    var cameraOn by remember { mutableStateOf(true) }
+
+    // The renderers are created here but initialized/bound by the
+    // controller, which owns the EglBase (see CallController).
+    val localRenderer = remember { SurfaceViewRenderer(context) }
+    val remoteRenderer = remember { SurfaceViewRenderer(context) }
+    DisposableEffect(state.video, localRenderer, remoteRenderer) {
+        if (state.video) controller.attachSurfaces(localRenderer, remoteRenderer)
+        onDispose { if (state.video) controller.detachSurfaces() }
+    }
+    LaunchedEffect(state.startedMs) { controller.setSpeaker(state.video) }
+
+    var elapsedSec by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(state.startedMs) {
+        while (true) {
+            elapsedSec = (System.currentTimeMillis() - state.startedMs) / 1000
+            delay(500)
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                if (state.video) Color.Black else MaterialTheme.colorScheme.surface
+            )
+    ) {
+        if (state.video) {
+            AndroidView(
+                factory = { remoteRenderer },
+                modifier = Modifier.fillMaxSize()
+            )
+            AndroidView(
+                factory = { localRenderer },
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(16.dp)
+                    .size(width = 96.dp, height = 128.dp)
+                    .clip(RoundedCornerShape(16.dp))
+            )
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Spacer(Modifier.height(72.dp))
+                PeerHeader(peer, state.peerId, app, avatarSize = 96)
+            }
+        }
+
+        Text(
+            text = formatCallDuration(elapsedSec),
+            style = MaterialTheme.typography.titleLarge,
+            color = if (state.video) Color.White else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 32.dp)
+        )
+
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 40.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FilledIconButton(
+                onClick = {
+                    muted = !muted
+                    controller.setMuted(muted)
+                },
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                ),
+                modifier = Modifier.size(56.dp)
+            ) {
+                Icon(
+                    if (muted) Icons.Filled.MicOff else Icons.Filled.Mic,
+                    contentDescription = stringResource(
+                        if (muted) R.string.call_unmute else R.string.call_mute
+                    ),
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+
+            Button(
+                onClick = { controller.hangup() },
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = CallRed,
+                    contentColor = Color.White
+                ),
+                modifier = Modifier.size(72.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
+            ) {
+                Icon(
+                    Icons.Filled.CallEnd,
+                    contentDescription = stringResource(R.string.call_hangup),
+                    modifier = Modifier.size(32.dp)
+                )
+            }
+
+            FilledIconButton(
+                onClick = {
+                    speaker = !speaker
+                    controller.setSpeaker(speaker)
+                },
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                ),
+                modifier = Modifier.size(56.dp)
+            ) {
+                Icon(
+                    if (speaker) Icons.Filled.VolumeUp else Icons.Filled.VolumeOff,
+                    contentDescription = stringResource(R.string.call_speaker),
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+
+            if (state.video) {
+                FilledIconButton(
+                    onClick = {
+                        cameraOn = !cameraOn
+                        controller.setCameraEnabled(cameraOn)
+                    },
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    ),
+                    modifier = Modifier.size(56.dp)
+                ) {
+                    Icon(
+                        if (cameraOn) Icons.Filled.Videocam else Icons.Filled.VideocamOff,
+                        contentDescription = stringResource(R.string.call_camera),
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+                FilledIconButton(
+                    onClick = { controller.switchCamera() },
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    ),
+                    modifier = Modifier.size(56.dp)
+                ) {
+                    Icon(
+                        Icons.Filled.Cameraswitch,
+                        contentDescription = stringResource(R.string.call_switch_camera),
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Ringing + vibration for as long as the incoming page is composed.
+ * Everything is best-effort (runCatching): no ringtone or vibrator
+ * must never crash the call flow.
+ */
+@Composable
+private fun RingAndVibrateEffect() {
+    val context = LocalContext.current
+    DisposableEffect(Unit) {
+        var ringtone: Ringtone? = null
+        runCatching {
+            val vibrator =
+                context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            vibrator?.vibrate(
+                VibrationEffect.createWaveform(longArrayOf(0, 400, 200, 400), 0)
+            )
+        }
+        runCatching {
+            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+            ringtone = RingtoneManager.getRingtone(context, uri)
+            ringtone?.isLooping = true
+            ringtone?.play()
+        }
+        onDispose {
+            runCatching {
+                (context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator)
+                    ?.cancel()
+            }
+            runCatching { ringtone?.stop() }
+        }
+    }
+}
+
+private fun formatCallDuration(totalSec: Long): String {
+    val minutes = totalSec / 60
+    val seconds = totalSec % 60
+    return "%02d:%02d".format(minutes, seconds)
+}

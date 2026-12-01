@@ -1,7 +1,8 @@
 package com.tuxunchat.android
 
+import android.content.Context
+import android.content.res.Configuration
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.core.tween
@@ -15,47 +16,61 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.ui.unit.dp
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import com.tuxunchat.android.data.Backend
 import com.tuxunchat.android.data.MomentJumpBus
 import com.tuxunchat.android.data.Profile
 import com.tuxunchat.android.data.ProfileLookup
-import io.github.jan.supabase.auth.auth
-import io.github.jan.supabase.auth.status.SessionStatus
+import com.tuxunchat.android.data.RepoOutcome
 import com.tuxunchat.android.ui.auth.ActivationScreen
 import com.tuxunchat.android.ui.auth.AuthScreen
 import com.tuxunchat.android.ui.auth.KeyRecoveryScreen
-import androidx.navigation.NavType
-import androidx.navigation.navArgument
+import com.tuxunchat.android.ui.call.CallHost
+import com.tuxunchat.android.ui.chats.ChatFilesScreen
+import com.tuxunchat.android.ui.chats.ChatInfoScreen
 import com.tuxunchat.android.ui.chats.ChatScreen
 import com.tuxunchat.android.ui.chats.ForwardPickerScreen
+import com.tuxunchat.android.ui.chats.GroupChatFilesScreen
 import com.tuxunchat.android.ui.chats.ImageViewerScreen
 import com.tuxunchat.android.ui.chats.SearchScreen
 import com.tuxunchat.android.ui.contacts.AddFriendScreen
+import com.tuxunchat.android.ui.contacts.BroadcastScreen
 import com.tuxunchat.android.ui.contacts.FriendProfileScreen
 import com.tuxunchat.android.ui.contacts.MyQrScreen
 import com.tuxunchat.android.ui.contacts.NewFriendsScreen
 import com.tuxunchat.android.ui.contacts.ScanScreen
+import com.tuxunchat.android.ui.contacts.TagManageScreen
 import com.tuxunchat.android.ui.discover.MomentsComposeScreen
 import com.tuxunchat.android.ui.discover.MomentsInteractionsScreen
 import com.tuxunchat.android.ui.discover.MomentsScreen
@@ -66,19 +81,38 @@ import com.tuxunchat.android.ui.groups.GroupListScreen
 import com.tuxunchat.android.ui.groups.GroupManageScreen
 import com.tuxunchat.android.ui.main.MainScreen
 import com.tuxunchat.android.ui.me.AboutScreen
+import com.tuxunchat.android.ui.me.AdminToolsScreen
+import com.tuxunchat.android.ui.me.AppLockSettingsScreen
+import com.tuxunchat.android.ui.me.AppLockUnlockScreen
 import com.tuxunchat.android.ui.me.BackupKeyScreen
+import com.tuxunchat.android.ui.me.ChangePasswordScreen
 import com.tuxunchat.android.ui.me.ChatBackgroundScreen
+import com.tuxunchat.android.ui.me.DeleteAccountScreen
 import com.tuxunchat.android.ui.me.EncryptionInfoScreen
 import com.tuxunchat.android.ui.me.FavoritesScreen
 import com.tuxunchat.android.ui.me.FingerprintScreen
+import com.tuxunchat.android.ui.me.InviteCodesScreen
 import com.tuxunchat.android.ui.me.ProfileScreen
+import com.tuxunchat.android.ui.me.SettingsAccountScreen
+import com.tuxunchat.android.ui.me.SettingsChatSettingsScreen
+import com.tuxunchat.android.ui.me.SettingsGeneralScreen
+import com.tuxunchat.android.ui.me.SettingsNotificationsScreen
+import com.tuxunchat.android.ui.me.SettingsPrivacyScreen
 import com.tuxunchat.android.ui.me.SettingsScreen
+import com.tuxunchat.android.ui.me.SettingsStorageScreen
+import com.tuxunchat.android.ui.me.SwitchAccountScreen
 import com.tuxunchat.android.ui.theme.TuxunChatTheme
+import com.tuxunchat.android.util.CrashGuard
+import com.tuxunchat.android.util.ShortcutBus
+import com.tuxunchat.android.util.UiPrefs
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.status.SessionStatus
+import java.util.Locale
 import kotlinx.coroutines.launch
 
 private enum class Gate { Loading, Auth, Activation, Recovery, Main }
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
     companion object {
         /** Intent extra carrying the peer id a notification tap wants opened. */
@@ -86,23 +120,40 @@ class MainActivity : ComponentActivity() {
 
         /** Intent extra carrying the group id a group notification tap wants opened. */
         const val EXTRA_OPEN_GROUP = "open_group_id"
+
+        /** Intent extra from launcher shortcuts (§18.13). */
+        const val EXTRA_SHORTCUT = "tuxunchat_shortcut"
+    }
+
+    /** Appearance choice, refreshed on resume (§18.1). */
+    private var darkMode by mutableStateOf(UiPrefs.DARK_SYSTEM)
+
+    /**
+     * Language + font scale (§17.4) must be in place before the
+     * first frame: wrap the base context with the stored locale and
+     * font scale, exactly like the settings page promises.
+     */
+    override fun attachBaseContext(newBase: Context) {
+        val language = UiPrefs.language(newBase)
+        val locale = UiPrefs.localeFor(language)
+        Locale.setDefault(locale)
+        val config = Configuration(newBase.resources.configuration)
+        config.setLocale(locale)
+        config.fontScale = UiPrefs.fontScale(newBase)
+        super.attachBaseContext(newBase.createConfigurationContext(config))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        intent?.getStringExtra(EXTRA_OPEN_PEER)?.let {
-            com.tuxunchat.android.util.OpenPeerBus.pending.value = it
-        }
-        intent?.getStringExtra(EXTRA_OPEN_GROUP)?.let {
-            com.tuxunchat.android.util.OpenGroupBus.pending.value = it
-        }
+        darkMode = UiPrefs.getDarkMode(this)
+        handleIntentExtras(intent)
         enableEdgeToEdge()
         val app = application as TuxunChatApp
         setContent {
             val dynamicColor by app.settings.dynamicColor.collectAsState(initial = false)
             val vibration by app.settings.vibrationEnabled.collectAsState(initial = true)
             SideEffect { app.haptics.enabled = vibration }
-            TuxunChatTheme(dynamicColorEnabled = dynamicColor) {
+            TuxunChatTheme(dynamicColorEnabled = dynamicColor, darkMode = darkMode) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     AppRoot(app)
                 }
@@ -110,14 +161,26 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        darkMode = UiPrefs.getDarkMode(this)
+    }
+
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        intent.getStringExtra(EXTRA_OPEN_PEER)?.let {
+        handleIntentExtras(intent)
+    }
+
+    private fun handleIntentExtras(intent: android.content.Intent?) {
+        intent?.getStringExtra(EXTRA_OPEN_PEER)?.let {
             com.tuxunchat.android.util.OpenPeerBus.pending.value = it
         }
-        intent.getStringExtra(EXTRA_OPEN_GROUP)?.let {
+        intent?.getStringExtra(EXTRA_OPEN_GROUP)?.let {
             com.tuxunchat.android.util.OpenGroupBus.pending.value = it
+        }
+        intent?.getStringExtra(EXTRA_SHORTCUT)?.let {
+            ShortcutBus.pending.value = it
         }
     }
 }
@@ -129,6 +192,44 @@ private fun AppRoot(app: TuxunChatApp) {
     var gateError by remember { mutableStateOf<String?>(null) }
     var gateAttempt by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+
+    // ---- app lock (§18.2): locked over the main UI until unlocked ----
+    var locked by remember { mutableStateOf(false) }
+    var backgroundMs by remember { mutableStateOf<Long?>(null) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP ->
+                    backgroundMs = System.currentTimeMillis()
+                Lifecycle.Event.ON_START -> {
+                    if (app.appLock.shouldRelockNow(
+                            backgroundMs, System.currentTimeMillis()
+                        )
+                    ) {
+                        locked = true
+                    }
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(gate) {
+        if (gate == Gate.Main && app.appLock.isEnabled()) locked = true
+    }
+
+    // ---- last-crash notice (§17.1): shown once, never a mask ----
+    var crashNote by remember { mutableStateOf<String?>(null) }
+    var crashShown by remember { mutableStateOf(false) }
+    LaunchedEffect(gate) {
+        if (gate == Gate.Main && !crashShown) {
+            crashShown = true
+            crashNote = CrashGuard.consume(context)
+        }
+    }
 
     // C9: the gate must wait until the persisted session has been
     // restored from storage — deciding on hasSession() alone races
@@ -151,6 +252,9 @@ private fun AppRoot(app: TuxunChatApp) {
             is ProfileLookup.Found -> {
                 val loaded = lookup.profile
                 app.bindAccount(loaded.id)
+                // Multi-account registry (§17.2): keep this device's
+                // account list fresh on every gate pass.
+                app.auth.rememberAccount(loaded)
                 profile = loaded
                 gateError = null
                 gate = when {
@@ -189,11 +293,16 @@ private fun AppRoot(app: TuxunChatApp) {
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     Button(onClick = { gateError = null; gateAttempt++ }) {
-                        Text("重试")
+                        Text(stringResource(R.string.retry))
                     }
                 }
             }
         }
+        return
+    }
+
+    if (locked && gate == Gate.Main) {
+        AppLockUnlockScreen(app = app, onUnlocked = { locked = false })
         return
     }
 
@@ -220,6 +329,61 @@ private fun AppRoot(app: TuxunChatApp) {
         }
     }
 
+    // Launcher shortcuts (§18.13).
+    val pendingShortcut by ShortcutBus.pending.collectAsState()
+    LaunchedEffect(gate, pendingShortcut, profile?.id) {
+        val shortcut = pendingShortcut
+        if (gate == Gate.Main && shortcut != null) {
+            ShortcutBus.pending.value = null
+            when (shortcut) {
+                "scan" -> navController.navigate("scan")
+                "my_qr" -> navController.navigate("my_qr")
+                "self_chat" -> profile?.id?.let {
+                    navController.navigate("chat/$it")
+                }
+            }
+        }
+    }
+
+    // ---- calls (§18.16): listen while signed in, land call logs ----
+    val callState by app.callController.state.collectAsState()
+    var callPeerProfiles by remember {
+        mutableStateOf<Map<String, Profile>>(emptyMap())
+    }
+    LaunchedEffect(gate, profile?.id) {
+        if (gate == Gate.Main && profile != null) {
+            app.callController.startListening()
+        }
+    }
+    DisposableEffect(gate, profile?.id) {
+        onDispose {
+            if (gate != Gate.Main) app.callController.stopListening()
+        }
+    }
+    LaunchedEffect(gate) {
+        if (gate == Gate.Main) {
+            app.callController.callLogEvents.collect { event ->
+                app.chat.sendCallog(event.peerId, event.kind, event.durationSec)
+            }
+        }
+    }
+    val callPeerId = when (val state = callState) {
+        is com.tuxunchat.android.data.CallState.Outgoing -> state.peerId
+        is com.tuxunchat.android.data.CallState.Incoming -> state.peerId
+        is com.tuxunchat.android.data.CallState.InCall -> state.peerId
+        else -> null
+    }
+    LaunchedEffect(callPeerId) {
+        val peerId = callPeerId ?: return@LaunchedEffect
+        if (peerId !in callPeerProfiles) {
+            val outcome = app.friends.profileById(peerId)
+            if (outcome is RepoOutcome.Ok) {
+                callPeerProfiles = callPeerProfiles +
+                    (peerId to app.displayProfile(outcome.value))
+            }
+        }
+    }
+
     val start = when (gate) {
         Gate.Main -> "main"
         Gate.Activation -> "activation"
@@ -231,6 +395,7 @@ private fun AppRoot(app: TuxunChatApp) {
         // A1: bind every local store/vault to this account before the
         // main UI reads any of them.
         app.bindAccount(signedIn.id)
+        app.auth.rememberAccount(signedIn)
         profile = signedIn
         val target = if (signedIn.activated) "main" else "activation"
         navController.navigate(target) {
@@ -243,6 +408,7 @@ private fun AppRoot(app: TuxunChatApp) {
         // A1: unbind so the next account never sees this one's rows.
         app.bindAccount(null)
         profile = null
+        locked = false
         navController.navigate("auth") {
             popUpTo(0) { inclusive = true }
         }
@@ -256,339 +422,618 @@ private fun AppRoot(app: TuxunChatApp) {
         }
     }
 
-    NavHost(
-        navController = navController,
-        startDestination = start,
-        enterTransition = {
-            fadeIn(animationSpec = tween(300)) +
-                slideInHorizontally(animationSpec = tween(300)) { it / 4 }
-        },
-        exitTransition = { fadeOut(animationSpec = tween(300)) },
-        popEnterTransition = { fadeIn(animationSpec = tween(300)) },
-        popExitTransition = {
-            fadeOut(animationSpec = tween(300)) +
-                slideOutHorizontally(animationSpec = tween(300)) { it / 4 }
-        }
-    ) {
-        composable("auth") {
-            AuthScreen(
-                app = app,
-                onLoggedIn = ::onSignedIn,
-                onRegistered = ::onSignedIn,
-                onNeedsRecovery = ::onNeedsRecovery
-            )
-        }
-        composable("key_recovery") {
-            val current = profile
-            if (current != null) {
-                KeyRecoveryScreen(
-                    app = app,
-                    profile = current,
-                    onRecovered = ::onSignedIn,
-                    onLogout = ::onLogout
-                )
+    Box(modifier = Modifier.fillMaxSize()) {
+        NavHost(
+            navController = navController,
+            startDestination = start,
+            enterTransition = {
+                fadeIn(animationSpec = tween(300)) +
+                    slideInHorizontally(animationSpec = tween(300)) { it / 4 }
+            },
+            exitTransition = { fadeOut(animationSpec = tween(300)) },
+            popEnterTransition = { fadeIn(animationSpec = tween(300)) },
+            popExitTransition = {
+                fadeOut(animationSpec = tween(300)) +
+                    slideOutHorizontally(animationSpec = tween(300)) { it / 4 }
             }
-        }
-        composable("activation") {
-            ActivationScreen(
-                app = app,
-                profile = profile,
-                onActivated = {
-                    profile = profile?.copy(activated = true)
-                    navController.navigate("main") {
-                        popUpTo(0) { inclusive = true }
-                    }
-                },
-                onLogout = ::onLogout
-            )
-        }
-        composable("main") {
-            val current = profile
-            if (current == null) {
+        ) {
+            composable("auth") {
                 AuthScreen(
                     app = app,
                     onLoggedIn = ::onSignedIn,
                     onRegistered = ::onSignedIn,
                     onNeedsRecovery = ::onNeedsRecovery
                 )
-            } else {
-                MainScreen(
-                    app = app,
-                    profile = current,
-                    onOpenSearch = { navController.navigate("search") },
-                    onOpenAddFriend = { navController.navigate("add_friend") },
-                    onOpenScan = { navController.navigate("scan") },
-                    onOpenNewFriends = { navController.navigate("new_friends") },
-                    onOpenMyQr = { navController.navigate("my_qr") },
-                    onOpenMoments = { navController.navigate("moments") },
-                    onOpenProfile = { navController.navigate("profile") },
-                    onOpenFavorites = { navController.navigate("favorites") },
-                    onOpenSettings = { navController.navigate("settings") },
-                    onOpenFriendProfile = { navController.navigate("friend_profile/$it") },
-                    onOpenChat = { navController.navigate("chat/$it") },
-                    onOpenCreateGroup = { navController.navigate("create_group") },
-                    onOpenGroups = { navController.navigate("groups") },
-                    onOpenGroupChat = { navController.navigate("group_chat/$it") }
-                )
             }
-        }
-        composable("search") {
-            val current = profile
-            if (current != null) {
-                SearchScreen(
-                    app = app,
-                    profile = current,
-                    onOpenFriendProfile = { navController.navigate("friend_profile/$it") },
-                    onOpenChat = { navController.navigate("chat/$it") },
-                    onBack = { navController.popBackStack() }
-                )
+            composable("key_recovery") {
+                val current = profile
+                if (current != null) {
+                    KeyRecoveryScreen(
+                        app = app,
+                        profile = current,
+                        onRecovered = ::onSignedIn,
+                        onLogout = ::onLogout
+                    )
+                }
             }
-        }
-        composable("add_friend") {
-            val current = profile
-            if (current != null) {
-                AddFriendScreen(
+            composable("activation") {
+                ActivationScreen(
                     app = app,
-                    myProfile = current,
-                    onOpenMyQr = { navController.navigate("my_qr") },
-                    onOpenNewFriends = { navController.navigate("new_friends") },
-                    onOpenFriendProfile = { navController.navigate("friend_profile/$it") },
-                    onBack = { navController.popBackStack() }
-                )
-            }
-        }
-        composable("scan") {
-            val current = profile
-            if (current != null) {
-                ScanScreen(
-                    app = app,
-                    myProfile = current,
-                    onOpenFriendProfile = { navController.navigate("friend_profile/$it") },
-                    onBack = { navController.popBackStack() }
-                )
-            }
-        }
-        composable("new_friends") {
-            val current = profile
-            if (current != null) {
-                NewFriendsScreen(
-                    app = app,
-                    myProfile = current,
-                    onOpenFriendProfile = { navController.navigate("friend_profile/$it") },
-                    onBack = { navController.popBackStack() }
-                )
-            }
-        }
-        composable(
-            route = "friend_profile/{userId}",
-            arguments = listOf(navArgument("userId") { type = NavType.StringType })
-        ) { entry ->
-            val current = profile
-            val userId = entry.arguments?.getString("userId")
-            if (current != null && userId != null) {
-                FriendProfileScreen(
-                    app = app,
-                    myProfile = current,
-                    userId = userId,
-                    onOpenChat = { navController.navigate("chat/$it") },
-                    onBack = { navController.popBackStack() }
-                )
-            }
-        }
-        composable(
-            route = "chat/{userId}",
-            arguments = listOf(navArgument("userId") { type = NavType.StringType })
-        ) { entry ->
-            val current = profile
-            val userId = entry.arguments?.getString("userId")
-            if (current != null && userId != null) {
-                ChatScreen(
-                    app = app,
-                    myProfile = current,
-                    peerId = userId,
-                    onOpenEncryptionInfo = { navController.navigate("encryption_info") },
-                    onOpenPeerProfile = { navController.navigate("friend_profile/$userId") },
-                    onOpenImage = { navController.navigate("image_viewer") },
-                    onOpenVideo = { navController.navigate("video_player") },
-                    onOpenForward = { navController.navigate("forward_picker") },
-                    onBack = { navController.popBackStack() }
-                )
-            }
-        }
-        composable("image_viewer") {
-            ImageViewerScreen(onBack = { navController.popBackStack() })
-        }
-        composable("video_player") {
-            com.tuxunchat.android.ui.chats.VideoPlayerScreen(
-                onBack = { navController.popBackStack() }
-            )
-        }
-        composable("create_group") {
-            val current = profile
-            if (current != null) {
-                CreateGroupScreen(
-                    app = app,
-                    myProfile = current,
-                    onCreated = { groupId ->
-                        navController.navigate("group_chat/$groupId") {
-                            popUpTo("create_group") { inclusive = true }
+                    profile = profile,
+                    onActivated = {
+                        profile = profile?.copy(activated = true)
+                        navController.navigate("main") {
+                            popUpTo(0) { inclusive = true }
                         }
                     },
+                    onLogout = ::onLogout
+                )
+            }
+            composable("main") {
+                val current = profile
+                if (current == null) {
+                    AuthScreen(
+                        app = app,
+                        onLoggedIn = ::onSignedIn,
+                        onRegistered = ::onSignedIn,
+                        onNeedsRecovery = ::onNeedsRecovery
+                    )
+                } else {
+                    MainScreen(
+                        app = app,
+                        profile = current,
+                        onOpenSearch = { navController.navigate("search") },
+                        onOpenAddFriend = { navController.navigate("add_friend") },
+                        onOpenScan = { navController.navigate("scan") },
+                        onOpenNewFriends = { navController.navigate("new_friends") },
+                        onOpenMyQr = { navController.navigate("my_qr") },
+                        onOpenMoments = { navController.navigate("moments") },
+                        onOpenProfile = { navController.navigate("profile") },
+                        onOpenFavorites = { navController.navigate("favorites") },
+                        onOpenSettings = { navController.navigate("settings") },
+                        onOpenFriendProfile = { navController.navigate("friend_profile/$it") },
+                        onOpenChat = { navController.navigate("chat/$it") },
+                        onOpenCreateGroup = { navController.navigate("create_group") },
+                        onOpenGroups = { navController.navigate("groups") },
+                        onOpenGroupChat = { navController.navigate("group_chat/$it") },
+                        onOpenTags = { navController.navigate("tags") },
+                        onOpenBroadcast = { navController.navigate("broadcast") }
+                    )
+                }
+            }
+            composable("search") {
+                val current = profile
+                if (current != null) {
+                    SearchScreen(
+                        app = app,
+                        profile = current,
+                        onOpenFriendProfile = { navController.navigate("friend_profile/$it") },
+                        onOpenChat = { navController.navigate("chat/$it") },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable("add_friend") {
+                val current = profile
+                if (current != null) {
+                    AddFriendScreen(
+                        app = app,
+                        myProfile = current,
+                        onOpenMyQr = { navController.navigate("my_qr") },
+                        onOpenNewFriends = { navController.navigate("new_friends") },
+                        onOpenFriendProfile = { navController.navigate("friend_profile/$it") },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable("scan") {
+                val current = profile
+                if (current != null) {
+                    ScanScreen(
+                        app = app,
+                        myProfile = current,
+                        onOpenFriendProfile = { navController.navigate("friend_profile/$it") },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable("new_friends") {
+                val current = profile
+                if (current != null) {
+                    NewFriendsScreen(
+                        app = app,
+                        myProfile = current,
+                        onOpenFriendProfile = { navController.navigate("friend_profile/$it") },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable(
+                route = "friend_profile/{userId}",
+                arguments = listOf(navArgument("userId") { type = NavType.StringType })
+            ) { entry ->
+                val current = profile
+                val userId = entry.arguments?.getString("userId")
+                if (current != null && userId != null) {
+                    FriendProfileScreen(
+                        app = app,
+                        myProfile = current,
+                        userId = userId,
+                        onOpenChat = { navController.navigate("chat/$it") },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable(
+                route = "chat/{userId}",
+                arguments = listOf(navArgument("userId") { type = NavType.StringType })
+            ) { entry ->
+                val current = profile
+                val userId = entry.arguments?.getString("userId")
+                if (current != null && userId != null) {
+                    // Call start (§18.16): mic always, camera for video.
+                    var pendingCall by remember {
+                        mutableStateOf<Pair<String, Boolean>?>(null)
+                    }
+                    val callPermissions =
+                        androidx.activity.compose.rememberLauncherForActivityResult(
+                            androidx.activity.result.contract.ActivityResultContracts
+                                .RequestMultiplePermissions()
+                        ) { result ->
+                            val call = pendingCall
+                            pendingCall = null
+                            if (call != null && result.values.any { it }) {
+                                app.callController.startCall(call.first, call.second)
+                            }
+                        }
+                    ChatScreen(
+                        app = app,
+                        myProfile = current,
+                        peerId = userId,
+                        onOpenEncryptionInfo = { navController.navigate("encryption_info") },
+                        onOpenChatInfo = { navController.navigate("chat_info/$userId") },
+                        onOpenCardProfile = {
+                            navController.navigate("friend_profile/$it")
+                        },
+                        onOpenImage = { navController.navigate("image_viewer") },
+                        onOpenVideo = { navController.navigate("video_player") },
+                        onOpenForward = { navController.navigate("forward_picker") },
+                        onStartCall = { peerId, video ->
+                            pendingCall = peerId to video
+                            val permissions = if (video) {
+                                arrayOf(
+                                    android.Manifest.permission.RECORD_AUDIO,
+                                    android.Manifest.permission.CAMERA
+                                )
+                            } else {
+                                arrayOf(android.Manifest.permission.RECORD_AUDIO)
+                            }
+                            callPermissions.launch(permissions)
+                        },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable(
+                route = "chat_info/{userId}",
+                arguments = listOf(navArgument("userId") { type = NavType.StringType })
+            ) { entry ->
+                val current = profile
+                val userId = entry.arguments?.getString("userId")
+                if (current != null && userId != null) {
+                    ChatInfoScreen(
+                        app = app,
+                        myProfile = current,
+                        peerId = userId,
+                        onOpenPeerProfile = {
+                            navController.navigate("friend_profile/$userId")
+                        },
+                        onOpenChatBackground = {
+                            navController.navigate("chat_background")
+                        },
+                        onOpenChatFiles = {
+                            navController.navigate("chat_files/$userId")
+                        },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable(
+                route = "chat_files/{userId}",
+                arguments = listOf(navArgument("userId") { type = NavType.StringType })
+            ) { entry ->
+                val current = profile
+                val userId = entry.arguments?.getString("userId")
+                if (current != null && userId != null) {
+                    ChatFilesScreen(
+                        app = app,
+                        myProfile = current,
+                        peerId = userId,
+                        onOpenImage = { navController.navigate("image_viewer") },
+                        onOpenVideo = { navController.navigate("video_player") },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable(
+                route = "group_files/{groupId}",
+                arguments = listOf(navArgument("groupId") { type = NavType.StringType })
+            ) { entry ->
+                val groupId = entry.arguments?.getString("groupId")
+                if (profile != null && groupId != null) {
+                    GroupChatFilesScreen(
+                        app = app,
+                        groupId = groupId,
+                        onOpenImage = { navController.navigate("image_viewer") },
+                        onOpenVideo = { navController.navigate("video_player") },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable("image_viewer") {
+                ImageViewerScreen(onBack = { navController.popBackStack() })
+            }
+            composable("video_player") {
+                com.tuxunchat.android.ui.chats.VideoPlayerScreen(
                     onBack = { navController.popBackStack() }
                 )
             }
-        }
-        composable("groups") {
-            val current = profile
-            if (current != null) {
-                GroupListScreen(
+            composable("create_group") {
+                val current = profile
+                if (current != null) {
+                    CreateGroupScreen(
+                        app = app,
+                        myProfile = current,
+                        onCreated = { groupId ->
+                            navController.navigate("group_chat/$groupId") {
+                                popUpTo("create_group") { inclusive = true }
+                            }
+                        },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable("groups") {
+                val current = profile
+                if (current != null) {
+                    GroupListScreen(
+                        app = app,
+                        myProfile = current,
+                        onOpenGroupChat = { navController.navigate("group_chat/$it") },
+                        onOpenCreateGroup = { navController.navigate("create_group") },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable(
+                route = "group_chat/{groupId}",
+                arguments = listOf(navArgument("groupId") { type = NavType.StringType })
+            ) { entry ->
+                val current = profile
+                val groupId = entry.arguments?.getString("groupId")
+                if (current != null && groupId != null) {
+                    GroupChatScreen(
+                        app = app,
+                        myProfile = current,
+                        groupId = groupId,
+                        onOpenManage = { navController.navigate("group_manage/$groupId") },
+                        onOpenEncryptionInfo = { navController.navigate("encryption_info") },
+                        onOpenImage = { navController.navigate("image_viewer") },
+                        onOpenVideo = { navController.navigate("video_player") },
+                        onOpenForward = { navController.navigate("forward_picker") },
+                        onOpenCardProfile = {
+                            navController.navigate("friend_profile/$it")
+                        },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable(
+                route = "group_manage/{groupId}",
+                arguments = listOf(navArgument("groupId") { type = NavType.StringType })
+            ) { entry ->
+                val current = profile
+                val groupId = entry.arguments?.getString("groupId")
+                if (current != null && groupId != null) {
+                    GroupManageScreen(
+                        app = app,
+                        myProfile = current,
+                        groupId = groupId,
+                        onOpenInvite = { navController.navigate("group_invite/$groupId") },
+                        onOpenChatFiles = { navController.navigate("group_files/$groupId") },
+                        onLeftGroup = {
+                            if (!navController.popBackStack("main", false)) {
+                                navController.navigate("main") {
+                                    popUpTo(0) { inclusive = true }
+                                }
+                            }
+                        },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable(
+                route = "group_invite/{groupId}",
+                arguments = listOf(navArgument("groupId") { type = NavType.StringType })
+            ) { entry ->
+                val current = profile
+                val groupId = entry.arguments?.getString("groupId")
+                if (current != null && groupId != null) {
+                    GroupInviteScreen(
+                        app = app,
+                        myProfile = current,
+                        groupId = groupId,
+                        onDone = { navController.popBackStack() },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable("my_qr") {
+                val current = profile
+                if (current != null) {
+                    MyQrScreen(
+                        app = app,
+                        profile = current,
+                        onOpenScan = { navController.navigate("scan") },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable("moments") {
+                val current = profile
+                if (current != null) {
+                    MomentsScreen(
+                        app = app,
+                        profile = current,
+                        onOpenCompose = { navController.navigate("moments_compose") },
+                        onOpenImage = { navController.navigate("image_viewer") },
+                        onOpenVideo = { navController.navigate("video_player") },
+                        onOpenInteractions = { navController.navigate("moments_interactions") },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable("moments_compose") {
+                val current = profile
+                if (current != null) {
+                    MomentsComposeScreen(
+                        app = app,
+                        profile = current,
+                        onPublished = { navController.popBackStack() },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable("profile") {
+                val current = profile
+                if (current != null) {
+                    ProfileScreen(
+                        app = app,
+                        profile = current,
+                        onProfileUpdated = { updated -> profile = updated },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable("settings") {
+                SettingsScreen(
                     app = app,
-                    myProfile = current,
-                    onOpenGroupChat = { navController.navigate("group_chat/$it") },
-                    onOpenCreateGroup = { navController.navigate("create_group") },
+                    onOpenAccount = { navController.navigate("settings_account") },
+                    onOpenNotifications = {
+                        navController.navigate("settings_notifications")
+                    },
+                    onOpenGeneral = { navController.navigate("settings_general") },
+                    onOpenChatSettings = { navController.navigate("settings_chat") },
+                    onOpenPrivacy = { navController.navigate("settings_privacy") },
+                    onOpenStorage = { navController.navigate("settings_storage") },
+                    onOpenAbout = { navController.navigate("about") },
+                    onOpenSwitchAccount = { navController.navigate("switch_account") },
+                    onLogout = ::onLogout,
                     onBack = { navController.popBackStack() }
                 )
             }
-        }
-        composable(
-            route = "group_chat/{groupId}",
-            arguments = listOf(navArgument("groupId") { type = NavType.StringType })
-        ) { entry ->
-            val current = profile
-            val groupId = entry.arguments?.getString("groupId")
-            if (current != null && groupId != null) {
-                GroupChatScreen(
+            composable("settings_account") {
+                val current = profile
+                if (current != null) {
+                    SettingsAccountScreen(
+                        app = app,
+                        profile = current,
+                        onOpenProfile = { navController.navigate("profile") },
+                        onOpenMyQr = { navController.navigate("my_qr") },
+                        onOpenFingerprint = { navController.navigate("fingerprint") },
+                        onOpenBackup = { navController.navigate("backup_key") },
+                        onOpenEncryptionInfo = {
+                            navController.navigate("encryption_info")
+                        },
+                        onOpenAppLock = { navController.navigate("app_lock") },
+                        onOpenChangePassword = {
+                            navController.navigate("change_password")
+                        },
+                        onOpenAdminTools = { navController.navigate("admin_tools") },
+                        onOpenDeleteAccount = {
+                            navController.navigate("delete_account")
+                        },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable("settings_notifications") {
+                SettingsNotificationsScreen(
                     app = app,
-                    myProfile = current,
-                    groupId = groupId,
-                    onOpenManage = { navController.navigate("group_manage/$groupId") },
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable("settings_general") {
+                SettingsGeneralScreen(
+                    app = app,
+                    onOpenChatBackground = { navController.navigate("chat_background") },
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable("settings_chat") {
+                SettingsChatSettingsScreen(
+                    app = app,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable("settings_privacy") {
+                SettingsPrivacyScreen(
+                    app = app,
+                    onOpenFavorites = { navController.navigate("favorites") },
                     onOpenEncryptionInfo = { navController.navigate("encryption_info") },
-                    onOpenImage = { navController.navigate("image_viewer") },
-                    onOpenVideo = { navController.navigate("video_player") },
-                    onOpenForward = { navController.navigate("forward_picker") },
                     onBack = { navController.popBackStack() }
                 )
             }
-        }
-        composable(
-            route = "group_manage/{groupId}",
-            arguments = listOf(navArgument("groupId") { type = NavType.StringType })
-        ) { entry ->
-            val current = profile
-            val groupId = entry.arguments?.getString("groupId")
-            if (current != null && groupId != null) {
-                GroupManageScreen(
+            composable("settings_storage") {
+                SettingsStorageScreen(
                     app = app,
-                    myProfile = current,
-                    groupId = groupId,
-                    onOpenInvite = { navController.navigate("group_invite/$groupId") },
-                    onLeftGroup = {
-                        if (!navController.popBackStack("main", false)) {
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable("switch_account") {
+                val current = profile
+                if (current != null) {
+                    SwitchAccountScreen(
+                        app = app,
+                        currentProfile = current,
+                        onAccountSwitched = { switched ->
+                            app.bindAccount(switched.id)
+                            profile = switched
+                            callPeerProfiles = emptyMap()
                             navController.navigate("main") {
                                 popUpTo(0) { inclusive = true }
                             }
+                        },
+                        onAddAccount = { navController.navigate("auth") },
+                        onLogout = ::onLogout,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable("app_lock") {
+                AppLockSettingsScreen(
+                    app = app,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable("change_password") {
+                val current = profile
+                if (current != null) {
+                    ChangePasswordScreen(
+                        app = app,
+                        profile = current,
+                        onDone = { navController.popBackStack() },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable("admin_tools") {
+                AdminToolsScreen(
+                    app = app,
+                    onOpenInviteCodes = { navController.navigate("invite_codes") },
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable("invite_codes") {
+                InviteCodesScreen(
+                    app = app,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable("delete_account") {
+                val current = profile
+                if (current != null) {
+                    DeleteAccountScreen(
+                        app = app,
+                        profile = current,
+                        onDeleted = {
+                            app.auth.removeSavedAccount(current.id)
+                            com.tuxunchat.android.data.AccountScope
+                                .deleteAccountFiles(app.filesDir, current.id)
+                            onLogout()
+                        },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable("tags") {
+                val current = profile
+                if (current != null) {
+                    var friends by remember {
+                        mutableStateOf<List<Profile>>(emptyList())
+                    }
+                    LaunchedEffect(current.id) {
+                        val friendships = app.friends.loadFriendships()
+                        if (friendships is RepoOutcome.Ok) {
+                            val ids = friendships.value.map {
+                                it.otherId(current.id)
+                            }
+                            val loaded = app.friends.loadProfiles(ids)
+                            if (loaded is RepoOutcome.Ok) {
+                                friends = loaded.value.map {
+                                    app.displayProfile(it)
+                                }
+                            }
                         }
-                    },
-                    onBack = { navController.popBackStack() }
-                )
+                    }
+                    TagManageScreen(
+                        app = app,
+                        friends = friends,
+                        onOpenFriend = {
+                            navController.navigate("friend_profile/$it")
+                        },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
             }
-        }
-        composable(
-            route = "group_invite/{groupId}",
-            arguments = listOf(navArgument("groupId") { type = NavType.StringType })
-        ) { entry ->
-            val current = profile
-            val groupId = entry.arguments?.getString("groupId")
-            if (current != null && groupId != null) {
-                GroupInviteScreen(
-                    app = app,
-                    myProfile = current,
-                    groupId = groupId,
-                    onDone = { navController.popBackStack() },
-                    onBack = { navController.popBackStack() }
-                )
+            composable("broadcast") {
+                val current = profile
+                if (current != null) {
+                    var friends by remember {
+                        mutableStateOf<List<Profile>>(emptyList())
+                    }
+                    LaunchedEffect(current.id) {
+                        val friendships = app.friends.loadFriendships()
+                        if (friendships is RepoOutcome.Ok) {
+                            val ids = friendships.value.map {
+                                it.otherId(current.id)
+                            }
+                            val loaded = app.friends.loadProfiles(ids)
+                            if (loaded is RepoOutcome.Ok) {
+                                friends = loaded.value.map {
+                                    app.displayProfile(it)
+                                }
+                            }
+                        }
+                    }
+                    BroadcastScreen(
+                        app = app,
+                        myProfile = current,
+                        friends = friends,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
             }
-        }
-        composable("my_qr") {
-            val current = profile
-            if (current != null) {
-                MyQrScreen(
-                    app = app,
-                    profile = current,
-                    onOpenScan = { navController.navigate("scan") },
-                    onBack = { navController.popBackStack() }
-                )
+            composable("fingerprint") {
+                val current = profile
+                if (current != null) {
+                    FingerprintScreen(
+                        app = app,
+                        profile = current,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
             }
-        }
-        composable("moments") {
-            val current = profile
-            if (current != null) {
-                MomentsScreen(
-                    app = app,
-                    profile = current,
-                    onOpenCompose = { navController.navigate("moments_compose") },
-                    onOpenImage = { navController.navigate("image_viewer") },
-                    onOpenInteractions = { navController.navigate("moments_interactions") },
-                    onBack = { navController.popBackStack() }
-                )
+            composable("backup_key") {
+                BackupKeyScreen(app = app, onBack = { navController.popBackStack() })
             }
-        }
-        composable("moments_compose") {
-            val current = profile
-            if (current != null) {
-                MomentsComposeScreen(
-                    app = app,
-                    profile = current,
-                    onPublished = { navController.popBackStack() },
-                    onBack = { navController.popBackStack() }
-                )
+            composable("encryption_info") {
+                EncryptionInfoScreen(onBack = { navController.popBackStack() })
             }
-        }
-        composable("profile") {
-            val current = profile
-            if (current != null) {
-                ProfileScreen(
-                    app = app,
-                    profile = current,
-                    onProfileUpdated = { updated -> profile = updated },
-                    onBack = { navController.popBackStack() }
-                )
+            composable("about") {
+                AboutScreen(app = app, onBack = { navController.popBackStack() })
             }
-        }
-        composable("settings") {
-            SettingsScreen(
-                app = app,
-                onOpenFingerprint = { navController.navigate("fingerprint") },
-                onOpenBackup = { navController.navigate("backup_key") },
-                onOpenEncryptionInfo = { navController.navigate("encryption_info") },
-                onOpenChatBackground = { navController.navigate("chat_background") },
-                onOpenAbout = { navController.navigate("about") },
-                onLogout = ::onLogout,
-                onBack = { navController.popBackStack() }
-            )
-        }
-        composable("fingerprint") {
-            val current = profile
-            if (current != null) {
-                FingerprintScreen(
-                    app = app,
-                    profile = current,
-                    onBack = { navController.popBackStack() }
-                )
-            }
-        }
-        composable("backup_key") {
-            BackupKeyScreen(app = app, onBack = { navController.popBackStack() })
-        }
-        composable("encryption_info") {
-            EncryptionInfoScreen(onBack = { navController.popBackStack() })
-        }
-        composable("about") {
-            AboutScreen(app = app, onBack = { navController.popBackStack() })
-        }
-        composable("favorites") {
-            val current = profile
-            if (current != null) {
+            composable("favorites") {
                 FavoritesScreen(
                     app = app,
                     onOpenChat = { navController.navigate("chat/$it") },
@@ -597,37 +1042,61 @@ private fun AppRoot(app: TuxunChatApp) {
                     onBack = { navController.popBackStack() }
                 )
             }
-        }
-        composable("forward_picker") {
-            val current = profile
-            if (current != null) {
-                ForwardPickerScreen(
+            composable("forward_picker") {
+                val current = profile
+                if (current != null) {
+                    ForwardPickerScreen(
+                        app = app,
+                        myProfile = current,
+                        onDone = { navController.popBackStack() },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable("moments_interactions") {
+                val current = profile
+                if (current != null) {
+                    MomentsInteractionsScreen(
+                        app = app,
+                        profile = current,
+                        onOpenMoment = { momentId ->
+                            MomentJumpBus.pending.value = momentId
+                            navController.popBackStack()
+                        },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable("chat_background") {
+                ChatBackgroundScreen(
                     app = app,
-                    myProfile = current,
-                    onDone = { navController.popBackStack() },
                     onBack = { navController.popBackStack() }
                 )
             }
         }
-        composable("moments_interactions") {
-            val current = profile
-            if (current != null) {
-                MomentsInteractionsScreen(
-                    app = app,
-                    profile = current,
-                    onOpenMoment = { momentId ->
-                        MomentJumpBus.pending.value = momentId
-                        navController.popBackStack()
-                    },
-                    onBack = { navController.popBackStack() }
-                )
-            }
-        }
-        composable("chat_background") {
-            ChatBackgroundScreen(
+
+        // Call overlay (§18.16): above every route while a call runs.
+        val current = profile
+        if (gate == Gate.Main && current != null && !locked) {
+            CallHost(
                 app = app,
-                onBack = { navController.popBackStack() }
+                myProfile = current,
+                peerProfile = { peerId -> callPeerProfiles[peerId] },
+                onOpenChat = { navController.navigate("chat/$it") }
             )
         }
+    }
+
+    if (crashNote != null) {
+        AlertDialog(
+            onDismissRequest = { crashNote = null },
+            title = { Text(stringResource(R.string.crash_title)) },
+            text = { Text(stringResource(R.string.crash_body)) },
+            confirmButton = {
+                TextButton(onClick = { crashNote = null }) {
+                    Text(stringResource(R.string.crash_ok))
+                }
+            }
+        )
     }
 }

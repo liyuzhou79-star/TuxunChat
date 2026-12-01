@@ -31,6 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import com.tuxunchat.android.R
 import com.tuxunchat.android.TuxunChatApp
 import com.tuxunchat.android.data.ChatLogic
 import com.tuxunchat.android.data.MomentsLogic
@@ -71,6 +73,7 @@ fun MomentsInteractionsScreen(
     var items by remember { mutableStateOf<List<MomentsLogic.Interaction>>(emptyList()) }
     var profiles by remember { mutableStateOf<Map<String, Profile>>(emptyMap()) }
     val zone = remember { ZoneId.systemDefault() }
+    val friendFallback = stringResource(R.string.notif_friend_fallback)
 
     suspend fun load() {
         when (val outcome = app.moments.loadInteractions()) {
@@ -89,7 +92,7 @@ fun MomentsInteractionsScreen(
 
     LaunchedEffect(Unit) { load() }
 
-    DetailScaffold(title = "互动提醒", onBack = onBack) { padding ->
+    DetailScaffold(title = stringResource(R.string.interactions_title), onBack = onBack) { padding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -102,14 +105,14 @@ fun MomentsInteractionsScreen(
                 ) { CircularProgressIndicator() }
                 InteractionsUi.NotConfigured -> EmptyState(
                     icon = Icons.Filled.WifiOff,
-                    title = "服务器还没配置好",
-                    subtitle = "填好服务器钥匙之后，互动提醒就能用了"
+                    title = stringResource(R.string.picker_not_configured_title),
+                    subtitle = stringResource(R.string.interactions_not_configured_sub)
                 )
                 InteractionsUi.NeedsUpgrade -> EmptyState(
                     icon = Icons.Filled.CloudOff,
-                    title = "互动提醒还差一步",
-                    subtitle = "服务器那边还没升级好，弄好之后这里就能看谁赞了、评了你的动态",
-                    buttonText = "重试",
+                    title = stringResource(R.string.interactions_upgrade_title),
+                    subtitle = stringResource(R.string.interactions_upgrade_sub),
+                    buttonText = stringResource(R.string.common_retry),
                     onButton = {
                         ui = InteractionsUi.Loading
                         scope.launch { load() }
@@ -118,8 +121,8 @@ fun MomentsInteractionsScreen(
                 is InteractionsUi.Failed -> EmptyState(
                     icon = Icons.Filled.WifiOff,
                     title = state.message,
-                    subtitle = "检查一下网络，或者等会儿再试",
-                    buttonText = "重试",
+                    subtitle = stringResource(R.string.contacts_check_network),
+                    buttonText = stringResource(R.string.common_retry),
                     onButton = {
                         ui = InteractionsUi.Loading
                         scope.launch { load() }
@@ -128,8 +131,8 @@ fun MomentsInteractionsScreen(
                 InteractionsUi.Ready -> if (items.isEmpty()) {
                     EmptyState(
                         icon = Icons.Filled.Notifications,
-                        title = "还没有互动",
-                        subtitle = "朋友赞了或者评论了你的动态，会出现在这里"
+                        title = stringResource(R.string.interactions_empty_title),
+                        subtitle = stringResource(R.string.interactions_empty_sub)
                     )
                 } else {
                     LazyColumn(modifier = Modifier.fillMaxSize()) {
@@ -138,7 +141,7 @@ fun MomentsInteractionsScreen(
                         }) { item ->
                             val actor = profiles[item.actorId]
                             // Remark wins over the nickname (§13.2).
-                            val actorName = actor?.let { app.displayName(it) } ?: "好友"
+                            val actorName = actor?.let { app.displayName(it) } ?: friendFallback
                             ListItem(
                                 headlineContent = {
                                     // Comment bodies wrap in full —
@@ -146,9 +149,14 @@ fun MomentsInteractionsScreen(
                                     Text(
                                         when (item.kind) {
                                             MomentsLogic.Interaction.Kind.LIKE ->
-                                                "$actorName 赞了你的动态"
+                                                stringResource(
+                                                    R.string.interactions_liked, actorName
+                                                )
                                             MomentsLogic.Interaction.Kind.COMMENT ->
-                                                "$actorName 评论：${item.commentBody ?: ""}"
+                                                stringResource(
+                                                    R.string.interactions_commented,
+                                                    actorName, item.commentBody ?: ""
+                                                )
                                         }
                                     )
                                 },
@@ -156,12 +164,12 @@ fun MomentsInteractionsScreen(
                                     Column {
                                         if (item.momentBody.isNotBlank()) {
                                             Text(
-                                                "我的动态：${item.momentBody}",
+                                                stringResource(R.string.interactions_my_post, item.momentBody),
                                                 maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         } else {
-                                            Text("我的动态：[图片]")
+                                            Text(stringResource(R.string.interactions_my_post_image))
                                         }
                                         Text(
                                             ChatLogic.listTimeLabel(

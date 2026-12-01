@@ -47,10 +47,11 @@ class MessageNotifier(private val context: Context) {
                 manager.createNotificationChannel(
                     NotificationChannel(
                         CHANNEL_ID,
-                        "消息提醒",
+                        Str.get(com.tuxunchat.android.R.string.notif_channel_name),
                         NotificationManager.IMPORTANCE_HIGH
                     ).apply {
-                        description = "有新消息时提醒你，只显示是谁发来的"
+                        description =
+                            Str.get(com.tuxunchat.android.R.string.notif_channel_desc)
                     }
                 )
             }
@@ -81,7 +82,7 @@ class MessageNotifier(private val context: Context) {
         val notification = NotificationCompat.Builder(appContext, CHANNEL_ID)
             .setSmallIcon(appContext.applicationInfo.icon)
             .setContentTitle(NotifyRules.titleFor(senderShownName))
-            .setContentText(NotifyRules.BODY_TEXT)
+            .setContentText(NotifyRules.bodyText())
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)

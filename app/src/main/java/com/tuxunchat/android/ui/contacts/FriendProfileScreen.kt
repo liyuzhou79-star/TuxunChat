@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
@@ -20,6 +23,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -40,6 +44,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import com.tuxunchat.android.R
 import com.tuxunchat.android.TuxunChatApp
 import com.tuxunchat.android.crypto.PublicKeyFingerprint
 import com.tuxunchat.android.data.Profile
@@ -77,16 +83,33 @@ fun FriendProfileScreen(
     val scope = rememberCoroutineScope()
     val convStates by app.chatStore.convStates.collectAsState()
     val remarksMap by app.remarks.remarks.collectAsState()
+    val tagsData by app.tags.state.collectAsState()
     var ui by remember { mutableStateOf<FriendProfileUi>(FriendProfileUi.Loading) }
     var busy by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var editRemark by remember { mutableStateOf(false) }
     var remarkInput by remember { mutableStateOf("") }
+    var editTags by remember { mutableStateOf(false) }
+    var tagChecked by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var newTagInput by remember { mutableStateOf("") }
+    var newTagError by remember { mutableStateOf(false) }
     var fingerprintExpanded by remember { mutableStateOf(false) }
 
     fun toast(text: String) {
         Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
     }
+
+    val notConfiguredText = stringResource(R.string.contacts_not_configured)
+    val notConfiguredViewText = stringResource(R.string.profile_not_configured_view)
+    val userGoneText = stringResource(R.string.profile_user_gone)
+    val requestSentText = stringResource(R.string.contacts_request_sent)
+    val withdrawnText = stringResource(R.string.contacts_withdrawn)
+    val rejectedText = stringResource(R.string.contacts_rejected)
+    val fingerprintCopiedText = stringResource(R.string.profile_fingerprint_copied)
+    val remarkSavedText = stringResource(R.string.profile_remark_saved)
+    val deletedText = stringResource(R.string.profile_deleted)
+    val acceptedText = stringResource(R.string.profile_accepted)
+    val fingerprintClipLabel = stringResource(R.string.profile_clip_label)
 
     suspend fun load() {
         val profileOutcome = app.friends.profileById(userId)
@@ -97,12 +120,12 @@ fun FriendProfileScreen(
                 return
             }
             RepoOutcome.NotConfigured -> {
-                ui = FriendProfileUi.Failed("服务器还没配置好，暂时看不了资料")
+                ui = FriendProfileUi.Failed(notConfiguredViewText)
                 return
             }
         }
         if (profile == null) {
-            ui = FriendProfileUi.Failed("没找到这个用户，可能账号已经不在了")
+            ui = FriendProfileUi.Failed(userGoneText)
             return
         }
         val relation = when (val rel = app.friends.loadFriendships()) {
@@ -133,13 +156,13 @@ fun FriendProfileScreen(
                     app.haptics.perform(HapticLevel.L4)
                     toast(outcome.message)
                 }
-                RepoOutcome.NotConfigured -> toast("服务器还没配置好")
+                RepoOutcome.NotConfigured -> toast(notConfiguredText)
             }
             busy = false
         }
     }
 
-    DetailScaffold(title = "好友资料", onBack = onBack) { padding ->
+    DetailScaffold(title = stringResource(R.string.profile_title), onBack = onBack) { padding ->
         when (val state = ui) {
             FriendProfileUi.Loading -> Box(
                 modifier = Modifier
@@ -151,8 +174,8 @@ fun FriendProfileScreen(
                 EmptyState(
                     icon = Icons.Filled.PersonOff,
                     title = state.message,
-                    subtitle = "检查一下网络，或者等会儿再试",
-                    buttonText = "重试",
+                    subtitle = stringResource(R.string.contacts_check_network),
+                    buttonText = stringResource(R.string.common_retry),
                     onButton = {
                         ui = FriendProfileUi.Loading
                         scope.launch { load() }
@@ -185,13 +208,20 @@ fun FriendProfileScreen(
                             )
                             if (remark != null) {
                                 Text(
-                                    "昵称：${profile.shownName}",
+                                    stringResource(R.string.profile_nickname_line, profile.shownName),
                                     style = MaterialTheme.typography.bodyLarge,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             Text(
-                                "用户名：${profile.username}",
+                                stringResource(R.string.me_username_line, profile.username),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                stringResource(
+                                    R.string.me_tchatid_line, profile.shownTChatId
+                                ),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -211,14 +241,14 @@ fun FriendProfileScreen(
                                     tint = MaterialTheme.colorScheme.primary
                                 )
                                 Text(
-                                    "加密公钥指纹",
+                                    stringResource(R.string.profile_fingerprint_title),
                                     style = MaterialTheme.typography.titleMedium,
                                     modifier = Modifier.padding(start = 8.dp)
                                 )
                             }
                             if (fingerprint == null) {
                                 Text(
-                                    "对方还没有生成公钥，等他下次登录后就会有了。",
+                                    stringResource(R.string.profile_fingerprint_none),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -235,7 +265,7 @@ fun FriendProfileScreen(
                                     }
                                 )
                                 Text(
-                                    "点一下展开/收起。和对方当面对一对，指纹一致才说明没找错人、没被冒充。",
+                                    stringResource(R.string.profile_fingerprint_hint),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -245,14 +275,14 @@ fun FriendProfileScreen(
                                             Context.CLIPBOARD_SERVICE
                                         ) as ClipboardManager
                                         clipboard.setPrimaryClip(
-                                            ClipData.newPlainText("公钥指纹", fingerprint)
+                                            ClipData.newPlainText(fingerprintClipLabel, fingerprint)
                                         )
                                         app.haptics.perform(HapticLevel.L1)
-                                        toast("指纹已复制")
+                                        toast(fingerprintCopiedText)
                                     }
                                 ) {
                                     Icon(Icons.Filled.ContentCopy, contentDescription = null)
-                                    Text("复制指纹", modifier = Modifier.padding(start = 8.dp))
+                                    Text(stringResource(R.string.profile_copy_fingerprint), modifier = Modifier.padding(start = 8.dp))
                                 }
                             }
                         }
@@ -260,21 +290,22 @@ fun FriendProfileScreen(
                     AnimatedVisibility(visible = state.relation == RelationState.FRIEND) {
                         Card(modifier = Modifier.fillMaxWidth()) {
                             ListItem(
-                                headlineContent = { Text("备注名") },
+                                headlineContent = { Text(stringResource(R.string.profile_remark)) },
                                 supportingContent = {
                                     Text(
                                         if (remark != null) {
-                                            "当前备注：$remark"
+                                            stringResource(
+                                                R.string.profile_remark_current, remark
+                                            )
                                         } else {
-                                            "未设置"
-                                        } +
-                                            "。备注只存在这台手机上，全 App 显示都以备注为准"
+                                            stringResource(R.string.profile_remark_unset)
+                                        }
                                     )
                                 },
                                 trailingContent = {
                                     Icon(
                                         Icons.Filled.Edit,
-                                        contentDescription = "编辑备注"
+                                        contentDescription = stringResource(R.string.profile_edit_remark)
                                     )
                                 },
                                 modifier = Modifier.clickableRow {
@@ -288,9 +319,40 @@ fun FriendProfileScreen(
                     AnimatedVisibility(visible = state.relation == RelationState.FRIEND) {
                         Card(modifier = Modifier.fillMaxWidth()) {
                             ListItem(
-                                headlineContent = { Text("消息免打扰") },
+                                headlineContent = { Text(stringResource(R.string.tags_title)) },
                                 supportingContent = {
-                                    Text("开了之后，他的新消息不弹通知，也不计入底部未读总数；列表里照常能看到")
+                                    val friendTags = tagsData.assignments[userId]
+                                        ?: emptySet()
+                                    Text(
+                                        if (friendTags.isEmpty()) {
+                                            stringResource(R.string.tags_unset)
+                                        } else {
+                                            friendTags.joinToString("，")
+                                        }
+                                    )
+                                },
+                                trailingContent = {
+                                    Icon(
+                                        Icons.Filled.Edit,
+                                        contentDescription = stringResource(R.string.tags_edit_title)
+                                    )
+                                },
+                                modifier = Modifier.clickableRow {
+                                    tagChecked = tagsData.assignments[userId] ?: emptySet()
+                                    newTagInput = ""
+                                    newTagError = false
+                                    editTags = true
+                                    app.haptics.perform(HapticLevel.L1)
+                                }
+                            )
+                        }
+                    }
+                    AnimatedVisibility(visible = state.relation == RelationState.FRIEND) {
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            ListItem(
+                                headlineContent = { Text(stringResource(R.string.profile_mute)) },
+                                supportingContent = {
+                                    Text(stringResource(R.string.profile_mute_desc))
                                 },
                                 trailingContent = {
                                     Switch(
@@ -316,7 +378,7 @@ fun FriendProfileScreen(
                                     onOpenChat(profile.id)
                                 },
                                 modifier = Modifier.fillMaxWidth()
-                            ) { Text("发消息") }
+                            ) { Text(stringResource(R.string.profile_send_message)) }
                             // Danger zone (§13.3): kept apart from the
                             // primary action, red text, full width.
                             Card(modifier = Modifier.fillMaxWidth()) {
@@ -326,7 +388,7 @@ fun FriendProfileScreen(
                                         contentColor = MaterialTheme.colorScheme.error
                                     ),
                                     modifier = Modifier.fillMaxWidth()
-                                ) { Text("删除好友") }
+                                ) { Text(stringResource(R.string.profile_delete_friend)) }
                             }
                         }
                     }
@@ -335,12 +397,12 @@ fun FriendProfileScreen(
                             onClick = {
                                 runAction(
                                     { app.friends.sendRequest(profile.id) },
-                                    "申请已发出"
+                                    requestSentText
                                 )
                             },
                             enabled = !busy,
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("添加好友") }
+                        ) { Text(stringResource(R.string.profile_add_friend)) }
                     }
                     AnimatedVisibility(visible = state.relation == RelationState.OUTGOING_PENDING) {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -348,17 +410,17 @@ fun FriendProfileScreen(
                                 onClick = {},
                                 enabled = false,
                                 modifier = Modifier.fillMaxWidth()
-                            ) { Text("等待对方同意") }
+                            ) { Text(stringResource(R.string.contacts_waiting)) }
                             OutlinedButton(
                                 onClick = {
                                     runAction(
                                         { app.friends.removeRelation(profile.id) },
-                                        "已撤回申请"
+                                        withdrawnText
                                     )
                                 },
                                 enabled = !busy,
                                 modifier = Modifier.fillMaxWidth()
-                            ) { Text("撤回申请") }
+                            ) { Text(stringResource(R.string.profile_withdraw_request)) }
                         }
                     }
                     AnimatedVisibility(visible = state.relation == RelationState.INCOMING_PENDING) {
@@ -369,50 +431,146 @@ fun FriendProfileScreen(
                                     scope.launch {
                                         when (val outcome = app.friends.acceptRequest(profile.id)) {
                                             is RepoOutcome.Ok -> afterAction(
-                                                "已成为好友", HapticLevel.L3
+                                                acceptedText, HapticLevel.L3
                                             )
                                             is RepoOutcome.Failed -> {
                                                 app.haptics.perform(HapticLevel.L4)
                                                 toast(outcome.message)
                                             }
-                                            RepoOutcome.NotConfigured -> toast("服务器还没配置好")
+                                            RepoOutcome.NotConfigured -> toast(notConfiguredText)
                                         }
                                         busy = false
                                     }
                                 },
                                 enabled = !busy,
                                 modifier = Modifier.fillMaxWidth()
-                            ) { Text("接受好友申请") }
+                            ) { Text(stringResource(R.string.profile_accept_request)) }
                             OutlinedButton(
                                 onClick = {
                                     runAction(
                                         { app.friends.removeRelation(profile.id) },
-                                        "已拒绝这条申请"
+                                        rejectedText
                                     )
                                 },
                                 enabled = !busy,
                                 modifier = Modifier.fillMaxWidth()
-                            ) { Text("拒绝") }
+                            ) { Text(stringResource(R.string.contacts_reject)) }
                         }
                     }
                     AnimatedVisibility(visible = state.relation == RelationState.SELF) {
                         Text(
-                            "这是你自己的资料页。",
+                            stringResource(R.string.profile_self_note),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
+                if (editTags) {
+                    AlertDialog(
+                        onDismissRequest = { editTags = false },
+                        title = { Text(stringResource(R.string.tags_edit_title)) },
+                        text = {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 420.dp)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                for (tag in tagsData.tags) {
+                                    androidx.compose.foundation.layout.Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickableRow {
+                                                tagChecked = if (tag in tagChecked) {
+                                                    tagChecked - tag
+                                                } else {
+                                                    tagChecked + tag
+                                                }
+                                            }
+                                    ) {
+                                        Checkbox(
+                                            checked = tag in tagChecked,
+                                            onCheckedChange = { checked ->
+                                                tagChecked = if (checked) {
+                                                    tagChecked + tag
+                                                } else {
+                                                    tagChecked - tag
+                                                }
+                                            }
+                                        )
+                                        Text(tag)
+                                    }
+                                }
+                                androidx.compose.foundation.layout.Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    androidx.compose.material3.OutlinedTextField(
+                                        value = newTagInput,
+                                        onValueChange = {
+                                            newTagInput = it
+                                            newTagError = false
+                                        },
+                                        label = { Text(stringResource(R.string.tags_name_label)) },
+                                        singleLine = true,
+                                        isError = newTagError,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    TextButton(
+                                        onClick = {
+                                            val created = newTagInput.trim()
+                                            if (app.tags.createTag(newTagInput)) {
+                                                tagChecked = tagChecked + created
+                                                newTagInput = ""
+                                                app.haptics.perform(HapticLevel.L1)
+                                            } else {
+                                                newTagError = true
+                                            }
+                                        }
+                                    ) { Text(stringResource(R.string.tags_new_inline)) }
+                                }
+                                if (newTagError) {
+                                    Text(
+                                        stringResource(R.string.tags_name_error),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                                Text(
+                                    stringResource(R.string.tags_local_note),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    editTags = false
+                                    app.tags.setFriendTags(userId, tagChecked)
+                                    app.haptics.perform(HapticLevel.L2)
+                                }
+                            ) { Text(stringResource(R.string.common_save)) }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { editTags = false }) {
+                                Text(stringResource(R.string.common_cancel))
+                            }
+                        }
+                    )
+                }
                 if (editRemark) {
                     AlertDialog(
                         onDismissRequest = { editRemark = false },
-                        title = { Text("备注名") },
+                        title = { Text(stringResource(R.string.profile_remark)) },
                         text = {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 androidx.compose.material3.OutlinedTextField(
                                     value = remarkInput,
                                     onValueChange = { remarkInput = it },
-                                    label = { Text("备注名") },
+                                    label = { Text(stringResource(R.string.profile_remark)) },
                                     singleLine = true,
                                     supportingText = {
                                         Text(
@@ -423,7 +581,7 @@ fun FriendProfileScreen(
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 Text(
-                                    "备注只存在这台手机上，对方看不到；清空就是取消备注。",
+                                    stringResource(R.string.profile_remark_dialog_note),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -435,26 +593,22 @@ fun FriendProfileScreen(
                                     editRemark = false
                                     app.remarks.setRemark(userId, remarkInput)
                                     app.haptics.perform(HapticLevel.L2)
-                                    toast("备注已保存")
+                                    toast(remarkSavedText)
                                 }
-                            ) { Text("保存") }
+                            ) { Text(stringResource(R.string.common_save)) }
                         },
                         dismissButton = {
-                            TextButton(onClick = { editRemark = false }) { Text("取消") }
+                            TextButton(onClick = { editRemark = false }) { Text(stringResource(R.string.common_cancel)) }
                         }
                     )
                 }
                 if (confirmDelete) {
                     AlertDialog(
                         onDismissRequest = { confirmDelete = false },
-                        title = { Text("删除好友") },
+                        title = { Text(stringResource(R.string.profile_delete_title)) },
                         text = {
                             Text(
-                                "把 $displayName 从好友里删掉？删掉之后：\n" +
-                                    "· 好友关系双向解除，对方那边也不再是好友；\n" +
-                                    "· 以前的聊天记录在这台手机上保留，还能翻看，" +
-                                    "但对方的新消息不会再送达，你也发不出新消息；\n" +
-                                    "· 想恢复只能重新发好友申请，对方同意才行。"
+                                stringResource(R.string.profile_delete_body, displayName)
                             )
                         },
                         confirmButton = {
@@ -463,19 +617,19 @@ fun FriendProfileScreen(
                                     confirmDelete = false
                                     runAction(
                                         { app.friends.removeRelation(profile.id) },
-                                        "已删除好友",
+                                        deletedText,
                                         pop = true
                                     )
                                 }
                             ) {
                                 Text(
-                                    "删除",
+                                    stringResource(R.string.common_delete),
                                     color = MaterialTheme.colorScheme.error
                                 )
                             }
                         },
                         dismissButton = {
-                            TextButton(onClick = { confirmDelete = false }) { Text("先不删") }
+                            TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.profile_delete_cancel)) }
                         }
                     )
                 }

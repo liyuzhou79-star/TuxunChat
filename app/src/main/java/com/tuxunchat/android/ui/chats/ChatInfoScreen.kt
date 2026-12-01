@@ -1,0 +1,241 @@
+package com.tuxunchat.android.ui.chats
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.tuxunchat.android.R
+import com.tuxunchat.android.TuxunChatApp
+import com.tuxunchat.android.data.Profile
+import com.tuxunchat.android.data.RepoOutcome
+import com.tuxunchat.android.ui.common.AvatarBlock
+import com.tuxunchat.android.ui.common.DetailScaffold
+import com.tuxunchat.android.ui.common.ScrollPage
+import com.tuxunchat.android.ui.common.clickableRow
+import com.tuxunchat.android.util.HapticLevel
+import kotlinx.coroutines.launch
+
+/**
+ * One-to-one chat info page (design card §17.6): peer card,
+ * per-conversation do-not-disturb, chat background, chat files,
+ * and clear-history (local only, said plainly). Reached from the
+ * chat page's top-bar "···".
+ */
+@Composable
+fun ChatInfoScreen(
+    app: TuxunChatApp,
+    myProfile: Profile,
+    peerId: String,
+    onOpenPeerProfile: () -> Unit,
+    onOpenChatBackground: () -> Unit,
+    onOpenChatFiles: () -> Unit,
+    onBack: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val isSelf = peerId == myProfile.id
+    var peer by remember { mutableStateOf<Profile?>(if (isSelf) myProfile else null) }
+    val convStates by app.chatStore.convStates.collectAsState()
+    val muted = convStates[peerId]?.muted == true
+    var confirmClear by remember { mutableStateOf(false) }
+    var cleared by remember { mutableStateOf(false) }
+
+    LaunchedEffect(peerId) {
+        if (!isSelf) {
+            val outcome = app.friends.profileById(peerId)
+            if (outcome is RepoOutcome.Ok) peer = outcome.value
+        }
+    }
+    val shownPeer = peer?.let { app.displayProfile(it) }
+
+    DetailScaffold(title = stringResource(R.string.chat_info_title), onBack = onBack) { padding ->
+        ScrollPage(padding) {
+            Card {
+                ListItem(
+                    headlineContent = {
+                        Text(
+                            if (isSelf) {
+                                stringResource(R.string.chat_self_title)
+                            } else {
+                                shownPeer?.shownName ?: ""
+                            }
+                        )
+                    },
+                    supportingContent = {
+                        shownPeer?.let {
+                            Text(
+                                stringResource(
+                                    R.string.me_tchatid_line, it.shownTChatId
+                                )
+                            )
+                        }
+                    },
+                    leadingContent = {
+                        shownPeer?.let {
+                            AvatarBlock(
+                                displayName = it.shownName,
+                                username = it.username,
+                                size = 52,
+                                avatarPath = it.avatarPath,
+                                localAvatarFile = if (isSelf && it.avatarPath == null) {
+                                    app.localAvatarFile()
+                                } else {
+                                    null
+                                }
+                            )
+                        }
+                    },
+                    trailingContent = {
+                        if (!isSelf) {
+                            Icon(Icons.Filled.ChevronRight, contentDescription = null)
+                        }
+                    },
+                    modifier = if (isSelf) {
+                        Modifier
+                    } else {
+                        Modifier.clickableRow {
+                            app.haptics.perform(HapticLevel.L1)
+                            onOpenPeerProfile()
+                        }
+                    }
+                )
+            }
+            Card {
+                Column {
+                    ListItem(
+                        headlineContent = {
+                            Text(stringResource(R.string.chat_info_dnd))
+                        },
+                        leadingContent = {
+                            Icon(Icons.Filled.NotificationsOff, contentDescription = null)
+                        },
+                        trailingContent = {
+                            Switch(
+                                checked = muted,
+                                onCheckedChange = { on ->
+                                    app.haptics.perform(HapticLevel.L2)
+                                    scope.launch {
+                                        app.chatStore.updateConvState(peerId) {
+                                            it.copy(muted = on)
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                    )
+                    ListItem(
+                        headlineContent = {
+                            Text(stringResource(R.string.chat_info_background))
+                        },
+                        leadingContent = {
+                            Icon(Icons.Filled.Image, contentDescription = null)
+                        },
+                        trailingContent = {
+                            Icon(Icons.Filled.ChevronRight, contentDescription = null)
+                        },
+                        modifier = Modifier.clickableRow {
+                            app.haptics.perform(HapticLevel.L1)
+                            onOpenChatBackground()
+                        }
+                    )
+                    ListItem(
+                        headlineContent = {
+                            Text(stringResource(R.string.chat_info_files))
+                        },
+                        leadingContent = {
+                            Icon(Icons.Filled.Folder, contentDescription = null)
+                        },
+                        trailingContent = {
+                            Icon(Icons.Filled.ChevronRight, contentDescription = null)
+                        },
+                        modifier = Modifier.clickableRow {
+                            app.haptics.perform(HapticLevel.L1)
+                            onOpenChatFiles()
+                        }
+                    )
+                }
+            }
+            Card {
+                ListItem(
+                    headlineContent = {
+                        Text(
+                            if (cleared) {
+                                stringResource(R.string.chat_info_cleared)
+                            } else {
+                                stringResource(R.string.chat_info_clear)
+                            },
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    },
+                    leadingContent = {
+                        Icon(
+                            Icons.Filled.Delete,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                    },
+                    modifier = Modifier.clickableRow {
+                        if (!cleared) {
+                            app.haptics.perform(HapticLevel.L1)
+                            confirmClear = true
+                        }
+                    }
+                )
+            }
+        }
+    }
+
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text(stringResource(R.string.chat_info_clear)) },
+            text = { Text(stringResource(R.string.chat_info_clear_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmClear = false
+                        scope.launch {
+                            app.chatStore.clearConversation(peerId)
+                            cleared = true
+                            app.haptics.perform(HapticLevel.L2)
+                        }
+                    },
+                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    )
+                ) { Text(stringResource(R.string.common_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClear = false }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            }
+        )
+    }
+}

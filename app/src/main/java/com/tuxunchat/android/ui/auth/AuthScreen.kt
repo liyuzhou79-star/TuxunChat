@@ -52,6 +52,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tuxunchat.android.R
 import com.tuxunchat.android.TuxunChatApp
@@ -131,7 +132,7 @@ private fun AuthForm(
             modifier = Modifier.padding(top = 16.dp)
         )
         Text(
-            text = if (isRegister) "和朋友们的小圈子，消息端到端加密" else "欢迎回来",
+            text = if (isRegister) stringResource(R.string.auth_tagline_register) else stringResource(R.string.auth_tagline_login),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 6.dp)
@@ -147,8 +148,7 @@ private fun AuthForm(
                     .padding(top = 20.dp)
             ) {
                 Text(
-                    text = "服务器还没配置好：这个版本还没填服务器钥匙，" +
-                        "注册和登录暂时用不了，填好就能正常用了。",
+                    text = stringResource(R.string.auth_server_not_ready),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.padding(16.dp)
@@ -169,7 +169,7 @@ private fun AuthForm(
                 OutlinedTextField(
                     value = state.username,
                     onValueChange = viewModel::setUsername,
-                    label = { Text("用户名") },
+                    label = { Text(stringResource(R.string.auth_username)) },
                     leadingIcon = { Icon(Icons.Filled.Person, contentDescription = null) },
                     singleLine = true,
                     isError = state.usernameError != null,
@@ -180,13 +180,13 @@ private fun AuthForm(
                 OutlinedTextField(
                     value = state.password,
                     onValueChange = viewModel::setPassword,
-                    label = { Text("密码") },
+                    label = { Text(stringResource(R.string.auth_password)) },
                     leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
                     trailingIcon = {
                         IconButton(onClick = { passwordVisible = !passwordVisible }) {
                             Icon(
                                 if (passwordVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                contentDescription = if (passwordVisible) "隐藏密码" else "显示密码"
+                                contentDescription = if (passwordVisible) stringResource(R.string.auth_hide_password) else stringResource(R.string.auth_show_password)
                             )
                         }
                     },
@@ -206,7 +206,7 @@ private fun AuthForm(
                     OutlinedTextField(
                         value = state.inviteCode,
                         onValueChange = viewModel::setInviteCode,
-                        label = { Text("邀请码") },
+                        label = { Text(stringResource(R.string.auth_invite_code)) },
                         leadingIcon = { Icon(Icons.Filled.Key, contentDescription = null) },
                         singleLine = true,
                         shape = RoundedCornerShape(24.dp),
@@ -240,11 +240,11 @@ private fun AuthForm(
                     strokeWidth = 2.dp
                 )
                 Text(
-                    text = if (isRegister) "正在生成加密密钥…" else "登录中…",
+                    text = if (isRegister) stringResource(R.string.auth_registering) else stringResource(R.string.auth_logging_in),
                     modifier = Modifier.padding(start = 12.dp)
                 )
             } else {
-                Text(if (isRegister) "注册" else "登录")
+                Text(if (isRegister) stringResource(R.string.auth_register) else stringResource(R.string.auth_login))
             }
         }
 
@@ -254,7 +254,7 @@ private fun AuthForm(
             },
             modifier = Modifier.padding(top = 8.dp)
         ) {
-            Text(if (isRegister) "已有账号，去登录" else "还没有账号，去注册")
+            Text(if (isRegister) stringResource(R.string.auth_to_login) else stringResource(R.string.auth_to_register))
         }
         Spacer(modifier = Modifier.height(24.dp))
     }
@@ -268,7 +268,7 @@ private fun AuthForm(
 @Composable
 fun BackupStep(
     app: TuxunChatApp,
-    finishLabel: String = "完成，进入 TuxunChat",
+    finishLabel: String? = null,
     notice: String? = null,
     onDone: () -> Unit
 ) {
@@ -279,6 +279,8 @@ fun BackupStep(
     var error by remember { mutableStateOf<String?>(null) }
     var uploadNote by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val noKeyText = stringResource(R.string.auth_backup_no_key)
+    val uploadFailedText = stringResource(R.string.auth_backup_upload_failed)
 
     val passwordError = if (recoveryPassword.isNotEmpty()) {
         Validation.passwordError(recoveryPassword)
@@ -286,7 +288,7 @@ fun BackupStep(
         null
     }
     val confirmError = if (recoveryConfirm.isNotEmpty() && recoveryConfirm != recoveryPassword) {
-        "两次输的密码不一样"
+        stringResource(R.string.auth_passwords_differ)
     } else {
         null
     }
@@ -299,7 +301,7 @@ fun BackupStep(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 32.dp)
     ) {
-        Text(text = "备份你的密钥", style = MaterialTheme.typography.headlineSmall)
+        Text(text = stringResource(R.string.auth_backup_title), style = MaterialTheme.typography.headlineSmall)
         if (notice != null) {
             // C6: registration succeeded but something non-fatal needs
             // saying out loud (e.g. the invite code did not redeem).
@@ -321,8 +323,7 @@ fun BackupStep(
             }
         }
         Text(
-            text = "你的加密密钥只存在这台手机里。设一个恢复密码，密钥会被它加密备份；" +
-                "以后换手机，靠这个密码就能把密钥找回来。密码丢了，备份就解不开，谁也帮不了你。",
+            text = stringResource(R.string.auth_backup_desc),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 8.dp)
@@ -340,7 +341,7 @@ fun BackupStep(
                 OutlinedTextField(
                     value = recoveryPassword,
                     onValueChange = { recoveryPassword = it },
-                    label = { Text("恢复密码（至少 8 位）") },
+                    label = { Text(stringResource(R.string.auth_recovery_password_label)) },
                     leadingIcon = { Icon(Icons.Filled.Key, contentDescription = null) },
                     singleLine = true,
                     isError = passwordError != null,
@@ -353,7 +354,7 @@ fun BackupStep(
                 OutlinedTextField(
                     value = recoveryConfirm,
                     onValueChange = { recoveryConfirm = it },
-                    label = { Text("再输一次恢复密码") },
+                    label = { Text(stringResource(R.string.auth_recovery_password_again)) },
                     singleLine = true,
                     isError = confirmError != null,
                     supportingText = confirmError?.let { err -> { Text(err) } },
@@ -375,7 +376,7 @@ fun BackupStep(
                 ) {
                     Checkbox(checked = savedChecked, onCheckedChange = { savedChecked = it })
                     Text(
-                        text = "我已保存好恢复密码",
+                        text = stringResource(R.string.auth_saved_checkbox),
                         style = MaterialTheme.typography.bodyLarge,
                         modifier = Modifier.padding(start = 4.dp)
                     )
@@ -408,7 +409,7 @@ fun BackupStep(
                 scope.launch {
                     val secret = app.keyVault.loadSecretKey()
                     if (secret == null) {
-                        error = "没找到本机密钥，重启应用再试一次"
+                        error = noKeyText
                         working = false
                         app.haptics.perform(HapticLevel.L4)
                         return@launch
@@ -428,9 +429,7 @@ fun BackupStep(
                     if (uploaded) {
                         onDone()
                     } else {
-                        uploadNote = "备份已经存到这台手机上了，但传到服务器这一步没成功" +
-                            "（可能服务器还没升级完）。换手机恢复要用到服务器上那份，" +
-                            "等服务器弄好后，到「设置 → 密钥备份与恢复」里再存一次就行。"
+                        uploadNote = uploadFailedText
                     }
                 }
             },
@@ -447,7 +446,7 @@ fun BackupStep(
                     strokeWidth = 2.dp
                 )
             } else {
-                Text(if (uploadNote != null) "知道了" else finishLabel)
+                Text(if (uploadNote != null) stringResource(R.string.auth_got_it) else (finishLabel ?: stringResource(R.string.auth_backup_finish_default)))
             }
         }
     }

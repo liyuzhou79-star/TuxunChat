@@ -39,6 +39,32 @@ object AccountScope {
         return scoped
     }
 
+    /**
+     * Deletes every per-account file and directory of [uid]
+     * (design card §17.2, removing an account from this device).
+     * Only the scoped names are touched — the legacy global names
+     * belong to whichever account adopted them, never to [uid]
+     * directly.
+     */
+    fun deleteAccountFiles(filesDir: File, uid: String) {
+        val fileNames = listOf(
+            "chat_store_$uid.json",
+            "group_store_$uid.json",
+            "drafts_$uid.json",
+            "remarks_$uid.json",
+            "identity_key_$uid.txt",
+            "identity_backup_$uid.txt",
+            "group_keys_vault_$uid.txt",
+            "local_avatar_$uid.jpg"
+        )
+        for (name in fileNames) {
+            runCatching { File(filesDir, name).delete() }
+        }
+        for (name in listOf("favorites_$uid", "stickers_$uid")) {
+            runCatching { File(filesDir, name).deleteRecursively() }
+        }
+    }
+
     /** The [scopedName] directory for an account, adopting [legacyName] once. */
     fun scopedDir(filesDir: File, legacyName: String, scopedName: String): File {
         val scoped = File(filesDir, scopedName)

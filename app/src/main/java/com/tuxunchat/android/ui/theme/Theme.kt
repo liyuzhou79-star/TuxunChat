@@ -17,6 +17,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.tuxunchat.android.util.UiPrefs
 
 // Expressive purple family around the Material baseline #6750A4.
 private val LightColors = lightColorScheme(
@@ -128,10 +129,15 @@ object AvatarPalette {
 @Composable
 fun TuxunChatTheme(
     dynamicColorEnabled: Boolean = false,
+    darkMode: String = UiPrefs.DARK_SYSTEM,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
-    val dark = isSystemInDarkTheme()
+    val dark = when (darkMode) {
+        UiPrefs.DARK_LIGHT -> false
+        UiPrefs.DARK_DARK -> true
+        else -> isSystemInDarkTheme()
+    }
     val colors = when {
         dynamicColorEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)

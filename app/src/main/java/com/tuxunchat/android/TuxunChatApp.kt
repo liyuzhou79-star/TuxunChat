@@ -8,7 +8,9 @@ import com.tuxunchat.android.crypto.KeyVault
 import com.tuxunchat.android.crypto.LazysodiumIdentityKeyGenerator
 import com.tuxunchat.android.crypto.MessageCrypto
 import com.tuxunchat.android.crypto.MessageCryptoFactory
+import com.tuxunchat.android.data.AdminRepository
 import com.tuxunchat.android.data.AuthRepository
+import com.tuxunchat.android.data.CallController
 import com.tuxunchat.android.data.ChatRepository
 import com.tuxunchat.android.data.FriendsRepository
 import com.tuxunchat.android.data.GroupRepository
@@ -33,6 +35,7 @@ class TuxunChatApp : Application() {
         private set
     lateinit var auth: AuthRepository
         private set
+    lateinit var admin: AdminRepository
     lateinit var friends: FriendsRepository
         private set
     lateinit var chatStore: LocalChatStore
@@ -49,9 +52,13 @@ class TuxunChatApp : Application() {
         private set
     lateinit var favorites: com.tuxunchat.android.data.FavoritesStore
         private set
+    lateinit var stickers: com.tuxunchat.android.data.StickersStore
+        private set
     lateinit var drafts: com.tuxunchat.android.data.DraftsStore
         private set
     lateinit var remarks: com.tuxunchat.android.data.RemarksStore
+        private set
+    lateinit var tags: com.tuxunchat.android.data.TagsStore
         private set
     lateinit var forwarder: com.tuxunchat.android.data.Forwarder
         private set
@@ -60,6 +67,8 @@ class TuxunChatApp : Application() {
     lateinit var notifier: MessageNotifier
         private set
     lateinit var voicePlayer: com.tuxunchat.android.util.VoicePlayer
+        private set
+    lateinit var appLock: com.tuxunchat.android.util.AppLock
         private set
 
     /** True while any activity of this app is started (foreground). */
@@ -70,6 +79,9 @@ class TuxunChatApp : Application() {
     private var startedActivities = 0
 
     val messageCrypto: MessageCrypto by lazy { MessageCryptoFactory.create() }
+
+    /** 1:1 voice/video calls (§18.16): WebRTC + Realtime-broadcast signaling. */
+    val callController: CallController by lazy { CallController(this) }
 
     /** Chat-history export/import (§14.2); stores are wired by first use. */
     val chatExporter: com.tuxunchat.android.data.ChatExporter by lazy {
@@ -103,8 +115,10 @@ class TuxunChatApp : Application() {
         chatStore.bindAccount(uid)
         groupStore.bindAccount(uid)
         favorites.bindAccount(uid)
+        stickers.bindAccount(uid)
         drafts.bindAccount(uid)
         remarks.bindAccount(uid)
+        tags.bindAccount(uid)
     }
 
     /** The name to show for [profile] anywhere in the app (§13.2: remark > nickname). */
@@ -121,10 +135,20 @@ class TuxunChatApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // §17.1: record the last crash for the next cold start's
+        // notice; §17.4: non-Composable layers resolve strings
+        // through Str (refreshed with the activity context later).
+        com.tuxunchat.android.util.CrashGuard.install(this)
+        com.tuxunchat.android.util.Str.init(this)
         settings = SettingsStore(this)
         haptics = Haptics(this)
         keyVault = KeyVault(this)
-        auth = AuthRepository(LazysodiumIdentityKeyGenerator(), keyVault)
+        auth = AuthRepository(
+            LazysodiumIdentityKeyGenerator(),
+            keyVault,
+            registryFile = File(filesDir, "accounts_registry.json")
+        )
+        admin = AdminRepository()
         friends = FriendsRepository()
         chatStore = LocalChatStore(this)
         moments = MomentsRepository()
@@ -139,6 +163,7 @@ class TuxunChatApp : Application() {
             isForeground = { inForeground }
         )
         voicePlayer = com.tuxunchat.android.util.VoicePlayer()
+        appLock = com.tuxunchat.android.util.AppLock(this)
         groupStore = GroupStore(this)
         groupKeyVault = GroupKeyVault(this)
         groups = GroupRepository(
@@ -149,8 +174,10 @@ class TuxunChatApp : Application() {
             isForeground = { inForeground }
         )
         favorites = com.tuxunchat.android.data.FavoritesStore(this)
+        stickers = com.tuxunchat.android.data.StickersStore(this)
         drafts = com.tuxunchat.android.data.DraftsStore(this)
         remarks = com.tuxunchat.android.data.RemarksStore(this)
+        tags = com.tuxunchat.android.data.TagsStore(this)
         forwarder = com.tuxunchat.android.data.Forwarder(chat, groups, messageCrypto)
         RemoteImageCache.init(this) { path -> profileRepo.downloadPublicImage(path) }
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {

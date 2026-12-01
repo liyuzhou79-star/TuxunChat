@@ -23,6 +23,8 @@ data class LocalMessage(
     val createdMs: Long,
     val deliveredAt: String? = null,
     val readAt: String? = null,
+    /** Recall stamp (schema-v6); when set the row renders as a recall system line. */
+    val recalledAt: String? = null,
     /** True while the insert has not been confirmed by the server yet. */
     val pending: Boolean = false,
     /** True when the last send attempt failed; the bubble offers a retry. */
@@ -47,7 +49,16 @@ data class LocalMessage(
         msgType == MessageRow.TYPE_IMAGE &&
             com.tuxunchat.android.crypto.MessageCrypto.isVideoPayload(ciphertext)
 
-    fun isImage(): Boolean = msgType == MessageRow.TYPE_IMAGE && !isVoice() && !isVideo()
+    /** Custom-sticker rows ride as msg_type 'image', marked by stk1: (§17.6). */
+    fun isSticker(): Boolean =
+        msgType == MessageRow.TYPE_IMAGE &&
+            com.tuxunchat.android.crypto.MessageCrypto.isStickerPayload(ciphertext)
+
+    fun isImage(): Boolean =
+        msgType == MessageRow.TYPE_IMAGE && !isVoice() && !isVideo() && !isSticker()
+
+    /** A recalled row shows the recall system line instead of its content. */
+    val isRecalled: Boolean get() = recalledAt != null
 }
 
 /** Per-conversation local preferences. */
@@ -57,7 +68,9 @@ data class ConvState(
     /** "Delete conversation" hides everything up to this moment; newer messages resurface it. */
     val hiddenUntilMs: Long = 0L,
     /** Do-not-disturb for this conversation only (design card §11.4): unread still counts on the row, but no notification and no share of the nav badge. */
-    val muted: Boolean = false
+    val muted: Boolean = false,
+    /** An unread group message @-mentions me (design card §17.6): the conversation row shows the red "[有人@我]" tag until the group is opened. */
+    val mentionAlert: Boolean = false
 )
 
 /** Send-state of one of my bubbles (design card §3). */
@@ -102,7 +115,8 @@ object ChatLogic {
         createdAt = row.createdAt ?: "",
         createdMs = parseIsoMs(row.createdAt),
         deliveredAt = row.deliveredAt,
-        readAt = row.readAt
+        readAt = row.readAt,
+        recalledAt = row.recalledAt
     )
 
     /**
@@ -119,6 +133,7 @@ object ChatLogic {
             createdMs = server.createdMs,
             deliveredAt = local.deliveredAt ?: server.deliveredAt,
             readAt = local.readAt ?: server.readAt,
+            recalledAt = local.recalledAt ?: server.recalledAt,
             pending = false,
             failed = false
         )
@@ -155,7 +170,9 @@ object ChatLogic {
         myId: String,
         convStates: Map<String, ConvState>
     ): Int = messages.count {
-        isUnreadIncoming(it, myId) && convStates[it.peerId(myId)]?.muted != true
+        // The self-chat never contributes to the badge (§17.6).
+        it.peerId(myId) != myId &&
+            isUnreadIncoming(it, myId) && convStates[it.peerId(myId)]?.muted != true
     }
 
     fun unreadFor(messages: List<LocalMessage>, myId: String, peerId: String): Int =
@@ -191,7 +208,9 @@ object ChatLogic {
             ConversationSummary(
                 peerId = peerId,
                 lastMessage = last,
-                unread = unreadFor(visible, myId, peerId),
+                // The self-chat (§17.6) never badges: notes to myself
+                // are read by definition once they land in the list.
+                unread = if (peerId == myId) 0 else unreadFor(visible, myId, peerId),
                 pinned = state.pinned
             )
         }
@@ -226,7 +245,8 @@ object ChatLogic {
     fun buildTimeline(
         messagesAsc: List<LocalMessage>,
         zone: ZoneId,
-        nowMs: Long
+        nowMs: Long,
+        labels: TimeLabels = TimeLabels()
     ): List<TimelineItem> {
         val items = mutableListOf<TimelineItem>()
         var previous: LocalMessage? = null
@@ -237,7 +257,7 @@ object ChatLogic {
                 dayOf(message.createdMs, zone) != dayOf(prev.createdMs, zone)
             if (needSeparator) {
                 items += TimelineItem.Separator(
-                    label = separatorLabel(message.createdMs, zone, nowMs),
+                    label = separatorLabel(message.createdMs, zone, nowMs, labels),
                     atMs = message.createdMs
                 )
             }
@@ -262,36 +282,63 @@ object ChatLogic {
     private fun weekdayName(day: LocalDate): String =
         WEEKDAY_NAMES[day.dayOfWeek.value - 1]
 
+    /**
+     * Localized time labels (design card §17.4): the pure functions
+     * below keep Chinese defaults so the unit tests pin the historic
+     * behaviour, while the UI passes labels in the active language.
+     */
+    data class TimeLabels(
+        val yesterday: String = "昨天",
+        val weekdays: List<String> = WEEKDAY_NAMES,
+        val monthDayPattern: String = "M月d日 HH:mm",
+        val fullPattern: String = "yyyy年M月d日 HH:mm",
+        val monthDayShortPattern: String = "M月d日"
+    )
+
     /** True for dates 2–6 days before [today]: recent enough for a weekday label. */
     private fun isRecentWeekday(day: LocalDate, today: LocalDate): Boolean =
         day.isAfter(today.minusDays(7)) && day.isBefore(today.minusDays(1))
 
-    fun separatorLabel(epochMs: Long, zone: ZoneId, nowMs: Long): String {
+    fun separatorLabel(
+        epochMs: Long,
+        zone: ZoneId,
+        nowMs: Long,
+        labels: TimeLabels = TimeLabels()
+    ): String {
         val dateTime = Instant.ofEpochMilli(epochMs).atZone(zone)
         val today = dayOf(nowMs, zone)
         val day = dateTime.toLocalDate()
         return when {
             day == today -> dateTime.format(timeFormat)
-            day == today.minusDays(1) -> "昨天 " + dateTime.format(timeFormat)
+            day == today.minusDays(1) -> labels.yesterday + " " + dateTime.format(timeFormat)
             isRecentWeekday(day, today) ->
-                weekdayName(day) + " " + dateTime.format(timeFormat)
-            day.year == today.year -> dateTime.format(monthDayFormat)
-            else -> dateTime.format(fullFormat)
+                labels.weekdays[day.dayOfWeek.value - 1] + " " + dateTime.format(timeFormat)
+            day.year == today.year -> dateTime.format(
+                DateTimeFormatter.ofPattern(labels.monthDayPattern, Locale.ROOT)
+            )
+            else -> dateTime.format(
+                DateTimeFormatter.ofPattern(labels.fullPattern, Locale.ROOT)
+            )
         }
     }
 
     /** Short time for the conversation list: HH:mm today, 昨天， weekday, or a date. */
-    fun listTimeLabel(epochMs: Long, zone: ZoneId, nowMs: Long): String {
+    fun listTimeLabel(
+        epochMs: Long,
+        zone: ZoneId,
+        nowMs: Long,
+        labels: TimeLabels = TimeLabels()
+    ): String {
         if (epochMs <= 0L) return ""
         val dateTime = Instant.ofEpochMilli(epochMs).atZone(zone)
         val today = dayOf(nowMs, zone)
         val day = dateTime.toLocalDate()
         return when {
             day == today -> dateTime.format(timeFormat)
-            day == today.minusDays(1) -> "昨天"
-            isRecentWeekday(day, today) -> weekdayName(day)
+            day == today.minusDays(1) -> labels.yesterday
+            isRecentWeekday(day, today) -> labels.weekdays[day.dayOfWeek.value - 1]
             day.year == today.year -> dateTime.format(
-                DateTimeFormatter.ofPattern("M月d日", Locale.CHINA)
+                DateTimeFormatter.ofPattern(labels.monthDayShortPattern, Locale.ROOT)
             )
             else -> dateTime.format(
                 DateTimeFormatter.ofPattern("yyyy/M/d", Locale.ROOT)

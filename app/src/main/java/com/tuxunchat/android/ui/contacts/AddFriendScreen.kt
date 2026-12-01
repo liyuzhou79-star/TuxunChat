@@ -44,6 +44,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import com.tuxunchat.android.R
 import com.tuxunchat.android.TuxunChatApp
 import com.tuxunchat.android.data.Backend
 import com.tuxunchat.android.data.Friendship
@@ -90,6 +92,10 @@ fun AddFriendScreen(
         Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
     }
 
+    val requestSentText = stringResource(R.string.contacts_request_sent)
+    val notConfiguredSendText = stringResource(R.string.contacts_not_configured_send)
+    val notConfiguredSearchText = stringResource(R.string.contacts_not_configured_search)
+
     fun search() {
         val q = query.trim()
         if (q.isEmpty()) return
@@ -102,7 +108,7 @@ fun AddFriendScreen(
                     app.haptics.perform(HapticLevel.L4)
                     ui = SearchUi.Failed(outcome.message)
                 }
-                RepoOutcome.NotConfigured -> ui = SearchUi.Failed("服务器还没配置好，暂时搜不了")
+                RepoOutcome.NotConfigured -> ui = SearchUi.Failed(notConfiguredSearchText)
             }
         }
     }
@@ -113,7 +119,7 @@ fun AddFriendScreen(
             when (val outcome = app.friends.sendRequest(target.id)) {
                 is RepoOutcome.Ok -> {
                     app.haptics.perform(HapticLevel.L2)
-                    toast("申请已发出")
+                    toast(requestSentText)
                     val fresh = app.friends.loadFriendships()
                     if (fresh is RepoOutcome.Ok) friendships = fresh.value
                 }
@@ -121,13 +127,13 @@ fun AddFriendScreen(
                     app.haptics.perform(HapticLevel.L4)
                     toast(outcome.message)
                 }
-                RepoOutcome.NotConfigured -> toast("服务器还没配置好，暂时发不了")
+                RepoOutcome.NotConfigured -> toast(notConfiguredSendText)
             }
             sendingTo = null
         }
     }
 
-    DetailScaffold(title = "添加朋友", onBack = onBack) { padding ->
+    DetailScaffold(title = stringResource(R.string.contacts_add_title), onBack = onBack) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -143,7 +149,7 @@ fun AddFriendScreen(
                         .padding(16.dp)
                 ) {
                     Text(
-                        "服务器还没配置好：现在搜不了人、发不了申请。等服务器钥匙填好就能用了。",
+                        stringResource(R.string.contacts_server_not_ready),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         modifier = Modifier.padding(16.dp)
@@ -160,22 +166,22 @@ fun AddFriendScreen(
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    label = { Text("按用户名搜索") },
+                    label = { Text(stringResource(R.string.contacts_search_label)) },
                     singleLine = true,
                     shape = RoundedCornerShape(24.dp),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { search() }),
                     modifier = Modifier.weight(1f)
                 )
-                Button(onClick = { search() }) { Text("搜索") }
+                Button(onClick = { search() }) { Text(stringResource(R.string.common_search)) }
             }
             Box(modifier = Modifier.weight(1f)) {
                 when (val state = ui) {
                     SearchUi.Idle -> EmptyState(
                         icon = Icons.Filled.PersonSearch,
-                        title = "搜用户名加好友",
-                        subtitle = "输入对方的用户名，搜到就能发申请；也可以让对方扫你的二维码",
-                        buttonText = "看我的二维码",
+                        title = stringResource(R.string.contacts_idle_title),
+                        subtitle = stringResource(R.string.contacts_idle_sub),
+                        buttonText = stringResource(R.string.contacts_idle_button),
                         onButton = {
                             app.haptics.perform(HapticLevel.L1)
                             onOpenMyQr()
@@ -188,16 +194,16 @@ fun AddFriendScreen(
                     is SearchUi.Failed -> EmptyState(
                         icon = Icons.Filled.WifiOff,
                         title = state.message,
-                        subtitle = "检查一下网络，或者等会儿再试",
-                        buttonText = "重试",
+                        subtitle = stringResource(R.string.contacts_check_network),
+                        buttonText = stringResource(R.string.common_retry),
                         onButton = { search() }
                     )
                     is SearchUi.Results -> {
                         if (state.hits.isEmpty()) {
                             EmptyState(
                                 icon = Icons.Filled.SearchOff,
-                                title = "没找到这个用户名",
-                                subtitle = "确认一下拼写；用户名只能是字母、数字和下划线"
+                                title = stringResource(R.string.contacts_not_found_title),
+                                subtitle = stringResource(R.string.contacts_not_found_sub)
                             )
                         } else {
                             LazyColumn(
@@ -229,8 +235,8 @@ fun AddFriendScreen(
                     .padding(16.dp)
             ) {
                 ListItem(
-                    headlineContent = { Text("我的二维码") },
-                    supportingContent = { Text("让对方扫一扫，直接加你") },
+                    headlineContent = { Text(stringResource(R.string.contacts_my_qr)) },
+                    supportingContent = { Text(stringResource(R.string.contacts_my_qr_sub)) },
                     leadingContent = { Icon(Icons.Filled.QrCode, contentDescription = null) },
                     modifier = Modifier.clickableRow {
                         app.haptics.perform(HapticLevel.L1)
@@ -254,25 +260,25 @@ private fun SearchResultRow(
 ) {
     ListItem(
         headlineContent = { Text(profile.shownName) },
-        supportingContent = { Text("用户名：${profile.username}") },
+        supportingContent = { Text(stringResource(R.string.me_username_line, profile.username)) },
         leadingContent = {
             AvatarBlock(displayName = profile.shownName, username = profile.username, size = 48)
         },
         trailingContent = {
             when (relation) {
                 RelationState.SELF -> Text(
-                    "这是你自己",
+                    stringResource(R.string.contacts_self),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                RelationState.FRIEND -> OutlinedButton(onClick = onOpen) { Text("已是好友") }
+                RelationState.FRIEND -> OutlinedButton(onClick = onOpen) { Text(stringResource(R.string.contacts_already_friend)) }
                 RelationState.OUTGOING_PENDING -> TextButton(onClick = {}, enabled = false) {
-                    Text("等待对方同意")
+                    Text(stringResource(R.string.contacts_waiting))
                 }
                 RelationState.INCOMING_PENDING -> Button(onClick = {
                     app.haptics.perform(HapticLevel.L1)
                     onOpenNewFriends()
-                }) { Text("去处理") }
+                }) { Text(stringResource(R.string.contacts_handle)) }
                 RelationState.NONE -> Button(
                     onClick = {
                         app.haptics.perform(HapticLevel.L1)
@@ -294,7 +300,7 @@ private fun SearchResultRow(
                             modifier = Modifier.padding(end = 6.dp)
                         )
                     }
-                    Text("添加")
+                    Text(stringResource(R.string.common_add))
                 }
             }
         },

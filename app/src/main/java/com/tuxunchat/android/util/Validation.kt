@@ -1,6 +1,15 @@
 package com.tuxunchat.android.util
 
-/** Form validation + account mapping helpers. Pure logic, unit-tested. */
+import com.tuxunchat.android.R
+
+/**
+ * Form validation + account mapping helpers. Pure logic, unit-tested.
+ *
+ * Error copy comes from string resources (§17.4) via [Str]; the
+ * Chinese literal after each lookup is only a fallback for when
+ * [Str] has not been initialised (JVM unit tests), where it must
+ * match the values/strings.xml text.
+ */
 object Validation {
 
     private val USERNAME_RE = Regex("^[A-Za-z0-9_]{3,20}$")
@@ -10,18 +19,24 @@ object Validation {
 
     /** Returns a plain-language error, or null when the username is fine. */
     fun usernameError(username: String): String? = when {
-        username.isEmpty() -> "先填个用户名吧"
-        username.length < 3 -> "用户名至少 3 个字符"
-        username.length > 20 -> "用户名最多 20 个字符"
-        !USERNAME_RE.matches(username) -> "只能用字母、数字和下划线"
+        username.isEmpty() ->
+            Str.get(R.string.validation_username_empty).ifEmpty { "先填个用户名吧" }
+        username.length < 3 ->
+            Str.get(R.string.validation_username_short).ifEmpty { "用户名至少 3 个字符" }
+        username.length > 20 ->
+            Str.get(R.string.validation_username_long).ifEmpty { "用户名最多 20 个字符" }
+        !USERNAME_RE.matches(username) ->
+            Str.get(R.string.validation_username_chars).ifEmpty { "只能用字母、数字和下划线" }
         else -> null
     }
 
     fun isUsernameValid(username: String): Boolean = usernameError(username) == null
 
     fun passwordError(password: String): String? = when {
-        password.isEmpty() -> "先填个密码吧"
-        password.length < 8 -> "密码至少 8 位"
+        password.isEmpty() ->
+            Str.get(R.string.validation_password_empty).ifEmpty { "先填个密码吧" }
+        password.length < 8 ->
+            Str.get(R.string.validation_password_short).ifEmpty { "密码至少 8 位" }
         else -> null
     }
 
@@ -34,5 +49,9 @@ object Validation {
     fun normalizeInviteCode(raw: String): String = raw.trim().uppercase()
 
     fun inviteCodeError(code: String): String? =
-        if (normalizeInviteCode(code).isEmpty()) "邀请码不能为空" else null
+        if (normalizeInviteCode(code).isEmpty()) {
+            Str.get(R.string.validation_invite_empty).ifEmpty { "邀请码不能为空" }
+        } else {
+            null
+        }
 }

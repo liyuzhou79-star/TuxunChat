@@ -27,7 +27,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
 import com.tuxunchat.android.BuildConfig
+import com.tuxunchat.android.R
 import com.tuxunchat.android.TuxunChatApp
 import com.tuxunchat.android.ui.common.clickableRow
 import com.tuxunchat.android.util.HapticLevel
@@ -80,9 +82,9 @@ fun UpdateCheckCard(app: TuxunChatApp) {
     Card {
         Column {
             ListItem(
-                headlineContent = { Text("检查更新") },
+                headlineContent = { Text(stringResource(R.string.update_title)) },
                 supportingContent = {
-                    Text("当前版本 ${BuildConfig.VERSION_NAME}；想知道有没有新版，点一下才查，不会自己在后台查")
+                    Text(stringResource(R.string.update_current, BuildConfig.VERSION_NAME))
                 },
                 leadingContent = { Icon(Icons.Filled.SystemUpdate, contentDescription = null) },
                 trailingContent = {
@@ -106,7 +108,7 @@ fun UpdateCheckCard(app: TuxunChatApp) {
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        "有新版本 ${state.info.tag.removePrefix("v")} 可以用了",
+                        stringResource(R.string.update_has_new, state.info.tag.removePrefix("v")),
                         style = MaterialTheme.typography.titleMedium
                     )
                     val summary = UpdateCheckLogic.summaryLines(state.info.body)
@@ -126,11 +128,11 @@ fun UpdateCheckCard(app: TuxunChatApp) {
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("去下载新版")
+                        Text(stringResource(R.string.update_download))
                     }
                 }
                 UpdateUi.UpToDate -> Text(
-                    "已经是最新版了",
+                    stringResource(R.string.update_up_to_date),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(
@@ -143,11 +145,11 @@ fun UpdateCheckCard(app: TuxunChatApp) {
                     )
                 ) {
                     Text(
-                        "没查到，可能是网络问题",
+                        stringResource(R.string.update_failed),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.error
                     )
-                    TextButton(onClick = { check() }) { Text("再试一次") }
+                    TextButton(onClick = { check() }) { Text(stringResource(R.string.common_retry)) }
                 }
                 else -> Unit
             }

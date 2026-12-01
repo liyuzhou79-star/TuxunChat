@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dark-mode appearance (§18.1) and app lock (§18.2) strings.
+     Keys are prefixed appearance_ / lock_; do not re-define them elsewhere. -->
+<resources>
+    <string name="appearance_title">外观</string>
+    <string name="appearance_system">跟随系统</string>
+    <string name="appearance_light">浅色</string>
+    <string name="appearance_dark">深色</string>
+
+    <string name="lock_settings_title">应用锁</string>
+    <string name="lock_settings_sub_on">已开启</string>
+    <string name="lock_settings_sub_off">未开启</string>
+    <string name="lock_enable_title">开启应用锁</string>
+    <string name="lock_enable_desc">开启后，打开应用要先验证指纹或 PIN 码，别人拿起你的手机也看不到聊天内容。</string>
+    <string name="lock_relock_title">重新锁定时间</string>
+    <string name="lock_relock_desc">应用退到后台超过这个时间，回来时要重新解锁。冷启动每次都要解锁。</string>
+    <string name="lock_relock_now">立即</string>
+    <string name="lock_relock_1min">1 分钟</string>
+    <string name="lock_relock_5min">5 分钟</string>
+    <string name="lock_change_pin">修改 PIN 码</string>
+    <string name="lock_set_pin_title">设置 PIN 码</string>
+    <string name="lock_set_pin_hint">输入 4–6 位数字</string>
+    <string name="lock_confirm_pin_hint">再输入一遍</string>
+    <string name="lock_old_pin_hint">先输入现在的 PIN 码</string>
+    <string name="lock_new_pin_hint">输入新的 PIN 码（4–6 位数字）</string>
+    <string name="lock_disable_title">关闭应用锁</string>
+    <string name="lock_disable_body">输入 PIN 码确认关闭。关闭后打开应用不再需要验证。</string>
+    <string name="lock_pin_hint">PIN 码</string>
+    <string name="lock_pin_bad_shape">PIN 码要是 4–6 位数字</string>
+    <string name="lock_pin_mismatch">两次输入的 PIN 码不一样</string>
+    <string name="lock_pin_wrong">PIN 码不对</string>
+    <string name="lock_enabled_toast">应用锁已开启</string>
+    <string name="lock_disabled_toast">应用锁已关闭</string>
+    <string name="lock_pin_changed_toast">PIN 码已修改</string>
+    <string name="lock_unlock_title">应用已锁定</string>
+    <string name="lock_unlock_hint">输入 PIN 码解锁</string>
+    <string name="lock_unlock_biometric">用指纹解锁</string>
+    <string name="lock_unlock_prompt_title">解锁 TuxunChat</string>
+    <string name="lock_unlock_prompt_subtitle">验证指纹后继续</string>
+    <string name="lock_unlock_cooldown">输错太多次，等 %1$d 秒再试</string>
+    <string name="lock_unlock_action">解锁</string>
+    <string name="lock_delete">删除</string>
+</resources>

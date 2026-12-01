@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dark-mode appearance (§18.1) and app lock (§18.2) strings, English.
+     Keys must stay in sync with values/strings_lock.xml. -->
+<resources>
+    <string name="appearance_title">Appearance</string>
+    <string name="appearance_system">Follow system</string>
+    <string name="appearance_light">Light</string>
+    <string name="appearance_dark">Dark</string>
+
+    <string name="lock_settings_title">App lock</string>
+    <string name="lock_settings_sub_on">On</string>
+    <string name="lock_settings_sub_off">Off</string>
+    <string name="lock_enable_title">Turn on app lock</string>
+    <string name="lock_enable_desc">When on, opening the app asks for your fingerprint or PIN first, so someone picking up your phone cannot see your chats.</string>
+    <string name="lock_relock_title">Relock after</string>
+    <string name="lock_relock_desc">If the app stays in the background longer than this, you unlock again when you come back. A cold start always asks.</string>
+    <string name="lock_relock_now">Immediately</string>
+    <string name="lock_relock_1min">1 minute</string>
+    <string name="lock_relock_5min">5 minutes</string>
+    <string name="lock_change_pin">Change PIN</string>
+    <string name="lock_set_pin_title">Set a PIN</string>
+    <string name="lock_set_pin_hint">Enter 4–6 digits</string>
+    <string name="lock_confirm_pin_hint">Enter it again</string>
+    <string name="lock_old_pin_hint">Enter your current PIN first</string>
+    <string name="lock_new_pin_hint">Enter a new PIN (4–6 digits)</string>
+    <string name="lock_disable_title">Turn off app lock</string>
+    <string name="lock_disable_body">Enter your PIN to turn the lock off. The app will then open without asking.</string>
+    <string name="lock_pin_hint">PIN</string>
+    <string name="lock_pin_bad_shape">The PIN must be 4–6 digits</string>
+    <string name="lock_pin_mismatch">The two PINs do not match</string>
+    <string name="lock_pin_wrong">Wrong PIN</string>
+    <string name="lock_enabled_toast">App lock is on</string>
+    <string name="lock_disabled_toast">App lock is off</string>
+    <string name="lock_pin_changed_toast">PIN changed</string>
+    <string name="lock_unlock_title">App locked</string>
+    <string name="lock_unlock_hint">Enter your PIN to unlock</string>
+    <string name="lock_unlock_biometric">Unlock with fingerprint</string>
+    <string name="lock_unlock_prompt_title">Unlock TuxunChat</string>
+    <string name="lock_unlock_prompt_subtitle">Verify your fingerprint to continue</string>
+    <string name="lock_unlock_cooldown">Too many wrong tries. Wait %1$d seconds.</string>
+    <string name="lock_unlock_action">Unlock</string>
+    <string name="lock_delete">Delete</string>
+</resources>

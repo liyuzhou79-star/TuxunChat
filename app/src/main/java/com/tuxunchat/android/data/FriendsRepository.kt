@@ -1,5 +1,8 @@
 package com.tuxunchat.android.data
 
+import com.tuxunchat.android.R
+import com.tuxunchat.android.util.Str
+
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.exceptions.RestException
 import io.github.jan.supabase.postgrest.from
@@ -16,8 +19,15 @@ object SearchOrdering {
     fun order(query: String, hits: List<Profile>): List<Profile> {
         val q = query.trim().lowercase()
         return hits.sortedWith(
-            compareBy<Profile> { if (it.username.lowercase() == q) 0 else 1 }
-                .thenBy { it.username.lowercase() }
+            compareBy<Profile> {
+                if (it.username.lowercase() == q ||
+                    it.shownTChatId.lowercase() == q
+                ) {
+                    0
+                } else {
+                    1
+                }
+            }.thenBy { it.username.lowercase() }
         )
     }
 }
@@ -40,7 +50,7 @@ class FriendsRepository {
                 .decodeList<Friendship>()
             RepoOutcome.Ok(rows)
         } catch (e: Exception) {
-            RepoOutcome.Failed(errorMessage(e, "好友列表没加载出来，稍后再试"))
+            RepoOutcome.Failed(errorMessage(e, Str.get(R.string.friends_list_failed)))
         }
     }
 
@@ -55,7 +65,7 @@ class FriendsRepository {
             }.decodeList<Profile>()
             RepoOutcome.Ok(rows.associateBy { it.id })
         } catch (e: Exception) {
-            RepoOutcome.Failed(errorMessage(e, "资料没加载出来，稍后再试"))
+            RepoOutcome.Failed(errorMessage(e, Str.get(R.string.friends_profile_failed)))
         }
     }
 
@@ -67,7 +77,7 @@ class FriendsRepository {
             }.decodeSingleOrNull<Profile>()
             RepoOutcome.Ok(row)
         } catch (e: Exception) {
-            RepoOutcome.Failed(errorMessage(e, "资料没加载出来，稍后再试"))
+            RepoOutcome.Failed(errorMessage(e, Str.get(R.string.friends_profile_failed)))
         }
     }
 
@@ -85,13 +95,17 @@ class FriendsRepository {
     }
 
     /**
-     * Username search: exact matches plus prefix matches, merged and
-     * ordered with the exact hit first. The query is restricted to
-     * username characters and LIKE-escaped before it hits PostgREST.
+     * People search: exact matches plus prefix matches over BOTH
+     * the username and the TChatID (§17.8), merged and ordered with
+     * exact hits first. The query is restricted to username/TChatID
+     * characters and LIKE-escaped before it hits PostgREST. The
+     * TChatID half quietly yields nothing on a server that has not
+     * run schema-v6 yet (the column does not exist there).
      */
     suspend fun searchUsers(rawQuery: String): RepoOutcome<List<Profile>> {
         val client = Backend.client ?: return RepoOutcome.NotConfigured
-        val query = rawQuery.trim().filter { it.isLetterOrDigit() || it == '_' }
+        val query = rawQuery.trim()
+            .filter { it.isLetterOrDigit() || it == '_' || it == '-' }
         if (query.isEmpty()) return RepoOutcome.Ok(emptyList())
         val pattern = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         return try {
@@ -101,18 +115,27 @@ class FriendsRepository {
             val prefix = client.from("profiles").select {
                 filter { ilike("username", "$pattern%") }
             }.decodeList<Profile>()
-            val merged = (exact + prefix).distinctBy { it.id }
+            val byTChatId = runCatching {
+                val tExact = client.from("profiles").select {
+                    filter { ilike("tchat_id", pattern) }
+                }.decodeList<Profile>()
+                val tPrefix = client.from("profiles").select {
+                    filter { ilike("tchat_id", "$pattern%") }
+                }.decodeList<Profile>()
+                tExact + tPrefix
+            }.getOrDefault(emptyList())
+            val merged = (exact + prefix + byTChatId).distinctBy { it.id }
             RepoOutcome.Ok(SearchOrdering.order(query, merged))
         } catch (e: Exception) {
-            RepoOutcome.Failed(errorMessage(e, "搜索没成功，检查一下网络再试"))
+            RepoOutcome.Failed(errorMessage(e, Str.get(R.string.friends_search_failed)))
         }
     }
 
     /** Sends a friend request from me to [addresseeId]. */
     suspend fun sendRequest(addresseeId: String): RepoOutcome<Unit> {
         val client = Backend.client ?: return RepoOutcome.NotConfigured
-        val me = myId() ?: return RepoOutcome.Failed("登录状态丢了，重新登录再试")
-        if (addresseeId == me) return RepoOutcome.Failed("不能加自己为好友")
+        val me = myId() ?: return RepoOutcome.Failed(Str.get(R.string.friends_session_lost))
+        if (addresseeId == me) return RepoOutcome.Failed(Str.get(R.string.friends_cannot_add_self))
         return try {
             client.from("friendships").insert(
                 Friendship(requesterId = me, addresseeId = addresseeId)
@@ -121,9 +144,9 @@ class FriendsRepository {
         } catch (e: Exception) {
             val raw = rawMessage(e)
             if (raw.contains("duplicate") || raw.contains("unique")) {
-                RepoOutcome.Failed("已经发出过申请了，等对方同意就行")
+                RepoOutcome.Failed(Str.get(R.string.friends_request_duplicate))
             } else {
-                RepoOutcome.Failed(errorMessage(e, "申请没发出去，稍后再试"))
+                RepoOutcome.Failed(errorMessage(e, Str.get(R.string.friends_request_failed)))
             }
         }
     }
@@ -131,7 +154,7 @@ class FriendsRepository {
     /** Accepts the pending request [requesterId] sent me. */
     suspend fun acceptRequest(requesterId: String): RepoOutcome<Unit> {
         val client = Backend.client ?: return RepoOutcome.NotConfigured
-        val me = myId() ?: return RepoOutcome.Failed("登录状态丢了，重新登录再试")
+        val me = myId() ?: return RepoOutcome.Failed(Str.get(R.string.friends_session_lost))
         return try {
             client.from("friendships").update({
                 set("status", Friendship.STATUS_ACCEPTED)
@@ -143,7 +166,7 @@ class FriendsRepository {
             }
             RepoOutcome.Ok(Unit)
         } catch (e: Exception) {
-            RepoOutcome.Failed(errorMessage(e, "没接受成功，稍后再试"))
+            RepoOutcome.Failed(errorMessage(e, Str.get(R.string.friends_accept_failed)))
         }
     }
 
@@ -155,7 +178,7 @@ class FriendsRepository {
      */
     suspend fun removeRelation(otherId: String): RepoOutcome<Unit> {
         val client = Backend.client ?: return RepoOutcome.NotConfigured
-        val me = myId() ?: return RepoOutcome.Failed("登录状态丢了，重新登录再试")
+        val me = myId() ?: return RepoOutcome.Failed(Str.get(R.string.friends_session_lost))
         return try {
             client.from("friendships").delete {
                 filter {
@@ -171,7 +194,7 @@ class FriendsRepository {
             }
             RepoOutcome.Ok(Unit)
         } catch (e: Exception) {
-            RepoOutcome.Failed(errorMessage(e, "没删成功，稍后再试"))
+            RepoOutcome.Failed(errorMessage(e, Str.get(R.string.friends_remove_failed)))
         }
     }
 
@@ -183,8 +206,8 @@ class FriendsRepository {
             // C4: missing table grants (42501) are an admin-side fix;
             // say so instead of blaming the network or the user.
             raw.contains("42501") || raw.contains("permission denied") ->
-                "服务器还差一个授权补丁没跑，请联系管理员"
-            isNetwork(e) -> "网络连不上，检查一下网络再试"
+                Str.get(R.string.friends_grant_patch)
+            isNetwork(e) -> Str.get(R.string.common_network_error)
             else -> fallback
         }
     }

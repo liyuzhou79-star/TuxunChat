@@ -28,7 +28,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.tuxunchat.android.R
 
 /**
  * Hand-off slot for the full-screen viewer: the decrypted bitmap lives
@@ -55,7 +57,7 @@ fun ImageViewerScreen(onBack: () -> Unit) {
     ) {
         if (bitmap == null) {
             Text(
-                "图片不在了，回去重新打开试试",
+                stringResource(R.string.viewer_image_gone),
                 color = Color.White,
                 modifier = Modifier.align(Alignment.Center)
             )
@@ -67,7 +69,7 @@ fun ImageViewerScreen(onBack: () -> Unit) {
             ) {
                 Image(
                     bitmap = bitmap,
-                    contentDescription = "图片",
+                    contentDescription = stringResource(R.string.viewer_image),
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxSize()
@@ -94,7 +96,7 @@ fun ImageViewerScreen(onBack: () -> Unit) {
         ) {
             Icon(
                 Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "返回",
+                contentDescription = stringResource(R.string.common_back),
                 tint = Color.White
             )
         }

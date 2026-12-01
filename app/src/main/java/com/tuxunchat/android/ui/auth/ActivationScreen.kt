@@ -28,6 +28,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import com.tuxunchat.android.R
 import com.tuxunchat.android.TuxunChatApp
 import com.tuxunchat.android.data.Profile
 import com.tuxunchat.android.util.HapticLevel
@@ -46,6 +48,8 @@ fun ActivationScreen(
     var working by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val emptyCodeText = stringResource(R.string.auth_activation_empty)
+    val badCodeText = stringResource(R.string.auth_activation_bad)
 
     Column(
         modifier = Modifier
@@ -54,10 +58,13 @@ fun ActivationScreen(
             .padding(horizontal = 24.dp, vertical = 32.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Text("就差一步：激活账号", style = MaterialTheme.typography.headlineSmall)
+        Text(stringResource(R.string.auth_activation_title), style = MaterialTheme.typography.headlineSmall)
         Text(
-            "你好${profile?.let { "，${it.shownName}" } ?: ""}。这个小圈子用邀请码进门，" +
-                "把你拿到的邀请码填进来，激活之后就能加好友聊天了。",
+            if (profile != null) {
+                    stringResource(R.string.auth_activation_body_named, profile.shownName)
+                } else {
+                    stringResource(R.string.auth_activation_body)
+                },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -69,7 +76,7 @@ fun ActivationScreen(
                 OutlinedTextField(
                     value = code,
                     onValueChange = { code = it; error = null },
-                    label = { Text("邀请码") },
+                    label = { Text(stringResource(R.string.auth_invite_code)) },
                     leadingIcon = { Icon(Icons.Filled.Key, contentDescription = null) },
                     singleLine = true,
                     isError = error != null,
@@ -82,7 +89,7 @@ fun ActivationScreen(
         Button(
             onClick = {
                 if (Validation.normalizeInviteCode(code).isEmpty()) {
-                    error = "先填邀请码"
+                    error = emptyCodeText
                     app.haptics.perform(HapticLevel.L4)
                     return@Button
                 }
@@ -95,7 +102,7 @@ fun ActivationScreen(
                         app.haptics.perform(HapticLevel.L3)
                         onActivated()
                     } else {
-                        error = "这个邀请码不对，或者已经被用过了"
+                        error = badCodeText
                         app.haptics.perform(HapticLevel.L4)
                     }
                 }
@@ -112,11 +119,11 @@ fun ActivationScreen(
                     strokeWidth = 2.dp
                 )
             } else {
-                Text("激活")
+                Text(stringResource(R.string.auth_activate))
             }
         }
         TextButton(onClick = onLogout) {
-            Text("退出登录")
+            Text(stringResource(R.string.settings_logout))
         }
     }
 }

@@ -1,6 +1,8 @@
 package com.tuxunchat.android.data
 
+import com.tuxunchat.android.R
 import com.tuxunchat.android.util.ProfileMediaPaths
+import com.tuxunchat.android.util.Str
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.exceptions.RestException
 import io.github.jan.supabase.postgrest.from
@@ -27,7 +29,7 @@ class ProfileRepository {
     /** Updates my display name (RLS: own row only). */
     suspend fun updateDisplayName(name: String): MomentsOutcome<Unit> {
         val client = Backend.client ?: return MomentsOutcome.NotConfigured
-        val me = myId() ?: return MomentsOutcome.Failed("登录状态丢了，重新登录再试")
+        val me = myId() ?: return MomentsOutcome.Failed(Str.get(R.string.profile_session_lost))
         return try {
             client.from("profiles").update({
                 set("display_name", name)
@@ -36,7 +38,44 @@ class ProfileRepository {
             }
             MomentsOutcome.Ok(Unit)
         } catch (e: Exception) {
-            classify(e, "昵称没存上，检查一下网络再试")
+            classify(e, Str.get(R.string.profile_name_failed))
+        }
+    }
+
+    /**
+     * Sets my TChatID (§17.8). The server guard allows this exactly
+     * once (while the stored value is still the username default);
+     * a unique-index hit means someone else owns the handle. Both
+     * refusals are mapped to plain-language messages here.
+     */
+    suspend fun updateTChatId(newId: String): MomentsOutcome<Unit> {
+        val client = Backend.client ?: return MomentsOutcome.NotConfigured
+        val me = myId() ?: return MomentsOutcome.Failed(Str.get(R.string.profile_session_lost))
+        return try {
+            client.from("profiles").update({
+                set("tchat_id", newId)
+            }) {
+                filter { eq("id", me) }
+            }
+            MomentsOutcome.Ok(Unit)
+        } catch (e: Exception) {
+            val rest = e as? RestException
+            val text = ((rest?.description ?: e.message) ?: "").lowercase()
+            val code = rest?.error
+            when {
+                code == "23505" || text.contains("23505") ||
+                    text.contains("profiles_tchat_id_lower_idx") ||
+                    text.contains("duplicate key") ->
+                    MomentsOutcome.Failed(Str.get(R.string.tchatid_taken))
+                text.contains("can only be changed once") ->
+                    MomentsOutcome.Failed(Str.get(R.string.tchatid_locked_error))
+                text.contains("format invalid") || text.contains("profiles_tchat_id_format") ->
+                    MomentsOutcome.Failed(
+                        com.tuxunchat.android.util.TChatIdRules.error(newId)
+                            ?: Str.get(R.string.me_tchatid_hint)
+                    )
+                else -> classify(e, Str.get(R.string.tchatid_failed))
+            }
         }
     }
 
@@ -47,7 +86,7 @@ class ProfileRepository {
      */
     suspend fun uploadAvatar(jpeg: ByteArray, previousPath: String?): MomentsOutcome<String> {
         val client = Backend.client ?: return MomentsOutcome.NotConfigured
-        val me = myId() ?: return MomentsOutcome.Failed("登录状态丢了，重新登录再试")
+        val me = myId() ?: return MomentsOutcome.Failed(Str.get(R.string.profile_session_lost))
         val path = ProfileMediaPaths.avatarPath(me, System.currentTimeMillis())
         return try {
             client.storage.from(MomentsRepository.BUCKET).upload(path, jpeg)
@@ -64,7 +103,7 @@ class ProfileRepository {
             }
             MomentsOutcome.Ok(path)
         } catch (e: Exception) {
-            classify(e, "头像没传上去，检查一下网络再试")
+            classify(e, Str.get(R.string.profile_avatar_failed))
         }
     }
 
@@ -74,7 +113,7 @@ class ProfileRepository {
      */
     suspend fun uploadCover(jpeg: ByteArray): MomentsOutcome<Unit> {
         val client = Backend.client ?: return MomentsOutcome.NotConfigured
-        val me = myId() ?: return MomentsOutcome.Failed("登录状态丢了，重新登录再试")
+        val me = myId() ?: return MomentsOutcome.Failed(Str.get(R.string.profile_session_lost))
         val path = ProfileMediaPaths.coverPath(me)
         return try {
             runCatching {
@@ -83,7 +122,7 @@ class ProfileRepository {
             client.storage.from(MomentsRepository.BUCKET).upload(path, jpeg)
             MomentsOutcome.Ok(Unit)
         } catch (e: Exception) {
-            classify(e, "封面没传上去，检查一下网络再试")
+            classify(e, Str.get(R.string.profile_cover_failed))
         }
     }
 
@@ -107,7 +146,7 @@ class ProfileRepository {
                 text.contains("timeout") ||
                 text.contains("connection") ||
                 text.contains("network") ->
-                MomentsOutcome.Failed("网络连不上，检查一下网络再试")
+                MomentsOutcome.Failed(Str.get(R.string.common_network_error))
             else -> MomentsOutcome.Failed(fallback)
         }
     }

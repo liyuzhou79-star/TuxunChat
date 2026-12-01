@@ -72,7 +72,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (current.serverNotConfigured) {
             _state.update {
-                it.copy(error = "服务器还没配置好：这个版本还没填好服务器钥匙，暂时注册不了，等配置好就能用了")
+                it.copy(error = com.tuxunchat.android.util.Str.get(com.tuxunchat.android.R.string.auth_not_configured_register).ifEmpty { "服务器还没配置好：这个版本还没填好服务器钥匙，暂时注册不了，等配置好就能用了" })
             }
             haptics.perform(HapticLevel.L4)
             return
@@ -114,7 +114,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                     _state.update {
                         it.copy(
                             submitting = false,
-                            error = "服务器还没配置好：这个版本还没填好服务器钥匙，暂时用不了"
+                            error = com.tuxunchat.android.util.Str.get(com.tuxunchat.android.R.string.auth_not_configured_login).ifEmpty { "服务器还没配置好：这个版本还没填好服务器钥匙，暂时用不了" }
                         )
                     }
                     haptics.perform(HapticLevel.L4)

@@ -220,6 +220,23 @@ class GroupStore(context: Context) {
     }
 
     /** Wipes one group locally (leave / dissolve / kicked): messages, watermark, prefs. */
+    /**
+     * "Clear chat history" for one group (§17.6): local rows go,
+     * their ids join the deleted set so a re-sync cannot resurrect
+     * them, but membership and conversation state stay.
+     */
+    suspend fun clearGroupMessages(groupId: String) {
+        mutex.withLock {
+            val doomed = data.messages.filter { it.groupId == groupId }
+            if (doomed.isEmpty()) return
+            data = data.copy(
+                messages = data.messages.filterNot { it.groupId == groupId },
+                deletedIds = data.deletedIds + doomed.map { it.id }
+            )
+            persist()
+        }
+    }
+
     suspend fun clearGroup(groupId: String) {
         mutex.withLock {
             data = data.copy(

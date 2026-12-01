@@ -20,7 +20,46 @@ data class QuoteData(
 private data class EnvelopeJson(
     @SerialName("b") val body: String,
     @SerialName("q") val quote: QuoteData? = null,
-    @SerialName("f") val forwarded: Boolean = false
+    @SerialName("f") val forwarded: Boolean = false,
+    /** Message kind (design card §17.6): null = plain text, "pat", "card". */
+    @SerialName("k") val kind: String? = null,
+    /** Pat: display name of who patted (snapshot). */
+    @SerialName("pf") val patFrom: String? = null,
+    /** Pat: display name of who was patted (snapshot). */
+    @SerialName("pt") val patTo: String? = null,
+    /** Pat: user id of who was patted (for "拍了拍你" rendering). */
+    @SerialName("pu") val patTargetId: String? = null,
+    /** Group @-mentions: user ids mentioned in [body] (§17.6). */
+    @SerialName("m") val mentions: List<String> = emptyList(),
+    /** Contact card: the shared profile's user id. */
+    @SerialName("cu") val cardUserId: String? = null,
+    /** Contact card: display-name snapshot. */
+    @SerialName("cn") val cardName: String? = null,
+    /** Contact card: username snapshot. */
+    @SerialName("cun") val cardUsername: String? = null,
+    /** Contact card: avatar path snapshot (nullable). */
+    @SerialName("ca") val cardAvatarPath: String? = null,
+    /** Location (§18.11): latitude / longitude / address snapshot. */
+    @SerialName("la") val lat: Double? = null,
+    @SerialName("ln") val lng: Double? = null,
+    @SerialName("ad") val address: String? = null,
+    /** Call log (§18.16): call duration in seconds for kind="callog". */
+    @SerialName("cd") val callDurationSec: Int? = null
+)
+
+/** A location payload carried by a kind="loc" envelope (§18.11). */
+data class LocationData(
+    val lat: Double,
+    val lng: Double,
+    val address: String
+)
+
+/** A contact-card payload carried by a kind="card" envelope (§17.6). */
+data class ContactCard(
+    val userId: String,
+    val name: String,
+    val username: String,
+    val avatarPath: String?
 )
 
 /**
@@ -47,8 +86,28 @@ object TextEnvelope {
     data class Decoded(
         val body: String,
         val quote: QuoteData? = null,
-        val forwarded: Boolean = false
-    )
+        val forwarded: Boolean = false,
+        val kind: String? = null,
+        val patFrom: String? = null,
+        val patTo: String? = null,
+        val patTargetId: String? = null,
+        val mentions: List<String> = emptyList(),
+        val card: ContactCard? = null,
+        val location: LocationData? = null,
+        val callDurationSec: Int? = null
+    ) {
+        val isPat: Boolean get() = kind == KIND_PAT
+        val isCard: Boolean get() = kind == KIND_CARD && card != null
+        val isLoc: Boolean get() = kind == KIND_LOC && location != null
+        val isCallLog: Boolean get() = kind == KIND_CALLOG
+    }
+
+    const val KIND_PAT = "pat"
+    const val KIND_CARD = "card"
+    const val KIND_LOC = "loc"
+    const val KIND_CALLOG = "callog"
+    const val LOCATION_SUMMARY = "[位置]"
+    const val CALL_SUMMARY = "[通话]"
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -56,13 +115,73 @@ object TextEnvelope {
     }
 
     /** The plaintext to encrypt. Bare [body] when there is nothing extra to carry. */
-    fun encode(body: String, quote: QuoteData? = null, forwarded: Boolean = false): String {
-        if (quote == null && !forwarded) return body
+    fun encode(
+        body: String,
+        quote: QuoteData? = null,
+        forwarded: Boolean = false,
+        mentions: List<String> = emptyList()
+    ): String {
+        if (quote == null && !forwarded && mentions.isEmpty()) return body
         return PREFIX + json.encodeToString(
             EnvelopeJson.serializer(),
-            EnvelopeJson(body = body, quote = quote, forwarded = forwarded)
+            EnvelopeJson(body = body, quote = quote, forwarded = forwarded, mentions = mentions)
         )
     }
+
+    /** A pat message (§17.6): no body, just who patted whom. */
+    fun encodePat(fromName: String, toName: String, targetId: String): String =
+        PREFIX + json.encodeToString(
+            EnvelopeJson.serializer(),
+            EnvelopeJson(
+                body = "",
+                kind = KIND_PAT,
+                patFrom = fromName,
+                patTo = toName,
+                patTargetId = targetId
+            )
+        )
+
+    /** A contact-card message (§17.6): the profile snapshot rides the envelope. */
+    fun encodeCard(card: ContactCard): String =
+        PREFIX + json.encodeToString(
+            EnvelopeJson.serializer(),
+            EnvelopeJson(
+                body = "",
+                kind = KIND_CARD,
+                cardUserId = card.userId,
+                cardName = card.name,
+                cardUsername = card.username,
+                cardAvatarPath = card.avatarPath
+            )
+        )
+
+    /** A location message (§18.11): coordinates + address snapshot. */
+    fun encodeLocation(location: LocationData): String =
+        PREFIX + json.encodeToString(
+            EnvelopeJson.serializer(),
+            EnvelopeJson(
+                body = "",
+                kind = KIND_LOC,
+                lat = location.lat,
+                lng = location.lng,
+                address = location.address
+            )
+        )
+
+    /**
+     * A call-log system entry (§18.16): [body] carries the sub-kind
+     * ("ended" / "missed" / "rejected" / "cancelled"); the display
+     * text is rendered locally from the sub-kind + duration.
+     */
+    fun encodeCallLog(subKind: String, durationSec: Int): String =
+        PREFIX + json.encodeToString(
+            EnvelopeJson.serializer(),
+            EnvelopeJson(
+                body = subKind,
+                kind = KIND_CALLOG,
+                callDurationSec = durationSec
+            )
+        )
 
     /** Splits a decrypted plaintext into body + quote + forwarded flag. */
     fun decode(plain: String): Decoded {
@@ -80,7 +199,34 @@ object TextEnvelope {
             // envelope: show it whole rather than dropping the message.
             Decoded(body = plain)
         } else {
-            Decoded(body = parsed.body, quote = parsed.quote, forwarded = parsed.forwarded)
+            Decoded(
+                body = parsed.body,
+                quote = parsed.quote,
+                forwarded = parsed.forwarded,
+                kind = parsed.kind,
+                patFrom = parsed.patFrom,
+                patTo = parsed.patTo,
+                patTargetId = parsed.patTargetId,
+                mentions = parsed.mentions,
+                card = parsed.cardUserId?.let { uid ->
+                    ContactCard(
+                        userId = uid,
+                        name = parsed.cardName ?: "",
+                        username = parsed.cardUsername ?: "",
+                        avatarPath = parsed.cardAvatarPath
+                    )
+                },
+                location = if (parsed.lat != null && parsed.lng != null) {
+                    LocationData(
+                        lat = parsed.lat,
+                        lng = parsed.lng,
+                        address = parsed.address ?: ""
+                    )
+                } else {
+                    null
+                },
+                callDurationSec = parsed.callDurationSec
+            )
         }
     }
 

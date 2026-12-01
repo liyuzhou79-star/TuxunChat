@@ -76,8 +76,12 @@ object ChatExportLogic {
     /** Error message for the export password form, or null when it passes. */
     fun validateExportPassword(password: String, confirm: String): String? = when {
         password.length < MIN_PASSWORD_LENGTH ->
-            "口令至少要 $MIN_PASSWORD_LENGTH 个字符"
-        password != confirm -> "两次输入的口令不一样"
+            com.tuxunchat.android.util.Str.get(
+                com.tuxunchat.android.R.string.export_password_short, MIN_PASSWORD_LENGTH
+            ).ifEmpty { "口令至少要 $MIN_PASSWORD_LENGTH 个字符" }
+        password != confirm -> com.tuxunchat.android.util.Str.get(
+            com.tuxunchat.android.R.string.export_password_mismatch
+        ).ifEmpty { "两次输入的口令不一样" }
         else -> null
     }
 
