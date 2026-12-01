@@ -630,6 +630,7 @@
     <string name="friends_perm_failed">朋友权限没存上，检查一下网络再试</string>
     <string name="friends_perm_needs_upgrade">服务器还差一步，这个设置先存不上</string>
     <string name="friends_perm_no_relation">你们还不是好友，这个设置用不上</string>
+        <string name="about_log_221">群管理修好了：设管理员、禁言、全员禁言、转让群主都能真正生效；换密钥更安全；切换账号不再串数据；应用锁页面小屏也能滑到底；朋友圈图片加载更省流量，英文界面不再夹中文</string>
         <string name="about_log_220">设置重新分组，新增数据管理：导出记录 7 天后自动销毁；通知多了免打扰时段，隐私多了已读回执和最近任务隐藏</string>
         <string name="about_log_216">站长菜单上线，站长身份检查修好了
 · 站长菜单：数据总览、用户管理、全站公告、注册开关、功能开关、维护模式、最低版本，都能在 App 里管了

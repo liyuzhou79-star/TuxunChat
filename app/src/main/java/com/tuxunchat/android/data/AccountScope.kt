@@ -55,7 +55,12 @@ object AccountScope {
             "identity_key_$uid.txt",
             "identity_backup_$uid.txt",
             "group_keys_vault_$uid.txt",
-            "local_avatar_$uid.jpg"
+            "local_avatar_$uid.jpg",
+            // Audit D8 (§32.8): the friend-tags store and the
+            // export-destroy schedule are per-account too — they
+            // used to survive account removal.
+            "tags_$uid.json",
+            "destroy_schedule_$uid.json"
         )
         for (name in fileNames) {
             runCatching { File(filesDir, name).delete() }

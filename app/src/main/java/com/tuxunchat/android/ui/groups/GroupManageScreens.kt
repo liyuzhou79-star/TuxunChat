@@ -163,6 +163,22 @@ fun GroupManageScreen(
     val needsUpgradeText = stringResource(com.tuxunchat.android.R.string.gmanage_needs_upgrade)
     val updatedText = stringResource(com.tuxunchat.android.R.string.gmanage_updated)
     val actionFailedText = stringResource(com.tuxunchat.android.R.string.gmanage_action_failed)
+    val adminFailNetworkText = stringResource(com.tuxunchat.android.R.string.gmanage_fail_network)
+    val adminFailPermissionText = stringResource(com.tuxunchat.android.R.string.gmanage_fail_permission)
+    val adminFailNotMemberText = stringResource(com.tuxunchat.android.R.string.gmanage_fail_not_member)
+
+    // Audit D2: a failed management RPC names its failure class
+    // (the repository classified it) instead of one blanket line.
+    fun adminFailedText(): String =
+        when (app.groups.lastAdminFailure) {
+            com.tuxunchat.android.data.GroupAdminFailure.NETWORK ->
+                adminFailNetworkText
+            com.tuxunchat.android.data.GroupAdminFailure.NO_PERMISSION ->
+                adminFailPermissionText
+            com.tuxunchat.android.data.GroupAdminFailure.NOT_MEMBER ->
+                adminFailNotMemberText
+            else -> actionFailedText
+        }
 
     fun reportFailed(message: String) {
         app.haptics.perform(HapticLevel.L4)
@@ -246,7 +262,7 @@ fun GroupManageScreen(
                                 app.haptics.perform(HapticLevel.L2)
                                 scope.launch {
                                     if (!app.groups.setAllMuted(groupId, checked)) {
-                                        reportFailed(actionFailedText)
+                                        reportFailed(adminFailedText())
                                     }
                                 }
                             },
@@ -269,7 +285,7 @@ fun GroupManageScreen(
                                         snackbar.showSnackbar(updatedText)
                                         load()
                                     } else {
-                                        reportFailed(actionFailedText)
+                                        reportFailed(adminFailedText())
                                     }
                                 }
                             },
@@ -290,7 +306,7 @@ fun GroupManageScreen(
                                         snackbar.showSnackbar(updatedText)
                                         load()
                                     } else {
-                                        reportFailed(actionFailedText)
+                                        reportFailed(adminFailedText())
                                     }
                                 }
                             },
@@ -612,7 +628,7 @@ fun GroupManageScreen(
                                 app.groups.refreshMyGroups()
                                 load()
                             } else {
-                                reportFailed(actionFailedText)
+                                reportFailed(adminFailedText())
                             }
                             working = false
                         }

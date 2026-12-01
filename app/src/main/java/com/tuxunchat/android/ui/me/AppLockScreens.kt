@@ -6,6 +6,8 @@ import android.os.CancellationSignal
 import androidx.biometric.BiometricManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -481,6 +483,11 @@ fun AppLockUnlockScreen(app: TuxunChatApp, onUnlocked: () -> Unit) {
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            // Audit U1 (§32.5): the page is ~800dp tall; without a
+            // scroll the keypad's last row and the unlock button
+            // fall off small/landscape/large-font screens and a
+            // 4–5 digit PIN owner is locked out by their own lock.
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(20.dp)

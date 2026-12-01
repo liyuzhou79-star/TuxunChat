@@ -491,7 +491,7 @@ private fun SelectedImagesGrid(
                         ) {
                             Icon(
                                 Icons.Filled.Add,
-                                contentDescription = "添加图片",
+                                contentDescription = stringResource(com.tuxunchat.android.R.string.moments_add_photo),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(32.dp)
                             )
@@ -527,7 +527,7 @@ private fun SelectedImageCell(
         if (bitmap != null) {
             Image(
                 bitmap = bitmap,
-                contentDescription = "已选图片",
+                contentDescription = stringResource(com.tuxunchat.android.R.string.moments_selected_photo),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
@@ -551,7 +551,7 @@ private fun SelectedImageCell(
             ) {
                 Icon(
                     Icons.Filled.Close,
-                    contentDescription = "移除这张",
+                    contentDescription = stringResource(com.tuxunchat.android.R.string.moments_remove_photo),
                     modifier = Modifier.size(14.dp)
                 )
             }

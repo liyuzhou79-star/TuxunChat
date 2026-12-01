@@ -66,12 +66,16 @@ class MomentsRepository {
     @Volatile
     private var watching = false
 
-    /** Starts the moments INSERT subscription once per process. */
+    /** The watch collect job and channel, kept so [stopWatching] can end both (audit D1). */
+    private var watchJob: kotlinx.coroutines.Job? = null
+    private var watchChannel: io.github.jan.supabase.realtime.RealtimeChannel? = null
+
+    /** Starts the moments INSERT subscription for the bound account. */
     fun startWatching() {
         if (watching) return
         val client = Backend.client ?: return
         watching = true
-        scope.launch {
+        watchJob = scope.launch {
             runCatching { client.realtime.connect() }
             // Flow creation stays inside the guard (§27.2): on an
             // already-joined channel postgresChangeFlow throws, and
@@ -83,11 +87,38 @@ class MomentsRepository {
                     table = "moments"
                 }
                 runCatching { channel.subscribe() }
+                watchChannel = channel
                 flow
             }.getOrNull() ?: return@launch
             runCatching {
                 inserts.collect { action ->
                     action.decodeRecordOrNull<Moment>()?.let { _incomingMoments.emit(it) }
+                }
+            }
+        }
+    }
+
+    /**
+     * Stops the moments watch (audit D1, design card §32.4): the
+     * old code set the watching flag once and never reset it, so
+     * the subscription outlived every account on the device. The
+     * collect job is cancelled, the channel is unsubscribed AND
+     * removed (a cached, already-joined channel would refuse the
+     * next account's flow creation), and the flag is reset so the
+     * next account's startWatching — fired by its MainScreen —
+     * subscribes afresh.
+     */
+    fun stopWatching() {
+        watching = false
+        watchJob?.cancel()
+        watchJob = null
+        val channel = watchChannel
+        watchChannel = null
+        if (channel != null) {
+            scope.launch {
+                runCatching { channel.unsubscribe() }
+                runCatching {
+                    Backend.client?.realtime?.removeChannel(channel)
                 }
             }
         }

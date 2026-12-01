@@ -201,9 +201,15 @@ fun MomentsScreen(
             interactionSummary = when {
                 latest == null -> ""
                 latest.kind == MomentsLogic.Interaction.Kind.LIKE ->
-                    "${com.tuxunchat.android.data.DisplayNames.resolveOrUnknown(data.profiles[latest.actorId], remarksMap[latest.actorId])} 赞了你的动态"
+                    com.tuxunchat.android.util.Str.get(
+                        com.tuxunchat.android.R.string.moments_summary_liked,
+                        com.tuxunchat.android.data.DisplayNames.resolveOrUnknown(data.profiles[latest.actorId], remarksMap[latest.actorId])
+                    )
                 else ->
-                    "${com.tuxunchat.android.data.DisplayNames.resolveOrUnknown(data.profiles[latest.actorId], remarksMap[latest.actorId])} 评论了你的动态"
+                    com.tuxunchat.android.util.Str.get(
+                        com.tuxunchat.android.R.string.moments_summary_commented,
+                        com.tuxunchat.android.data.DisplayNames.resolveOrUnknown(data.profiles[latest.actorId], remarksMap[latest.actorId])
+                    )
             }
         }
     }
@@ -219,7 +225,11 @@ fun MomentsScreen(
         try {
             loadInner()
         } catch (e: Throwable) {
-            ui = MomentsUi.Failed("动态没加载出来，稍后再试")
+            ui = MomentsUi.Failed(
+                com.tuxunchat.android.util.Str.get(
+                    com.tuxunchat.android.R.string.moments_load_failed
+                )
+            )
         }
     }
 
@@ -268,10 +278,10 @@ fun MomentsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("朋友圈") },
+                title = { Text(stringResource(com.tuxunchat.android.R.string.moments_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(com.tuxunchat.android.R.string.moments_back))
                     }
                 },
                 actions = {
@@ -279,7 +289,7 @@ fun MomentsScreen(
                         app.haptics.perform(HapticLevel.L1)
                         onOpenCompose()
                     }) {
-                        Icon(Icons.Filled.CameraAlt, contentDescription = "发动态")
+                        Icon(Icons.Filled.CameraAlt, contentDescription = stringResource(com.tuxunchat.android.R.string.moments_compose))
                     }
                 }
             )
@@ -295,7 +305,7 @@ fun MomentsScreen(
                                     commentText = it
                                     commentError = null
                                 },
-                                placeholder = { Text("写评论…") },
+                                placeholder = { Text(stringResource(com.tuxunchat.android.R.string.moments_comment_hint)) },
                                 singleLine = true,
                                 isError = commentError != null,
                                 shape = RoundedCornerShape(24.dp),
@@ -319,21 +329,23 @@ fun MomentsScreen(
                                                 app.haptics.perform(HapticLevel.L4)
                                             }
                                             else -> {
-                                                commentError = "没发出去，稍后再试"
+                                                commentError = com.tuxunchat.android.util.Str.get(
+                                                    com.tuxunchat.android.R.string.moments_comment_failed
+                                                )
                                                 app.haptics.perform(HapticLevel.L4)
                                             }
                                         }
                                     }
                                 }
                             ) {
-                                Icon(Icons.Filled.Send, contentDescription = "发送评论")
+                                Icon(Icons.Filled.Send, contentDescription = stringResource(com.tuxunchat.android.R.string.moments_comment_send))
                             }
                             TextButton(onClick = {
                                 commentTarget = null
                                 commentText = ""
                                 commentError = null
                             }) {
-                                Text("取消")
+                                Text(stringResource(com.tuxunchat.android.R.string.common_cancel))
                             }
                         }
                         if (commentError != null) {
@@ -358,14 +370,14 @@ fun MomentsScreen(
                 MomentsUi.Loading -> MomentsSkeleton()
                 MomentsUi.NotConfigured -> EmptyState(
                     icon = Icons.Filled.WifiOff,
-                    title = "服务器还没配置好",
-                    subtitle = "填好服务器钥匙之后，朋友圈就能用了"
+                    title = stringResource(com.tuxunchat.android.R.string.moments_feed_not_configured_title),
+                    subtitle = stringResource(com.tuxunchat.android.R.string.moments_feed_not_configured_sub)
                 )
                 MomentsUi.NeedsUpgrade -> EmptyState(
                     icon = Icons.Filled.CloudOff,
-                    title = "朋友圈还差一步",
-                    subtitle = "服务器那边还没升级好，弄好之后这里就能看和发动态了",
-                    buttonText = "重试",
+                    title = stringResource(com.tuxunchat.android.R.string.moments_feed_upgrade_title),
+                    subtitle = stringResource(com.tuxunchat.android.R.string.moments_feed_upgrade_sub),
+                    buttonText = stringResource(com.tuxunchat.android.R.string.retry),
                     onButton = {
                         ui = MomentsUi.Loading
                         scope.launch { load() }
@@ -374,8 +386,8 @@ fun MomentsScreen(
                 is MomentsUi.Failed -> EmptyState(
                     icon = Icons.Filled.WifiOff,
                     title = state.message,
-                    subtitle = "检查一下网络，或者等会儿再试",
-                    buttonText = "重试",
+                    subtitle = stringResource(com.tuxunchat.android.R.string.moments_feed_failed_sub),
+                    buttonText = stringResource(com.tuxunchat.android.R.string.retry),
                     onButton = {
                         ui = MomentsUi.Loading
                         scope.launch { load() }
@@ -416,7 +428,7 @@ fun MomentsScreen(
                                     Box {
                                         Icon(
                                             Icons.Filled.Notifications,
-                                            contentDescription = "互动提醒",
+                                            contentDescription = stringResource(com.tuxunchat.android.R.string.moments_interactions),
                                             tint = MaterialTheme.colorScheme.primary
                                         )
                                         if (interactionUnread > 0) {
@@ -436,7 +448,7 @@ fun MomentsScreen(
                                     Spacer(Modifier.size(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            "互动提醒",
+                                            stringResource(com.tuxunchat.android.R.string.moments_interactions),
                                             style = MaterialTheme.typography.titleMedium
                                         )
                                         if (interactionSummary.isNotBlank()) {
@@ -462,9 +474,9 @@ fun MomentsScreen(
                                 // itself) crashes here — v2.0.2 fix.
                                 EmptyStateContent(
                                     icon = Icons.Filled.PhotoLibrary,
-                                    title = "还没有动态",
-                                    subtitle = "发第一条吧，或者等朋友们先热闹起来",
-                                    buttonText = "发动态",
+                                    title = stringResource(com.tuxunchat.android.R.string.moments_empty_title),
+                                    subtitle = stringResource(com.tuxunchat.android.R.string.moments_empty_sub),
+                                    buttonText = stringResource(com.tuxunchat.android.R.string.moments_compose),
                                     onButton = {
                                         app.haptics.perform(HapticLevel.L1)
                                         onOpenCompose()
@@ -537,8 +549,8 @@ fun MomentsScreen(
     if (deleteTarget != null) {
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
-            title = { Text("删除这条动态？") },
-            text = { Text("删掉之后好友就看不到了，图片也会一起删掉。") },
+            title = { Text(stringResource(com.tuxunchat.android.R.string.moments_delete_title)) },
+            text = { Text(stringResource(com.tuxunchat.android.R.string.moments_delete_body)) },
             confirmButton = {
                 TextButton(onClick = {
                     val target = deleteTarget
@@ -554,7 +566,7 @@ fun MomentsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { deleteTarget = null }) { Text("再想想") }
+                TextButton(onClick = { deleteTarget = null }) { Text(stringResource(com.tuxunchat.android.R.string.moments_think_again)) }
             }
         )
     }
@@ -594,7 +606,9 @@ private fun MomentsCover(app: TuxunChatApp, profile: Profile) {
             val jpeg = com.tuxunchat.android.util.ImageShrink.readAndShrink(context, uri)
             if (jpeg == null) {
                 coverBusy = false
-                coverNote = "这张图读不出来，换一张试试"
+                coverNote = com.tuxunchat.android.util.Str.get(
+                    com.tuxunchat.android.R.string.moments_cover_read_failed
+                )
                 app.haptics.perform(HapticLevel.L4)
                 return@launch
             }
@@ -604,12 +618,18 @@ private fun MomentsCover(app: TuxunChatApp, profile: Profile) {
                     coverBitmap = null
                     coverTick++
                     app.haptics.perform(HapticLevel.L2)
-                    coverNote = "封面换好了"
+                    coverNote = com.tuxunchat.android.util.Str.get(
+                        com.tuxunchat.android.R.string.moments_cover_done
+                    )
                 }
                 MomentsOutcome.NeedsUpgrade ->
-                    coverNote = "服务器的图片空间还没开，封面暂时换不了"
+                    coverNote = com.tuxunchat.android.util.Str.get(
+                        com.tuxunchat.android.R.string.moments_cover_needs_upgrade
+                    )
                 MomentsOutcome.NotConfigured ->
-                    coverNote = "服务器还没配置好，封面暂时换不了"
+                    coverNote = com.tuxunchat.android.util.Str.get(
+                        com.tuxunchat.android.R.string.moments_cover_not_configured
+                    )
                 is MomentsOutcome.Failed -> {
                     coverNote = outcome.message
                     app.haptics.perform(HapticLevel.L4)
@@ -653,10 +673,10 @@ private fun MomentsCover(app: TuxunChatApp, profile: Profile) {
         ) {
             Text(
                 text = when {
-                    coverBusy -> "正在上传…"
+                    coverBusy -> stringResource(com.tuxunchat.android.R.string.moments_cover_uploading)
                     coverNote != null -> coverNote!!
-                    shownCover == null -> "点这里换一张封面"
-                    else -> "换封面"
+                    shownCover == null -> stringResource(com.tuxunchat.android.R.string.moments_cover_set)
+                    else -> stringResource(com.tuxunchat.android.R.string.moments_cover_change)
                 },
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -862,7 +882,7 @@ private fun MomentCard(
                 Spacer(modifier = Modifier.weight(1f))
                 if (moment.authorId == myId) {
                     TextButton(onClick = onDeleteMoment) {
-                        Text("删除", color = MaterialTheme.colorScheme.error)
+                        Text(stringResource(com.tuxunchat.android.R.string.moments_delete), color = MaterialTheme.colorScheme.error)
                     }
                 }
                 IconButton(onClick = {
@@ -894,7 +914,7 @@ private fun MomentCard(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                if (item.likedByMe) "取消" else "赞",
+                                if (item.likedByMe) stringResource(com.tuxunchat.android.R.string.moments_unlike) else stringResource(com.tuxunchat.android.R.string.moments_like),
                                 color = MaterialTheme.colorScheme.inverseOnSurface,
                                 modifier = Modifier.padding(start = 6.dp)
                             )
@@ -910,7 +930,7 @@ private fun MomentCard(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                "评论",
+                                stringResource(com.tuxunchat.android.R.string.moments_comment_action),
                                 color = MaterialTheme.colorScheme.inverseOnSurface,
                                 modifier = Modifier.padding(start = 6.dp)
                             )
@@ -936,7 +956,7 @@ private fun MomentCard(
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Text(
-                                    text = item.likes.joinToString("、") { like ->
+                                    text = item.likes.joinToString(stringResource(com.tuxunchat.android.R.string.moments_list_separator)) { like ->
                                         com.tuxunchat.android.data.DisplayNames.nameOrUnknown(profiles[like.userId]?.shownName)
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
@@ -959,7 +979,7 @@ private fun MomentCard(
                                         ) {
                                             append(com.tuxunchat.android.data.DisplayNames.nameOrUnknown(profiles[comment.authorId]?.shownName))
                                         }
-                                        append("：")
+                                        append(stringResource(com.tuxunchat.android.R.string.moments_comment_separator))
                                         append(comment.body)
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
@@ -967,7 +987,7 @@ private fun MomentCard(
                                 )
                                 if (comment.authorId == myId) {
                                     TextButton(onClick = { onDeleteComment(comment) }) {
-                                        Text("删除")
+                                        Text(stringResource(com.tuxunchat.android.R.string.moments_delete))
                                     }
                                 }
                             }
@@ -1025,11 +1045,15 @@ private fun MomentImageCell(
     var bitmap by remember(path) { mutableStateOf<ImageBitmap?>(null) }
     var failed by remember(path) { mutableStateOf(false) }
     LaunchedEffect(path) {
-        val bytes = app.moments.downloadImage(path)
-        val decoded = bytes?.let {
-            runCatching {
-                BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap()
-            }.getOrNull()
+        // Audit P2 (§32.6): ride the shared RemoteImageCache
+        // pipeline (memory → disk → network, sampled decode at
+        // 1024px) on a background dispatcher — the old code
+        // re-downloaded the original and full-decoded it on the
+        // main thread every time a cell recomposed.
+        val decoded = kotlinx.coroutines.withContext(
+            kotlinx.coroutines.Dispatchers.Default
+        ) {
+            com.tuxunchat.android.ui.common.RemoteImageCache.load(path)
         }
         if (decoded != null) {
             bitmap = decoded
@@ -1050,7 +1074,9 @@ private fun MomentImageCell(
                 val current = bitmap
                 if (current != null) {
                     ImageViewerState.bitmap = current
-                    ImageViewerState.title = "动态图片"
+                    ImageViewerState.title = com.tuxunchat.android.util.Str.get(
+                        com.tuxunchat.android.R.string.moments_image
+                    )
                     app.haptics.perform(HapticLevel.L1)
                     onOpenImage()
                 }
@@ -1060,13 +1086,13 @@ private fun MomentImageCell(
         when {
             bitmap != null -> Image(
                 bitmap = bitmap!!,
-                contentDescription = "动态图片",
+                contentDescription = stringResource(com.tuxunchat.android.R.string.moments_image),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
             failed -> Icon(
                 Icons.Filled.BrokenImage,
-                contentDescription = "图片没加载出来",
+                contentDescription = stringResource(com.tuxunchat.android.R.string.moments_image_failed),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
             else -> CircularProgressIndicator(

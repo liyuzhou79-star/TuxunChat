@@ -218,13 +218,41 @@ class ChatRepository(
     }
 
     /**
+     * Drops every piece of in-memory state this repository holds
+     * for the outgoing account (audit D1/D19, design card §32.4):
+     * decrypted plaintext, peer keys, pending attachment bytes,
+     * sender names, the open-conversation pointer and the unread
+     * total. Subscriptions are NOT touched here — they live for
+     * the process (§27.2) and their collectors drop rows that do
+     * not belong to the currently bound account. Called by the app
+     * container on every account bind, BEFORE the new account's
+     * stores are bound, so nothing of the old account can bleed
+     * into the new one's session.
+     */
+    fun resetSessionState() {
+        openPeerId = null
+        peerKeys.clear()
+        plainCache.clear()
+        pendingImageBytes.clear()
+        pendingVoiceBytes.clear()
+        pendingVideoBytes.clear()
+        pendingVideoThumbBytes.clear()
+        senderNames.clear()
+        lastSendFailure = null
+        _totalUnread.value = 0
+    }
+
+    /**
      * Stops every sync owned by the current account (audit D1):
-     * collect jobs are cancelled, channels are unsubscribed and the
-     * in-memory plaintext/key/pending state is dropped. Called by
-     * the app container BEFORE another account is bound, so a late
-     * callback from the old account has nowhere left to land.
+     * collect jobs are cancelled, channels are unsubscribed AND
+     * removed, the subscription registration is released (so the
+     * same account can subscribe afresh when it returns — the old
+     * version unsubscribed without unregistering, which muted a
+     * returning account for the rest of the process), and the
+     * in-memory state is dropped via [resetSessionState].
      */
     fun stopSync() {
+        val stoppedFor = syncStartedFor
         syncStartedFor = null
         reconnectWatchFor = null
         initialSyncJob?.cancel()
@@ -238,23 +266,20 @@ class ChatRepository(
         val channels = listOfNotNull(inboxChannel, friendChannel)
         inboxChannel = null
         friendChannel = null
+        if (stoppedFor != null) {
+            subscriptionRegistry.unregister(stoppedFor)
+        }
         if (channels.isNotEmpty()) {
             scope.launch {
                 channels.forEach { channel ->
                     runCatching { channel.unsubscribe() }
+                    runCatching {
+                        Backend.client?.realtime?.removeChannel(channel)
+                    }
                 }
             }
         }
-        openPeerId = null
-        peerKeys.clear()
-        plainCache.clear()
-        pendingImageBytes.clear()
-        pendingVoiceBytes.clear()
-        pendingVideoBytes.clear()
-        pendingVideoThumbBytes.clear()
-        senderNames.clear()
-        lastSendFailure = null
-        _totalUnread.value = 0
+        resetSessionState()
     }
 
     /** Pull-to-refresh: re-pull both directions and merge. */

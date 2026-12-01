@@ -344,6 +344,200 @@ class StructureGuardTest {
         )
     }
 
+    /** String literal contents of [src], with comments skipped (for the W1 guard). */
+    private fun stringLiterals(src: String): List<String> {
+        val literals = mutableListOf<String>()
+        var i = 0
+        val n = src.length
+        while (i < n) {
+            val c = src[i]
+            when {
+                c == '/' && i + 1 < n && src[i + 1] == '/' -> {
+                    while (i < n && src[i] != '\n') i++
+                }
+                c == '/' && i + 1 < n && src[i + 1] == '*' -> {
+                    i += 2
+                    var depth = 1
+                    while (i < n && depth > 0) {
+                        if (src[i] == '/' && i + 1 < n && src[i + 1] == '*') {
+                            i += 2; depth++
+                        } else if (src[i] == '*' && i + 1 < n && src[i + 1] == '/') {
+                            i += 2; depth--
+                        } else {
+                            i++
+                        }
+                    }
+                }
+                c == '"' -> {
+                    i++
+                    val sb = StringBuilder()
+                    while (i < n && src[i] != '"') {
+                        if (src[i] == '\\' && i + 1 < n) {
+                            sb.append(src[i]); sb.append(src[i + 1]); i += 2
+                        } else {
+                            sb.append(src[i]); i++
+                        }
+                    }
+                    if (i < n) i++
+                    literals.add(sb.toString())
+                }
+                c == '\'' -> {
+                    i++
+                    while (i < n && src[i] != '\'') {
+                        if (src[i] == '\\' && i + 1 < n) i += 2 else i++
+                    }
+                    if (i < n) i++
+                }
+                else -> i++
+            }
+        }
+        return literals
+    }
+
+    /** The brace-matched body of the function whose name starts at [funStart] in [cleaned]. */
+    private fun functionBody(cleaned: String, funStart: Int): String {
+        val parenOpen = cleaned.indexOf('(', funStart)
+        val parenClose = matchDelimiter(cleaned, parenOpen, '(', ')')
+        val braceOpen = cleaned.indexOf('{', parenClose)
+        val braceClose = matchDelimiter(cleaned, braceOpen, '{', '}')
+        return cleaned.substring(braceOpen, braceClose + 1)
+    }
+
+    /**
+     * D2 guard (§32.2): group-management RPC parameter objects are
+     * built ONLY in GroupRpcParams — a `put("p_…")` literal back in
+     * GroupRepository is exactly how the parameter names drifted
+     * from the schema for five releases.
+     */
+    @Test
+    fun groupRpcParamsStayCentralized() {
+        val root = mainSourceRoot()
+        val repoRaw = File(root, "data/GroupRepository.kt").readText()
+        assertTrue(
+            "GroupRepository: RPC params must come from GroupRpcParams, " +
+                "never from inline put(\"p_…\") literals",
+            !repoRaw.contains("put(\"p_")
+        )
+        assertTrue(
+            "GroupRepository: the five admin RPCs must route through " +
+                "GroupRpcParams",
+            repoRaw.contains("GroupRpcParams.memberRole") &&
+                repoRaw.contains("GroupRpcParams.memberMute") &&
+                repoRaw.contains("GroupRpcParams.allMuted") &&
+                repoRaw.contains("GroupRpcParams.transferOwnership") &&
+                repoRaw.contains("GroupRpcParams.announcement")
+        )
+    }
+
+    /**
+     * D1/D19 guard (§32.4): bindAccount must drop the outgoing
+     * account's in-memory repository state BEFORE the stores are
+     * rebound to the incoming account, and the repositories must
+     * keep their reset/stop entry points.
+     */
+    @Test
+    fun accountSwitchResetsStateBeforeRebinding() {
+        val root = mainSourceRoot()
+        val app = stripCommentsAndStrings(
+            File(root, "TuxunChatApp.kt").readText()
+        )
+        val funStart = app.indexOf("fun bindAccount(")
+        assertTrue("TuxunChatApp: bindAccount must exist", funStart >= 0)
+        val region = app.substring(funStart)
+        val resetChat = region.indexOf("chat.resetSessionState()")
+        val resetGroups = region.indexOf("groups.resetSessionState()")
+        val stopMoments = region.indexOf("moments.stopWatching()")
+        val scopeSet = region.indexOf("AccountScope.set(")
+        val firstStoreBind = region.indexOf(".bindAccount(")
+        assertTrue(
+            "TuxunChatApp.bindAccount: all three state resets must run",
+            resetChat >= 0 && resetGroups >= 0 && stopMoments >= 0
+        )
+        assertTrue(
+            "TuxunChatApp.bindAccount: resets must precede the scope " +
+                "switch and every store rebind",
+            scopeSet > resetChat && scopeSet > resetGroups &&
+                scopeSet > stopMoments && firstStoreBind > resetChat &&
+                firstStoreBind > resetGroups && firstStoreBind > stopMoments
+        )
+        val groupRepo = stripCommentsAndStrings(
+            File(root, "data/GroupRepository.kt").readText()
+        )
+        assertTrue(
+            "GroupRepository: stopSync/resetSessionState must exist",
+            groupRepo.contains("fun stopSync(") &&
+                groupRepo.contains("fun resetSessionState(")
+        )
+        val chatRepo = stripCommentsAndStrings(
+            File(root, "data/ChatRepository.kt").readText()
+        )
+        assertTrue(
+            "ChatRepository: stopSync/resetSessionState must exist",
+            chatRepo.contains("fun stopSync(") &&
+                chatRepo.contains("fun resetSessionState(")
+        )
+        val momentsRepo = stripCommentsAndStrings(
+            File(root, "data/MomentsRepository.kt").readText()
+        )
+        assertTrue(
+            "MomentsRepository: stopWatching must exist",
+            momentsRepo.contains("fun stopWatching(")
+        )
+    }
+
+    /**
+     * U1/U5 guard (§32.5): the app-lock unlock screen and the
+     * startup gate's error state must stay scrollable — on a small
+     * screen or at large font sizes an unscrollable gate locks the
+     * user out of their own app.
+     */
+    @Test
+    fun gateScreensStayScrollable() {
+        val root = mainSourceRoot()
+        val lock = stripCommentsAndStrings(
+            File(root, "ui/me/AppLockScreens.kt").readText()
+        )
+        val funStart = lock.indexOf("fun AppLockUnlockScreen")
+        assertTrue("AppLockScreens: unlock screen must exist", funStart >= 0)
+        assertTrue(
+            "AppLockUnlockScreen: the root column must scroll",
+            functionBody(lock, funStart).contains("verticalScroll")
+        )
+        val main = stripCommentsAndStrings(
+            File(root, "MainActivity.kt").readText()
+        )
+        val gateStart = main.indexOf("if (gate == Gate.Loading)")
+        assertTrue("MainActivity: the loading gate must exist", gateStart >= 0)
+        assertTrue(
+            "MainActivity: the gate error column must scroll",
+            main.substring(gateStart, minOf(gateStart + 2500, main.length))
+                .contains("verticalScroll")
+        )
+    }
+
+    /**
+     * W1 guard (§32.7): no hardcoded Chinese string literals in
+     * the moments screens — every user-visible string goes through
+     * resources (zh + en), or the English UI leaks Chinese again.
+     */
+    @Test
+    fun momentsScreensHaveNoHardcodedChinese() {
+        val root = mainSourceRoot()
+        val cjk = Regex("[\\u4e00-\\u9fff]")
+        for (rel in listOf(
+            "ui/discover/MomentsScreen.kt",
+            "ui/discover/MomentsComposeScreen.kt"
+        )) {
+            val literals = stringLiterals(File(root, rel).readText())
+            val offenders = literals.filter { cjk.containsMatchIn(it) }
+            assertTrue(
+                "$rel: hardcoded Chinese literals must live in string " +
+                    "resources instead: $offenders",
+                offenders.isEmpty()
+            )
+        }
+    }
+
     /**
      * U4 guard, data side (§30.2): amIAdmin is a thin shortcut over
      * the tri-state adminCheck; the old catch-all that returned

@@ -584,6 +584,7 @@
     <string name="friends_perm_failed">Permissions were not saved. Check your connection and try again.</string>
     <string name="friends_perm_needs_upgrade">The server needs one more step before this can be saved</string>
     <string name="friends_perm_no_relation">You are not friends yet, so this setting does not apply</string>
+        <string name="about_log_221">Group management fixed: setting admins, muting, muting everyone and transferring ownership now actually take effect. Safer key regeneration, no more data bleed when switching accounts, the app-lock screen scrolls on small screens, Moments photos load lighter, and the English UI no longer mixes in Chinese</string>
         <string name="about_log_220">Settings regrouped, with a new Data page: export chats and have that batch destroyed 7 days later. Quiet hours for notifications; read-receipt and recent-apps switches under Privacy</string>
         <string name="about_log_216">The admin menu is here, and the admin check is fixed
 · Admin menu: overview, user management, announcements, sign-up switches, feature switches, maintenance mode and a minimum version — all manageable in the app

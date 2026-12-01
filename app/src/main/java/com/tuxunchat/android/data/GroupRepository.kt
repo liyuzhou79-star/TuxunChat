@@ -8,10 +8,10 @@ import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.exceptions.RestException
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
-import kotlinx.serialization.json.put
 import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.postgrest.query.filter.FilterOperator
 import io.github.jan.supabase.realtime.PostgresAction
+import io.github.jan.supabase.realtime.RealtimeChannel
 import io.github.jan.supabase.realtime.channel
 import io.github.jan.supabase.realtime.decodeRecordOrNull
 import io.github.jan.supabase.realtime.postgresChangeFlow
@@ -19,6 +19,7 @@ import io.github.jan.supabase.realtime.realtime
 import io.github.jan.supabase.storage.storage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -92,6 +93,15 @@ class GroupRepository(
 
     @Volatile
     private var syncStartedFor: String? = null
+
+    /** The startSync launch, so [stopSync] can cancel it (audit D1). */
+    private var syncJob: Job? = null
+
+    /** Realtime collect jobs, tracked for [stopSync] (audit D1). */
+    private val realtimeJobs = mutableListOf<Job>()
+
+    /** The group inbox channel, kept so [stopSync] can remove it. */
+    private var inboxChannel: RealtimeChannel? = null
 
     private val outboxMutex = Mutex()
 
@@ -513,10 +523,7 @@ class GroupRepository(
             return try {
                 client.postgrest.rpc(
                     "group_set_announcement",
-                    kotlinx.serialization.json.buildJsonObject {
-                        put("p_group", groupId)
-                        put("p_text", text.trim())
-                    }
+                    GroupRpcParams.announcement(groupId, text.trim())
                 )
                 val stamp = ChatLogic.nowIso()
                 _myGroups.value = _myGroups.value.map {
@@ -581,6 +588,26 @@ class GroupRepository(
 
     // ---- group management (§18.7): schema-v6 SECURITY DEFINER RPCs ----
 
+    /**
+     * Why the most recent group-management RPC failed (audit D2):
+     * the four operations below used to swallow every error into a
+     * bare false, which hid the parameter-name breakage for two
+     * years. The manage UI reads this right after a false return
+     * and tells the user the actual class of problem.
+     */
+    @Volatile
+    var lastAdminFailure: GroupAdminFailure? = null
+        private set
+
+    private fun adminCallFailed(e: Throwable): Boolean {
+        lastAdminFailure = GroupAdminFailureLogic.classify(
+            (e as? io.github.jan.supabase.exceptions.RestException)?.description
+                ?: e.message,
+            e is java.io.IOException
+        )
+        return false
+    }
+
     /** Owner appoints or removes a group admin. True on success. */
     suspend fun setMemberRole(
         groupId: String,
@@ -588,17 +615,21 @@ class GroupRepository(
         role: String
     ): Boolean {
         val client = Backend.client ?: return false
-        return runCatching {
+        return try {
             client.postgrest.rpc(
                 "group_set_member_role",
-                kotlinx.serialization.json.buildJsonObject {
-                    put("p_group", groupId)
-                    put("p_user", userId)
-                    put("p_role", role)
-                }
+                GroupRpcParams.memberRole(groupId, userId, role)
             )
+            lastAdminFailure = null
+            membersCache[groupId]?.let { rows ->
+                membersCache[groupId] = rows.map {
+                    if (it.userId == userId) it.copy(role = role) else it
+                }
+            }
             true
-        }.getOrDefault(false)
+        } catch (e: Exception) {
+            adminCallFailed(e)
+        }
     }
 
     /** Mutes ([untilMs] epoch) or unmutes (null) a member. Owner/admin gated server-side. */
@@ -608,37 +639,44 @@ class GroupRepository(
         untilMs: Long?
     ): Boolean {
         val client = Backend.client ?: return false
-        return runCatching {
+        return try {
             client.postgrest.rpc(
                 "group_set_member_mute",
-                kotlinx.serialization.json.buildJsonObject {
-                    put("p_group", groupId)
-                    put("p_user", userId)
-                    if (untilMs != null) {
-                        put(
-                            "p_until",
-                            java.time.Instant.ofEpochMilli(untilMs).toString()
+                GroupRpcParams.memberMute(groupId, userId, untilMs)
+            )
+            lastAdminFailure = null
+            membersCache[groupId]?.let { rows ->
+                membersCache[groupId] = rows.map {
+                    if (it.userId == userId) {
+                        it.copy(
+                            mutedUntil = untilMs?.let { ms ->
+                                java.time.Instant.ofEpochMilli(ms).toString()
+                            }
                         )
+                    } else {
+                        it
                     }
                 }
-            )
+            }
             true
-        }.getOrDefault(false)
+        } catch (e: Exception) {
+            adminCallFailed(e)
+        }
     }
 
     /** Toggles all-member mute (owner/admin). True on success. */
     suspend fun setAllMuted(groupId: String, muted: Boolean): Boolean {
         val client = Backend.client ?: return false
-        val ok = runCatching {
+        val ok = try {
             client.postgrest.rpc(
                 "group_set_all_muted",
-                kotlinx.serialization.json.buildJsonObject {
-                    put("p_group", groupId)
-                    put("p_muted", muted)
-                }
+                GroupRpcParams.allMuted(groupId, muted)
             )
+            lastAdminFailure = null
             true
-        }.getOrDefault(false)
+        } catch (e: Exception) {
+            adminCallFailed(e)
+        }
         if (ok) {
             _myGroups.value = _myGroups.value.map {
                 if (it.id == groupId) it.copy(allMuted = muted) else it
@@ -650,16 +688,35 @@ class GroupRepository(
     /** Transfers ownership to [userId] (must be a member). True on success. */
     suspend fun transferOwnership(groupId: String, userId: String): Boolean {
         val client = Backend.client ?: return false
-        return runCatching {
+        val me = myId()
+        val ok = try {
             client.postgrest.rpc(
                 "group_transfer_ownership",
-                kotlinx.serialization.json.buildJsonObject {
-                    put("p_group", groupId)
-                    put("p_user", userId)
-                }
+                GroupRpcParams.transferOwnership(groupId, userId)
             )
+            lastAdminFailure = null
             true
-        }.getOrDefault(false)
+        } catch (e: Exception) {
+            adminCallFailed(e)
+        }
+        if (ok) {
+            // Audit D17: swap the owner locally at once — the old
+            // code left iAmOwner judging by the stale owner until
+            // the next full refresh.
+            _myGroups.value = _myGroups.value.map {
+                if (it.id == groupId) it.copy(ownerId = userId) else it
+            }
+            membersCache[groupId]?.let { rows ->
+                membersCache[groupId] = rows.map { row ->
+                    when (row.userId) {
+                        userId -> row.copy(role = GroupMemberRow.ROLE_OWNER)
+                        me -> row.copy(role = GroupMemberRow.ROLE_ADMIN)
+                        else -> row
+                    }
+                }
+            }
+        }
+        return ok
     }
 
     /** In-group nicknames by user id, from the freshest member load available. */
@@ -679,13 +736,72 @@ class GroupRepository(
         val me = myId() ?: return
         if (syncStartedFor == me) return
         syncStartedFor = me
-        scope.launch {
+        syncJob = scope.launch {
             runCatching { refreshMyGroups() }
             // A subscription failure degrades to pull-only; it must
             // never escape this launch (§27.2).
             runCatching { subscribeRealtime(client, me) }
             runCatching { flushOutbox() }
         }
+    }
+
+    /**
+     * Drops every piece of in-memory state this repository holds
+     * for the outgoing account (audit D1/D19, design card §32.4):
+     * the group list and unread total, member snapshots, public-key
+     * and plaintext caches, pending attachment bytes, sender names
+     * and the open-group pointer. Subscriptions are NOT touched
+     * here — they live for the process (§27.2) and their collectors
+     * gate on the group list, which this reset empties. Called by
+     * the app container on every account bind, BEFORE the new
+     * account's stores are bound.
+     */
+    fun resetSessionState() {
+        _myGroups.value = emptyList()
+        _totalGroupUnread.value = 0
+        openGroupId = null
+        pubKeyCache.clear()
+        plainCache.clear()
+        pendingImageBytes.clear()
+        pendingVoiceBytes.clear()
+        pendingVideoBytes.clear()
+        pendingVideoThumbBytes.clear()
+        membersCache.clear()
+        senderNames.clear()
+        lastAdminFailure = null
+    }
+
+    /**
+     * Stops every sync owned by the current account (audit D1):
+     * the sync job and collect jobs are cancelled, the channel is
+     * unsubscribed AND removed, the subscription registration is
+     * released so the same account can subscribe afresh when it
+     * returns, and the in-memory state is dropped via
+     * [resetSessionState]. Mirrors the one-to-one repository.
+     */
+    fun stopSync() {
+        val stoppedFor = syncStartedFor
+        syncStartedFor = null
+        syncJob?.cancel()
+        syncJob = null
+        synchronized(realtimeJobs) {
+            realtimeJobs.forEach { it.cancel() }
+            realtimeJobs.clear()
+        }
+        val channel = inboxChannel
+        inboxChannel = null
+        if (stoppedFor != null) {
+            subscriptionRegistry.unregister(stoppedFor)
+        }
+        if (channel != null) {
+            scope.launch {
+                runCatching { channel.unsubscribe() }
+                runCatching {
+                    Backend.client?.realtime?.removeChannel(channel)
+                }
+            }
+        }
+        resetSessionState()
     }
 
     /**
@@ -770,8 +886,10 @@ class GroupRepository(
             table = "group_members"
             filter("user_id", FilterOperator.EQ, me)
         }
+        inboxChannel = channel
         runCatching { channel.subscribe() }
-        scope.launch {
+        synchronized(realtimeJobs) {
+            realtimeJobs += scope.launch {
             messageInserts.collect { action ->
                 val row = action.decodeRecordOrNull<GroupMessageRow>() ?: return@collect
                 if (_myGroups.value.none { it.id == row.groupId }) return@collect
@@ -784,19 +902,23 @@ class GroupRepository(
                 recomputeUnread()
                 maybeNotifyGroup(row, me)
             }
-        }
-        scope.launch {
-            messageUpdates.collect { action ->
-                val row = action.decodeRecordOrNull<GroupMessageRow>() ?: return@collect
-                if (_myGroups.value.none { it.id == row.groupId }) return@collect
-                store.mergeServerRows(listOf(row))
-                recomputeUnread()
             }
-        }
-        scope.launch {
-            memberInserts.collect {
-                // I was added to a group: pull the group, its keys and history.
-                runCatching { refreshMyGroups() }
+            realtimeJobs += scope.launch {
+                messageUpdates.collect { action ->
+                    val row = action.decodeRecordOrNull<GroupMessageRow>()
+                        ?: return@collect
+                    if (_myGroups.value.none { it.id == row.groupId }) {
+                        return@collect
+                    }
+                    store.mergeServerRows(listOf(row))
+                    recomputeUnread()
+                }
+            }
+            realtimeJobs += scope.launch {
+                memberInserts.collect {
+                    // I was added to a group: pull the group, its keys and history.
+                    runCatching { refreshMyGroups() }
+                }
             }
         }
     }

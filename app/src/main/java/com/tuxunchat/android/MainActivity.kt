@@ -13,6 +13,8 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -386,7 +388,13 @@ private fun AppRoot(app: TuxunChatApp) {
             } else {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(32.dp)
+                    modifier = Modifier
+                        // Audit U5 (§32.5): with several remembered
+                        // accounts this column grows past a small
+                        // screen; it must scroll so the retry and
+                        // sign-out buttons stay reachable.
+                        .verticalScroll(rememberScrollState())
+                        .padding(32.dp)
                 ) {
                     Text(
                         text = error,

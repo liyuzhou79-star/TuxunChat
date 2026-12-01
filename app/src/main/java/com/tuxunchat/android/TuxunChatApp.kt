@@ -112,6 +112,25 @@ class TuxunChatApp : Application() {
      * and can never touch the previous account's rows or keys.
      */
     fun bindAccount(uid: String?) {
+        // Audit D1/D19 (§32.4): before anything is (re)bound, the
+        // repositories drop the outgoing account's in-memory state
+        // and the moments watch ends — a late callback or a stale
+        // cache must have nothing of the old account left to show
+        // under the new one. (The repositories are lateinit and
+        // bindAccount first runs after onCreate wired them; the
+        // runCatching covers the theoretical early call.)
+        runCatching { chat.resetSessionState() }
+        runCatching { groups.resetSessionState() }
+        runCatching { moments.stopWatching() }
+        // Audit D1 (§32.4): on an actual account change (not the
+        // same account re-binding at process start), the shared
+        // image cache goes too — it is keyed by storage path, not
+        // by account, and the incoming account must not be served
+        // the outgoing one's pictures from it.
+        val previousUid = com.tuxunchat.android.data.AccountScope.currentUid
+        if (previousUid != null && previousUid != uid) {
+            runCatching { RemoteImageCache.clearAll() }
+        }
         com.tuxunchat.android.data.AccountScope.set(uid)
         keyVault.bindAccount(uid)
         groupKeyVault.bindAccount(uid)

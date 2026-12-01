@@ -98,6 +98,18 @@ class KeyVault(context: Context) {
         backupFile.writeText(blob)
     }
 
+    /**
+     * Deletes the local backup blob (audit D3): after a new
+     * identity is adopted, the blob still wraps the abandoned key
+     * and must not survive to be "restored" later. Bound accounts
+     * only — while unbound the vault must not touch the legacy
+     * global file (audit D13).
+     */
+    fun clearBackupBlob() {
+        if (boundUid == null) return
+        runCatching { backupFile.delete() }
+    }
+
     fun backupBlob(): String? =
         if (backupFile.exists()) backupFile.readText().trim().ifEmpty { null } else null
 

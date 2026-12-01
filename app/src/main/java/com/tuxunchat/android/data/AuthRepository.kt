@@ -461,24 +461,71 @@ class AuthRepository(
      * Knowingly abandons the backed-up identity and mints a new one
      * (the recovery page's escape hatch, behind a plain warning: old
      * messages will no longer decrypt on any device).
+     *
+     * Audit D3 (§32.3): the sequencing lives in [IdentityAdoptionFlow]
+     * — publish the new public key to the server FIRST and only then
+     * store the keypair locally, so a failed publish leaves the old
+     * identity fully intact and a retry is truly lossless. The old
+     * key's recovery backup is cleared afterwards (best-effort).
      */
     suspend fun adoptNewIdentity(profile: Profile): AuthOutcome {
         val client = Backend.client ?: return AuthOutcome.ServerNotConfigured
-        val keyPair = try {
-            identityKeys.generate()
-        } catch (e: Exception) {
-            return AuthOutcome.Failure("加密密钥生成失败，重启应用再试一次")
-        }
-        vault.store(keyPair)
-        return try {
-            client.from("profiles").update({
-                set("public_key", keyPair.publicKeyBase64)
-            }) {
-                filter { eq("id", profile.id) }
+        val flow = IdentityAdoptionFlow(
+            generate = {
+                try {
+                    identityKeys.generate()
+                } catch (e: Exception) {
+                    null
+                }
+            },
+            publish = { keyPair ->
+                try {
+                    client.from("profiles").update({
+                        set("public_key", keyPair.publicKeyBase64)
+                    }) {
+                        filter { eq("id", profile.id) }
+                    }
+                    true
+                } catch (e: Exception) {
+                    false
+                }
+            },
+            storeLocal = { keyPair -> vault.store(keyPair) },
+            clearBackups = {
+                vault.clearBackupBlob()
+                deleteServerKeyBackup(profile.id)
             }
-            AuthOutcome.Success(profile.copy(publicKey = keyPair.publicKeyBase64))
+        )
+        return when (val outcome = flow.run()) {
+            is IdentityAdoptionFlow.Outcome.Adopted ->
+                AuthOutcome.Success(
+                    profile.copy(publicKey = outcome.keyPair.publicKeyBase64)
+                )
+            IdentityAdoptionFlow.Outcome.GenerationFailed ->
+                AuthOutcome.Failure("加密密钥生成失败，重启应用再试一次")
+            IdentityAdoptionFlow.Outcome.PublishFailed ->
+                AuthOutcome.Failure("新密钥没能同步到服务器，检查网络再试一次")
+            IdentityAdoptionFlow.Outcome.StoreFailed ->
+                AuthOutcome.Failure("新密钥已同步到服务器，本地保存出了问题，重启应用再试一次")
+        }
+    }
+
+    /**
+     * Deletes my recovery-backup row from profile_secrets
+     * (best-effort, audit D3). False when the row could not be
+     * removed — the stale blob still fails safe on other devices
+     * because a restore checks the derived public key against the
+     * profile, but the caller reports the miss honestly.
+     */
+    private suspend fun deleteServerKeyBackup(userId: String): Boolean {
+        val client = Backend.client ?: return false
+        return try {
+            client.from("profile_secrets").delete {
+                filter { eq("user_id", userId) }
+            }
+            true
         } catch (e: Exception) {
-            AuthOutcome.Failure("新密钥没能同步到服务器，检查网络再试一次")
+            false
         }
     }
 
