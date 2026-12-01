@@ -69,6 +69,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
@@ -767,28 +768,35 @@ fun ChatInputBar(
                                 awaitPointerEventScope {
                                     while (true) {
                                         val downEvent = awaitPointerEvent()
-                                        val down = downEvent.changes.firstOrNull {
-                                            it.type ==
-                                                androidx.compose.ui.input.pointer.PointerEventType.Press
-                                        } ?: continue
+                                        if (downEvent.type !=
+                                            androidx.compose.ui.input.pointer.PointerEventType.Press
+                                        ) {
+                                            continue
+                                        }
+                                        val down = downEvent.changes.firstOrNull() ?: continue
+                                        down.consume()
                                         pressStart()
                                         val startY = down.position.y
                                         var released = false
                                         while (!released) {
                                             val event = awaitPointerEvent()
-                                            for (change in event.changes) {
-                                                when (change.type) {
-                                                    androidx.compose.ui.input.pointer.PointerEventType.Move -> {
-                                                        val dragUpDp =
-                                                            (startY - change.position.y) / density
-                                                        cancelArmedState.value =
-                                                            com.tuxunchat.android.util.VoiceLogic
-                                                                .cancelArmed(dragUpDp)
-                                                    }
-                                                    androidx.compose.ui.input.pointer.PointerEventType.Release -> {
-                                                        pressRelease()
-                                                        released = true
-                                                    }
+                                            when (event.type) {
+                                                androidx.compose.ui.input.pointer
+                                                    .PointerEventType.Move -> {
+                                                    val change =
+                                                        event.changes.firstOrNull() ?: continue
+                                                    val dragUpDp =
+                                                        (startY - change.position.y) / density
+                                                    cancelArmedState.value =
+                                                        com.tuxunchat.android.util.VoiceLogic
+                                                            .cancelArmed(dragUpDp)
+                                                }
+                                                androidx.compose.ui.input.pointer
+                                                    .PointerEventType.Release,
+                                                androidx.compose.ui.input.pointer
+                                                    .PointerEventType.Exit -> {
+                                                    pressRelease()
+                                                    released = true
                                                 }
                                             }
                                         }
