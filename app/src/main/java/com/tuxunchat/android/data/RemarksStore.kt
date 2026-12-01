@@ -60,6 +60,22 @@ class RemarksStore(context: Context) {
 
     fun remarkFor(userId: String): String? = remarks.value[userId]
 
+    /**
+     * Import merge for a chat-history export (§14.2): remarks this
+     * device already has win; imported ones only fill gaps.
+     * Returns how many remarks were brought in.
+     */
+    suspend fun importAll(imported: Map<String, String>): Int {
+        mutex.withLock {
+            val (merged, added) = ChatExportLogic.mergeExistingWins(remarks.value, imported)
+            if (added > 0) {
+                remarks.value = merged
+                persist(merged)
+            }
+            return added
+        }
+    }
+
     private fun readFromDisk(): Map<String, String> {
         if (!file.exists()) return emptyMap()
         return try {

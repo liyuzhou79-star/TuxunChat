@@ -77,6 +77,30 @@ class FavoritesStore(context: Context) {
         }
     }
 
+    /**
+     * Import merge for a chat-history export (§14.2): only entries
+     * that are not already here are added, and only their attachment
+     * files are written. Returns how many entries were brought in.
+     */
+    suspend fun importEntries(
+        imported: List<FavoriteEntry>,
+        files: Map<String, ByteArray>
+    ): Int {
+        mutex.withLock {
+            val (merged, added) = ChatExportLogic.mergeFavorites(data.entries, imported)
+            if (added == 0) return 0
+            val existingIds = data.entries.mapTo(HashSet()) { it.id }
+            for (entry in merged) {
+                if (entry.id in existingIds) continue
+                val bytes = entry.fileName?.let { files[it] } ?: continue
+                runCatching { File(dir, entry.fileName!!).writeBytes(bytes) }
+            }
+            data = FavoritesData(merged)
+            persist()
+            return added
+        }
+    }
+
     /** The plaintext attachment file of an image/voice favorite. */
     fun attachmentFile(entry: FavoriteEntry): File? =
         entry.fileName?.let { File(dir, it) }

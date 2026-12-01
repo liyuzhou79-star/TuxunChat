@@ -141,15 +141,15 @@ fun MomentsInteractionsScreen(
                             val actorName = actor?.let { app.displayName(it) } ?: "好友"
                             ListItem(
                                 headlineContent = {
+                                    // Comment bodies wrap in full —
+                                    // body text is never truncated (§14.1).
                                     Text(
                                         when (item.kind) {
                                             MomentsLogic.Interaction.Kind.LIKE ->
                                                 "$actorName 赞了你的动态"
                                             MomentsLogic.Interaction.Kind.COMMENT ->
                                                 "$actorName 评论：${item.commentBody ?: ""}"
-                                        },
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
+                                        }
                                     )
                                 },
                                 supportingContent = {
@@ -157,7 +157,7 @@ fun MomentsInteractionsScreen(
                                         if (item.momentBody.isNotBlank()) {
                                             Text(
                                                 "我的动态：${item.momentBody}",
-                                                maxLines = 1,
+                                                maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         } else {

@@ -76,6 +76,22 @@ class DraftsStore(context: Context) {
 
     fun draftFor(key: String): String? = drafts.value[key]
 
+    /**
+     * Import merge for a chat-history export (§14.2): drafts this
+     * device already has win; imported ones only fill gaps.
+     * Returns how many drafts were brought in.
+     */
+    suspend fun importAll(imported: Map<String, String>): Int {
+        mutex.withLock {
+            val (merged, added) = ChatExportLogic.mergeExistingWins(drafts.value, imported)
+            if (added > 0) {
+                drafts.value = merged
+                persist(merged)
+            }
+            return added
+        }
+    }
+
     private fun readFromDisk(): Map<String, String> {
         if (!file.exists()) return emptyMap()
         return try {

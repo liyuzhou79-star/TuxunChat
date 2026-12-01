@@ -47,6 +47,9 @@ class GroupStore(context: Context) {
     val playedVoiceIds = MutableStateFlow<Set<String>>(emptySet())
     val loaded = MutableStateFlow(false)
 
+    /** Point-in-time copy of the locally-deleted id set (for exports). */
+    fun deletedIdsSnapshot(): Set<String> = data.deletedIds
+
     fun loadAsync() {
         ioScope.launch {
             mutex.withLock {
@@ -137,6 +140,50 @@ class GroupStore(context: Context) {
             if (id in data.playedVoiceIds) return
             data = data.copy(playedVoiceIds = data.playedVoiceIds + id)
             persist()
+        }
+    }
+
+    /**
+     * Import merge for a chat-history export (§14.2): same
+     * local-wins rules as the one-to-one store; read watermarks
+     * take the max so an import can never un-read a group.
+     * Returns how many messages were actually brought in.
+     */
+    suspend fun importData(
+        importedMessages: List<LocalGroupMessage>,
+        importedLastReadMs: Map<String, Long>,
+        importedConvStates: Map<String, ConvState>,
+        importedDeletedIds: Set<String>,
+        importedPlayedVoiceIds: Set<String>
+    ): Int {
+        mutex.withLock {
+            val sanitized = importedMessages.map {
+                if (it.pending) it.copy(pending = false, failed = true) else it
+            }
+            val (mergedMessages, added) = ChatExportLogic.mergeGroupMessages(
+                data.messages, sanitized, data.deletedIds
+            )
+            val (mergedWatermarks, _) = ChatExportLogic.mergeWatermarks(
+                data.lastReadMs, importedLastReadMs
+            )
+            val (mergedStates, _) = ChatExportLogic.mergeExistingWins(
+                data.convStates, importedConvStates
+            )
+            val (mergedDeleted, _) = ChatExportLogic.mergeIdSet(
+                data.deletedIds, importedDeletedIds
+            )
+            val (mergedPlayed, _) = ChatExportLogic.mergeIdSet(
+                data.playedVoiceIds, importedPlayedVoiceIds
+            )
+            data = data.copy(
+                messages = sorted(mergedMessages),
+                lastReadMs = mergedWatermarks,
+                convStates = mergedStates,
+                deletedIds = mergedDeleted,
+                playedVoiceIds = mergedPlayed
+            )
+            persist()
+            return added
         }
     }
 

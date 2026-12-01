@@ -1,13 +1,19 @@
 package com.tuxunchat.android.crypto
 
 import com.goterl.lazysodium.LazySodiumAndroid
+import com.goterl.lazysodium.Sodium
 import com.goterl.lazysodium.SodiumAndroid
 
-/** Builds the production [MessageCrypto] on the Android libsodium binding. */
+/** Builds the production crypto helpers on the Android libsodium binding. */
 object MessageCryptoFactory {
 
-    fun create(): MessageCrypto {
+    /** The shared libsodium handle (one binding instance per call is fine). */
+    fun sodium(): Sodium {
         val lazy = LazySodiumAndroid(SodiumAndroid())
-        return MessageCrypto(lazy.sodium)
+        return lazy.sodium
     }
+
+    fun create(): MessageCrypto = MessageCrypto(sodium())
+
+    fun createExportCrypto(): ChatExportCrypto = ChatExportCrypto(sodium())
 }

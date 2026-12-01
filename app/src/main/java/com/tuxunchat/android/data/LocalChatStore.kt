@@ -44,6 +44,9 @@ class LocalChatStore(context: Context) {
     val playedVoiceIds = MutableStateFlow<Set<String>>(emptySet())
     val loaded = MutableStateFlow(false)
 
+    /** Point-in-time copy of the locally-deleted id set (for exports). */
+    fun deletedIdsSnapshot(): Set<String> = data.deletedIds
+
     fun loadAsync() {
         ioScope.launch {
             mutex.withLock {
@@ -135,6 +138,44 @@ class LocalChatStore(context: Context) {
             if (id in data.playedVoiceIds) return
             data = data.copy(playedVoiceIds = data.playedVoiceIds + id)
             persist()
+        }
+    }
+
+    /**
+     * Import merge for a chat-history export (§14.2): imported rows
+     * only fill gaps — local rows, states and deletions always win.
+     * Returns how many messages were actually brought in.
+     */
+    suspend fun importData(
+        importedMessages: List<LocalMessage>,
+        importedConvStates: Map<String, ConvState>,
+        importedDeletedIds: Set<String>,
+        importedPlayedVoiceIds: Set<String>
+    ): Int {
+        mutex.withLock {
+            val sanitized = importedMessages.map {
+                if (it.pending) it.copy(pending = false, failed = true) else it
+            }
+            val (mergedMessages, added) = ChatExportLogic.mergeChatMessages(
+                data.messages, sanitized, data.deletedIds
+            )
+            val (mergedStates, _) = ChatExportLogic.mergeExistingWins(
+                data.convStates, importedConvStates
+            )
+            val (mergedDeleted, _) = ChatExportLogic.mergeIdSet(
+                data.deletedIds, importedDeletedIds
+            )
+            val (mergedPlayed, _) = ChatExportLogic.mergeIdSet(
+                data.playedVoiceIds, importedPlayedVoiceIds
+            )
+            data = data.copy(
+                messages = sorted(mergedMessages),
+                convStates = mergedStates,
+                deletedIds = mergedDeleted,
+                playedVoiceIds = mergedPlayed
+            )
+            persist()
+            return added
         }
     }
 

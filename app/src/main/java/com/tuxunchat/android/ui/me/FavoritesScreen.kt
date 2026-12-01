@@ -194,14 +194,16 @@ private fun FavoriteCard(
                     color = MaterialTheme.colorScheme.primary
                 )
                 Spacer(Modifier.weight(1f))
-                IconButton(onClick = onOpenSource, modifier = Modifier.size(32.dp)) {
+                // Default IconButton size (48dp) is the touch target;
+                // do not shrink it (design card §14.1).
+                IconButton(onClick = onOpenSource) {
                     Icon(
                         Icons.Filled.OpenInNew,
                         contentDescription = "跳回原会话",
                         modifier = Modifier.size(18.dp)
                     )
                 }
-                IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
+                IconButton(onClick = onDelete) {
                     Icon(
                         Icons.Filled.Delete,
                         contentDescription = "取消收藏",

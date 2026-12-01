@@ -71,6 +71,14 @@ class TuxunChatApp : Application() {
 
     val messageCrypto: MessageCrypto by lazy { MessageCryptoFactory.create() }
 
+    /** Chat-history export/import (§14.2); stores are wired by first use. */
+    val chatExporter: com.tuxunchat.android.data.ChatExporter by lazy {
+        com.tuxunchat.android.data.ChatExporter(
+            chatStore, groupStore, favorites, drafts, remarks,
+            MessageCryptoFactory.createExportCrypto()
+        )
+    }
+
     /** Where the on-device-only avatar photo lives (upload fallback). */
     fun localAvatarFile(): File = File(filesDir, "local_avatar.jpg")
 

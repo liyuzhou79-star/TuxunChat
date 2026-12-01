@@ -523,7 +523,7 @@ private fun AppRoot(app: TuxunChatApp) {
             EncryptionInfoScreen(onBack = { navController.popBackStack() })
         }
         composable("about") {
-            AboutScreen(onBack = { navController.popBackStack() })
+            AboutScreen(app = app, onBack = { navController.popBackStack() })
         }
         composable("favorites") {
             val current = profile

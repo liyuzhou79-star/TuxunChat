@@ -283,21 +283,29 @@ private fun SelectedImageCell(
                 modifier = Modifier.fillMaxSize()
             )
         }
+        // 48dp hit area around the small visual × (design card §14.1):
+        // the circle stays 22dp, the tap target does not.
         Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(4.dp)
-                .size(22.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
+                .size(48.dp)
                 .clickable { onRemove() },
-            contentAlignment = Alignment.Center
+            contentAlignment = Alignment.TopEnd
         ) {
-            Icon(
-                Icons.Filled.Close,
-                contentDescription = "移除这张",
-                modifier = Modifier.size(14.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .padding(4.dp)
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Filled.Close,
+                    contentDescription = "移除这张",
+                    modifier = Modifier.size(14.dp)
+                )
+            }
         }
     }
 }

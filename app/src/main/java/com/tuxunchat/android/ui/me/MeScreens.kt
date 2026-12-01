@@ -441,6 +441,7 @@ fun SettingsScreen(
                     )
                 }
             }
+            DataTransferCard(app = app)
             OutlinedButton(
                 onClick = { showLogoutDialog = true },
                 modifier = Modifier.fillMaxWidth()
@@ -641,8 +642,9 @@ private fun ChangelogEntry(
 }
 
 @Composable
-fun AboutScreen(onBack: () -> Unit) {
+fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
     var expanded by remember { mutableStateOf(true) }
+    var expanded180 by remember { mutableStateOf(false) }
     var expanded170 by remember { mutableStateOf(false) }
     var expanded160 by remember { mutableStateOf(false) }
     var expanded150 by remember { mutableStateOf(false) }
@@ -666,12 +668,23 @@ fun AboutScreen(onBack: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            UpdateCheckCard(app = app)
             Text("更新记录", style = MaterialTheme.typography.titleMedium)
             ChangelogEntry(
-                version = "v1.8.0",
+                version = "v1.9.0",
                 current = true,
                 expanded = expanded,
                 onToggle = { expanded = !expanded },
+                lines = "· 聊天记录能自己带走了：设置里多了「导出聊天记录」，把这台手机上的记录打包成一个加密文件，用你设的口令锁着；换手机或重装后，用「导入聊天记录」输口令就能搬回来，已有的记录不会被覆盖\n" +
+                    "· 先说清：导出的只是聊天记录，加密身份密钥不在里面，它在「密钥备份与恢复」那边单独备份；口令忘了，导出文件就再也打不开了\n" +
+                    "· 关于页能检查更新了：点一下才查，有新版会告诉你并给出下载入口，不会在后台自己查\n" +
+                    "· 全 App 做了一轮体检：每个页面在小屏幕上都能滑到底，空页面都有正经提示，几个太小的按钮加大了点按区域，朋友圈互动提醒里的评论改成全文显示"
+            )
+            ChangelogEntry(
+                version = "v1.8.0",
+                current = false,
+                expanded = expanded180,
+                onToggle = { expanded180 = !expanded180 },
                 lines = "· 视频消息来了：一对一和群聊都能发，附件里选「视频」从相册挑，或者「拍视频」现拍；最长 60 秒、最大 25 MB，超了会当场拦下说明\n" +
                     "· 视频和图片一样是端到端加密的：画面先在手机上锁好再上传，服务器只存密文；气泡上先看到第一帧画面和时长，点开才下载播放\n" +
                     "· 能给好友加备注了：好友资料页里写个你顺手的名字，会话列表、通讯录、聊天、朋友圈、通知里全都按备注显示；备注只存在这台手机上\n" +
