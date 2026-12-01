@@ -19,7 +19,9 @@ private data class StoreData(
     val messages: List<LocalMessage> = emptyList(),
     val convStates: Map<String, ConvState> = emptyMap(),
     /** Server ids the user deleted locally; re-sync must not resurrect them. */
-    val deletedIds: Set<String> = emptySet()
+    val deletedIds: Set<String> = emptySet(),
+    /** Voice message ids already played on this device (the red dot is gone for these). */
+    val playedVoiceIds: Set<String> = emptySet()
 )
 
 /**
@@ -39,6 +41,7 @@ class LocalChatStore(context: Context) {
 
     val messages = MutableStateFlow<List<LocalMessage>>(emptyList())
     val convStates = MutableStateFlow<Map<String, ConvState>>(emptyMap())
+    val playedVoiceIds = MutableStateFlow<Set<String>>(emptySet())
     val loaded = MutableStateFlow(false)
 
     fun loadAsync() {
@@ -126,12 +129,22 @@ class LocalChatStore(context: Context) {
         }
     }
 
+    /** Marks a voice message as played on this device (kills its red dot for good). */
+    suspend fun markVoicePlayed(id: String) {
+        mutex.withLock {
+            if (id in data.playedVoiceIds) return
+            data = data.copy(playedVoiceIds = data.playedVoiceIds + id)
+            persist()
+        }
+    }
+
     private fun sorted(list: Collection<LocalMessage>): List<LocalMessage> =
         list.sortedWith(compareBy<LocalMessage> { it.createdMs }.thenBy { it.id })
 
     private fun publish() {
         messages.value = data.messages
         convStates.value = data.convStates
+        playedVoiceIds.value = data.playedVoiceIds
     }
 
     private fun persist() {

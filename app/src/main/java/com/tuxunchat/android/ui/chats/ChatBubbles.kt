@@ -34,8 +34,12 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Mood
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -47,7 +51,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +66,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
@@ -109,7 +116,7 @@ fun MessageBubble(
 ) {
     val clipboard = LocalClipboardManager.current
     var menuOpen by remember { mutableStateOf(false) }
-    val plain: String? = if (!message.isImage() && peerKey != null) {
+    val plain: String? = if (!message.isImage() && !message.isVoice() && peerKey != null) {
         remember(message.id, message.ciphertext, peerKey) {
             app.chat.decryptText(message, peerKey)
         }
@@ -161,7 +168,14 @@ fun MessageBubble(
                             onLongClick = { menuOpen = true }
                         )
                 ) {
-                    if (message.isImage()) {
+                    if (message.isVoice()) {
+                        VoiceBubbleContent(
+                            app = app,
+                            message = message,
+                            peerKey = peerKey,
+                            mine = mine
+                        )
+                    } else if (message.isImage()) {
                         ImageBubbleContent(
                             app = app,
                             message = message,
@@ -327,7 +341,201 @@ private fun ImageBubbleContent(
     }
 }
 
+/**
+ * Voice bubble body (design card §11.3): play/pause button, pseudo
+ * waveform (deterministic per message id), seconds, and the
+ * not-yet-listened red dot for incoming clips. Playback goes through
+ * the app-wide [com.tuxunchat.android.util.VoicePlayer]; decrypted
+ * audio stays in memory.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun VoiceBubbleContent(
+    app: TuxunChatApp,
+    message: LocalMessage,
+    peerKey: ByteArray?,
+    mine: Boolean
+) {
+    val scope = rememberCoroutineScope()
+    val playback by app.voicePlayer.state.collectAsState()
+    val playedIds by app.chatStore.playedVoiceIds.collectAsState()
+    val durationSec = remember(message.ciphertext) {
+        app.messageCrypto.parseVoicePayload(message.ciphertext)?.durationSec ?: 1
+    }
+    var bytes by remember(message.id) { mutableStateOf<ByteArray?>(null) }
+    var loading by remember(message.id) { mutableStateOf(false) }
+    var failed by remember(message.id) { mutableStateOf(false) }
+
+    val isCurrent = playback.messageId == message.id
+    val bars = remember(message.id, durationSec) {
+        com.tuxunchat.android.util.VoiceLogic.waveform(message.id, durationSec)
+    }
+    val playedCount = if (isCurrent) {
+        com.tuxunchat.android.util.VoiceLogic.playedBars(bars, playback.progress)
+    } else {
+        0
+    }
+    val showDot = !mine && message.id !in playedIds
+
+    fun markPlayed() {
+        if (!mine) {
+            scope.launch { app.chatStore.markVoicePlayed(message.id) }
+        }
+    }
+
+    fun onTap() {
+        if (isCurrent) {
+            app.voicePlayer.toggle(message.id) { bytes }
+            return
+        }
+        val ready = bytes
+        if (ready != null) {
+            app.voicePlayer.toggle(message.id) { ready }
+            markPlayed()
+            return
+        }
+        if (loading) return
+        val key = peerKey
+        if (key == null) {
+            failed = true
+            return
+        }
+        loading = true
+        failed = false
+        scope.launch {
+            val loaded = app.chat.voicePlainBytes(message, key)
+            loading = false
+            if (loaded == null) {
+                failed = true
+            } else {
+                bytes = loaded
+                app.voicePlayer.toggle(message.id) { loaded }
+                markPlayed()
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .width(com.tuxunchat.android.util.VoiceLogic.bubbleWidthDp(durationSec).dp)
+            .combinedClickable(onClick = { onTap() }, onLongClick = {})
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            when {
+                loading -> CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp), strokeWidth = 2.dp
+                )
+                failed -> Icon(
+                    Icons.Filled.Error,
+                    contentDescription = "语音没加载出来，点一下重试",
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.error
+                )
+                isCurrent && playback.playing -> Icon(
+                    Icons.Filled.Pause,
+                    contentDescription = "暂停",
+                    modifier = Modifier.size(22.dp),
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                else -> Icon(
+                    Icons.Filled.PlayArrow,
+                    contentDescription = "播放语音",
+                    modifier = Modifier.size(22.dp),
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            if (failed) {
+                Text(
+                    "语音解不开",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(24.dp)
+                ) {
+                    bars.forEachIndexed { index, heightFrac ->
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .height((5f + 15f * heightFrac).dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(
+                                    if (index < playedCount) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                            .copy(alpha = 0.55f)
+                                    }
+                                )
+                        )
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "$durationSec″",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        if (showDot) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp)
+                    .size(8.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(MaterialTheme.colorScheme.error)
+            )
+        }
+    }
+}
+
 // ---- input bar ----
+
+/** Live bars of the recording panel: pseudo weights scaled by the mic amplitude. */
+@Composable
+private fun LiveWaveform(amplitude: Float, armed: Boolean) {
+    val weights = remember { com.tuxunchat.android.util.VoiceLogic.waveform("recording-panel", 12) }
+    val animatedAmp by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = amplitude, label = "recordingAmplitude"
+    )
+    val barColor = if (armed) {
+        MaterialTheme.colorScheme.onErrorContainer
+    } else {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        modifier = Modifier.height(36.dp)
+    ) {
+        weights.forEach { weight ->
+            val h = (4f + 28f * weight * (0.25f + 0.75f * animatedAmp)).dp
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(h)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(barColor)
+            )
+        }
+    }
+}
+
+private fun hasMicPermission(context: android.content.Context): Boolean =
+    androidx.core.content.ContextCompat.checkSelfPermission(
+        context, android.Manifest.permission.RECORD_AUDIO
+    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -342,8 +550,109 @@ fun ChatInputBar(
     onSend: () -> Unit,
     onPickAlbum: () -> Unit,
     onTakePhoto: () -> Unit,
-    onPickEmoji: (String) -> Unit
+    onPickEmoji: (String) -> Unit,
+    onSendVoice: (audioBytes: ByteArray, durationSec: Int) -> Unit,
+    onTooShortVoice: () -> Unit,
+    haptics: com.tuxunchat.android.util.Haptics? = null
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    // ---- voice mode & recording (design card §11.1/§11.2) ----
+    var voiceMode by remember { mutableStateOf(false) }
+    var micGranted by remember { mutableStateOf(hasMicPermission(context)) }
+    var deniedGuide by remember { mutableStateOf(false) }
+    val recorder = remember { com.tuxunchat.android.util.VoiceRecorder(context, scope) }
+    val recording by recorder.state.collectAsState()
+    val cancelArmedState = remember { mutableStateOf(false) }
+    val pressingState = remember { mutableStateOf(false) }
+
+    fun completeSend() {
+        val result = recorder.finish()
+        pressingState.value = false
+        cancelArmedState.value = false
+        if (result != null) {
+            onSendVoice(
+                result.first,
+                com.tuxunchat.android.util.VoiceLogic.durationSecFor(result.second)
+            )
+        }
+    }
+
+    DisposableEffect(Unit) {
+        recorder.onAutoStop = {
+            if (pressingState.value) completeSend()
+        }
+        onDispose { recorder.cancel() }
+    }
+
+    val permissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        micGranted = granted
+        if (!granted) deniedGuide = true
+    }
+
+    fun toggleVoiceMode() {
+        haptics?.perform(com.tuxunchat.android.util.HapticLevel.L1)
+        voiceMode = !voiceMode
+        if (voiceMode) {
+            if (attachOpen) onToggleAttach()
+            if (emojiOpen) onToggleEmoji()
+            if (!micGranted && !deniedGuide) {
+                permissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+            }
+        }
+    }
+
+    fun pressStart() {
+        if (blockedReason != null) return
+        if (!micGranted) {
+            // Ask once through the system dialog; after a refusal the
+            // guide row below is the way in — no repeated nagging.
+            if (!deniedGuide) {
+                permissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+            } else {
+                deniedGuide = true
+            }
+            return
+        }
+        if (recorder.start()) {
+            pressingState.value = true
+            cancelArmedState.value = false
+            haptics?.perform(com.tuxunchat.android.util.HapticLevel.L1)
+        }
+    }
+
+    fun pressRelease() {
+        if (!pressingState.value) return
+        pressingState.value = false
+        val action = com.tuxunchat.android.util.VoiceLogic.onRelease(
+            recorder.state.value.elapsedMs, cancelArmedState.value
+        )
+        cancelArmedState.value = false
+        when (action) {
+            com.tuxunchat.android.util.VoiceLogic.ReleaseAction.SEND -> {
+                val result = recorder.finish()
+                if (result != null) {
+                    onSendVoice(
+                        result.first,
+                        com.tuxunchat.android.util.VoiceLogic.durationSecFor(result.second)
+                    )
+                }
+            }
+            com.tuxunchat.android.util.VoiceLogic.ReleaseAction.CANCEL -> {
+                recorder.cancel()
+                haptics?.perform(com.tuxunchat.android.util.HapticLevel.L4)
+            }
+            com.tuxunchat.android.util.VoiceLogic.ReleaseAction.TOO_SHORT -> {
+                recorder.cancel()
+                haptics?.perform(com.tuxunchat.android.util.HapticLevel.L4)
+                onTooShortVoice()
+            }
+        }
+    }
+
     Surface(tonalElevation = 2.dp) {
         Column(modifier = Modifier.imePadding()) {
             if (blockedReason != null) {
@@ -358,6 +667,73 @@ fun ChatInputBar(
                         .padding(horizontal = 16.dp, vertical = 10.dp)
                 )
             }
+            AnimatedVisibility(
+                visible = recording.active,
+                enter = expandVertically(spring()) + androidx.compose.animation.fadeIn(),
+                exit = shrinkVertically(spring()) + androidx.compose.animation.fadeOut()
+            ) {
+                val armed = cancelArmedState.value
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = if (armed) {
+                        MaterialTheme.colorScheme.errorContainer
+                    } else {
+                        MaterialTheme.colorScheme.primaryContainer
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(vertical = 12.dp)
+                    ) {
+                        LiveWaveform(amplitude = recording.amplitude, armed = armed)
+                        Text(
+                            com.tuxunchat.android.util.VoiceLogic.clockLabel(recording.elapsedMs),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = if (armed) {
+                                MaterialTheme.colorScheme.onErrorContainer
+                            } else {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            }
+                        )
+                        Text(
+                            if (armed) "松开手指，取消发送" else "松开结束，上滑取消",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (armed) {
+                                MaterialTheme.colorScheme.onErrorContainer
+                            } else {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            }
+                        )
+                    }
+                }
+            }
+            if (voiceMode && !micGranted && deniedGuide && blockedReason == null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        "麦克风权限没开，去设置里打开才能发语音",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                    androidx.compose.material3.TextButton(onClick = {
+                        val intent = android.content.Intent(
+                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.fromParts("package", context.packageName, null)
+                        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        runCatching { context.startActivity(intent) }
+                    }) { Text("去设置") }
+                }
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -365,27 +741,91 @@ fun ChatInputBar(
                 verticalAlignment = Alignment.Bottom
             ) {
                 IconButton(
-                    onClick = onToggleEmoji,
+                    onClick = { toggleVoiceMode() },
                     enabled = blockedReason == null
                 ) {
-                    Icon(Icons.Filled.Mood, contentDescription = "表情")
+                    Icon(
+                        if (voiceMode) Icons.Filled.Keyboard else Icons.Filled.Mic,
+                        contentDescription = if (voiceMode) "切回键盘" else "切到语音"
+                    )
                 }
-                TextField(
-                    value = input,
-                    onValueChange = onInputChange,
-                    enabled = blockedReason == null,
-                    placeholder = { Text("发消息") },
-                    shape = RoundedCornerShape(24.dp),
-                    colors = TextFieldDefaults.colors(
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        disabledIndicatorColor = Color.Transparent
-                    ),
-                    maxLines = 5,
-                    modifier = Modifier.weight(1f)
-                )
+                if (voiceMode) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(
+                                if (pressingState.value) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHighest
+                                }
+                            )
+                            .pointerInput(Unit) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        val downEvent = awaitPointerEvent()
+                                        val down = downEvent.changes.firstOrNull {
+                                            it.type ==
+                                                androidx.compose.ui.input.pointer.PointerEventType.Press
+                                        } ?: continue
+                                        pressStart()
+                                        val startY = down.position.y
+                                        var released = false
+                                        while (!released) {
+                                            val event = awaitPointerEvent()
+                                            for (change in event.changes) {
+                                                when (change.type) {
+                                                    androidx.compose.ui.input.pointer.PointerEventType.Move -> {
+                                                        val dragUpDp =
+                                                            (startY - change.position.y) / density
+                                                        cancelArmedState.value =
+                                                            com.tuxunchat.android.util.VoiceLogic
+                                                                .cancelArmed(dragUpDp)
+                                                    }
+                                                    androidx.compose.ui.input.pointer.PointerEventType.Release -> {
+                                                        pressRelease()
+                                                        released = true
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                    ) {
+                        Text(
+                            "按住 说话",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                } else {
+                    IconButton(
+                        onClick = onToggleEmoji,
+                        enabled = blockedReason == null
+                    ) {
+                        Icon(Icons.Filled.Mood, contentDescription = "表情")
+                    }
+                    TextField(
+                        value = input,
+                        onValueChange = onInputChange,
+                        enabled = blockedReason == null,
+                        placeholder = { Text("发消息") },
+                        shape = RoundedCornerShape(24.dp),
+                        colors = TextFieldDefaults.colors(
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                            disabledIndicatorColor = Color.Transparent
+                        ),
+                        maxLines = 5,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
                 Spacer(Modifier.width(4.dp))
-                if (input.text.isNotBlank() && blockedReason == null) {
+                if (!voiceMode && input.text.isNotBlank() && blockedReason == null) {
                     // WeChat-style send affordance, as a real M3 pill
                     // button: it only appears (lit) when there is text.
                     androidx.compose.material3.Button(
@@ -407,7 +847,7 @@ fun ChatInputBar(
                 }
             }
             AnimatedVisibility(
-                visible = attachOpen && blockedReason == null,
+                visible = attachOpen && blockedReason == null && !voiceMode,
                 enter = expandVertically(spring()),
                 exit = shrinkVertically(spring())
             ) {
@@ -430,7 +870,7 @@ fun ChatInputBar(
                 }
             }
             AnimatedVisibility(
-                visible = emojiOpen && blockedReason == null,
+                visible = emojiOpen && blockedReason == null && !voiceMode,
                 enter = expandVertically(spring()),
                 exit = shrinkVertically(spring())
             ) {

@@ -19,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Base64
@@ -51,7 +52,10 @@ class GroupRepository(
     private val vault: KeyVault,
     private val crypto: MessageCrypto,
     private val friends: FriendsRepository,
-    context: Context
+    context: Context,
+    private val notifier: com.tuxunchat.android.util.MessageNotifier? = null,
+    private val settings: com.tuxunchat.android.settings.SettingsStore? = null,
+    private val isForeground: () -> Boolean = { true }
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -72,6 +76,7 @@ class GroupRepository(
     private val pubKeyCache = ConcurrentHashMap<String, ByteArray>()
     private val plainCache = ConcurrentHashMap<String, String>()
     private val pendingImageBytes = ConcurrentHashMap<String, ByteArray>()
+    private val pendingVoiceBytes = ConcurrentHashMap<String, ByteArray>()
     private val membersCache = ConcurrentHashMap<String, List<GroupMemberRow>>()
 
     @Volatile
@@ -84,14 +89,20 @@ class GroupRepository(
         scope.launch {
             store.lastReadMs.collect { recomputeUnread() }
         }
+        scope.launch {
+            store.convStates.collect { recomputeUnread() }
+        }
     }
 
     private fun recomputeUnread() {
         val me = myId()
+        // The nav badge leaves muted groups out (§11.4), same as peers.
         _totalGroupUnread.value = if (me == null) {
             0
         } else {
-            GroupLogic.totalGroupUnread(store.messages.value, me, store.lastReadMs.value)
+            GroupLogic.totalGroupUnreadBadge(
+                store.messages.value, me, store.lastReadMs.value, store.convStates.value
+            )
         }
     }
 
@@ -498,6 +509,7 @@ class GroupRepository(
                     store.markRead(row.groupId)
                 }
                 recomputeUnread()
+                maybeNotifyGroup(row, me)
             }
         }
         scope.launch {
@@ -506,6 +518,40 @@ class GroupRepository(
                 runCatching { refreshMyGroups() }
             }
         }
+    }
+
+    private val senderNames = ConcurrentHashMap<String, String>()
+
+    /**
+     * Group twin of the one-to-one notification path (§11.5): same
+     * NotifyRules gates, text names the group and the sender only.
+     */
+    private suspend fun maybeNotifyGroup(row: GroupMessageRow, me: String) {
+        val notifier = notifier ?: return
+        val enabled = settings?.let {
+            runCatching { it.notificationsEnabled.first() }.getOrDefault(true)
+        } ?: true
+        val should = com.tuxunchat.android.util.NotifyRules.shouldNotifyGroup(
+            appInForeground = isForeground(),
+            openGroupId = openGroupId,
+            groupId = row.groupId,
+            senderId = row.senderId,
+            myId = me,
+            createdMs = ChatLogic.parseIsoMs(row.createdAt),
+            nowMs = System.currentTimeMillis(),
+            notificationsEnabled = enabled,
+            permissionGranted = notifier.permissionGranted(),
+            groupMuted = store.convStates.value[row.groupId]?.muted == true
+        )
+        if (!should) return
+        val senderName = senderNames[row.senderId] ?: run {
+            val outcome = friends.profileById(row.senderId)
+            val shown = (outcome as? RepoOutcome.Ok)?.value?.shownName
+            if (shown != null) senderNames[row.senderId] = shown
+            shown
+        }
+        val groupName = _myGroups.value.firstOrNull { it.id == row.groupId }?.name
+        notifier.notifyGroupIncoming(row.groupId, groupName, senderName)
     }
 
     private suspend fun fetchAndMergeMessages(groupId: String) {
@@ -524,6 +570,7 @@ class GroupRepository(
     /** Opens a group chat: pull history, fetch keys, heal wrap gaps, mark read. */
     suspend fun openGroup(groupId: String) {
         openGroupId = groupId
+        notifier?.cancelForGroup(groupId)
         fetchAndMergeMessages(groupId)
         store.markRead(groupId)
         recomputeUnread()
@@ -623,6 +670,51 @@ class GroupRepository(
         return insertGroupMessage(client, local)
     }
 
+    /**
+     * Sends a group voice clip (§11.3): sealed under the group key
+     * exactly like a group image, row stays msg_type 'image' with a
+     * gaud1: pointer, file under `<me>/group-<groupId>/`.
+     */
+    suspend fun sendVoice(groupId: String, audioBytes: ByteArray, durationSec: Int): Boolean {
+        val client = Backend.client ?: return false
+        val me = myId() ?: return false
+        val held = ensureMyKeys(groupId)
+        val version = GroupLogic.pickEncryptVersion(held) ?: return false
+        val key = keyVault.keyFor(groupId, version) ?: return false
+        val fileName = UUID.randomUUID().toString() + ".bin"
+        val path = "$me/group-$groupId/$fileName"
+        val sealed = try {
+            crypto.encryptGroupVoice(audioBytes, path, durationSec, key, version)
+        } catch (e: Exception) {
+            return false
+        }
+        runCatching { File(imageCacheDir, fileName).writeBytes(sealed.fileBytes) }
+        val now = System.currentTimeMillis()
+        val local = LocalGroupMessage(
+            id = UUID.randomUUID().toString(),
+            groupId = groupId,
+            senderId = me,
+            msgType = MessageRow.TYPE_IMAGE,
+            ciphertext = sealed.payload,
+            createdAt = ChatLogic.isoOf(now),
+            createdMs = now,
+            pending = true
+        )
+        pendingVoiceBytes[local.id] = audioBytes
+        store.addLocal(local)
+        val uploaded = runCatching {
+            client.storage.from(ChatRepository.BUCKET).upload(path, sealed.fileBytes)
+            true
+        }.getOrDefault(false)
+        if (!uploaded) {
+            store.updateLocal(local.id) { it.copy(pending = false, failed = true) }
+            return false
+        }
+        val sent = insertGroupMessage(client, local)
+        if (!sent) pendingVoiceBytes.remove(local.id)
+        return sent
+    }
+
     /** Retries a failed bubble; the client-generated id makes a duplicate insert detectable. */
     suspend fun retrySend(local: LocalGroupMessage): Boolean {
         val client = Backend.client ?: return false
@@ -690,6 +782,29 @@ class GroupRepository(
             downloaded
         }
         return crypto.decryptGroupImage(fileBytes, key)
+    }
+
+    /** Plaintext bytes of a group voice message: same pipeline as group images. */
+    suspend fun voicePlainBytes(message: LocalGroupMessage): ByteArray? {
+        pendingVoiceBytes[message.id]?.let { return it }
+        val pointer = crypto.parseGroupVoicePayload(message.ciphertext) ?: return null
+        val key = keyVault.keyFor(message.groupId, pointer.keyVersion) ?: return null
+        val fileName = pointer.path.substringAfterLast('/')
+        val cacheFile = File(imageCacheDir, fileName)
+        val fileBytes: ByteArray = if (cacheFile.exists()) {
+            runCatching { cacheFile.readBytes() }.getOrNull()
+        } else {
+            null
+        } ?: run {
+            val client = Backend.client ?: return null
+            val downloaded = runCatching {
+                client.storage.from(ChatRepository.BUCKET)
+                    .downloadAuthenticated(pointer.path)
+            }.getOrNull() ?: return null
+            runCatching { cacheFile.writeBytes(downloaded) }
+            downloaded
+        }
+        return crypto.decryptGroupVoice(fileBytes, key)
     }
 
     // ---- error classification (same口径 as Moments) ----

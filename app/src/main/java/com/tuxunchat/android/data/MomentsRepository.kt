@@ -4,7 +4,18 @@ import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.exceptions.RestException
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.query.Order
+import io.github.jan.supabase.realtime.PostgresAction
+import io.github.jan.supabase.realtime.channel
+import io.github.jan.supabase.realtime.decodeRecordOrNull
+import io.github.jan.supabase.realtime.postgresChangeFlow
+import io.github.jan.supabase.realtime.realtime
 import io.github.jan.supabase.storage.storage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.launch
 import java.util.UUID
 
 /** Result of a moments-backend call, with plain-language failures. */
@@ -31,6 +42,40 @@ data class MomentsFeedData(
  * server has not run schema-v2 yet, instead of surfacing raw errors.
  */
 class MomentsRepository {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    private val _incomingMoments = MutableSharedFlow<Moment>(extraBufferCapacity = 16)
+
+    /**
+     * New moments as Realtime delivers them (design card §11.6). The
+     * event is only a trigger: the Discover dot is still decided by
+     * the fourth bat's watermark rules, never by the event alone.
+     */
+    val incomingMoments: SharedFlow<Moment> = _incomingMoments
+
+    @Volatile
+    private var watching = false
+
+    /** Starts the moments INSERT subscription once per process. */
+    fun startWatching() {
+        if (watching) return
+        val client = Backend.client ?: return
+        watching = true
+        scope.launch {
+            runCatching { client.realtime.connect() }
+            val channel = client.channel("moments-watch")
+            val inserts = channel.postgresChangeFlow<PostgresAction.Insert>("public") {
+                table = "moments"
+            }
+            runCatching { channel.subscribe() }
+            runCatching {
+                inserts.collect { action ->
+                    action.decodeRecordOrNull<Moment>()?.let { _incomingMoments.emit(it) }
+                }
+            }
+        }
+    }
 
     fun myId(): String? =
         Backend.client?.auth?.currentUserOrNull()?.id

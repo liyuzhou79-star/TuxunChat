@@ -32,7 +32,17 @@ data class LocalMessage(
         if (senderId == myId) recipientId else senderId
 
     fun isMine(myId: String): Boolean = senderId == myId
-    fun isImage(): Boolean = msgType == MessageRow.TYPE_IMAGE
+
+    /**
+     * Voice rows ride in the table as msg_type 'image' (the check
+     * constraint only allows text/image); the aud1: ciphertext prefix
+     * is what marks them (design card §11.3).
+     */
+    fun isVoice(): Boolean =
+        msgType == MessageRow.TYPE_IMAGE &&
+            ciphertext.startsWith(com.tuxunchat.android.crypto.MessageCrypto.PREFIX_VOICE)
+
+    fun isImage(): Boolean = msgType == MessageRow.TYPE_IMAGE && !isVoice()
 }
 
 /** Per-conversation local preferences. */
@@ -40,7 +50,9 @@ data class LocalMessage(
 data class ConvState(
     val pinned: Boolean = false,
     /** "Delete conversation" hides everything up to this moment; newer messages resurface it. */
-    val hiddenUntilMs: Long = 0L
+    val hiddenUntilMs: Long = 0L,
+    /** Do-not-disturb for this conversation only (design card §11.4): unread still counts on the row, but no notification and no share of the nav badge. */
+    val muted: Boolean = false
 )
 
 /** Send-state of one of my bubbles (design card §3). */
@@ -127,6 +139,19 @@ object ChatLogic {
 
     fun totalUnread(messages: List<LocalMessage>, myId: String): Int =
         messages.count { isUnreadIncoming(it, myId) }
+
+    /**
+     * What the bottom navigation badge shows (design card §11.4):
+     * unread of muted conversations is left out; every other
+     * conversation counts in full.
+     */
+    fun totalUnreadBadge(
+        messages: List<LocalMessage>,
+        myId: String,
+        convStates: Map<String, ConvState>
+    ): Int = messages.count {
+        isUnreadIncoming(it, myId) && convStates[it.peerId(myId)]?.muted != true
+    }
 
     fun unreadFor(messages: List<LocalMessage>, myId: String, peerId: String): Int =
         messages.count { it.senderId == peerId && isUnreadIncoming(it, myId) }

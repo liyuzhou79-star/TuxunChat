@@ -119,7 +119,7 @@ fun SearchScreen(
         recordHits = withContext(Dispatchers.Default) {
             val hits = mutableListOf<RecordHit>()
             for (message in messages) {
-                if (message.isImage() || message.pending || message.failed) continue
+                if (message.isImage() || message.isVoice() || message.pending || message.failed) continue
                 val peer = friendsById[message.peerId(profile.id)] ?: continue
                 val peerKey = peer.publicKey
                     .takeIf { it.isNotBlank() }

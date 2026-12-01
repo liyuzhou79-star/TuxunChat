@@ -144,7 +144,10 @@ fun ChatScreen(
         app.chat.openConversation(peerId)
     }
     DisposableEffect(peerId) {
-        onDispose { app.chat.closeConversation() }
+        onDispose {
+            app.chat.closeConversation()
+            app.voicePlayer.stop()
+        }
     }
     // Anything arriving while this page is open counts as read.
     LaunchedEffect(messages) {
@@ -182,6 +185,13 @@ fun ChatScreen(
         app.haptics.perform(HapticLevel.L2)
         scope.launch {
             if (!app.chat.sendImage(peerId, bytes)) reportSendFailure()
+        }
+    }
+
+    fun sendVoiceBytes(bytes: ByteArray, durationSec: Int) {
+        app.haptics.perform(HapticLevel.L2)
+        scope.launch {
+            if (!app.chat.sendVoice(peerId, bytes, durationSec)) reportSendFailure()
         }
     }
 
@@ -318,7 +328,12 @@ fun ChatScreen(
                         newText,
                         TextRange(selection.start + emoji.length)
                     )
-                }
+                },
+                onSendVoice = { bytes, durationSec -> sendVoiceBytes(bytes, durationSec) },
+                onTooShortVoice = {
+                    scope.launch { snackbar.showSnackbar("说话时间太短") }
+                },
+                haptics = app.haptics
             )
         }
     ) { padding ->

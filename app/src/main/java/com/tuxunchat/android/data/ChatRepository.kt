@@ -59,15 +59,23 @@ class ChatRepository(
     private val peerKeys = ConcurrentHashMap<String, ByteArray>()
     private val plainCache = ConcurrentHashMap<String, String>()
     private val pendingImageBytes = ConcurrentHashMap<String, ByteArray>()
+    private val pendingVoiceBytes = ConcurrentHashMap<String, ByteArray>()
 
     @Volatile
     private var syncStartedFor: String? = null
 
     init {
         scope.launch {
-            store.messages.collect { list ->
+            kotlinx.coroutines.flow.combine(store.messages, store.convStates) { list, states ->
+                list to states
+            }.collect { (list, states) ->
                 val me = myId()
-                _totalUnread.value = if (me == null) 0 else ChatLogic.totalUnread(list, me)
+                // The nav badge leaves muted conversations out (§11.4).
+                _totalUnread.value = if (me == null) {
+                    0
+                } else {
+                    ChatLogic.totalUnreadBadge(list, me, states)
+                }
             }
         }
     }
@@ -209,7 +217,8 @@ class ChatRepository(
             createdMs = ChatLogic.parseIsoMs(row.createdAt),
             nowMs = System.currentTimeMillis(),
             notificationsEnabled = enabled,
-            permissionGranted = notifier.permissionGranted()
+            permissionGranted = notifier.permissionGranted(),
+            conversationMuted = store.convStates.value[row.senderId]?.muted == true
         )
         if (!should) return
         val name = senderNames[row.senderId] ?: run {
@@ -357,6 +366,59 @@ class ChatRepository(
         return insertAndSwap(client, local)
     }
 
+    /**
+     * Sends a voice clip (§11.3): sealed exactly like an image (the
+     * row is msg_type 'image' with an aud1: pointer), uploaded to the
+     * same bucket path convention as images.
+     */
+    suspend fun sendVoice(peerId: String, audioBytes: ByteArray, durationSec: Int): Boolean {
+        val client = Backend.client ?: return false
+        val me = myId() ?: return false
+        val keys = myKeyPair() ?: return false
+        val peerKey = peerPublicKey(peerId) ?: return false
+        val fileName = UUID.randomUUID().toString() + ".bin"
+        val path = "$me/$peerId/$fileName"
+        val sealed = try {
+            crypto.encryptVoice(audioBytes, path, durationSec, keys.secretKey, peerKey)
+        } catch (e: Exception) {
+            return false
+        }
+        runCatching { File(imageCacheDir, fileName).writeBytes(sealed.fileBytes) }
+        val now = System.currentTimeMillis()
+        val tempId = LocalChatStore.LOCAL_ID_PREFIX + UUID.randomUUID().toString()
+        val local = LocalMessage(
+            id = tempId,
+            senderId = me,
+            recipientId = peerId,
+            msgType = MessageRow.TYPE_IMAGE,
+            ciphertext = sealed.payload,
+            createdAt = ChatLogic.isoOf(now),
+            createdMs = now,
+            pending = true
+        )
+        pendingVoiceBytes[tempId] = audioBytes
+        store.addLocal(local)
+        val uploaded = runCatching {
+            client.storage.from(BUCKET).upload(path, sealed.fileBytes)
+            true
+        }.getOrDefault(false)
+        if (!uploaded) {
+            store.updateLocal(tempId) { it.copy(pending = false, failed = true) }
+            return false
+        }
+        val swapped = insertAndSwap(client, local)
+        pendingVoiceBytes.remove(tempId)
+        if (swapped) {
+            // Keep the plaintext under the server id too, so the sender
+            // can replay their own clip without a download round-trip.
+            val serverRow = store.messages.value.firstOrNull {
+                it.ciphertext == sealed.payload && !it.id.startsWith(LocalChatStore.LOCAL_ID_PREFIX)
+            }
+            if (serverRow != null) pendingVoiceBytes[serverRow.id] = audioBytes
+        }
+        return swapped
+    }
+
     /** Retries a failed bubble. Text re-inserts its stored ciphertext; images too (the file is already up when the payload exists). */
     suspend fun retrySend(local: LocalMessage): Boolean {
         val client = Backend.client ?: return false
@@ -425,6 +487,32 @@ class ChatRepository(
             downloaded
         }
         return crypto.decryptImage(fileBytes, message.ciphertext, secret, peerKey)
+    }
+
+    /**
+     * Plaintext bytes of a voice message: same pipeline as images
+     * (send buffer, on-device cipher cache, or the bucket), decrypted
+     * in memory only.
+     */
+    suspend fun voicePlainBytes(message: LocalMessage, peerKey: ByteArray): ByteArray? {
+        pendingVoiceBytes[message.id]?.let { return it }
+        val pointer = crypto.parseVoicePayload(message.ciphertext) ?: return null
+        val secret = myKeyPair()?.secretKey ?: return null
+        val fileName = pointer.path.substringAfterLast('/')
+        val cacheFile = File(imageCacheDir, fileName)
+        val fileBytes: ByteArray = if (cacheFile.exists()) {
+            runCatching { cacheFile.readBytes() }.getOrNull()
+        } else {
+            null
+        } ?: run {
+            val client = Backend.client ?: return null
+            val downloaded = runCatching {
+                client.storage.from(BUCKET).downloadAuthenticated(pointer.path)
+            }.getOrNull() ?: return null
+            runCatching { cacheFile.writeBytes(downloaded) }
+            downloaded
+        }
+        return crypto.decryptVoice(fileBytes, message.ciphertext, secret, peerKey)
     }
 
     companion object {

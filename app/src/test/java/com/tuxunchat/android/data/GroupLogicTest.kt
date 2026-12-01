@@ -132,6 +132,49 @@ class GroupLogicTest {
         )
     }
 
+    @Test
+    fun groupUnreadBadge_leavesOutMutedGroups() {
+        val messages = listOf(
+            msg("1", sender = "alice", ms = 100),
+            msg("2", sender = "bob", ms = 300),
+            msg("4", groupId = "g2", sender = "alice", ms = 400)
+        )
+        val watermarks = mapOf("g1" to 0L, "g2" to 0L)
+        assertEquals(
+            3,
+            GroupLogic.totalGroupUnreadBadge(messages, "me", watermarks, emptyMap())
+        )
+        assertEquals(
+            1,
+            GroupLogic.totalGroupUnreadBadge(
+                messages, "me", watermarks, mapOf("g1" to ConvState(muted = true))
+            )
+        )
+        assertEquals(
+            0,
+            GroupLogic.totalGroupUnreadBadge(
+                messages, "me", watermarks,
+                mapOf("g1" to ConvState(muted = true), "g2" to ConvState(muted = true))
+            )
+        )
+    }
+
+    @Test
+    fun groupVoiceDetection_byCiphertextPrefix() {
+        val voice = msg("v", sender = "alice", ms = 100).copy(
+            msgType = MessageRow.TYPE_IMAGE,
+            ciphertext = "gaud1:1:alice/group-g1/v.bin:5"
+        )
+        assertTrue(voice.isVoice())
+        assertTrue(!voice.isImage())
+        val image = msg("i", sender = "alice", ms = 100).copy(
+            msgType = MessageRow.TYPE_IMAGE,
+            ciphertext = "gimg1:1:alice/group-g1/i.bin"
+        )
+        assertTrue(image.isImage())
+        assertTrue(!image.isVoice())
+    }
+
     // ---- conversation aggregation ----
 
     @Test

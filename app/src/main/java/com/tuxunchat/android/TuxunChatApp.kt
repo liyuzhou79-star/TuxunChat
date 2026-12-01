@@ -51,6 +51,8 @@ class TuxunChatApp : Application() {
         private set
     lateinit var notifier: MessageNotifier
         private set
+    lateinit var voicePlayer: com.tuxunchat.android.util.VoicePlayer
+        private set
 
     /** True while any activity of this app is started (foreground). */
     @Volatile
@@ -83,11 +85,15 @@ class TuxunChatApp : Application() {
             settings = settings,
             isForeground = { inForeground }
         )
+        voicePlayer = com.tuxunchat.android.util.VoicePlayer()
         groupStore = GroupStore(this)
         groupStore.loadAsync()
         groupKeyVault = GroupKeyVault(this)
         groups = GroupRepository(
-            groupStore, groupKeyVault, keyVault, messageCrypto, friends, this
+            groupStore, groupKeyVault, keyVault, messageCrypto, friends, this,
+            notifier = notifier,
+            settings = settings,
+            isForeground = { inForeground }
         )
         RemoteImageCache.init(this) { path -> profileRepo.downloadPublicImage(path) }
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {

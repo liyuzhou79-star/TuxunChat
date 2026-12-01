@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PhotoLibrary
@@ -159,6 +160,20 @@ fun MainScreen(
             if (latest != null && latest.authorId != profile.id) {
                 val seen = app.settings.momentsLastSeenMs.first()
                 momentsUnseen = MomentsLogic.hasUnseen(latest.createdAt, seen)
+            }
+        }
+    }
+
+    // Realtime trigger (§11.6): a moments INSERT re-runs the same
+    // watermark check, so the Discover dot lights up live.
+    LaunchedEffect(Unit) {
+        app.moments.startWatching()
+        app.moments.incomingMoments.collect { moment ->
+            if (moment.authorId != profile.id) {
+                val seen = app.settings.momentsLastSeenMs.first()
+                if (MomentsLogic.hasUnseen(moment.createdAt, seen)) {
+                    momentsUnseen = true
+                }
             }
         }
     }
@@ -438,6 +453,7 @@ private fun ChatsTab(
                                 app = app,
                                 summary = row.summary,
                                 peerProfile = profiles[row.summary.peerId],
+                                muted = convStates[row.summary.peerId]?.muted == true,
                                 zone = zone,
                                 onOpenChat = onOpenChat
                             )
@@ -445,6 +461,7 @@ private fun ChatsTab(
                                 app = app,
                                 myId = profile.id,
                                 summary = row.summary,
+                                muted = groupConvStates[row.summary.groupId]?.muted == true,
                                 group = myGroups.firstOrNull { it.id == row.summary.groupId },
                                 memberProfiles = groupProfiles[row.summary.groupId]
                                     ?: emptyMap(),
@@ -465,6 +482,7 @@ private fun ConversationRow(
     app: TuxunChatApp,
     summary: ChatLogic.ConversationSummary,
     peerProfile: Profile?,
+    muted: Boolean,
     zone: ZoneId,
     onOpenChat: (String) -> Unit
 ) {
@@ -479,6 +497,7 @@ private fun ConversationRow(
     }
     val summaryText = remember(last.id, last.ciphertext, peerKey) {
         when {
+            last.isVoice() -> "[语音]"
             last.isImage() -> "[图片]"
             peerKey != null -> app.chat.decryptText(last, peerKey) ?: "这条消息解不开"
             else -> "这条消息解不开"
@@ -591,7 +610,18 @@ private fun ConversationRow(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
-                            if (summary.unread > 0) {
+                            // Muted rows carry no red badge (§11.4): a
+                            // quiet bell icon stands in its place.
+                            if (muted) {
+                                Icon(
+                                    Icons.Filled.NotificationsOff,
+                                    contentDescription = "消息免打扰",
+                                    modifier = Modifier
+                                        .padding(start = 8.dp)
+                                        .size(16.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else if (summary.unread > 0) {
                                 Badge(
                                     modifier = Modifier.padding(start = 8.dp)
                                 ) { Text(summary.unread.toString()) }
@@ -607,6 +637,18 @@ private fun ConversationRow(
                             scope.launch {
                                 app.chatStore.updateConvState(summary.peerId) {
                                     it.copy(pinned = !summary.pinned)
+                                }
+                            }
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (muted) "取消免打扰" else "消息免打扰") },
+                        onClick = {
+                            menuOpen = false
+                            app.haptics.perform(HapticLevel.L2)
+                            scope.launch {
+                                app.chatStore.updateConvState(summary.peerId) {
+                                    it.copy(muted = !muted)
                                 }
                             }
                         }
@@ -642,6 +684,7 @@ private fun GroupConversationRow(
     app: TuxunChatApp,
     myId: String,
     summary: GroupLogic.GroupConversationSummary,
+    muted: Boolean,
     group: GroupRow?,
     memberProfiles: Map<String, Profile>,
     zone: ZoneId,
@@ -655,6 +698,7 @@ private fun GroupConversationRow(
 
     val basePreview = remember(last.id, last.ciphertext) {
         when {
+            last.isVoice() -> "[语音]"
             last.isImage() -> "[图片]"
             else -> app.groups.decryptText(last) ?: "这条消息解不开"
         }
@@ -770,7 +814,16 @@ private fun GroupConversationRow(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
-                            if (summary.unread > 0) {
+                            if (muted) {
+                                Icon(
+                                    Icons.Filled.NotificationsOff,
+                                    contentDescription = "消息免打扰",
+                                    modifier = Modifier
+                                        .padding(start = 8.dp)
+                                        .size(16.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else if (summary.unread > 0) {
                                 Badge(
                                     modifier = Modifier.padding(start = 8.dp)
                                 ) { Text(summary.unread.toString()) }
@@ -786,6 +839,18 @@ private fun GroupConversationRow(
                             scope.launch {
                                 app.groupStore.updateConvState(groupId) {
                                     it.copy(pinned = !summary.pinned)
+                                }
+                            }
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (muted) "取消免打扰" else "消息免打扰") },
+                        onClick = {
+                            menuOpen = false
+                            app.haptics.perform(HapticLevel.L2)
+                            scope.launch {
+                                app.groupStore.updateConvState(groupId) {
+                                    it.copy(muted = !muted)
                                 }
                             }
                         }

@@ -115,6 +115,44 @@ class ChatLogicTest {
         assertEquals(0, ChatLogic.unreadFor(messages, me, "someone-else"))
     }
 
+    // ---- do-not-disturb badge & voice detection (§11) ----
+
+    @Test
+    fun unreadBadge_leavesOutMutedConversations() {
+        val messages = listOf(
+            msg("1", peer, me, 1),
+            msg("2", peer, me, 2),
+            msg("3", "other", me, 3)
+        )
+        // Nothing muted: badge == total.
+        assertEquals(3, ChatLogic.totalUnreadBadge(messages, me, emptyMap()))
+        // Peer muted: their two unread drop out of the badge, the total
+        // itself is untouched (the row still counts them).
+        val states = mapOf(peer to ConvState(muted = true))
+        assertEquals(1, ChatLogic.totalUnreadBadge(messages, me, states))
+        assertEquals(3, ChatLogic.totalUnread(messages, me))
+        // Everything muted: badge is zero.
+        val allMuted = mapOf(
+            peer to ConvState(muted = true),
+            "other" to ConvState(muted = true)
+        )
+        assertEquals(0, ChatLogic.totalUnreadBadge(messages, me, allMuted))
+    }
+
+    @Test
+    fun voiceDetection_byCiphertextPrefix() {
+        val voice = msg("v", peer, me, 1, type = MessageRow.TYPE_IMAGE)
+            .copy(ciphertext = "aud1:AAAA:BBBB:me/peer/v.bin:5")
+        assertTrue(voice.isVoice())
+        assertTrue(!voice.isImage())
+        val image = msg("i", peer, me, 1, type = MessageRow.TYPE_IMAGE)
+            .copy(ciphertext = "img1:AAAA:BBBB:me/peer/i.bin")
+        assertTrue(image.isImage())
+        assertTrue(!image.isVoice())
+        val text = msg("t", peer, me, 1)
+        assertTrue(!text.isVoice() && !text.isImage())
+    }
+
     // ---- conversations ----
 
     @Test

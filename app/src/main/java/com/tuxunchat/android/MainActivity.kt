@@ -65,12 +65,18 @@ class MainActivity : ComponentActivity() {
     companion object {
         /** Intent extra carrying the peer id a notification tap wants opened. */
         const val EXTRA_OPEN_PEER = "open_peer_id"
+
+        /** Intent extra carrying the group id a group notification tap wants opened. */
+        const val EXTRA_OPEN_GROUP = "open_group_id"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         intent?.getStringExtra(EXTRA_OPEN_PEER)?.let {
             com.tuxunchat.android.util.OpenPeerBus.pending.value = it
+        }
+        intent?.getStringExtra(EXTRA_OPEN_GROUP)?.let {
+            com.tuxunchat.android.util.OpenGroupBus.pending.value = it
         }
         enableEdgeToEdge()
         val app = application as TuxunChatApp
@@ -91,6 +97,9 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         intent.getStringExtra(EXTRA_OPEN_PEER)?.let {
             com.tuxunchat.android.util.OpenPeerBus.pending.value = it
+        }
+        intent.getStringExtra(EXTRA_OPEN_GROUP)?.let {
+            com.tuxunchat.android.util.OpenGroupBus.pending.value = it
         }
     }
 }
@@ -138,6 +147,16 @@ private fun AppRoot(app: TuxunChatApp) {
         if (gate == Gate.Main && peer != null) {
             com.tuxunchat.android.util.OpenPeerBus.pending.value = null
             navController.navigate("chat/$peer")
+        }
+    }
+
+    // Same for a group notification tap: straight into that group.
+    val pendingGroup by com.tuxunchat.android.util.OpenGroupBus.pending.collectAsState()
+    LaunchedEffect(gate, pendingGroup) {
+        val group = pendingGroup
+        if (gate == Gate.Main && group != null) {
+            com.tuxunchat.android.util.OpenGroupBus.pending.value = null
+            navController.navigate("group_chat/$group")
         }
     }
 

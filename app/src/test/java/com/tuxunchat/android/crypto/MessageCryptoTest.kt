@@ -113,4 +113,53 @@ class MessageCryptoTest {
         assertNull(crypto.parseImagePayload("v1:AAAA:BBBB:a/b"))
         assertNull(crypto.decryptImage(ByteArray(10), "img1:x:y:z", bob.second, alice.first))
     }
+
+    // ---- voice (design card §11.3) ----
+
+    @Test
+    fun voice_roundtrip_andDurationParsed() {
+        val audio = ByteArray(2_000) { (it % 251).toByte() }
+        val path = "alice/bob/voice.bin"
+        val sealed = crypto.encryptVoice(audio, path, 7, alice.second, bob.first)
+        assertTrue(sealed.payload.startsWith("aud1:"))
+        assertTrue(MessageCrypto.isVoicePayload(sealed.payload))
+        val pointer = crypto.parseVoicePayload(sealed.payload)
+        assertEquals(path, pointer?.path)
+        assertEquals(7, pointer?.durationSec)
+        val back = crypto.decryptVoice(sealed.fileBytes, sealed.payload, bob.second, alice.first)
+        assertArrayEquals(audio, back)
+    }
+
+    @Test
+    fun voice_wrongKey_fails() {
+        val audio = ByteArray(500) { it.toByte() }
+        val sealed = crypto.encryptVoice(audio, "a/b/v.bin", 3, alice.second, bob.first)
+        assertNull(crypto.decryptVoice(sealed.fileBytes, sealed.payload, eve.second, alice.first))
+    }
+
+    @Test
+    fun voice_payloadIsNotAnImagePayload() {
+        val audio = ByteArray(100) { it.toByte() }
+        val sealed = crypto.encryptVoice(audio, "a/b/v.bin", 3, alice.second, bob.first)
+        // The two attachment formats must never parse as each other.
+        assertNull(crypto.parseImagePayload(sealed.payload))
+        val image = crypto.encryptImage(audio, "a/b/i.bin", alice.second, bob.first)
+        assertNull(crypto.parseVoicePayload(image.payload))
+    }
+
+    @Test
+    fun voice_garbagePayloads_rejected() {
+        assertNull(crypto.parseVoicePayload(""))
+        assertNull(crypto.parseVoicePayload("aud1:only:two"))
+        assertNull(crypto.parseVoicePayload("aud1:AAAA:BBBB:a/b:notanumber"))
+        assertNull(crypto.parseVoicePayload("aud1:AAAA:BBBB:a/b:0"))
+        assertNull(crypto.parseVoicePayload("img1:AAAA:BBBB:a/b"))
+    }
+
+    @Test
+    fun voice_durationClampedToAtLeastOne() {
+        val audio = ByteArray(64) { it.toByte() }
+        val sealed = crypto.encryptVoice(audio, "a/b/v.bin", 0, alice.second, bob.first)
+        assertEquals(1, crypto.parseVoicePayload(sealed.payload)?.durationSec)
+    }
 }

@@ -21,7 +21,9 @@ private data class GroupStoreData(
     val lastReadMs: Map<String, Long> = emptyMap(),
     val convStates: Map<String, ConvState> = emptyMap(),
     /** Server ids the user deleted locally; re-sync must not resurrect them. */
-    val deletedIds: Set<String> = emptySet()
+    val deletedIds: Set<String> = emptySet(),
+    /** Voice message ids already played on this device. */
+    val playedVoiceIds: Set<String> = emptySet()
 )
 
 /**
@@ -42,6 +44,7 @@ class GroupStore(context: Context) {
     val messages = MutableStateFlow<List<LocalGroupMessage>>(emptyList())
     val lastReadMs = MutableStateFlow<Map<String, Long>>(emptyMap())
     val convStates = MutableStateFlow<Map<String, ConvState>>(emptyMap())
+    val playedVoiceIds = MutableStateFlow<Set<String>>(emptySet())
     val loaded = MutableStateFlow(false)
 
     fun loadAsync() {
@@ -128,6 +131,15 @@ class GroupStore(context: Context) {
         }
     }
 
+    /** Marks a group voice message as played on this device. */
+    suspend fun markVoicePlayed(id: String) {
+        mutex.withLock {
+            if (id in data.playedVoiceIds) return
+            data = data.copy(playedVoiceIds = data.playedVoiceIds + id)
+            persist()
+        }
+    }
+
     /** Wipes one group locally (leave / dissolve / kicked): messages, watermark, prefs. */
     suspend fun clearGroup(groupId: String) {
         mutex.withLock {
@@ -147,6 +159,7 @@ class GroupStore(context: Context) {
         messages.value = data.messages
         lastReadMs.value = data.lastReadMs
         convStates.value = data.convStates
+        playedVoiceIds.value = data.playedVoiceIds
     }
 
     private fun persist() {

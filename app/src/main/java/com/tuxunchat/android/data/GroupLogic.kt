@@ -23,7 +23,13 @@ data class LocalGroupMessage(
     val failed: Boolean = false
 ) {
     fun isMine(myId: String): Boolean = senderId == myId
-    fun isImage(): Boolean = msgType == MessageRow.TYPE_IMAGE
+
+    /** Voice rows are msg_type 'image' with a gaud1: prefix (design card §11.3). */
+    fun isVoice(): Boolean =
+        msgType == MessageRow.TYPE_IMAGE &&
+            ciphertext.startsWith(com.tuxunchat.android.crypto.MessageCrypto.PREFIX_GROUP_VOICE)
+
+    fun isImage(): Boolean = msgType == MessageRow.TYPE_IMAGE && !isVoice()
 }
 
 /**
@@ -142,6 +148,18 @@ object GroupLogic {
     ): Int = messages
         .map { it.groupId }
         .distinct()
+        .sumOf { groupUnread(messages, it, myId, lastReadMs[it] ?: 0L) }
+
+    /** Navigation-badge share of group unread: muted groups are left out (§11.4). */
+    fun totalGroupUnreadBadge(
+        messages: List<LocalGroupMessage>,
+        myId: String,
+        lastReadMs: Map<String, Long>,
+        convStates: Map<String, ConvState>
+    ): Int = messages
+        .map { it.groupId }
+        .distinct()
+        .filter { convStates[it]?.muted != true }
         .sumOf { groupUnread(messages, it, myId, lastReadMs[it] ?: 0L) }
 
     // ---- chat timeline (same separator rules as the one-to-one timeline) ----

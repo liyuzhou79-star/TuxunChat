@@ -200,4 +200,82 @@ class ProfileLogicTest {
         assertEquals("好友", NotifyRules.titleFor(null))
         assertEquals("好友", NotifyRules.titleFor("  "))
     }
+
+    // ---- do-not-disturb (design card §11.4) ----
+
+    @Test
+    fun notify_mutedConversation_suppressed() {
+        assertFalse(
+            NotifyRules.shouldNotify(
+                appInForeground = false,
+                openPeerId = null,
+                senderId = "peer-1",
+                recipientId = "me",
+                myId = "me",
+                alreadyRead = false,
+                createdMs = 1_000_000L,
+                nowMs = 1_000_000L + 30_000L,
+                notificationsEnabled = true,
+                permissionGranted = true,
+                conversationMuted = true
+            )
+        )
+    }
+
+    // ---- group notifications (design card §11.5) ----
+
+    private fun notifyGroup(
+        foreground: Boolean = false,
+        openGroup: String? = null,
+        group: String = "g1",
+        sender: String = "peer-1",
+        me: String? = "me",
+        createdMs: Long = 1_000_000L,
+        nowMs: Long = 1_000_000L + 30_000L,
+        enabled: Boolean = true,
+        granted: Boolean = true,
+        muted: Boolean = false
+    ): Boolean = NotifyRules.shouldNotifyGroup(
+        appInForeground = foreground,
+        openGroupId = openGroup,
+        groupId = group,
+        senderId = sender,
+        myId = me,
+        createdMs = createdMs,
+        nowMs = nowMs,
+        notificationsEnabled = enabled,
+        permissionGranted = granted,
+        groupMuted = muted
+    )
+
+    @Test
+    fun notifyGroup_backgroundIncoming_fires() {
+        assertTrue(notifyGroup())
+        assertTrue(notifyGroup(foreground = true, openGroup = "other-group"))
+        assertTrue(notifyGroup(foreground = false, openGroup = "g1"))
+    }
+
+    @Test
+    fun notifyGroup_foregroundSameGroup_suppressed() {
+        assertFalse(notifyGroup(foreground = true, openGroup = "g1"))
+    }
+
+    @Test
+    fun notifyGroup_mutedOwnStaleAndSwitches_suppressed() {
+        assertFalse(notifyGroup(muted = true))
+        assertFalse(notifyGroup(sender = "me"))
+        assertFalse(notifyGroup(me = null))
+        assertFalse(notifyGroup(enabled = false))
+        assertFalse(notifyGroup(granted = false))
+        assertFalse(notifyGroup(nowMs = 1_000_000L + NotifyRules.FRESH_WINDOW_MS + 1))
+    }
+
+    @Test
+    fun notifyGroup_textNamesGroupAndSender_only() {
+        assertEquals("周末群", NotifyRules.groupTitleFor("周末群"))
+        assertEquals("群聊", NotifyRules.groupTitleFor(null))
+        assertEquals("群聊", NotifyRules.groupTitleFor("  "))
+        assertEquals("阿龙 发来一条消息", NotifyRules.groupBodyFor("阿龙"))
+        assertEquals("群成员 发来一条消息", NotifyRules.groupBodyFor(null))
+    }
 }

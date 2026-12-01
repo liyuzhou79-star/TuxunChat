@@ -80,9 +80,12 @@ object NotifyRules {
         createdMs: Long,
         nowMs: Long,
         notificationsEnabled: Boolean,
-        permissionGranted: Boolean
+        permissionGranted: Boolean,
+        conversationMuted: Boolean = false
     ): Boolean {
         if (!notificationsEnabled || !permissionGranted) return false
+        // A muted conversation never pops a notification (§11.4).
+        if (conversationMuted) return false
         if (myId == null || recipientId != myId) return false
         if (senderId == myId) return false
         if (alreadyRead) return false
@@ -90,6 +93,43 @@ object NotifyRules {
         // the moment it lands — a notification would be noise.
         if (appInForeground && openPeerId == senderId) return false
         // Backlog replay after a reconnect is not news.
+        if (nowMs - createdMs > FRESH_WINDOW_MS) return false
+        return true
+    }
+
+    // ---- group notifications (design card §11.5) ----
+
+    /** Notification title for a group message: the group name, nothing else. */
+    fun groupTitleFor(groupName: String?): String =
+        groupName?.takeIf { it.isNotBlank() } ?: "群聊"
+
+    /** Notification body for a group message: who wrote, never what. */
+    fun groupBodyFor(senderShownName: String?): String =
+        "${senderShownName?.takeIf { it.isNotBlank() } ?: "群成员"} $BODY_TEXT"
+
+    /**
+     * The group twin of [shouldNotify]: same gates (master switch,
+     * permission, mute, my own messages, the group page being on
+     * screen in the foreground, stale backlog), minus the per-row
+     * read receipts groups do not have.
+     */
+    fun shouldNotifyGroup(
+        appInForeground: Boolean,
+        openGroupId: String?,
+        groupId: String,
+        senderId: String,
+        myId: String?,
+        createdMs: Long,
+        nowMs: Long,
+        notificationsEnabled: Boolean,
+        permissionGranted: Boolean,
+        groupMuted: Boolean = false
+    ): Boolean {
+        if (!notificationsEnabled || !permissionGranted) return false
+        if (groupMuted) return false
+        if (myId == null) return false
+        if (senderId == myId) return false
+        if (appInForeground && openGroupId == groupId) return false
         if (nowMs - createdMs > FRESH_WINDOW_MS) return false
         return true
     }

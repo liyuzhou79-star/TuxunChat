@@ -21,12 +21,15 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,6 +74,7 @@ fun FriendProfileScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val convStates by app.chatStore.convStates.collectAsState()
     var ui by remember { mutableStateOf<FriendProfileUi>(FriendProfileUi.Loading) }
     var busy by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -235,6 +239,29 @@ fun FriendProfileScreen(
                                     Text("复制指纹", modifier = Modifier.padding(start = 8.dp))
                                 }
                             }
+                        }
+                    }
+                    AnimatedVisibility(visible = state.relation == RelationState.FRIEND) {
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            ListItem(
+                                headlineContent = { Text("消息免打扰") },
+                                supportingContent = {
+                                    Text("开了之后，他的新消息不弹通知，也不计入底部未读总数；列表里照常能看到")
+                                },
+                                trailingContent = {
+                                    Switch(
+                                        checked = convStates[userId]?.muted == true,
+                                        onCheckedChange = { checked ->
+                                            app.haptics.perform(HapticLevel.L2)
+                                            scope.launch {
+                                                app.chatStore.updateConvState(userId) {
+                                                    it.copy(muted = checked)
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
+                            )
                         }
                     }
                     AnimatedVisibility(visible = state.relation == RelationState.FRIEND) {

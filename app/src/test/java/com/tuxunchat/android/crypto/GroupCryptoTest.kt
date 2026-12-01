@@ -132,4 +132,39 @@ class GroupCryptoTest {
         assertNull(crypto.parseGroupImagePayload("gimg1:1:nopath"))
         assertNull(crypto.parseGroupImagePayload("img1:1:a/b"))
     }
+
+    // ---- group voice (design card §11.3) ----
+
+    @Test
+    fun groupVoice_roundtrip_andDurationParsed() {
+        val groupKey = crypto.generateGroupKey()
+        val audio = ByteArray(3_000) { (it % 251).toByte() }
+        val sealed = crypto.encryptGroupVoice(audio, "me/group-g1/v.bin", 12, groupKey, 2)
+        assertEquals("gaud1:2:me/group-g1/v.bin:12", sealed.payload)
+        assertTrue(MessageCrypto.isGroupVoicePayload(sealed.payload))
+        val pointer = crypto.parseGroupVoicePayload(sealed.payload)
+        assertEquals(2, pointer!!.keyVersion)
+        assertEquals("me/group-g1/v.bin", pointer.path)
+        assertEquals(12, pointer.durationSec)
+        assertArrayEquals(audio, crypto.decryptGroupVoice(sealed.fileBytes, groupKey))
+    }
+
+    @Test
+    fun groupVoice_wrongKeyCannotOpen() {
+        val keyA = crypto.generateGroupKey()
+        val keyB = crypto.generateGroupKey()
+        val sealed = crypto.encryptGroupVoice(byteArrayOf(1, 2, 3), "a/group-g/v.bin", 2, keyA, 1)
+        assertNull(crypto.decryptGroupVoice(sealed.fileBytes, keyB))
+    }
+
+    @Test
+    fun groupVoice_malformedPointer() {
+        assertNull(crypto.parseGroupVoicePayload("gaud1:x:a/b:3"))
+        assertNull(crypto.parseGroupVoicePayload("gaud1:1:nopath:3"))
+        assertNull(crypto.parseGroupVoicePayload("gaud1:1:a/b:0"))
+        assertNull(crypto.parseGroupVoicePayload("gaud1:1:a/b:notanumber"))
+        assertNull(crypto.parseGroupVoicePayload("gimg1:1:a/b"))
+        // A group image pointer must not parse as voice, and vice versa.
+        assertNull(crypto.parseGroupImagePayload("gaud1:1:a/b:3"))
+    }
 }

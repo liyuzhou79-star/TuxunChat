@@ -38,6 +38,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -86,6 +87,7 @@ fun GroupManageScreen(
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val groupsFlow by app.groups.myGroups.collectAsState()
+    val groupConvStates by app.groupStore.convStates.collectAsState()
     var group by remember { mutableStateOf<GroupRow?>(null) }
     var members by remember { mutableStateOf<List<GroupMemberRow>>(emptyList()) }
     var profiles by remember { mutableStateOf<Map<String, Profile>>(emptyMap()) }
@@ -188,6 +190,15 @@ fun GroupManageScreen(
                             members = members,
                             profiles = profiles,
                             myId = myProfile.id,
+                            muted = groupConvStates[groupId]?.muted == true,
+                            onToggleMute = { checked ->
+                                app.haptics.perform(HapticLevel.L2)
+                                scope.launch {
+                                    app.groupStore.updateConvState(groupId) {
+                                        it.copy(muted = checked)
+                                    }
+                                }
+                            },
                             onRenameClick = {
                                 if (GroupLogic.canRename(current, myProfile.id)) {
                                     renameOpen = true
@@ -392,6 +403,8 @@ private fun GroupManageBody(
     members: List<GroupMemberRow>,
     profiles: Map<String, Profile>,
     myId: String,
+    muted: Boolean,
+    onToggleMute: (Boolean) -> Unit,
     onRenameClick: () -> Unit,
     onInviteClick: () -> Unit,
     onKickTarget: (Profile) -> Unit,
@@ -440,6 +453,22 @@ private fun GroupManageBody(
                         )
                     }
                 }
+            }
+        }
+        item {
+            Card {
+                ListItem(
+                    headlineContent = { Text("消息免打扰") },
+                    supportingContent = {
+                        Text("开了之后，这个群的新消息不弹通知，也不计入底部未读总数；列表里照常能看到")
+                    },
+                    trailingContent = {
+                        Switch(
+                            checked = muted,
+                            onCheckedChange = onToggleMute
+                        )
+                    }
+                )
             }
         }
         item {

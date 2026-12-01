@@ -8,6 +8,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,6 +32,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -50,11 +53,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -141,7 +144,10 @@ fun GroupChatScreen(
         hasKey = app.groups.hasAnyKey(groupId)
     }
     DisposableEffect(groupId) {
-        onDispose { app.groups.closeGroup() }
+        onDispose {
+            app.groups.closeGroup()
+            app.voicePlayer.stop()
+        }
     }
     // Anything arriving while this page is open counts as read.
     LaunchedEffect(messages.size) {
@@ -177,6 +183,13 @@ fun GroupChatScreen(
         app.haptics.perform(HapticLevel.L2)
         scope.launch {
             if (!app.groups.sendImage(groupId, bytes)) reportSendFailure()
+        }
+    }
+
+    fun sendVoiceBytes(bytes: ByteArray, durationSec: Int) {
+        app.haptics.perform(HapticLevel.L2)
+        scope.launch {
+            if (!app.groups.sendVoice(groupId, bytes, durationSec)) reportSendFailure()
         }
     }
 
@@ -315,7 +328,12 @@ fun GroupChatScreen(
                         newText,
                         TextRange(selection.start + emoji.length)
                     )
-                }
+                },
+                onSendVoice = { bytes, durationSec -> sendVoiceBytes(bytes, durationSec) },
+                onTooShortVoice = {
+                    scope.launch { snackbar.showSnackbar("说话时间太短") }
+                },
+                haptics = app.haptics
             )
         }
     ) { padding ->
@@ -488,7 +506,7 @@ private fun GroupMessageBubble(
 ) {
     val clipboard = LocalClipboardManager.current
     var menuOpen by remember { mutableStateOf(false) }
-    val plain: String? = if (!message.isImage()) {
+    val plain: String? = if (!message.isImage() && !message.isVoice()) {
         remember(message.id, message.ciphertext, hasKey) {
             app.groups.decryptText(message)
         }
@@ -551,7 +569,13 @@ private fun GroupMessageBubble(
                                 onLongClick = { menuOpen = true }
                             )
                     ) {
-                        if (message.isImage()) {
+                        if (message.isVoice()) {
+                            GroupVoiceBubbleContent(
+                                app = app,
+                                message = message,
+                                mine = mine
+                            )
+                        } else if (message.isImage()) {
                             GroupImageBubbleContent(
                                 app = app,
                                 message = message,
@@ -627,6 +651,157 @@ private fun GroupSendStateMark(
                 contentDescription = "已发送",
                 modifier = Modifier.size(14.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+/**
+ * Group voice bubble body (§11.3): same rendering as the one-to-one
+ * voice bubble, fed by the group pipeline (group-key decryption and
+ * the group store's played set).
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun GroupVoiceBubbleContent(
+    app: TuxunChatApp,
+    message: LocalGroupMessage,
+    mine: Boolean
+) {
+    val scope = rememberCoroutineScope()
+    val playback by app.voicePlayer.state.collectAsState()
+    val playedIds by app.groupStore.playedVoiceIds.collectAsState()
+    val durationSec = remember(message.ciphertext) {
+        app.messageCrypto.parseGroupVoicePayload(message.ciphertext)?.durationSec ?: 1
+    }
+    var bytes by remember(message.id) { mutableStateOf<ByteArray?>(null) }
+    var loading by remember(message.id) { mutableStateOf(false) }
+    var failed by remember(message.id) { mutableStateOf(false) }
+
+    val isCurrent = playback.messageId == message.id
+    val bars = remember(message.id, durationSec) {
+        com.tuxunchat.android.util.VoiceLogic.waveform(message.id, durationSec)
+    }
+    val playedCount = if (isCurrent) {
+        com.tuxunchat.android.util.VoiceLogic.playedBars(bars, playback.progress)
+    } else {
+        0
+    }
+    val showDot = !mine && message.id !in playedIds
+
+    fun markPlayed() {
+        if (!mine) {
+            scope.launch { app.groupStore.markVoicePlayed(message.id) }
+        }
+    }
+
+    fun onTap() {
+        if (isCurrent) {
+            app.voicePlayer.toggle(message.id) { bytes }
+            return
+        }
+        val ready = bytes
+        if (ready != null) {
+            app.voicePlayer.toggle(message.id) { ready }
+            markPlayed()
+            return
+        }
+        if (loading) return
+        loading = true
+        failed = false
+        scope.launch {
+            val loaded = app.groups.voicePlainBytes(message)
+            loading = false
+            if (loaded == null) {
+                failed = true
+            } else {
+                bytes = loaded
+                app.voicePlayer.toggle(message.id) { loaded }
+                markPlayed()
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .width(com.tuxunchat.android.util.VoiceLogic.bubbleWidthDp(durationSec).dp)
+            .combinedClickable(onClick = { onTap() }, onLongClick = {})
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            when {
+                loading -> CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp), strokeWidth = 2.dp
+                )
+                failed -> Icon(
+                    Icons.Filled.Error,
+                    contentDescription = "语音没加载出来，点一下重试",
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.error
+                )
+                isCurrent && playback.playing -> Icon(
+                    Icons.Filled.Pause,
+                    contentDescription = "暂停",
+                    modifier = Modifier.size(22.dp),
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                else -> Icon(
+                    Icons.Filled.PlayArrow,
+                    contentDescription = "播放语音",
+                    modifier = Modifier.size(22.dp),
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            if (failed) {
+                Text(
+                    "语音解不开",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(24.dp)
+                ) {
+                    bars.forEachIndexed { index, heightFrac ->
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .height((5f + 15f * heightFrac).dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(
+                                    if (index < playedCount) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                            .copy(alpha = 0.55f)
+                                    }
+                                )
+                        )
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "$durationSec″",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        if (showDot) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp)
+                    .size(8.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(MaterialTheme.colorScheme.error)
             )
         }
     }

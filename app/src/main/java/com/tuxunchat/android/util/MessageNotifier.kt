@@ -22,6 +22,11 @@ object OpenPeerBus {
     val pending = MutableStateFlow<String?>(null)
 }
 
+/** Same as [OpenPeerBus], for group notifications (design card §11.5). */
+object OpenGroupBus {
+    val pending = MutableStateFlow<String?>(null)
+}
+
 /**
  * Local notifications for incoming messages. Privacy rule: the
  * notification only ever names the sender — message content is
@@ -94,6 +99,49 @@ class MessageNotifier(private val context: Context) {
             NotificationManagerCompat.from(appContext).cancel(peerId.hashCode())
         }
     }
+
+    /**
+     * Posts (or refreshes) the notification for one group. Text rules
+     * are §11.5: title is the group name, body names the sender —
+     * never any message content.
+     */
+    fun notifyGroupIncoming(groupId: String, groupName: String?, senderShownName: String?) {
+        if (!permissionGranted()) return
+        ensureChannel()
+        val intent = Intent(appContext, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(MainActivity.EXTRA_OPEN_GROUP, groupId)
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            appContext,
+            groupNotificationId(groupId),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(appContext, CHANNEL_ID)
+            .setSmallIcon(appContext.applicationInfo.icon)
+            .setContentTitle(NotifyRules.groupTitleFor(groupName))
+            .setContentText(NotifyRules.groupBodyFor(senderShownName))
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .build()
+        runCatching {
+            NotificationManagerCompat.from(appContext)
+                .notify(groupNotificationId(groupId), notification)
+        }
+    }
+
+    /** Clears a group's notification once the group page is on screen. */
+    fun cancelForGroup(groupId: String) {
+        runCatching {
+            NotificationManagerCompat.from(appContext).cancel(groupNotificationId(groupId))
+        }
+    }
+
+    /** Group ids live in their own notification-id space so they never collide with peer ids. */
+    private fun groupNotificationId(groupId: String): Int = ("group:" + groupId).hashCode()
 
     companion object {
         const val CHANNEL_ID = "messages"

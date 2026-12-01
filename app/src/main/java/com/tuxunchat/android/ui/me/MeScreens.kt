@@ -613,6 +613,7 @@ private fun ChangelogEntry(
 @Composable
 fun AboutScreen(onBack: () -> Unit) {
     var expanded by remember { mutableStateOf(true) }
+    var expanded150 by remember { mutableStateOf(false) }
     var expanded140 by remember { mutableStateOf(false) }
     var expanded130 by remember { mutableStateOf(false) }
     var expanded120 by remember { mutableStateOf(false) }
@@ -635,10 +636,21 @@ fun AboutScreen(onBack: () -> Unit) {
             }
             Text("更新记录", style = MaterialTheme.typography.titleMedium)
             ChangelogEntry(
-                version = "v1.5.0",
+                version = "v1.6.0",
                 current = true,
                 expanded = expanded,
                 onToggle = { expanded = !expanded },
+                lines = "· 语音消息来了：一对一和群聊都能发，输入框左边切到语音，按住说话、松开发送，上滑可以取消，最长 60 秒\\n" +
+                    "· 语音和图片一样是端到端加密的：先在手机上锁好再上传，服务器只存密文；点气泡就能听，没听过的语音右上角有个小红点\\n" +
+                    "· 消息免打扰能按会话开了：长按会话列表，或者在好友资料、群管理里打开；免打扰的会话不弹通知，也不计入底部未读总数，列表里会有一个小静音图标\\n" +
+                    "· 群消息也有通知了：只显示群名和谁发的，不显示内容，点一下直接进群；免打扰的群照样不弹\\n" +
+                    "· 朋友圈有新动态时，发现页的小红点会立刻亮起来，不用再等下次打开才看到"
+            )
+            ChangelogEntry(
+                version = "v1.5.0",
+                current = false,
+                expanded = expanded150,
+                onToggle = { expanded150 = !expanded150 },
                 lines = "· 群聊来了：选至少 2 位好友就能建群，群会出现在聊天列表里，头像是成员拼图\\n" +
                     "· 群聊也是端到端加密：每个群有一把只有成员才有的群密钥，服务器只存密文，看不到内容\\n" +
                     "· 群里任何成员都能邀请好友进群；新成员能看到之前的聊天记录，群管理页里写明了\\n" +

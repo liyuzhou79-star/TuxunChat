@@ -143,6 +143,98 @@ class MessageCrypto(private val sodium: Sodium) {
         return if (rc == 0) plain else null
     }
 
+    // ---- voice (design card §11.3) ----
+    //
+    // Voice rides in the messages table as msg_type 'image' (the
+    // check constraint only allows text/image); the aud1: prefix is
+    // what marks a row as voice. The file itself is sealed exactly
+    // like an image — one-time secretbox key, box-wrapped for the
+    // peer — and the pointer carries the duration in whole seconds
+    // so both devices render the same bubble:
+    //   aud1:<base64 box nonce>:<base64 wrapped key>:<storage path>:<duration sec>
+
+    data class SealedVoice(val fileBytes: ByteArray, val payload: String) {
+        override fun equals(other: Any?): Boolean =
+            other is SealedVoice && fileBytes.contentEquals(other.fileBytes) && payload == other.payload
+
+        override fun hashCode(): Int = 31 * fileBytes.contentHashCode() + payload.hashCode()
+    }
+
+    /** Encrypts [audioBytes] for the peer; [path] is the storage object path. */
+    fun encryptVoice(
+        audioBytes: ByteArray,
+        path: String,
+        durationSec: Int,
+        mySecret: ByteArray,
+        theirPublic: ByteArray
+    ): SealedVoice {
+        val key = randomBytes(SECRETBOX_KEY_BYTES)
+        val fileNonce = randomBytes(NONCE_BYTES)
+        val sealed = ByteArray(audioBytes.size + MAC_BYTES)
+        val rc = sodium.crypto_secretbox_easy(
+            sealed, audioBytes, audioBytes.size.toLong(), fileNonce, key
+        )
+        check(rc == 0) { "crypto_secretbox_easy(voice) failed" }
+        val boxNonce = randomBytes(NONCE_BYTES)
+        val wrapped = ByteArray(key.size + MAC_BYTES)
+        val rc2 = sodium.crypto_box_easy(
+            wrapped, key, key.size.toLong(), boxNonce, theirPublic, mySecret
+        )
+        check(rc2 == 0) { "crypto_box_easy(voice key wrap) failed" }
+        val payload = PREFIX_VOICE + encode(boxNonce) + ":" + encode(wrapped) +
+            ":" + path + ":" + durationSec.coerceAtLeast(1)
+        return SealedVoice(fileBytes = fileNonce + sealed, payload = payload)
+    }
+
+    data class VoicePointer(
+        val boxNonce: ByteArray,
+        val wrappedKey: ByteArray,
+        val path: String,
+        val durationSec: Int
+    ) {
+        override fun equals(other: Any?): Boolean =
+            other is VoicePointer && boxNonce.contentEquals(other.boxNonce) &&
+                wrappedKey.contentEquals(other.wrappedKey) && path == other.path &&
+                durationSec == other.durationSec
+
+        override fun hashCode(): Int =
+            31 * (31 * (31 * boxNonce.contentHashCode() + wrappedKey.contentHashCode()) +
+                path.hashCode()) + durationSec
+    }
+
+    fun parseVoicePayload(payload: String): VoicePointer? {
+        val parts = payload.trim().split(":", limit = 5)
+        if (parts.size != 5 || parts[0] != "aud1") return null
+        val nonce = decode(parts[1]) ?: return null
+        val wrapped = decode(parts[2]) ?: return null
+        val path = parts[3]
+        val duration = parts[4].toIntOrNull() ?: return null
+        if (nonce.size != NONCE_BYTES || wrapped.size != SECRETBOX_KEY_BYTES + MAC_BYTES) return null
+        if (path.isBlank() || !path.contains("/")) return null
+        if (duration < 1) return null
+        return VoicePointer(nonce, wrapped, path, duration)
+    }
+
+    /** The plaintext audio bytes, or null when anything does not check out. */
+    fun decryptVoice(
+        fileBytes: ByteArray,
+        payload: String,
+        mySecret: ByteArray,
+        theirPublic: ByteArray
+    ): ByteArray? {
+        val pointer = parseVoicePayload(payload) ?: return null
+        if (fileBytes.size < NONCE_BYTES + MAC_BYTES) return null
+        val key = openBox(pointer.wrappedKey, pointer.boxNonce, theirPublic, mySecret) ?: return null
+        if (key.size != SECRETBOX_KEY_BYTES) return null
+        val fileNonce = fileBytes.copyOfRange(0, NONCE_BYTES)
+        val sealed = fileBytes.copyOfRange(NONCE_BYTES, fileBytes.size)
+        val plain = ByteArray(sealed.size - MAC_BYTES)
+        val rc = sodium.crypto_secretbox_open_easy(
+            plain, sealed, sealed.size.toLong(), fileNonce, key
+        )
+        return if (rc == 0) plain else null
+    }
+
     // ---- groups (design card §10) ----
     //
     // A group has one random secretbox key per key_version. The key
@@ -267,6 +359,60 @@ class MessageCrypto(private val sodium: Sodium) {
         return GroupImagePointer(version, path)
     }
 
+    // ---- group voice (design card §11.3) ----
+    //
+    // Same story as one-to-one voice: group_messages.msg_type stays
+    // 'image', the gaud1: prefix marks voice. The file is sealed
+    // directly under the group key, exactly like a group image:
+    //   gaud1:<key_version>:<storage path>:<duration sec>
+
+    data class SealedGroupVoice(val fileBytes: ByteArray, val payload: String) {
+        override fun equals(other: Any?): Boolean =
+            other is SealedGroupVoice && fileBytes.contentEquals(other.fileBytes) &&
+                payload == other.payload
+
+        override fun hashCode(): Int = 31 * fileBytes.contentHashCode() + payload.hashCode()
+    }
+
+    /** Seals a voice clip directly under the group key. */
+    fun encryptGroupVoice(
+        audioBytes: ByteArray,
+        path: String,
+        durationSec: Int,
+        groupKey: ByteArray,
+        keyVersion: Int
+    ): SealedGroupVoice {
+        val nonce = randomBytes(NONCE_BYTES)
+        val sealed = ByteArray(audioBytes.size + MAC_BYTES)
+        val rc = sodium.crypto_secretbox_easy(
+            sealed, audioBytes, audioBytes.size.toLong(), nonce, groupKey
+        )
+        check(rc == 0) { "crypto_secretbox_easy(group voice) failed" }
+        return SealedGroupVoice(
+            fileBytes = nonce + sealed,
+            payload = PREFIX_GROUP_VOICE + keyVersion + ":" + path +
+                ":" + durationSec.coerceAtLeast(1)
+        )
+    }
+
+    data class GroupVoicePointer(val keyVersion: Int, val path: String, val durationSec: Int)
+
+    fun parseGroupVoicePayload(payload: String): GroupVoicePointer? {
+        val parts = payload.trim().split(":", limit = 4)
+        if (parts.size != 4 || parts[0] != "gaud1") return null
+        val version = parts[1].toIntOrNull() ?: return null
+        if (version < 1) return null
+        val path = parts[2]
+        if (path.isBlank() || !path.contains("/")) return null
+        val duration = parts[3].toIntOrNull() ?: return null
+        if (duration < 1) return null
+        return GroupVoicePointer(version, path, duration)
+    }
+
+    /** The plaintext audio bytes, or null when the file does not open under [groupKey]. */
+    fun decryptGroupVoice(fileBytes: ByteArray, groupKey: ByteArray): ByteArray? =
+        decryptGroupImage(fileBytes, groupKey)
+
     /** The plaintext image bytes, or null when the file does not open under [groupKey]. */
     fun decryptGroupImage(fileBytes: ByteArray, groupKey: ByteArray): ByteArray? {
         if (fileBytes.size < NONCE_BYTES + MAC_BYTES) return null
@@ -315,13 +461,17 @@ class MessageCrypto(private val sodium: Sodium) {
         const val SECRETBOX_KEY_BYTES = 32
         const val PREFIX_TEXT = "v1:"
         const val PREFIX_IMAGE = "img1:"
+        const val PREFIX_VOICE = "aud1:"
         const val PREFIX_GROUP_WRAP = "gw1:"
         const val PREFIX_GROUP_TEXT = "gv1:"
         const val PREFIX_GROUP_IMAGE = "gimg1:"
+        const val PREFIX_GROUP_VOICE = "gaud1:"
 
         fun isTextPayload(payload: String): Boolean = payload.startsWith(PREFIX_TEXT)
         fun isImagePayload(payload: String): Boolean = payload.startsWith(PREFIX_IMAGE)
+        fun isVoicePayload(payload: String): Boolean = payload.startsWith(PREFIX_VOICE)
         fun isGroupTextPayload(payload: String): Boolean = payload.startsWith(PREFIX_GROUP_TEXT)
         fun isGroupImagePayload(payload: String): Boolean = payload.startsWith(PREFIX_GROUP_IMAGE)
+        fun isGroupVoicePayload(payload: String): Boolean = payload.startsWith(PREFIX_GROUP_VOICE)
     }
 }
