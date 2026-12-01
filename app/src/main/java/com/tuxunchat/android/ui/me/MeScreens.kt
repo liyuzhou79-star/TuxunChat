@@ -1347,6 +1347,7 @@ fun SwitchAccountScreen(
     currentProfile: Profile,
     onAccountSwitched: (Profile) -> Unit,
     onAddAccount: () -> Unit,
+    onRelogin: (String) -> Unit,
     onLogout: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -1444,6 +1445,15 @@ fun SwitchAccountScreen(
                                 
                                 .clickableRow {
                                     if (isCurrent || switchingUid != null) {
+                                        return@clickableRow
+                                    }
+                                    if (account.expired) {
+                                        // §28.5: an expired account cannot be
+                                        // switched into — go straight to the
+                                        // login page with its username filled
+                                        // in, instead of failing with a toast.
+                                        app.haptics.perform(HapticLevel.L1)
+                                        onRelogin(account.username)
                                         return@clickableRow
                                     }
                                     app.haptics.perform(HapticLevel.L1)
@@ -1701,7 +1711,8 @@ private fun ChangelogEntry(
 @Composable
 fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
     val entries = listOf(
-        Triple("v2.1.3", true, R.string.about_log_213),
+        Triple("v2.1.4", true, R.string.about_log_214),
+        Triple("v2.1.3", false, R.string.about_log_213),
         Triple("v2.1.2", false, R.string.about_log_212),
         Triple("v2.1.1", false, R.string.about_log_211),
         Triple("v2.1.0", false, R.string.about_log_210),

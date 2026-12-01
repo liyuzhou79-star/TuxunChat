@@ -17,7 +17,7 @@
     <string name="validation_video_too_big">Video is too large — 25 MB max</string>
     <string name="notif_body">Sent you a message</string>
     <string name="notif_group_body">%1$s sent a message</string>
-    <string name="notif_friend_fallback">A friend</string>
+    <string name="notif_friend_fallback">Unknown user</string>
     <string name="notif_group_fallback">Group chat</string>
     <string name="notif_member_fallback">A group member</string>
     <string name="notif_channel_name">Messages</string>
@@ -43,6 +43,7 @@
     <string name="auth_username">Username</string>
     <string name="auth_account_label">Username or user ID</string>
     <string name="auth_login_id_hint">You can log in with your username or your user ID</string>
+    <string name="auth_expired_notice">The sign-in for "%1$s" has expired — sign in once more to keep using it.</string>
     <string name="auth_password">Password</string>
     <string name="auth_password_again">Enter your password again</string>
     <string name="auth_invite_code">Invite code</string>
@@ -285,6 +286,12 @@
     <string name="about_history">Earlier version</string>
     <string name="about_expand">Expand</string>
     <string name="about_collapse">Collapse</string>
+    <string name="about_log_214">A full layout pass, smoother page transitions, and new friends appear in the chat list
+· Layout pass across the app: page backgrounds and card surfaces are pulled apart, so cards read clearly in both light and dark themes; incoming bubbles, chat files and other elements sitting on the page background were adjusted too, so nothing melts into the backdrop
+· Cleaner page transitions: pages now slide as one whole layer with a fade, no more overlapping or squeezed frames; with gesture navigation, swiping back from either screen edge moves the page with your finger from the very first moment, and letting go halfway springs it back smoothly
+· New friends get a conversation right away: as soon as a friend request is accepted, the person shows up in your chat list with a “You are now friends — you can start chatting” line, instead of appearing only after the first message; that line lives only on your phone and is never sent
+· Moments like lists fixed: names in likes and comments are now fetched in full up front, so nobody shows up as “A friend” first and turns into their real name later; every place that shows a person's name was checked, and a name that truly cannot be found now reads “Unknown user”
+· Expired accounts go straight to sign-in: tapping an expired account on the switch page now opens the sign-in page with the username already filled in — just type the password to continue</string>
     <string name="about_log_213">Scan from the album, and crash notices that no longer cry wolf
 · Album scan: the scan page has a new album button at the bottom right — pick a screenshot or photo carrying a QR code and it is handled exactly like a camera scan; if there is no code in the picture, the page says so instead of staying silent
 · Scan page completed: a My QR code shortcut sits at the bottom left, and a flashlight in the middle helps in the dark

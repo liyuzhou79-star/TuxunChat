@@ -268,6 +268,17 @@ fun MessageBubble(
         )
 
     // ---- system lines (§17.6/§18.16): recall / pat / call log ----
+    // §28.8: the friend-establishment notice is a local synthetic
+    // row; it renders as a system line and never reaches the
+    // decrypt/bubble paths below.
+    if (message.isFriendNotice()) {
+        SystemLine(
+            androidx.compose.ui.res.stringResource(
+                com.tuxunchat.android.R.string.chat_friend_notice
+            )
+        )
+        return
+    }
     if (message.isRecalled) {
         SystemLine(
             if (mine) {
@@ -332,7 +343,10 @@ fun MessageBubble(
     val baseBubbleColor = if (mine) {
         MaterialTheme.colorScheme.primaryContainer
     } else {
-        MaterialTheme.colorScheme.surfaceContainer
+        // §28.3: incoming bubbles sit on the page ground, whose tone
+        // now equals the old surfaceContainer — paint them with the
+        // card tone so they stay a visible layer above the ground.
+        MaterialTheme.colorScheme.surfaceContainerLow
     }
     val bubbleColor by androidx.compose.animation.animateColorAsState(
         targetValue = if (highlighted) {

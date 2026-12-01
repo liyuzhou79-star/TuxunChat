@@ -168,7 +168,10 @@ fun ChatBackgroundScreen(app: TuxunChatApp, onBack: () -> Unit) {
                                     topStart = 20.dp, topEnd = 20.dp,
                                     bottomStart = 6.dp, bottomEnd = 20.dp
                                 ),
-                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                // §28.3: the sample incoming bubble must
+                                // match the real one (card tone) — the
+                                // preview backdrop is the page ground.
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
                                 modifier = Modifier.widthIn(max = 220.dp)
                             ) {
                                 Text(

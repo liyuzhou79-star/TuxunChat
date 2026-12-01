@@ -23,7 +23,7 @@
     <!-- Notifications (notif_) -->
     <string name="notif_body">发来一条消息</string>
     <string name="notif_group_body">%1$s 发来一条消息</string>
-    <string name="notif_friend_fallback">好友</string>
+    <string name="notif_friend_fallback">未知用户</string>
     <string name="notif_group_fallback">群聊</string>
     <string name="notif_member_fallback">群成员</string>
     <string name="notif_channel_name">消息提醒</string>
@@ -55,6 +55,7 @@
     <string name="auth_username">用户名</string>
     <string name="auth_account_label">用户名或用户ID</string>
     <string name="auth_login_id_hint">用户名或用户ID都可以登录</string>
+    <string name="auth_expired_notice">「%1$s」的登录过期了，重新登录一次就能继续用。</string>
     <string name="auth_password">密码</string>
     <string name="auth_password_again">再输一次密码</string>
     <string name="auth_invite_code">邀请码</string>
@@ -314,6 +315,12 @@
     <string name="about_history">历史版本</string>
     <string name="about_expand">展开</string>
     <string name="about_collapse">收起</string>
+    <string name="about_log_214">全页排版复查、页面切换更顺滑、新好友自动出现在聊天列表
+· 排版全面复查：页面底色和卡片面拉开了层次，浅色和深色下卡片都看得清；对方的消息气泡、聊天文件这些贴着页面底的元素也一并调好，不会再和背景糊成一片
+· 页面切换更干净：进出页面改成整页滑动加淡入，不再出现两页重叠错位；用全面屏手势从屏幕左右边缘滑返回时，页面从手指一动就跟着走，滑到一半松手会平滑弹回
+· 新好友自动建会话：好友验证一通过，对方就带着一句「你们已经是好友了，可以开始聊天了」出现在聊天列表里，不用先发一条消息才冒出来；这句提示只存在你这台手机上，不会发给对方
+· 朋友圈点赞名单修好：点赞和评论里的人名现在一次查全，不会再先显示成「好友」、过一会才变回真名；全 App 显示人名的地方都排查过，实在查不到时只会显示「未知用户」
+· 过期账号直达登录：在切换账号页点到已过期的账号，会直接跳到登录页并填好用户名，输上密码就能继续用</string>
     <string name="about_log_213">扫一扫能从相册导入图片了，崩溃提示不再误报
 · 相册导入扫码：扫一扫右下角新增相册按钮，选一张带二维码的截图或照片就能认，认出来的处理和相机扫到的完全一样；图里没码会明说，不会没反应
 · 扫码页补齐：左下角有「我的二维码」入口，中间有手电筒，暗处扫码更方便

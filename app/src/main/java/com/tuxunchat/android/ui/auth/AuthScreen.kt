@@ -71,7 +71,13 @@ fun AuthScreen(
     app: TuxunChatApp,
     onLoggedIn: (Profile) -> Unit,
     onRegistered: (Profile) -> Unit,
-    onNeedsRecovery: (Profile) -> Unit
+    onNeedsRecovery: (Profile) -> Unit,
+    // §28.5: arriving from an expired saved account on the switch
+    // page — the username comes prefilled, the form opens in login
+    // mode with the password field focused, and a notice explains
+    // why the user is here.
+    prefillUsername: String = "",
+    expiredNotice: Boolean = false
 ) {
     val viewModel: AuthViewModel = viewModel()
     val state by viewModel.state.collectAsState()
@@ -83,7 +89,9 @@ fun AuthScreen(
                 state = state,
                 viewModel = viewModel,
                 onLoggedIn = onLoggedIn,
-                onNeedsRecovery = onNeedsRecovery
+                onNeedsRecovery = onNeedsRecovery,
+                prefillUsername = prefillUsername,
+                expiredNotice = expiredNotice
             )
             AuthPhase.Backup -> BackupStep(
                 app = app,
@@ -100,10 +108,26 @@ private fun AuthForm(
     state: AuthUiState,
     viewModel: AuthViewModel,
     onLoggedIn: (Profile) -> Unit,
-    onNeedsRecovery: (Profile) -> Unit
+    onNeedsRecovery: (Profile) -> Unit,
+    prefillUsername: String = "",
+    expiredNotice: Boolean = false
 ) {
     var passwordVisible by remember { mutableStateOf(false) }
     val isRegister = state.mode == AuthMode.Register
+    val passwordFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+
+    // §28.5: an expired-account arrival lands ready to type the
+    // password — username prefilled, login mode forced, focus in
+    // the password field. Runs once per arrival.
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        if (prefillUsername.isNotBlank()) {
+            viewModel.setUsername(prefillUsername)
+            viewModel.setMode(AuthMode.Login)
+        }
+        if (expiredNotice) {
+            passwordFocus.requestFocus()
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -138,6 +162,24 @@ private fun AuthForm(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 6.dp)
         )
+
+        if (expiredNotice && prefillUsername.isNotBlank()) {
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 20.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.auth_expired_notice, prefillUsername),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.padding(16.dp)
+                )
+            }
+        }
 
         if (state.serverNotConfigured) {
             Card(
@@ -221,7 +263,9 @@ private fun AuthForm(
                     },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     shape = RoundedCornerShape(24.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .androidx.compose.ui.focus.focusRequester(passwordFocus)
                 )
                 AnimatedVisibility(visible = isRegister) {
                     OutlinedTextField(

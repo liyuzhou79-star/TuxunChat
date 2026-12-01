@@ -33,14 +33,18 @@ private val LightColors = lightColorScheme(
     onTertiary = Color(0xFFFFFFFF),
     tertiaryContainer = Color(0xFFFFD8E4),
     onTertiaryContainer = Color(0xFF31111D),
-    background = Color(0xFFFEF7FF),
+    // §28.2: the page ground (background) is a tinted step below the
+    // bars (surface), and cards (surfaceContainerLow) are pure white —
+    // three visibly separate layers. Before this, background == surface
+    // and the card tone sat a hair away, so grouped cards vanished.
+    background = Color(0xFFF3EDF7),
     onBackground = Color(0xFF1D1B20),
     surface = Color(0xFFFEF7FF),
     onSurface = Color(0xFF1D1B20),
     surfaceVariant = Color(0xFFE7E0EC),
     onSurfaceVariant = Color(0xFF49454F),
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF7F2FA),
+    surfaceContainerLow = Color(0xFFFFFFFF),
     surfaceContainer = Color(0xFFF3EDF7),
     surfaceContainerHigh = Color(0xFFECE6F0),
     surfaceContainerHighest = Color(0xFFE6E0E9),
@@ -65,7 +69,10 @@ private val DarkColors = darkColorScheme(
     onTertiary = Color(0xFF633B48),
     tertiaryContainer = Color(0xFF7D5260),
     onTertiaryContainer = Color(0xFFFFD8E4),
-    background = Color(0xFF141218),
+    // §28.2: page ground drops one step deeper than the bars
+    // (surface 141218) so cards (surfaceContainerLow 1D1B20) read
+    // as a layer above it in dark mode too.
+    background = Color(0xFF0F0D13),
     onBackground = Color(0xFFE6E0E9),
     surface = Color(0xFF141218),
     onSurface = Color(0xFFE6E0E9),

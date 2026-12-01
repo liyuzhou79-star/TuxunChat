@@ -59,6 +59,13 @@ data class LocalMessage(
 
     /** A recalled row shows the recall system line instead of its content. */
     val isRecalled: Boolean get() = recalledAt != null
+
+    /**
+     * The local friend-establishment notice (§28.8): a synthetic row
+     * built in memory only — never persisted, never sent, never
+     * decrypted. Recognised purely by its id prefix.
+     */
+    fun isFriendNotice(): Boolean = id.startsWith(ChatLogic.FRIEND_NOTICE_ID_PREFIX)
 }
 
 /** Per-conversation local preferences. */
@@ -69,6 +76,13 @@ data class ConvState(
     val hiddenUntilMs: Long = 0L,
     /** Do-not-disturb for this conversation only (design card §11.4): unread still counts on the row, but no notification and no share of the nav badge. */
     val muted: Boolean = false,
+    /**
+     * When the friendship with this peer was established, as first
+     * observed on this device (§28.8). Drives the local "you are
+     * now friends" system notice and lets an otherwise empty
+     * conversation exist in the list. 0 = never observed here.
+     */
+    val friendNoticeMs: Long = 0L,
     /** An unread group message @-mentions me (design card §17.6): the conversation row shows the red "[有人@我]" tag until the group is opened. */
     val mentionAlert: Boolean = false
 )
@@ -82,6 +96,28 @@ enum class BubbleState { SENDING, FAILED, SENT, READ }
  * timeline. Everything here is unit-tested.
  */
 object ChatLogic {
+
+    /** Id prefix of the in-memory friend-establishment notice (§28.8). */
+    const val FRIEND_NOTICE_ID_PREFIX = "friend-notice-"
+
+    /**
+     * The synthetic notice row for a friendship established at
+     * [atMs]. senderId is the peer and readAt is pre-stamped, so it
+     * can never count as unread; the empty ciphertext is never
+     * decrypted because every render path checks
+     * [LocalMessage.isFriendNotice] first.
+     */
+    fun friendNoticeMessage(peerId: String, myId: String, atMs: Long): LocalMessage =
+        LocalMessage(
+            id = FRIEND_NOTICE_ID_PREFIX + peerId,
+            senderId = peerId,
+            recipientId = myId,
+            msgType = MessageRow.TYPE_TEXT,
+            ciphertext = "",
+            createdAt = isoOf(atMs),
+            createdMs = atMs,
+            readAt = isoOf(atMs)
+        )
 
     // ---- time ----
 
@@ -214,7 +250,26 @@ object ChatLogic {
                 pinned = state.pinned
             )
         }
-        return summaries.sortedWith(
+        // §28.8: a friendship established on this device gives the
+        // conversation a list row even before any message exists —
+        // unless the user deleted the conversation after the
+        // establishment (notice at or before the hide moment stays
+        // hidden; a LATER re-establishment is a new event and may
+        // resurface it). Peers with visible messages keep their real
+        // summary untouched.
+        val present = summaries.mapTo(HashSet()) { it.peerId }
+        val noticeSummaries = convStates.entries.mapNotNull { (peerId, state) ->
+            if (peerId == myId || peerId in present) return@mapNotNull null
+            if (state.friendNoticeMs <= 0L) return@mapNotNull null
+            if (state.friendNoticeMs <= state.hiddenUntilMs) return@mapNotNull null
+            ConversationSummary(
+                peerId = peerId,
+                lastMessage = friendNoticeMessage(peerId, myId, state.friendNoticeMs),
+                unread = 0,
+                pinned = state.pinned
+            )
+        }
+        return (summaries + noticeSummaries).sortedWith(
             compareByDescending<ConversationSummary> { it.pinned }
                 .thenByDescending { it.lastMessage.createdMs }
                 .thenBy { it.peerId }
@@ -345,4 +400,24 @@ object ChatLogic {
             )
         }
     }
+}
+
+/**
+ * Which friendships count as "just established" (§28.8), decided
+ * purely from two observations of the accepted-friend set:
+ *
+ * - The FIRST observation on a device (seen == null) only records
+ *   the baseline — pre-existing friends must not sprout empty
+ *   conversations after an upgrade.
+ * - Afterwards, an id that is accepted now but was not accepted at
+ *   the previous observation is an establishment event. Because the
+ *   seen set is REPLACED by each observation (never unioned), a
+ *   friend who is removed and later re-added counts as established
+ *   again — while a conversation the user merely deleted from the
+ *   list changes nothing here, so it can never resurrect itself.
+ */
+object FriendEstablishLogic {
+
+    fun newlyEstablished(seen: Set<String>?, acceptedNow: Set<String>): Set<String> =
+        if (seen == null) emptySet() else acceptedNow - seen
 }

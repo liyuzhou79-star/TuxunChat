@@ -23,6 +23,26 @@ object MomentsLogic {
     fun canSeeMoment(myId: String, authorId: String, friendships: List<Friendship>): Boolean =
         authorId in visibleAuthorIds(myId, friendships)
 
+    /**
+     * Every profile id the feed needs names for (§28.7): moment
+     * authors AND everyone who liked or commented. The feed used to
+     * fetch authors only, so a liker who had never posted rendered
+     * as the generic fallback word until they happened to author a
+     * moment of their own — the fetch set is the fix, decided here
+     * as pure logic so it is unit-testable.
+     */
+    fun feedActorIds(
+        moments: List<Moment>,
+        likes: List<MomentLike>,
+        comments: List<MomentComment>
+    ): Set<String> {
+        val out = mutableSetOf<String>()
+        moments.forEach { out.add(it.authorId) }
+        likes.forEach { out.add(it.userId) }
+        comments.forEach { out.add(it.authorId) }
+        return out
+    }
+
     /** Newest first; rows with unparseable timestamps sink to the end. */
     fun sortFeed(moments: List<Moment>): List<Moment> =
         moments.sortedByDescending { ChatLogic.parseIsoMs(it.createdAt) }

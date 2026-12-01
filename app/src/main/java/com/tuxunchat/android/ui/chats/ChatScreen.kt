@@ -142,9 +142,24 @@ fun ChatScreen(
 
     val allMessages by app.chatStore.messages.collectAsState()
     val storeLoaded by app.chatStore.loaded.collectAsState()
-    val messages = remember(allMessages, peerId) {
-        allMessages.filter { it.peerId(myProfile.id) == peerId }
+    val convStates by app.chatStore.convStates.collectAsState()
+    val messages = remember(allMessages, peerId, convStates) {
+        val stored = allMessages.filter { it.peerId(myProfile.id) == peerId }
             .sortedWith(compareBy<LocalMessage> { it.createdMs }.thenBy { it.id })
+        // §28.8: the local friend-establishment notice rides the
+        // timeline as a synthetic row at its establishment moment —
+        // unless the conversation was deleted after it (the hide
+        // stamp wins) or this is the self-chat.
+        val state = convStates[peerId]
+        if (state != null && peerId != myProfile.id &&
+            state.friendNoticeMs > state.hiddenUntilMs
+        ) {
+            (stored + ChatLogic.friendNoticeMessage(
+                peerId, myProfile.id, state.friendNoticeMs
+            )).sortedWith(compareBy<LocalMessage> { it.createdMs }.thenBy { it.id })
+        } else {
+            stored
+        }
     }
 
     LaunchedEffect(peerId) {
@@ -317,11 +332,11 @@ fun ChatScreen(
         com.tuxunchat.android.data.ForwardSource.Peer(
             message = message,
             peerId = peerId,
-            peerName = peerDisplay?.shownName ?: "好友",
+            peerName = peerDisplay?.shownName ?: com.tuxunchat.android.data.DisplayNames.UNKNOWN,
             senderName = if (message.isMine(myProfile.id)) {
                 myProfile.shownName
             } else {
-                peerDisplay?.shownName ?: "对方"
+                peerDisplay?.shownName ?: com.tuxunchat.android.data.DisplayNames.UNKNOWN
             }
         )
 
@@ -342,11 +357,11 @@ fun ChatScreen(
             kind = com.tuxunchat.android.data.FavoriteEntry.KIND_TEXT,
             sourceKind = com.tuxunchat.android.data.FavoriteEntry.SOURCE_PEER,
             sourceId = peerId,
-            sourceName = peerDisplay?.shownName ?: "好友",
+            sourceName = peerDisplay?.shownName ?: com.tuxunchat.android.data.DisplayNames.UNKNOWN,
             senderName = if (message.isMine(myProfile.id)) {
                 myProfile.shownName
             } else {
-                peerDisplay?.shownName ?: "对方"
+                peerDisplay?.shownName ?: com.tuxunchat.android.data.DisplayNames.UNKNOWN
             },
             originalMessageId = message.id,
             originalCreatedMs = message.createdMs,
@@ -1351,8 +1366,11 @@ private fun MessageList(
                         )
                     }
                 }
+                // §28.8: the friend notice is display-only — it
+                // never joins multi-select (its synthetic id must
+                // not reach delete/forward batch actions).
                 is ChatLogic.TimelineItem.Entry -> SelectableRow(
-                    active = multiSelect,
+                    active = multiSelect && !item.message.isFriendNotice(),
                     selected = item.message.id in selectedIds,
                     onToggle = { onToggleSelect(item.message) }
                 ) {

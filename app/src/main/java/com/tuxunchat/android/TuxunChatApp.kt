@@ -180,6 +180,21 @@ class TuxunChatApp : Application() {
         chat.onReconnected = {
             runCatching { groups.catchUpAfterReconnect() }
         }
+        // §28.8: every friendships load observes the accepted set
+        // for the local new-friend conversation. Guarded by the
+        // account scope so a load racing an account switch can
+        // never stamp another account's store.
+        friends.onFriendshipsLoaded = { rows ->
+            val me = friends.myId()
+            if (me != null &&
+                com.tuxunchat.android.data.AccountScope.currentUid == me
+            ) {
+                chatStore.noteAcceptedFriends(
+                    com.tuxunchat.android.data.Relations.friendIds(me, rows).toSet(),
+                    System.currentTimeMillis()
+                )
+            }
+        }
         favorites = com.tuxunchat.android.data.FavoritesStore(this)
         stickers = com.tuxunchat.android.data.StickersStore(this)
         drafts = com.tuxunchat.android.data.DraftsStore(this)

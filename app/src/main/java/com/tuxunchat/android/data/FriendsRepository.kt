@@ -39,6 +39,14 @@ object SearchOrdering {
  */
 class FriendsRepository {
 
+    /**
+     * §28.8 hook, wired by the app: every successful friendships
+     * load is an observation for friend-establishment detection
+     * (the local "new friend" conversation). Best-effort — a
+     * failing observer must never fail the load itself.
+     */
+    var onFriendshipsLoaded: (suspend (List<Friendship>) -> Unit)? = null
+
     fun myId(): String? =
         Backend.client?.auth?.currentUserOrNull()?.id
 
@@ -48,6 +56,7 @@ class FriendsRepository {
         return try {
             val rows = client.from("friendships").select()
                 .decodeList<Friendship>()
+            runCatching { onFriendshipsLoaded?.invoke(rows) }
             RepoOutcome.Ok(rows)
         } catch (e: Exception) {
             RepoOutcome.Failed(errorMessage(e, Str.get(R.string.friends_list_failed)))

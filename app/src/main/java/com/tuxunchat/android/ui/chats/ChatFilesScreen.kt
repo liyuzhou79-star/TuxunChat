@@ -366,7 +366,9 @@ private fun FileRow(
     }
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        // §28.3: file rows are cards on the page ground — the card
+        // tone, or they would blend into the ground colour.
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)

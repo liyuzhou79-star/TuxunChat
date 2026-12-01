@@ -63,4 +63,23 @@ class DisplayNamesTest {
         assertEquals("明哥", DisplayNames.resolveName("小明", "明哥"))
         assertEquals("小明", DisplayNames.resolveName("小明", null))
     }
+
+    // §28.7: a missing name floors at the neutral UNKNOWN, never at
+    // a generic role word that reads as a real name in a list.
+    @Test
+    fun nameOrUnknown_floorsAtUnknown() {
+        assertEquals("小明", DisplayNames.nameOrUnknown("小明"))
+        assertEquals(DisplayNames.UNKNOWN, DisplayNames.nameOrUnknown(null))
+        assertEquals(DisplayNames.UNKNOWN, DisplayNames.nameOrUnknown(""))
+        assertEquals(DisplayNames.UNKNOWN, DisplayNames.nameOrUnknown("   "))
+        assertEquals("未知用户", DisplayNames.UNKNOWN)
+    }
+
+    @Test
+    fun resolveOrUnknown_missingProfileIsUnknown() {
+        assertEquals(DisplayNames.UNKNOWN, DisplayNames.resolveOrUnknown(null, null))
+        assertEquals(DisplayNames.UNKNOWN, DisplayNames.resolveOrUnknown(null, "明哥"))
+        assertEquals("明哥", DisplayNames.resolveOrUnknown(profile(), "明哥"))
+        assertEquals("小明", DisplayNames.resolveOrUnknown(profile(), null))
+    }
 }

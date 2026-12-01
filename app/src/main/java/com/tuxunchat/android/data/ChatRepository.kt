@@ -470,11 +470,26 @@ class ChatRepository(
             table = "friendships"
             filter("addressee_id", FilterOperator.EQ, me)
         }
+        // §28.8: the mirror image — an UPDATE on a row I requested
+        // is the other side accepting me. It bumps the same counter,
+        // so the list reloads friendships and the establishment
+        // observer in the store can stamp the new-friend notice.
+        val friendUpdates = friendChannelRef.postgresChangeFlow<PostgresAction.Update>("public") {
+            table = "friendships"
+            filter("requester_id", FilterOperator.EQ, me)
+        }
         friendChannel = friendChannelRef
         runCatching { friendChannelRef.subscribe() }
         synchronized(realtimeJobs) {
             realtimeJobs += scope.launch {
                 friendInserts.collect {
+                    if (SyncOwnership.isCurrent(me, AccountScope.currentUid)) {
+                        friendshipChanges.value += 1
+                    }
+                }
+            }
+            realtimeJobs += scope.launch {
+                friendUpdates.collect {
                     if (SyncOwnership.isCurrent(me, AccountScope.currentUid)) {
                         friendshipChanges.value += 1
                     }

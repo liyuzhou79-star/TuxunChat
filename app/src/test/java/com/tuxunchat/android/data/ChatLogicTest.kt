@@ -182,6 +182,78 @@ class ChatLogicTest {
         assertTrue(convs[0].pinned)
     }
 
+    // ---- friend-establishment notice (§28.8) ----
+
+    @Test
+    fun conversations_friendNoticeCreatesEmptyConversation() {
+        val states = mapOf(peer to ConvState(friendNoticeMs = 500))
+        val convs = ChatLogic.buildConversations(emptyList(), me, states)
+        assertEquals(1, convs.size)
+        assertEquals(peer, convs[0].peerId)
+        assertTrue(convs[0].lastMessage.isFriendNotice())
+        assertEquals(500L, convs[0].lastMessage.createdMs)
+        // The notice never counts as unread.
+        assertEquals(0, convs[0].unread)
+    }
+
+    @Test
+    fun conversations_friendNoticeSortsByEstablishmentTime() {
+        val messages = listOf(msg("b1", "other", me, 200))
+        val states = mapOf(peer to ConvState(friendNoticeMs = 900))
+        val convs = ChatLogic.buildConversations(messages, me, states)
+        assertEquals(peer, convs[0].peerId) // notice at 900 is newest
+        assertEquals("other", convs[1].peerId)
+    }
+
+    @Test
+    fun conversations_friendNoticeStaysHiddenAfterDelete() {
+        // Deleted after establishment: the hide stamp wins.
+        val hidden = mapOf(
+            peer to ConvState(friendNoticeMs = 500, hiddenUntilMs = 800)
+        )
+        assertTrue(ChatLogic.buildConversations(emptyList(), me, hidden).isEmpty())
+        // Re-established after the delete: a new event resurfaces it.
+        val reborn = mapOf(
+            peer to ConvState(friendNoticeMs = 900, hiddenUntilMs = 800)
+        )
+        assertEquals(
+            1, ChatLogic.buildConversations(emptyList(), me, reborn).size
+        )
+    }
+
+    @Test
+    fun conversations_friendNoticeYieldsToRealMessages() {
+        val messages = listOf(msg("a1", peer, me, 100))
+        val states = mapOf(peer to ConvState(friendNoticeMs = 900))
+        val convs = ChatLogic.buildConversations(messages, me, states)
+        assertEquals(1, convs.size)
+        assertEquals("a1", convs[0].lastMessage.id)
+    }
+
+    @Test
+    fun friendEstablish_firstObservationIsBaselineOnly() {
+        assertTrue(
+            FriendEstablishLogic.newlyEstablished(null, setOf("a", "b")).isEmpty()
+        )
+    }
+
+    @Test
+    fun friendEstablish_diffAndReAdd() {
+        assertEquals(
+            setOf("b"),
+            FriendEstablishLogic.newlyEstablished(setOf("a"), setOf("a", "b"))
+        )
+        // Removed then re-added: established again.
+        assertEquals(
+            setOf("a"),
+            FriendEstablishLogic.newlyEstablished(emptySet(), setOf("a"))
+        )
+        // No change: nobody is new.
+        assertTrue(
+            FriendEstablishLogic.newlyEstablished(setOf("a"), setOf("a")).isEmpty()
+        )
+    }
+
     @Test
     fun conversations_hiddenUntilNewerArrives() {
         val old = listOf(msg("a1", peer, me, 100))

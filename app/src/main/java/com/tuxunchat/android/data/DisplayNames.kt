@@ -14,6 +14,22 @@ object DisplayNames {
     /** Remarks are single-line labels; longer input is truncated. */
     const val REMARK_MAX = 24
 
+    /**
+     * The ONLY permitted stand-in when a person's name cannot be
+     * resolved at all (§28.7): a neutral "we don't know", never a
+     * generic role word like 好友/群成员 — those read as real names
+     * in a list and once shipped as a fake liker in Moments.
+     */
+    const val UNKNOWN = "未知用户"
+
+    /** A resolved name, or [UNKNOWN] when there is none to show. */
+    fun nameOrUnknown(shownName: String?): String =
+        shownName?.takeIf { it.isNotBlank() } ?: UNKNOWN
+
+    /** [resolve] with the [UNKNOWN] floor for a missing profile. */
+    fun resolveOrUnknown(profile: Profile?, remark: String?): String =
+        profile?.let { resolve(it, remark) } ?: UNKNOWN
+
     /** The name to show for [profile], given my stored [remark] (may be null/blank). */
     fun resolve(profile: Profile, remark: String?): String {
         val cleaned = sanitize(remark)

@@ -157,7 +157,8 @@
     <string name="chat_title_default">Chat</string>
     <string name="chat_encrypted_note">Messages are end-to-end encrypted</string>
     <string name="chat_self_title">Message yourself</string>
-    <string name="chat_peer_fallback">The other side</string>
+    <string name="chat_peer_fallback">Unknown user</string>
+    <string name="chat_friend_notice">You are now friends — you can start chatting</string>
     <string name="chat_moments_video_failed">The video didn\'t load</string>
     <string name="chat_fav_added">Saved to favorites</string>
     <string name="chat_fav_duplicate">Already in favorites</string>
@@ -209,7 +210,7 @@
     <string name="group_empty_title">The group is ready — send the first message</string>
     <string name="group_empty_body">Group messages are locked with a key only members hold; the server can\'t read them</string>
     <string name="group_send_failed">Couldn\'t send — check your connection and retry</string>
-    <string name="group_member_fallback">Group member</string>
+    <string name="group_member_fallback">Unknown user</string>
     <string name="group_deleted_local">Deleted on this phone; other members still have it</string>
     <string name="group_quote_missing">The original message isn\'t on this phone</string>
     <string name="group_not_member">You\'re no longer in this group — history only</string>

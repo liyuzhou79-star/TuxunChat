@@ -97,6 +97,7 @@ import com.tuxunchat.android.ui.chats.ImageViewerState
 import com.tuxunchat.android.ui.common.AvatarBlock
 import com.tuxunchat.android.ui.common.EmptyState
 import com.tuxunchat.android.ui.common.EmptyStateContent
+import com.tuxunchat.android.ui.common.GroupDivider
 import com.tuxunchat.android.ui.common.clickableRow
 import com.tuxunchat.android.util.HapticLevel
 import java.time.ZoneId
@@ -200,9 +201,9 @@ fun MomentsScreen(
             interactionSummary = when {
                 latest == null -> ""
                 latest.kind == MomentsLogic.Interaction.Kind.LIKE ->
-                    "${data.profiles[latest.actorId]?.let { com.tuxunchat.android.data.DisplayNames.resolve(it, remarksMap[it.id]) } ?: "好友"} 赞了你的动态"
+                    "${com.tuxunchat.android.data.DisplayNames.resolveOrUnknown(data.profiles[latest.actorId], remarksMap[latest.actorId])} 赞了你的动态"
                 else ->
-                    "${data.profiles[latest.actorId]?.let { com.tuxunchat.android.data.DisplayNames.resolve(it, remarksMap[it.id]) } ?: "好友"} 评论了你的动态"
+                    "${com.tuxunchat.android.data.DisplayNames.resolveOrUnknown(data.profiles[latest.actorId], remarksMap[latest.actorId])} 评论了你的动态"
             }
         }
     }
@@ -398,6 +399,10 @@ fun MomentsScreen(
                         item(key = "cover") { MomentsCover(app = app, profile = profile) }
                         if (interactionCount > 0) {
                             item(key = "interactions") {
+                                // §28.4-5: the bare interactions row gets a
+                                // hairline under it, so it reads as its own
+                                // band between the cover and the first card.
+                                Column {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
@@ -444,6 +449,8 @@ fun MomentsScreen(
                                             )
                                         }
                                     }
+                                }
+                                GroupDivider(16.dp)
                                 }
                             }
                         }
@@ -930,7 +937,7 @@ private fun MomentCard(
                                 )
                                 Text(
                                     text = item.likes.joinToString("、") { like ->
-                                        profiles[like.userId]?.shownName ?: "好友"
+                                        com.tuxunchat.android.data.DisplayNames.nameOrUnknown(profiles[like.userId]?.shownName)
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
                                     modifier = Modifier.padding(start = 6.dp)
@@ -950,7 +957,7 @@ private fun MomentCard(
                                                 color = MaterialTheme.colorScheme.primary
                                             )
                                         ) {
-                                            append(profiles[comment.authorId]?.shownName ?: "好友")
+                                            append(com.tuxunchat.android.data.DisplayNames.nameOrUnknown(profiles[comment.authorId]?.shownName))
                                         }
                                         append("：")
                                         append(comment.body)

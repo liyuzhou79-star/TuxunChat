@@ -158,7 +158,8 @@
     <string name="chat_title_default">聊天</string>
     <string name="chat_encrypted_note">消息已端到端加密</string>
     <string name="chat_self_title">给自己发消息</string>
-    <string name="chat_peer_fallback">对方</string>
+    <string name="chat_peer_fallback">未知用户</string>
+    <string name="chat_friend_notice">你们已经是好友了，可以开始聊天了</string>
     <string name="chat_moments_video_failed">视频没加载出来</string>
     <string name="chat_fav_added">已收藏</string>
     <string name="chat_fav_duplicate">已经收藏过了</string>
@@ -210,7 +211,7 @@
     <string name="group_empty_title">群建好了，发第一条消息吧</string>
     <string name="group_empty_body">群里的消息用一把只有成员才有的群密钥锁着，服务器看不到内容</string>
     <string name="group_send_failed">没发出去，检查一下网络再试</string>
-    <string name="group_member_fallback">群成员</string>
+    <string name="group_member_fallback">未知用户</string>
     <string name="group_deleted_local">已在这台手机上删除，群里其他人那边还在</string>
     <string name="group_quote_missing">原消息不在这台手机上</string>
     <string name="group_not_member">你已不在这个群里，只能看之前的记录</string>

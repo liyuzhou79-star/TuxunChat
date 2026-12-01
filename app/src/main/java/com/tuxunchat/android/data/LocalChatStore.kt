@@ -21,7 +21,13 @@ private data class StoreData(
     /** Server ids the user deleted locally; re-sync must not resurrect them. */
     val deletedIds: Set<String> = emptySet(),
     /** Voice message ids already played on this device (the red dot is gone for these). */
-    val playedVoiceIds: Set<String> = emptySet()
+    val playedVoiceIds: Set<String> = emptySet(),
+    /**
+     * Accepted-friend ids as of the last friendships observation
+     * (§28.8). Null = never observed on this device yet: the first
+     * observation only records the baseline and establishes nobody.
+     */
+    val seenFriendIds: Set<String>? = null
 )
 
 /**
@@ -175,6 +181,36 @@ class LocalChatStore(context: Context) {
                 deletedIds = data.deletedIds + serverIds
             )
             persist()
+        }
+    }
+
+    /**
+     * Records one observation of the accepted-friend set (§28.8):
+     * peers established since the previous observation get their
+     * [ConvState.friendNoticeMs] stamped with [nowMs], which is
+     * what puts their (still empty) conversation into the list with
+     * the local "you are now friends" notice. The seen set is
+     * replaced wholesale, so a removed-then-re-added friend counts
+     * as established again, while the very first observation only
+     * lays down the baseline.
+     */
+    suspend fun noteAcceptedFriends(acceptedIds: Set<String>, nowMs: Long) {
+        mutex.withLock {
+            val fresh = FriendEstablishLogic.newlyEstablished(
+                data.seenFriendIds, acceptedIds
+            )
+            var next = data.copy(seenFriendIds = acceptedIds)
+            for (peerId in fresh) {
+                val current = next.convStates[peerId] ?: ConvState()
+                next = next.copy(
+                    convStates = next.convStates +
+                        (peerId to current.copy(friendNoticeMs = nowMs))
+                )
+            }
+            if (next != data) {
+                data = next
+                persist()
+            }
         }
     }
 

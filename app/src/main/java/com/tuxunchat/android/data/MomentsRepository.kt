@@ -114,9 +114,13 @@ class MomentsRepository {
             val comments = client.from("moment_comments").select {
                 filter { isIn("moment_id", ids) }
             }.decodeList<MomentComment>()
-            val authorIds = moments.map { it.authorId }.distinct()
+            // §28.7: profiles for EVERY actor (authors + likers +
+            // commenters), fetched in the same load — a liker who is
+            // not an author must have a real name on the first frame,
+            // not a generic stand-in that corrects itself later.
+            val actorIds = MomentsLogic.feedActorIds(moments, likes, comments)
             val profiles = client.from("profiles").select {
-                filter { isIn("id", authorIds) }
+                filter { isIn("id", actorIds.toList()) }
             }.decodeList<Profile>().associateBy { it.id }
             MomentsOutcome.Ok(
                 MomentsFeedData(

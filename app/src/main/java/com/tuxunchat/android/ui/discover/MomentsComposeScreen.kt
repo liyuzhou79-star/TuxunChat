@@ -283,7 +283,9 @@ fun MomentsComposeScreen(
                         .fillMaxWidth()
                         .aspectRatio(16f / 9f)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        // §28.3: placeholder sits on the page ground —
+                        // a higher container tone stays visible on it.
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 ) {
                     if (thumb != null) {
                         Image(
@@ -519,7 +521,8 @@ private fun SelectedImageCell(
         modifier = modifier
             .aspectRatio(1f)
             .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            // §28.3: same placeholder-on-ground fix as the video tile.
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
     ) {
         if (bitmap != null) {
             Image(

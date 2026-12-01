@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -111,6 +112,10 @@ import java.util.Locale
 import kotlinx.coroutines.launch
 
 private enum class Gate { Loading, Auth, Activation, Recovery, Main }
+
+/** Page-transition motion (§28.6): M3 emphasized easing, 300ms. */
+private val NavMotionEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+private const val NAV_MOTION_MS = 300
 
 // ComponentActivity, deliberately NOT FragmentActivity: the activity
 // result registry generates request codes above 0xFFFF by design, and
@@ -518,20 +523,67 @@ private fun AppRoot(app: TuxunChatApp) {
         NavHost(
             navController = navController,
             startDestination = start,
+            // §28.6: ONE paired push/pop parallax for the whole graph.
+            // The old set was mismatched — the incoming page slid only
+            // a quarter width while fading in, and the outgoing page
+            // stood still and only faded — so for most of the 300ms
+            // two full pages sat half-transparent on top of each other
+            // and the incoming edge swept across the old page's cards
+            // (the squeezed/overlapped look in the owner's screenshot).
+            // Now both pages move as rigid full-screen layers: forward
+            // pushes the new page in over a quarter-parallax of the old,
+            // back reverses it. The pop pair is also what the predictive
+            // back gesture scrubs (manifest already enables
+            // OnBackInvokedCallback; navigation-compose drives these
+            // tween specs with the gesture progress, and cancelling the
+            // gesture animates back — a timed animation never fights it
+            // because the same specs serve both paths).
             enterTransition = {
-                fadeIn(animationSpec = tween(300)) +
-                    slideInHorizontally(animationSpec = tween(300)) { it / 4 }
+                slideInHorizontally(
+                    animationSpec = tween(NAV_MOTION_MS, easing = NavMotionEasing)
+                ) { it } +
+                    fadeIn(animationSpec = tween(NAV_MOTION_MS, easing = NavMotionEasing))
             },
-            exitTransition = { fadeOut(animationSpec = tween(300)) },
-            popEnterTransition = { fadeIn(animationSpec = tween(300)) },
+            exitTransition = {
+                slideOutHorizontally(
+                    animationSpec = tween(NAV_MOTION_MS, easing = NavMotionEasing)
+                ) { -it / 4 } +
+                    fadeOut(animationSpec = tween(NAV_MOTION_MS, easing = NavMotionEasing))
+            },
+            popEnterTransition = {
+                slideInHorizontally(
+                    animationSpec = tween(NAV_MOTION_MS, easing = NavMotionEasing)
+                ) { -it / 4 } +
+                    fadeIn(animationSpec = tween(NAV_MOTION_MS, easing = NavMotionEasing))
+            },
             popExitTransition = {
-                fadeOut(animationSpec = tween(300)) +
-                    slideOutHorizontally(animationSpec = tween(300)) { it / 4 }
+                slideOutHorizontally(
+                    animationSpec = tween(NAV_MOTION_MS, easing = NavMotionEasing)
+                ) { it } +
+                    fadeOut(animationSpec = tween(NAV_MOTION_MS, easing = NavMotionEasing))
             }
         ) {
-            composable("auth") {
+            composable(
+                // §28.5: optional args let the switch-account page hand an
+                // expired account straight to the login form (username
+                // prefilled, expired notice shown). Plain "auth" from the
+                // gate / add-account keeps the defaults.
+                route = "auth?username={username}&expired={expired}",
+                arguments = listOf(
+                    navArgument("username") {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    },
+                    navArgument("expired") {
+                        type = NavType.BoolType
+                        defaultValue = false
+                    }
+                )
+            ) { entry ->
                 AuthScreen(
                     app = app,
+                    prefillUsername = entry.arguments?.getString("username").orEmpty(),
+                    expiredNotice = entry.arguments?.getBoolean("expired") == true,
                     onLoggedIn = ::onSignedIn,
                     onRegistered = ::onSignedIn,
                     onNeedsRecovery = ::onNeedsRecovery
@@ -1000,6 +1052,13 @@ private fun AppRoot(app: TuxunChatApp) {
                             }
                         },
                         onAddAccount = { navController.navigate("auth") },
+                        onRelogin = { username ->
+                            navController.navigate(
+                                "auth?username=" +
+                                    android.net.Uri.encode(username) +
+                                    "&expired=true"
+                            )
+                        },
                         onLogout = ::onLogout,
                         onBack = { navController.popBackStack() }
                     )

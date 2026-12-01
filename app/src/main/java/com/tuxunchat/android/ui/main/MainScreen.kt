@@ -778,16 +778,23 @@ private fun ConversationRow(
         }
     }
     val decoded = remember(last.id, last.ciphertext, peerKey) {
-        if (peerKey != null && !last.isVideo() && !last.isVoice() && !last.isImage()) {
+        if (peerKey != null && !last.isFriendNotice() &&
+            !last.isVideo() && !last.isVoice() && !last.isImage()
+        ) {
             app.chat.decryptEnvelope(last, peerKey)
         } else {
             null
         }
     }
-    val summaryText = summaryTextFor(
-        last.isVideo(), last.isVoice(), last.isImage(),
-        last.isSticker(), last.isRecalled, decoded
-    )
+    // §28.8: a notice-only conversation previews the notice itself.
+    val summaryText = if (last.isFriendNotice()) {
+        stringResource(R.string.chat_friend_notice)
+    } else {
+        summaryTextFor(
+            last.isVideo(), last.isVoice(), last.isImage(),
+            last.isSticker(), last.isRecalled, decoded
+        )
+    }
     // Remark wins over the nickname (§13.2).
     val shownName = peerProfile?.let {
         com.tuxunchat.android.data.DisplayNames.resolve(it, remark)
@@ -1472,7 +1479,12 @@ private fun ContactsTab(
                                         color = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .background(MaterialTheme.colorScheme.surface)
+                                            // §28.4-3: the letter strip takes
+                                            // the page-ground tone, so it
+                                            // glides over the rows as a grey
+                                            // band instead of cutting hard
+                                            // against the list area.
+                                            .background(MaterialTheme.colorScheme.background)
                                             .padding(horizontal = 16.dp, vertical = 6.dp)
                                     )
                                 }

@@ -140,6 +140,10 @@ fun GroupChatScreen(
         senderProfiles.mapValues { (_, profile) -> app.displayProfile(profile) }
     }
     val memberFallback = stringResource(com.tuxunchat.android.R.string.group_member_fallback)
+    // §28.7: a missing GROUP name falls back to the group word, never
+    // to the member word (forwardSourceOf used to label groups with
+    // the member fallback).
+    val groupFallback = stringResource(com.tuxunchat.android.R.string.main_group_fallback)
     val groupNicknames = remember(members) {
         members.mapNotNull { row ->
             row.nickname.trim().takeIf { it.isNotEmpty() }?.let { row.userId to it }
@@ -275,7 +279,7 @@ fun GroupChatScreen(
         com.tuxunchat.android.data.ForwardSource.Group(
             message = message,
             groupId = groupId,
-            groupName = group?.name ?: memberFallback,
+            groupName = group?.name ?: groupFallback,
             senderName = senderNameOf(message)
         )
 
@@ -1383,7 +1387,7 @@ private fun GroupMessageBubble(
     fun quoteData(): com.tuxunchat.android.data.QuoteData =
         com.tuxunchat.android.data.QuoteData(
             messageId = message.id,
-            senderName = if (mine) myName else sender?.shownName ?: "群成员",
+            senderName = if (mine) myName else sender?.shownName ?: com.tuxunchat.android.data.DisplayNames.UNKNOWN,
             summary = com.tuxunchat.android.data.TextEnvelope.summarize(
                 isVoice = message.isVoice(),
                 isImage = message.isImage(),
@@ -1448,7 +1452,9 @@ private fun GroupMessageBubble(
     val baseBubbleColor = if (mine) {
         MaterialTheme.colorScheme.primaryContainer
     } else {
-        MaterialTheme.colorScheme.surfaceContainer
+        // §28.3: same layering fix as the one-to-one bubbles — the
+        // card tone, not the page-ground tone.
+        MaterialTheme.colorScheme.surfaceContainerLow
     }
     val bubbleColor by androidx.compose.animation.animateColorAsState(
         targetValue = if (highlighted) {

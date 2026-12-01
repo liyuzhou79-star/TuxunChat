@@ -88,6 +88,37 @@ class MomentsLogicTest {
         assertEquals(listOf("c1", "c2"), item.comments.map { it.id })
     }
 
+    // ---- feed actor fetch set (§28.7) ----
+
+    @Test
+    fun feedActorIds_includesNonAuthorLikersAndCommenters() {
+        // The shipped bug: a liker who never authored a moment was
+        // missing from the profile fetch and rendered as a generic
+        // word. The fetch set must cover likers and commenters too.
+        val moments = listOf(moment("m1", friend, "2026-12-01T01:00:00Z"))
+        val likes = listOf(
+            MomentLike(momentId = "m1", userId = stranger),
+            MomentLike(momentId = "m1", userId = friend)
+        )
+        val comments = listOf(
+            MomentComment(
+                id = "c1", momentId = "m1", authorId = pendingPal, body = "hi"
+            )
+        )
+        val ids = MomentsLogic.feedActorIds(moments, likes, comments)
+        assertEquals(setOf(friend, stranger, pendingPal), ids)
+    }
+
+    @Test
+    fun feedActorIds_dedupesAndHandlesEmpty() {
+        assertTrue(MomentsLogic.feedActorIds(emptyList(), emptyList(), emptyList()).isEmpty())
+        val moments = listOf(
+            moment("m1", me, "2026-12-01T01:00:00Z"),
+            moment("m2", me, "2026-12-01T02:00:00Z")
+        )
+        assertEquals(setOf(me), MomentsLogic.feedActorIds(moments, emptyList(), emptyList()))
+    }
+
     @Test
     fun buildFeed_notLikedByMe() {
         val moments = listOf(moment("m1", friend, "2026-12-01T01:00:00Z"))
