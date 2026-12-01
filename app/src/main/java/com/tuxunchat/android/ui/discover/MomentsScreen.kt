@@ -604,12 +604,12 @@ private fun MomentCard(
                             Icon(
                                 if (item.likedByMe) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onInverseSurface,
+                                tint = MaterialTheme.colorScheme.inverseOnSurface,
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
                                 if (item.likedByMe) "取消" else "赞",
-                                color = MaterialTheme.colorScheme.onInverseSurface,
+                                color = MaterialTheme.colorScheme.inverseOnSurface,
                                 modifier = Modifier.padding(start = 6.dp)
                             )
                         }
@@ -620,12 +620,12 @@ private fun MomentCard(
                             Icon(
                                 Icons.Filled.ChatBubbleOutline,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onInverseSurface,
+                                tint = MaterialTheme.colorScheme.inverseOnSurface,
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
                                 "评论",
-                                color = MaterialTheme.colorScheme.onInverseSurface,
+                                color = MaterialTheme.colorScheme.inverseOnSurface,
                                 modifier = Modifier.padding(start = 6.dp)
                             )
                         }
