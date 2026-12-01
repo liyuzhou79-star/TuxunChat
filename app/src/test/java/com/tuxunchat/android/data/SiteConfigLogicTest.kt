@@ -91,10 +91,11 @@ class SiteConfigLogicTest {
 
     @Test
     fun belowMinHandlesPrefixesAndBlanks() {
-        assertTrue(SiteConfigLogic.isBelowMin("v2.2.0", "2.1.6"))
-        assertFalse(SiteConfigLogic.isBelowMin("", "2.1.6"))
+        // Signature order: isBelowMin(currentVersion, minVersion).
+        assertTrue(SiteConfigLogic.isBelowMin("2.1.6", "v2.2.0"))
+        assertFalse(SiteConfigLogic.isBelowMin("2.1.6", ""))
         assertFalse(SiteConfigLogic.isBelowMin("2.1.6", "2.1.6"))
-        assertTrue(SiteConfigLogic.isBelowMin("2.1.7", "2.1.6"))
+        assertTrue(SiteConfigLogic.isBelowMin("2.1.6", "2.1.7"))
     }
 
     @Test

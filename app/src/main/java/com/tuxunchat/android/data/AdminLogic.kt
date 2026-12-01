@@ -37,7 +37,9 @@ object AdminLogic {
         val raw = rawMessage.lowercase()
         return when {
             code.equals("PGRST202", ignoreCase = true) ||
+                code.equals("PGRST205", ignoreCase = true) ||
                 raw.contains("could not find the function") ||
+                raw.contains("schema cache") ||
                 raw.contains("pgrst202") ->
                 AdminFailureKind.NEEDS_UPGRADE
             code == "42501" || raw.contains("42501") ||
