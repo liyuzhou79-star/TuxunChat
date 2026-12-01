@@ -1299,7 +1299,7 @@ class StructureGuardTest {
         val repo = File(root, "data/ServerFiles.kt").readText()
         assertTrue(
             "ServerFiles: listing must start at my own folder only",
-            repo.contains("list(me)") && repo.contains("list(\"$me/$folder\")")
+            repo.contains("list(me)") && repo.contains("list(\"\$me/\$folder\")")
         )
         assertTrue(
             "ServerFiles: deletion must re-check the own-folder boundary",
