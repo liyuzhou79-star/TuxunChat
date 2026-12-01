@@ -170,11 +170,31 @@ private fun AuthForm(
                 OutlinedTextField(
                     value = state.username,
                     onValueChange = viewModel::setUsername,
-                    label = { Text(stringResource(R.string.auth_username)) },
+                    label = {
+                        Text(
+                            stringResource(
+                                if (isRegister) {
+                                    R.string.auth_username
+                                } else {
+                                    R.string.auth_account_label
+                                }
+                            )
+                        )
+                    },
                     leadingIcon = { Icon(Icons.Filled.Person, contentDescription = null) },
                     singleLine = true,
                     isError = state.usernameError != null,
-                    supportingText = state.usernameError?.let { err -> { Text(err) } },
+                    supportingText = {
+                        // §24.2: in login mode the field explains itself —
+                        // username OR user ID both sign in. An error, when
+                        // present, takes the line instead.
+                        val err = state.usernameError
+                        if (err != null) {
+                            Text(err)
+                        } else if (!isRegister) {
+                            Text(stringResource(R.string.auth_login_id_hint))
+                        }
+                    },
                     shape = RoundedCornerShape(24.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -203,6 +223,21 @@ private fun AuthForm(
                     shape = RoundedCornerShape(24.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
+                AnimatedVisibility(visible = isRegister) {
+                    OutlinedTextField(
+                        value = state.passwordConfirm,
+                        onValueChange = viewModel::setPasswordConfirm,
+                        label = { Text(stringResource(R.string.auth_password_again)) },
+                        leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
+                        singleLine = true,
+                        isError = state.passwordConfirmError != null,
+                        supportingText = state.passwordConfirmError?.let { err -> { Text(err) } },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        shape = RoundedCornerShape(24.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
                 AnimatedVisibility(visible = isRegister) {
                     OutlinedTextField(
                         value = state.tchatId,

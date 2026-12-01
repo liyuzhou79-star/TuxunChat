@@ -32,6 +32,20 @@ object Validation {
 
     fun isUsernameValid(username: String): Boolean = usernameError(username) == null
 
+    /**
+     * Login-form account check (§24.2): the field accepts a username
+     * OR a TChatID, and a TChatID can be as short as one character,
+     * so the registration username rules (3–20 chars) must NOT be
+     * applied here — only "something was typed" is checked locally;
+     * everything else is the server resolver's call.
+     */
+    fun loginAccountError(account: String): String? =
+        if (account.isBlank()) {
+            Str.get(R.string.validation_username_empty).ifEmpty { "先填个用户名吧" }
+        } else {
+            null
+        }
+
     fun passwordError(password: String): String? = when {
         password.isEmpty() ->
             Str.get(R.string.validation_password_empty).ifEmpty { "先填个密码吧" }

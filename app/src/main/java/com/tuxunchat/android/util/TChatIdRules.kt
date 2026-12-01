@@ -8,11 +8,17 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 /**
- * TChatID format and change rules (design card §21, replacing the
- * §17.8 shape): 1–16 characters, letters / digits / underscore /
- * hyphen, may start with a digit — "it is just a username". The
- * server enforces the same shape (schema-v7) plus global
- * uniqueness and the change-once-a-month guard.
+ * TChatID format and change rules (design card §21, charset
+ * narrowed by §24.4): 1–16 characters, letters and digits ONLY —
+ * underscores and hyphens are no longer allowed in NEW values
+ * (owner's call, 2026-12-02). May start with a digit. The server
+ * enforces the same shape for new values (schema-v9 guard trigger
+ * and INSERT policy) plus global uniqueness and the
+ * change-once-a-month guard.
+ *
+ * Legacy values outside the new shape (e.g. "_0001") are never
+ * validated on read/display/login paths — [error] is only ever
+ * called on a value the user is about to SET.
  *
  * Error copy comes from string resources via [Str]; the Chinese
  * literal after each lookup is only a fallback for when [Str] has
@@ -20,8 +26,8 @@ import java.time.format.DateTimeFormatter
  */
 object TChatIdRules {
 
-    private val SHAPE = Regex("^[A-Za-z0-9_-]{1,16}$")
-    private val CHARSET = Regex("^[A-Za-z0-9_-]+$")
+    private val SHAPE = Regex("^[A-Za-z0-9]{1,16}$")
+    private val CHARSET = Regex("^[A-Za-z0-9]+$")
 
     const val MAX_LENGTH = 16
 
@@ -37,10 +43,10 @@ object TChatIdRules {
                 Str.get(R.string.tchatid_err_long).ifEmpty { "最多 16 位" }
             !CHARSET.matches(value) ->
                 Str.get(R.string.tchatid_err_chars)
-                    .ifEmpty { "只能用字母、数字、下划线和短横线" }
+                    .ifEmpty { "只能用字母和数字" }
             !SHAPE.matches(value) ->
                 Str.get(R.string.tchatid_err_chars)
-                    .ifEmpty { "只能用字母、数字、下划线和短横线" }
+                    .ifEmpty { "只能用字母和数字" }
             else -> null
         }
     }

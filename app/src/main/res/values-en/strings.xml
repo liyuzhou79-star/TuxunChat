@@ -41,10 +41,13 @@
     <string name="auth_tagline_login">Welcome back</string>
     <string name="auth_server_not_ready">The server isn\'t set up yet: this build has no server key filled in, so sign-up and sign-in don\'t work for now. They will once it\'s filled in.</string>
     <string name="auth_username">Username</string>
+    <string name="auth_account_label">Username or user ID</string>
+    <string name="auth_login_id_hint">You can log in with your username or your user ID</string>
     <string name="auth_password">Password</string>
+    <string name="auth_password_again">Enter your password again</string>
     <string name="auth_invite_code">Invite code</string>
     <string name="auth_tchatid_label">User ID (optional)</string>
-    <string name="auth_tchatid_hint">Leave blank to use your username. 1–16 characters: letters, digits, underscores, hyphens</string>
+    <string name="auth_tchatid_hint">Leave blank to use your username. 1–16 characters: letters and digits only</string>
     <string name="auth_hide_password">Hide password</string>
     <string name="auth_show_password">Show password</string>
     <string name="auth_register">Sign up</string>
@@ -275,6 +278,10 @@
     <string name="about_history">Earlier version</string>
     <string name="about_expand">Expand</string>
     <string name="about_collapse">Collapse</string>
+    <string name="about_log_211">Sign-up and login fixes, and login with your user ID
+· One invite code, once: a code entered during sign-up is never asked for a second time; if sign-up was interrupted, registering again with the same username and password picks up where it left off instead of wasting the code
+· Login with your user ID: sign in with your username or your user ID (TChatID) — a freshly changed ID works right away; sign-up now asks for the password twice and flags a mismatch on the spot
+· User ID rules: new user IDs use letters and digits only (1–16 characters); older IDs with underscores keep displaying and working as before</string>
     <string name="about_log_210">Moments reminders completed, auto-reconnect with automatic re-sending, and profile descriptions
 · Moments reminders: when a friend reminds you to see their post, it now gets its own entry in Interactions — tap it to jump straight to the post
 · Reconnect and re-send: after a drop, the app reconnects on its own with a backoff rhythm and pulls what was missed; messages that failed to send are re-sent in their original order once the connection is back, and keep their not-sent mark until they really go out

@@ -1663,7 +1663,8 @@ private fun ChangelogEntry(
 @Composable
 fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
     val entries = listOf(
-        Triple("v2.1.0", true, R.string.about_log_210),
+        Triple("v2.1.1", true, R.string.about_log_211),
+        Triple("v2.1.0", false, R.string.about_log_210),
         Triple("v2.0.3", false, R.string.about_log_203),
         Triple("v2.0.2", false, R.string.about_log_202),
         Triple("v2.0.1", false, R.string.about_log_201),
@@ -1681,7 +1682,7 @@ fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
         Triple("v1.1.0", false, R.string.about_log_110),
         Triple("v1.0.0", false, R.string.about_log_100)
     )
-    var expanded by remember { mutableStateOf(setOf("v2.1.0")) }
+    var expanded by remember { mutableStateOf(setOf("v2.1.1")) }
     DetailScaffold(title = stringResource(R.string.about_title), onBack = onBack) { padding ->
         ScrollPage(padding) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

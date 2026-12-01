@@ -53,10 +53,13 @@
     <string name="auth_tagline_login">欢迎回来</string>
     <string name="auth_server_not_ready">服务器还没配置好：这个版本还没填服务器钥匙，注册和登录暂时用不了，填好就能正常用了。</string>
     <string name="auth_username">用户名</string>
+    <string name="auth_account_label">用户名或用户ID</string>
+    <string name="auth_login_id_hint">用户名或用户ID都可以登录</string>
     <string name="auth_password">密码</string>
+    <string name="auth_password_again">再输一次密码</string>
     <string name="auth_invite_code">邀请码</string>
     <string name="auth_tchatid_label">用户ID（选填）</string>
-    <string name="auth_tchatid_hint">不填就用你的用户名；1–16 位，字母、数字、下划线、短横线</string>
+    <string name="auth_tchatid_hint">不填就用你的用户名；1–16 位，只用字母和数字</string>
     <string name="auth_hide_password">隐藏密码</string>
     <string name="auth_show_password">显示密码</string>
     <string name="auth_register">注册</string>
@@ -304,6 +307,10 @@
     <string name="about_history">历史版本</string>
     <string name="about_expand">展开</string>
     <string name="about_collapse">收起</string>
+    <string name="about_log_211">注册与登录修复、登录支持用户ID
+· 邀请码只填一次：注册时填过的邀请码不会再被要求填第二遍；注册中途退出，用同样的用户名和密码再注册，会接着走完，不会白白浪费邀请码
+· 登录支持用户ID：登录时可以填用户名，也可以填你的用户ID（TChatID），改完用户ID马上就能用新的登录；注册时密码要输两遍，两次不一样会当场提醒
+· 用户ID规矩调整：新设的用户ID只能用字母和数字（1–16 位）；以前设过的带下划线的老ID照常显示和使用，不受影响</string>
     <string name="about_log_210">朋友圈提醒补完、断线自动重连与发送自动补发、个人主页说明
 · 朋友圈提醒：朋友发动态时提醒了你看，现在会在互动提醒里单独列一条，点一下就跳到那条动态
 · 自动重连与补发：断线后 App 会自己按节奏重连，重连成功自动补拉消息；之前没发出去的消息会按原顺序自动补发，没补上之前仍标着未发出

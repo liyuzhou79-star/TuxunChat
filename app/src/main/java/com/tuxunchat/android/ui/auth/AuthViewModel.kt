@@ -22,6 +22,8 @@ data class AuthUiState(
     val mode: AuthMode = AuthMode.Register,
     val username: String = "",
     val password: String = "",
+    /** Second password entry, registration only (§24.3). */
+    val passwordConfirm: String = "",
     val inviteCode: String = "",
     /** Optional self-chosen TChatID (§21.2); blank = default to the username. */
     val tchatId: String = "",
@@ -36,12 +38,31 @@ data class AuthUiState(
 ) {
     val usernameError: String?
         get() = if (username.isNotEmpty() || submitAttempted) {
-            Validation.usernameError(username)
+            // §24.2: in Login mode the field also takes a TChatID,
+            // which the registration username rules would wrongly
+            // reject (too short, for one) — login only needs
+            // "something was typed"; the server resolver decides.
+            if (mode == AuthMode.Login) {
+                Validation.loginAccountError(username)
+            } else {
+                Validation.usernameError(username)
+            }
         } else {
             null
         }
     val passwordError: String?
         get() = if (submitAttempted) Validation.passwordError(password) else null
+    /** Registration-only: the two password entries must agree (§24.3). */
+    val passwordConfirmError: String?
+        get() = if (mode == AuthMode.Register &&
+            (passwordConfirm.isNotEmpty() || submitAttempted) &&
+            passwordConfirm != password
+        ) {
+            com.tuxunchat.android.util.Str.get(com.tuxunchat.android.R.string.auth_passwords_differ)
+                .ifEmpty { "两次输的密码不一样" }
+        } else {
+            null
+        }
     /** The optional TChatID only errs when something was actually typed. */
     val tchatIdError: String?
         get() = if (mode == AuthMode.Register && tchatId.isNotBlank()) {
@@ -67,15 +88,23 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setUsername(value: String) = _state.update { it.copy(username = value, error = null) }
     fun setPassword(value: String) = _state.update { it.copy(password = value, error = null) }
+    fun setPasswordConfirm(value: String) =
+        _state.update { it.copy(passwordConfirm = value, error = null) }
     fun setInviteCode(value: String) = _state.update { it.copy(inviteCode = value, error = null) }
     fun setTchatId(value: String) = _state.update { it.copy(tchatId = value, error = null) }
 
     fun submit(onLoggedIn: (Profile) -> Unit, onNeedsRecovery: (Profile) -> Unit) {
         val current = _state.value
         if (current.submitting) return
-        val usernameErr = Validation.usernameError(current.username.trim())
+        val usernameErr = if (current.mode == AuthMode.Login) {
+            Validation.loginAccountError(current.username)
+        } else {
+            Validation.usernameError(current.username.trim())
+        }
         val passwordErr = Validation.passwordError(current.password)
-        if (usernameErr != null || passwordErr != null || current.tchatIdError != null) {
+        if (usernameErr != null || passwordErr != null || current.tchatIdError != null ||
+            current.passwordConfirmError != null
+        ) {
             _state.update { it.copy(submitAttempted = true) }
             haptics.perform(HapticLevel.L4)
             return
@@ -99,7 +128,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
             }) {
                 is AuthOutcome.Success -> {
                     haptics.perform(HapticLevel.L3)
-                    if (current.mode == AuthMode.Register) {
+                    if (current.mode == AuthMode.Register && !outcome.skipBackup) {
                         // Keypair already generated inside register(); now the
                         // recovery-password backup step from the design card.
                         _state.update {

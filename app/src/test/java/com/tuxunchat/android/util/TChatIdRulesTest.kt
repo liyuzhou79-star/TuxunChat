@@ -7,19 +7,17 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** TChatID rules (§21): 1–16 chars, digit start allowed, monthly changes. */
+/** TChatID rules (§21 + §24.4): 1–16 chars, letters/digits only, monthly changes. */
 class TChatIdRulesTest {
 
     @Test
     fun validShapesPass() {
-        assertTrue(TChatIdRules.isValid("tuxun_2026"))
+        assertTrue(TChatIdRules.isValid("tuxun2026"))
         assertTrue(TChatIdRules.isValid("hhh"))
         assertTrue(TChatIdRules.isValid("a"))
         assertTrue(TChatIdRules.isValid("1abcde"))
-        assertTrue(TChatIdRules.isValid("_abcde"))
-        assertTrue(TChatIdRules.isValid("-abcde"))
         assertTrue(TChatIdRules.isValid("Z" + "x".repeat(15)))
-        assertNull(TChatIdRules.error("  spaced_ok  "))
+        assertNull(TChatIdRules.error("  spacedok  "))
     }
 
     @Test
@@ -32,19 +30,33 @@ class TChatIdRulesTest {
     @Test
     fun charsetErrors() {
         assertEquals(
-            "只能用字母、数字、下划线和短横线",
+            "只能用字母和数字",
             TChatIdRules.error("abc def")
         )
         assertEquals(
-            "只能用字母、数字、下划线和短横线",
+            "只能用字母和数字",
             TChatIdRules.error("abc.1234")
         )
         assertFalse(TChatIdRules.isValid("中文abcdef"))
     }
 
     @Test
+    fun underscoreAndHyphenNoLongerAllowedForNewValues() {
+        // §24.4: the charset narrowed — values that were fine under
+        // §21 are rejected now. (Legacy rows already holding such an
+        // ID are never run through error(); only new values are.)
+        assertFalse(TChatIdRules.isValid("tuxun_2026"))
+        assertFalse(TChatIdRules.isValid("_abcde"))
+        assertFalse(TChatIdRules.isValid("-abcde"))
+        assertEquals(
+            "只能用字母和数字",
+            TChatIdRules.error("_0001")
+        )
+    }
+
+    @Test
     fun normalizeTrims() {
-        assertEquals("abc_123", TChatIdRules.normalize("  abc_123 "))
+        assertEquals("abc123", TChatIdRules.normalize("  abc123 "))
     }
 
     // ---- registration starting value (§21.2) ----
@@ -52,8 +64,8 @@ class TChatIdRulesTest {
     @Test
     fun initialIdPrefersTheTypedOne() {
         assertEquals(
-            "my_id-1",
-            TChatIdRules.initialTChatId(" my_id-1 ", "someuser")
+            "myid1",
+            TChatIdRules.initialTChatId(" myid1 ", "someuser")
         )
     }
 

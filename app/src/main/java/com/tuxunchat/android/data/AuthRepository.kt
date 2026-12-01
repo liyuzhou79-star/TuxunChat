@@ -48,7 +48,17 @@ sealed interface SwitchResult {
 }
 
 sealed interface AuthOutcome {
-    data class Success(val profile: Profile, val notice: String? = null) : AuthOutcome
+    /**
+     * [skipBackup] marks a resumed registration whose profile row
+     * already existed (§24.1): the account was created by an earlier
+     * interrupted attempt, so the UI routes it like a login instead
+     * of running the fresh-registration backup step again.
+     */
+    data class Success(
+        val profile: Profile,
+        val notice: String? = null,
+        val skipBackup: Boolean = false
+    ) : AuthOutcome
     data class Failure(val message: String) : AuthOutcome
     data object ServerNotConfigured : AuthOutcome
 
@@ -70,6 +80,20 @@ sealed interface ProfileLookup {
     data class Found(val profile: Profile) : ProfileLookup
     data object NotFound : ProfileLookup
     data class Failed(val message: String) : ProfileLookup
+}
+
+/**
+ * Outcome of resolving a typed login identifier (username or
+ * TChatID) to the account's real username via the schema-v9
+ * `resolve_login_id` RPC (§24.2). [Unavailable] means the resolver
+ * could not answer at all (schema-v9 not run yet, or the call
+ * failed) — login then falls back to treating the input as the
+ * username, exactly the pre-v9 behaviour.
+ */
+sealed interface LoginResolution {
+    data class Found(val username: String) : LoginResolution
+    data object NotFound : LoginResolution
+    data object Unavailable : LoginResolution
 }
 
 /**
@@ -155,7 +179,10 @@ class AuthRepository(
      * B4 recovery path: the auth account exists but registration
      * never finished. With the right password we sign in, and if the
      * profile row is really missing we simply complete registration.
-     * A profile that DOES exist means the name is genuinely taken.
+     * Since §24.1 a profile that DOES exist is treated as our own
+     * interrupted registration too (the password just proved
+     * ownership) and routed like a login; only a WRONG password
+     * still earns the "already registered" answer.
      */
     private suspend fun resumeHalfFinishedRegistration(
         client: io.github.jan.supabase.SupabaseClient,
@@ -183,8 +210,24 @@ class AuthRepository(
             ?: return AuthOutcome.Failure("注册没成功，稍后再试一次")
         vault.bindAccount(uid)
         return when (val lookup = fetchProfileOutcome(uid)) {
-            is ProfileLookup.Found ->
-                AuthOutcome.Failure("这个用户名已经被注册了，换一个试试")
+            is ProfileLookup.Found -> {
+                // §24.1: the password just signed in successfully, so
+                // an existing profile row is OUR OWN interrupted
+                // registration (account created, flow never finished)
+                // — not a stranger's name. Route it exactly like a
+                // login and skip the fresh-registration backup step;
+                // the gate then sends an unactivated profile to the
+                // activation page, which is the FIRST time a code is
+                // asked for on this path.
+                val profile = lookup.profile
+                if (RecoveryLogic.needsRecovery(vault.hasIdentity(), profile.keyBackup)) {
+                    AuthOutcome.NeedsRecovery(profile)
+                } else if (!ensureLocalIdentity(profile)) {
+                    AuthOutcome.NeedsRecovery(profile)
+                } else {
+                    AuthOutcome.Success(profile, skipBackup = true)
+                }
+            }
             is ProfileLookup.Failed -> AuthOutcome.Failure(lookup.message)
             ProfileLookup.NotFound ->
                 finishRegistration(
@@ -262,17 +305,24 @@ class AuthRepository(
         // (function missing, grants missing) used to vanish silently
         // (audit C6) — carry its reason along as a notice instead.
         val code = inviteCode?.let { Validation.normalizeInviteCode(it) }.orEmpty()
-        if (code.isNotEmpty()) {
-            redeemInviteCode(code)
-        }
-        val notice = if (code.isNotEmpty() && !lastRedeemOk && lastRedeemError != null) {
+        val redeemed = code.isNotEmpty() && redeemInviteCode(code)
+        val notice = if (code.isNotEmpty() && !redeemed && lastRedeemError != null) {
             "邀请码这次没核销成功：$lastRedeemError。激活页可以重新输入一次。"
         } else {
             null
         }
+        // §24.1: the redemption result is AUTHORITATIVE inside this
+        // flow. The profile re-read below can lag behind the RPC's
+        // own update (separate request, read-after-write), and an
+        // unactivated re-read used to bounce an already-activated
+        // user onto the activation page, where the same code —
+        // already consumed — necessarily failed as "already used".
+        // The code is collected exactly once, here; its outcome
+        // travels with the returned profile.
         val fresh = fetchProfile(uid)
+        val base = fresh ?: profile
         return AuthOutcome.Success(
-            fresh ?: profile.copy(activated = code.isNotEmpty() && lastRedeemOk),
+            base.copy(activated = base.activated || redeemed),
             notice
         )
     }
@@ -283,9 +333,57 @@ class AuthRepository(
         null
     }
 
+    /**
+     * Resolves a typed login identifier to the real username via
+     * the schema-v9 RPC (§24.2). Called on EVERY login — the mapping
+     * is never cached on the device, so a TChatID changed a second
+     * ago signs in with its new value. The function only ever
+     * returns the username column; profiles itself stays behind RLS
+     * for signed-out callers.
+     */
+    suspend fun resolveLoginId(normalizedId: String): LoginResolution {
+        val client = Backend.client ?: return LoginResolution.Unavailable
+        if (normalizedId.isEmpty()) return LoginResolution.NotFound
+        return try {
+            val result = client.postgrest.rpc(
+                "resolve_login_id",
+                buildJsonObject { put("p_id", normalizedId) }
+            )
+            val body = result.data.trim()
+            if (body.isEmpty() || body == "null") {
+                LoginResolution.NotFound
+            } else {
+                val username = result.decodeAsOrNull<String>()
+                    ?: body.trim('"')
+                if (username.isBlank()) {
+                    LoginResolution.NotFound
+                } else {
+                    LoginResolution.Found(username)
+                }
+            }
+        } catch (e: Exception) {
+            // Function missing (schema-v9 not run), network down —
+            // the caller degrades to the pre-v9 username-only path
+            // instead of locking everyone out.
+            LoginResolution.Unavailable
+        }
+    }
+
     suspend fun login(username: String, password: String): AuthOutcome {
         val client = Backend.client ?: return AuthOutcome.ServerNotConfigured
-        val name = username.trim()
+        // §24.2 chain: normalise → resolve live against the database
+        // (username OR TChatID) → sign in with the synthetic mailbox
+        // of the REAL username. An identifier that resolves to
+        // nothing earns exactly the wrong-password message — never a
+        // distinct "no such ID" answer that would let anyone probe
+        // which IDs exist.
+        val typed = com.tuxunchat.android.util.LoginIdRules.normalize(username)
+        val name = when (val resolution = resolveLoginId(typed)) {
+            is LoginResolution.Found -> resolution.username
+            LoginResolution.NotFound ->
+                return AuthOutcome.Failure("用户名或密码不对，再检查一下")
+            LoginResolution.Unavailable -> typed
+        }
         try {
             client.auth.signInWith(Email) {
                 email = Validation.authEmail(name)

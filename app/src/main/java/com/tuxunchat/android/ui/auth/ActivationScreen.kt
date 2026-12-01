@@ -21,6 +21,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,9 +48,35 @@ fun ActivationScreen(
     var code by remember { mutableStateOf("") }
     var working by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    // §24.1: before asking for anything, re-check the server once.
+    // A code redeemed during registration can leave this screen
+    // holding a stale unactivated profile; if the server already
+    // says activated, walk straight through — the code is collected
+    // exactly once in the whole flow, never re-asked here.
+    var checking by remember { mutableStateOf(true) }
     val scope = rememberCoroutineScope()
     val emptyCodeText = stringResource(R.string.auth_activation_empty)
     val badCodeText = stringResource(R.string.auth_activation_bad)
+
+    LaunchedEffect(Unit) {
+        val fresh = app.auth.currentProfile()
+        checking = false
+        if (fresh?.activated == true) {
+            onActivated()
+        }
+    }
+
+    if (checking) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 24.dp, vertical = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            CircularProgressIndicator()
+        }
+        return
+    }
 
     Column(
         modifier = Modifier
