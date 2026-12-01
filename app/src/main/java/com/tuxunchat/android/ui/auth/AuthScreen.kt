@@ -38,6 +38,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +48,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -114,12 +117,12 @@ private fun AuthForm(
 ) {
     var passwordVisible by remember { mutableStateOf(false) }
     val isRegister = state.mode == AuthMode.Register
-    val passwordFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val passwordFocus = remember { FocusRequester() }
 
     // §28.5: an expired-account arrival lands ready to type the
     // password — username prefilled, login mode forced, focus in
     // the password field. Runs once per arrival.
-    androidx.compose.runtime.LaunchedEffect(Unit) {
+    LaunchedEffect(Unit) {
         if (prefillUsername.isNotBlank()) {
             viewModel.setUsername(prefillUsername)
             viewModel.setMode(AuthMode.Login)
@@ -265,7 +268,7 @@ private fun AuthForm(
                     shape = RoundedCornerShape(24.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .androidx.compose.ui.focus.focusRequester(passwordFocus)
+                        .focusRequester(passwordFocus)
                 )
                 AnimatedVisibility(visible = isRegister) {
                     OutlinedTextField(
