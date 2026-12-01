@@ -72,6 +72,20 @@ import com.tuxunchat.android.util.ContactGroup
 import com.tuxunchat.android.util.ContactGroups
 import com.tuxunchat.android.util.HapticLevel
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.PullToRefreshBox
+import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import com.tuxunchat.android.data.ChatLogic
+import java.time.ZoneId
+import java.util.Base64
 
 private data class TabDef(val label: String, val icon: ImageVector)
 
@@ -94,10 +108,15 @@ fun MainScreen(
     onOpenMoments: () -> Unit,
     onOpenProfile: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenFriendProfile: (String) -> Unit
+    onOpenFriendProfile: (String) -> Unit,
+    onOpenChat: (String) -> Unit
 ) {
     var tab by remember { mutableIntStateOf(0) }
     var pendingCount by remember { mutableIntStateOf(0) }
+    val totalUnread by app.chat.totalUnread.collectAsState()
+
+    // Chat sync (initial pull + realtime) starts with the main UI.
+    LaunchedEffect(Unit) { app.chat.startSync() }
 
     // Refresh the contacts badge whenever the user lands on a tab
     // (covers first entry and coming back from handling requests).
@@ -121,10 +140,15 @@ fun MainScreen(
                             }
                         },
                         icon = {
-                            if (index == 1 && pendingCount > 0) {
+                            val badgeCount = when (index) {
+                                0 -> totalUnread
+                                1 -> pendingCount
+                                else -> 0
+                            }
+                            if (badgeCount > 0) {
                                 BadgedBox(
                                     badge = {
-                                        Badge { Text(pendingCount.toString()) }
+                                        Badge { Text(badgeCount.toString()) }
                                     }
                                 ) {
                                     Icon(def.icon, contentDescription = def.label)
@@ -149,10 +173,12 @@ fun MainScreen(
             when (current) {
                 0 -> ChatsTab(
                     app = app,
+                    profile = profile,
                     onOpenSearch = onOpenSearch,
                     onOpenAddFriend = onOpenAddFriend,
                     onOpenScan = onOpenScan,
-                    onGoContacts = { tab = 1 }
+                    onGoContacts = { tab = 1 },
+                    onOpenChat = onOpenChat
                 )
                 1 -> ContactsTab(
                     app = app,
@@ -180,12 +206,36 @@ fun MainScreen(
 @Composable
 private fun ChatsTab(
     app: TuxunChatApp,
+    profile: Profile,
     onOpenSearch: () -> Unit,
     onOpenAddFriend: () -> Unit,
     onOpenScan: () -> Unit,
-    onGoContacts: () -> Unit
+    onGoContacts: () -> Unit,
+    onOpenChat: (String) -> Unit
 ) {
+    val scope = rememberCoroutineScope()
     var menuOpen by remember { mutableStateOf(false) }
+    val messages by app.chatStore.messages.collectAsState()
+    val convStates by app.chatStore.convStates.collectAsState()
+    val storeLoaded by app.chatStore.loaded.collectAsState()
+    var profiles by remember { mutableStateOf<Map<String, Profile>>(emptyMap()) }
+    var refreshing by remember { mutableStateOf(false) }
+
+    suspend fun loadProfiles() {
+        val outcome = app.friends.loadFriendships()
+        if (outcome is RepoOutcome.Ok) {
+            val ids = Relations.friendIds(profile.id, outcome.value)
+            val loaded = app.friends.loadProfiles(ids)
+            if (loaded is RepoOutcome.Ok) profiles = loaded.value
+        }
+    }
+    LaunchedEffect(Unit) { loadProfiles() }
+
+    val conversations = remember(messages, convStates, profile.id) {
+        ChatLogic.buildConversations(messages, profile.id, convStates)
+    }
+    val zone = remember { ZoneId.systemDefault() }
+
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text("TuxunChat") },
@@ -222,16 +272,221 @@ private fun ChatsTab(
                 }
             }
         )
-        EmptyState(
-            icon = Icons.Filled.ChatBubble,
-            title = "还没有聊天",
-            subtitle = "加个好友，就能开始第一段加密对话了",
-            buttonText = "去加好友",
-            onButton = {
-                app.haptics.perform(HapticLevel.L1)
-                onGoContacts()
+        when {
+            !storeLoaded -> Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) { CircularProgressIndicator() }
+            conversations.isEmpty() -> EmptyState(
+                icon = Icons.Filled.ChatBubble,
+                title = "还没有聊天",
+                subtitle = "加个好友，就能开始第一段加密对话了",
+                buttonText = "去加好友",
+                onButton = {
+                    app.haptics.perform(HapticLevel.L1)
+                    onGoContacts()
+                }
+            )
+            else -> PullToRefreshBox(
+                isRefreshing = refreshing,
+                onRefresh = {
+                    scope.launch {
+                        refreshing = true
+                        runCatching { app.chat.syncNow() }
+                        loadProfiles()
+                        refreshing = false
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            ) {
+                LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    items(conversations, key = { it.peerId }) { summary ->
+                        ConversationRow(
+                            app = app,
+                            summary = summary,
+                            peerProfile = profiles[summary.peerId],
+                            zone = zone,
+                            onOpenChat = onOpenChat
+                        )
+                    }
+                }
             }
-        )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@Composable
+private fun ConversationRow(
+    app: TuxunChatApp,
+    summary: ChatLogic.ConversationSummary,
+    peerProfile: Profile?,
+    zone: ZoneId,
+    onOpenChat: (String) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val dismissState = rememberSwipeToDismissBoxState()
+    var menuOpen by remember { mutableStateOf(false) }
+    val last = summary.lastMessage
+    val peerKey = remember(peerProfile?.publicKey) {
+        peerProfile?.publicKey?.takeIf { it.isNotBlank() }?.let {
+            runCatching { Base64.getDecoder().decode(it) }.getOrNull()
+        }
+    }
+    val summaryText = remember(last.id, last.ciphertext, peerKey) {
+        when {
+            last.isImage() -> "[图片]"
+            peerKey != null -> app.chat.decryptText(last, peerKey) ?: "这条消息解不开"
+            else -> "这条消息解不开"
+        }
+    }
+    val shownName = peerProfile?.shownName ?: "好友"
+
+    LaunchedEffect(dismissState.currentValue) {
+        when (dismissState.currentValue) {
+            SwipeToDismissBoxValue.StartToEnd -> {
+                app.chat.markRead(summary.peerId)
+                dismissState.reset()
+            }
+            SwipeToDismissBoxValue.EndToStart -> {
+                app.chatStore.updateConvState(summary.peerId) {
+                    it.copy(hiddenUntilMs = System.currentTimeMillis())
+                }
+                dismissState.reset()
+            }
+            SwipeToDismissBoxValue.Settled -> Unit
+        }
+    }
+
+    SwipeToDismissBox(
+        state = dismissState,
+        backgroundContent = {
+            val direction = dismissState.dismissDirection
+            val isDelete = direction == SwipeToDismissBoxValue.EndToStart
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        if (isDelete) {
+                            MaterialTheme.colorScheme.errorContainer
+                        } else {
+                            MaterialTheme.colorScheme.primaryContainer
+                        }
+                    )
+                    .padding(horizontal = 20.dp),
+                contentAlignment = if (isDelete) Alignment.CenterEnd else Alignment.CenterStart
+            ) {
+                Text(
+                    if (isDelete) "删除" else "标已读",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (isDelete) {
+                        MaterialTheme.colorScheme.onErrorContainer
+                    } else {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    }
+                )
+            }
+        }
+    ) {
+        Surface(
+            color = if (summary.pinned) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+            } else {
+                MaterialTheme.colorScheme.surface
+            }
+        ) {
+            Box {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .combinedClickable(
+                            onClick = {
+                                app.haptics.perform(HapticLevel.L1)
+                                onOpenChat(summary.peerId)
+                            },
+                            onLongClick = { menuOpen = true }
+                        )
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AvatarBlock(
+                        displayName = peerProfile?.shownName ?: "?",
+                        username = peerProfile?.username ?: summary.peerId,
+                        size = 52
+                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                shownName,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                ChatLogic.listTimeLabel(
+                                    last.createdMs, zone, System.currentTimeMillis()
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                summaryText,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (summary.unread > 0) {
+                                Badge(
+                                    modifier = Modifier.padding(start = 8.dp)
+                                ) { Text(summary.unread.toString()) }
+                            }
+                        }
+                    }
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text(if (summary.pinned) "取消置顶" else "置顶") },
+                        onClick = {
+                            menuOpen = false
+                            scope.launch {
+                                app.chatStore.updateConvState(summary.peerId) {
+                                    it.copy(pinned = !summary.pinned)
+                                }
+                            }
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("标为已读") },
+                        onClick = {
+                            menuOpen = false
+                            scope.launch { app.chat.markRead(summary.peerId) }
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("删除会话") },
+                        onClick = {
+                            menuOpen = false
+                            scope.launch {
+                                app.chatStore.updateConvState(summary.peerId) {
+                                    it.copy(hiddenUntilMs = System.currentTimeMillis())
+                                }
+                            }
+                        }
+                    )
+                }
+            }
+        }
     }
 }
 

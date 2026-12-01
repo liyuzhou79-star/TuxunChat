@@ -1,0 +1,256 @@
+package com.tuxunchat.android.data
+
+import kotlinx.serialization.Serializable
+import java.time.Instant
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/**
+ * One message as kept on this device. Only the ciphertext is stored —
+ * plaintext exists in memory while the UI shows it, never on disk.
+ */
+@Serializable
+data class LocalMessage(
+    val id: String,
+    val senderId: String,
+    val recipientId: String,
+    val msgType: String = MessageRow.TYPE_TEXT,
+    val ciphertext: String,
+    val createdAt: String,
+    val createdMs: Long,
+    val deliveredAt: String? = null,
+    val readAt: String? = null,
+    /** True while the insert has not been confirmed by the server yet. */
+    val pending: Boolean = false,
+    /** True when the last send attempt failed; the bubble offers a retry. */
+    val failed: Boolean = false
+) {
+    fun peerId(myId: String): String =
+        if (senderId == myId) recipientId else senderId
+
+    fun isMine(myId: String): Boolean = senderId == myId
+    fun isImage(): Boolean = msgType == MessageRow.TYPE_IMAGE
+}
+
+/** Per-conversation local preferences. */
+@Serializable
+data class ConvState(
+    val pinned: Boolean = false,
+    /** "Delete conversation" hides everything up to this moment; newer messages resurface it. */
+    val hiddenUntilMs: Long = 0L
+)
+
+/** Send-state of one of my bubbles (design card §3). */
+enum class BubbleState { SENDING, FAILED, SENT, READ }
+
+/**
+ * Pure chat logic: time parsing, row conversion, the bubble state
+ * machine, conversation aggregation, unread counting and the chat
+ * timeline. Everything here is unit-tested.
+ */
+object ChatLogic {
+
+    // ---- time ----
+
+    /** Parses a PostgREST timestamptz (ISO-8601, any offset) to epoch millis. */
+    fun parseIsoMs(text: String?): Long {
+        if (text.isNullOrBlank()) return 0L
+        val trimmed = text.trim()
+        return try {
+            OffsetDateTime.parse(trimmed).toInstant().toEpochMilli()
+        } catch (e: Exception) {
+            try {
+                Instant.parse(trimmed).toEpochMilli()
+            } catch (e2: Exception) {
+                0L
+            }
+        }
+    }
+
+    fun isoOf(epochMs: Long): String = Instant.ofEpochMilli(epochMs).toString()
+
+    fun nowIso(): String = Instant.now().toString()
+
+    // ---- conversion ----
+
+    fun toLocal(row: MessageRow): LocalMessage = LocalMessage(
+        id = row.id,
+        senderId = row.senderId,
+        recipientId = row.recipientId,
+        msgType = row.msgType,
+        ciphertext = row.ciphertext,
+        createdAt = row.createdAt ?: "",
+        createdMs = parseIsoMs(row.createdAt),
+        deliveredAt = row.deliveredAt,
+        readAt = row.readAt
+    )
+
+    /**
+     * Merges a server row into the local copy. Receipt timestamps never
+     * move backwards: a stale server row must not resurrect "unread"
+     * after the user already read the message on this device.
+     */
+    fun mergeRow(local: LocalMessage, row: MessageRow): LocalMessage {
+        val server = toLocal(row)
+        return local.copy(
+            ciphertext = server.ciphertext,
+            msgType = server.msgType,
+            createdAt = server.createdAt,
+            createdMs = server.createdMs,
+            deliveredAt = local.deliveredAt ?: server.deliveredAt,
+            readAt = local.readAt ?: server.readAt,
+            pending = false,
+            failed = false
+        )
+    }
+
+    // ---- bubble state machine ----
+
+    /** Null for incoming messages (they carry no send state). */
+    fun bubbleState(message: LocalMessage, myId: String): BubbleState? {
+        if (!message.isMine(myId)) return null
+        return when {
+            message.failed -> BubbleState.FAILED
+            message.pending -> BubbleState.SENDING
+            message.readAt != null -> BubbleState.READ
+            else -> BubbleState.SENT
+        }
+    }
+
+    // ---- unread ----
+
+    fun isUnreadIncoming(message: LocalMessage, myId: String): Boolean =
+        message.recipientId == myId && message.readAt == null
+
+    fun totalUnread(messages: List<LocalMessage>, myId: String): Int =
+        messages.count { isUnreadIncoming(it, myId) }
+
+    fun unreadFor(messages: List<LocalMessage>, myId: String, peerId: String): Int =
+        messages.count { it.senderId == peerId && isUnreadIncoming(it, myId) }
+
+    // ---- conversation aggregation ----
+
+    data class ConversationSummary(
+        val peerId: String,
+        val lastMessage: LocalMessage,
+        val unread: Int,
+        val pinned: Boolean
+    )
+
+    /**
+     * Groups messages into conversations: pinned first, then newest
+     * first. A conversation hidden with "delete" only comes back when
+     * a message newer than the hide moment exists.
+     */
+    fun buildConversations(
+        messages: List<LocalMessage>,
+        myId: String,
+        convStates: Map<String, ConvState>
+    ): List<ConversationSummary> {
+        val byPeer = messages.groupBy { it.peerId(myId) }
+        val summaries = byPeer.mapNotNull { (peerId, msgs) ->
+            val state = convStates[peerId] ?: ConvState()
+            val visible = msgs.filter { it.createdMs > state.hiddenUntilMs }
+            if (visible.isEmpty()) return@mapNotNull null
+            val last = visible.maxWithOrNull(
+                compareBy<LocalMessage> { it.createdMs }.thenBy { it.id }
+            ) ?: return@mapNotNull null
+            ConversationSummary(
+                peerId = peerId,
+                lastMessage = last,
+                unread = unreadFor(visible, myId, peerId),
+                pinned = state.pinned
+            )
+        }
+        return summaries.sortedWith(
+            compareByDescending<ConversationSummary> { it.pinned }
+                .thenByDescending { it.lastMessage.createdMs }
+                .thenBy { it.peerId }
+        )
+    }
+
+    // ---- chat timeline ----
+
+    sealed interface TimelineItem {
+        val key: String
+
+        data class Separator(val label: String, val atMs: Long) : TimelineItem {
+            override val key: String get() = "sep-$atMs"
+        }
+
+        data class Entry(val message: LocalMessage) : TimelineItem {
+            override val key: String get() = "msg-${message.id}"
+        }
+    }
+
+    private const val GAP_MS = 5 * 60 * 1000L
+
+    /**
+     * Inserts time separators: before the first message, whenever the
+     * gap exceeds five minutes, and whenever the day changes.
+     * Input must be sorted oldest first.
+     */
+    fun buildTimeline(
+        messagesAsc: List<LocalMessage>,
+        zone: ZoneId,
+        nowMs: Long
+    ): List<TimelineItem> {
+        val items = mutableListOf<TimelineItem>()
+        var previous: LocalMessage? = null
+        for (message in messagesAsc) {
+            val prev = previous
+            val needSeparator = prev == null ||
+                message.createdMs - prev.createdMs > GAP_MS ||
+                dayOf(message.createdMs, zone) != dayOf(prev.createdMs, zone)
+            if (needSeparator) {
+                items += TimelineItem.Separator(
+                    label = separatorLabel(message.createdMs, zone, nowMs),
+                    atMs = message.createdMs
+                )
+            }
+            items += TimelineItem.Entry(message)
+            previous = message
+        }
+        return items
+    }
+
+    private fun dayOf(epochMs: Long, zone: ZoneId): LocalDate =
+        Instant.ofEpochMilli(epochMs).atZone(zone).toLocalDate()
+
+    private val timeFormat = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
+    private val monthDayFormat = DateTimeFormatter.ofPattern("M月d日 HH:mm", Locale.CHINA)
+    private val fullFormat = DateTimeFormatter.ofPattern("yyyy年M月d日 HH:mm", Locale.CHINA)
+
+    fun separatorLabel(epochMs: Long, zone: ZoneId, nowMs: Long): String {
+        val dateTime = Instant.ofEpochMilli(epochMs).atZone(zone)
+        val today = dayOf(nowMs, zone)
+        val day = dateTime.toLocalDate()
+        return when {
+            day == today -> dateTime.format(timeFormat)
+            day == today.minusDays(1) -> "昨天 " + dateTime.format(timeFormat)
+            day.year == today.year -> dateTime.format(monthDayFormat)
+            else -> dateTime.format(fullFormat)
+        }
+    }
+
+    /** Short time for the conversation list: HH:mm today, 昨天， weekday, or a date. */
+    fun listTimeLabel(epochMs: Long, zone: ZoneId, nowMs: Long): String {
+        if (epochMs <= 0L) return ""
+        val dateTime = Instant.ofEpochMilli(epochMs).atZone(zone)
+        val today = dayOf(nowMs, zone)
+        val day = dateTime.toLocalDate()
+        return when {
+            day == today -> dateTime.format(timeFormat)
+            day == today.minusDays(1) -> "昨天"
+            day.year == today.year -> dateTime.format(
+                DateTimeFormatter.ofPattern("M月d日", Locale.CHINA)
+            )
+            else -> dateTime.format(
+                DateTimeFormatter.ofPattern("yyyy/M/d", Locale.ROOT)
+            )
+        }
+    }
+}

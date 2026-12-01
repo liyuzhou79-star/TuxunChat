@@ -399,6 +399,7 @@ private fun ChangelogEntry(
 @Composable
 fun AboutScreen(onBack: () -> Unit) {
     var expanded by remember { mutableStateOf(true) }
+    var expanded110 by remember { mutableStateOf(false) }
     var expandedOld by remember { mutableStateOf(false) }
     DetailScaffold(title = "关于", onBack = onBack) { padding ->
         ScrollPage(padding) {
@@ -417,10 +418,21 @@ fun AboutScreen(onBack: () -> Unit) {
             }
             Text("更新记录", style = MaterialTheme.typography.titleMedium)
             ChangelogEntry(
-                version = "v1.1.0",
+                version = "v1.2.0",
                 current = true,
                 expanded = expanded,
                 onToggle = { expanded = !expanded },
+                lines = "· 一对一加密聊天点亮：文字消息端到端加密，服务器只存密文\n" +
+                    "· 图片也能加密发：照片先在手机上锁好再上传，对方手机上才解开\n" +
+                    "· 消息状态看得见：发送中、已送达、已读，失败了点一下就能重发\n" +
+                    "· 聊天列表是真的了：最后一条消息、未读数字、置顶、左滑标已读或删除\n" +
+                    "· 对方正在看聊天时，你的消息会自动变成已读"
+            )
+            ChangelogEntry(
+                version = "v1.1.0",
+                current = false,
+                expanded = expanded110,
+                onToggle = { expanded110 = !expanded110 },
                 lines = "· 加好友全线开通：搜用户名发申请，在「新的朋友」里接受或拒绝\n" +
                     "· 通讯录是真名单了：好友按拼音首字母分组，右边有字母索引\n" +
                     "· 我的二维码换成真码，别人扫一扫就能加你；二维码图片能存到相册\n" +

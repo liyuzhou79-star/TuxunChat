@@ -16,8 +16,8 @@ android {
         applicationId = "com.tuxunchat.android"
         minSdk = 29
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
     }
 
     // Pinned signing for every build: the keystore committed at
@@ -119,4 +119,8 @@ dependencies {
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
+    // Desktop libsodium so unit tests can run real crypto roundtrips
+    // (the Android AAR's classes need Java 21, hence CI on JDK 21).
+    testImplementation("com.goterl:lazysodium-java:5.2.0")
+    testImplementation("net.java.dev.jna:jna:5.17.0")
 }

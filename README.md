@@ -14,11 +14,11 @@ TuxunChat 是一个给小圈子用的 Android 聊天 App：界面是熟悉的四
 
 ## 当前进度
 
-v1.1.0 好友线已点亮：搜用户名发申请、新的朋友处理申请、通讯录拼音分组名单、真二维码与扫一扫加好友、好友资料页（公钥指纹/删除好友）。一对一加密聊天在下一版点亮。
+v1.2.0 聊天线已点亮：一对一文字与图片消息全程端到端加密（crypto_box + secretbox），实时推送、离线补拉、送达/已读回执齐全；聊天列表接真数据（最后消息摘要、未读数、置顶、左滑标已读/删除）。本地只存密文，明文只在内存里出现。
 
 ## 构建
 
-- JDK 17，Gradle wrapper 已包含在仓库里
+- JDK 21，Gradle wrapper 已包含在仓库里
 - `./gradlew :app:assembleRelease` 构建发布包（arm64-v8a 与 armeabi-v7a 两个 ABI 分包）
 - 构建使用仓库内 `tools/test-signing.keystore` 的固定测试签名（alias `tuxuntest`），保证各版本可以覆盖升级；CI 会校验成品 APK 的证书指纹与这把钥匙一致
 

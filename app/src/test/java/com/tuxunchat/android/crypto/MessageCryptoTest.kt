@@ -1,0 +1,116 @@
+package com.tuxunchat.android.crypto
+
+import com.goterl.lazysodium.LazySodiumJava
+import com.goterl.lazysodium.SodiumJava
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MessageCryptoTest {
+
+    private val sodium = LazySodiumJava(SodiumJava()).sodium
+    private val crypto = MessageCrypto(sodium)
+
+    private fun keyPair(): Pair<ByteArray, ByteArray> {
+        val pk = ByteArray(32)
+        val sk = ByteArray(32)
+        assertEquals(0, sodium.crypto_box_keypair(pk, sk))
+        return pk to sk
+    }
+
+    private val alice = keyPair()
+    private val bob = keyPair()
+    private val eve = keyPair()
+
+    // ---- text ----
+
+    @Test
+    fun text_roundtrip_bothDirections() {
+        val payload = crypto.encryptText("你好，世界", alice.second, bob.first)
+        assertEquals("你好，世界", crypto.decryptText(payload, bob.second, alice.first))
+        val back = crypto.encryptText("hello back", bob.second, alice.first)
+        assertEquals("hello back", crypto.decryptText(back, alice.second, bob.first))
+    }
+
+    @Test
+    fun text_payloadIsVersioned() {
+        val payload = crypto.encryptText("hi", alice.second, bob.first)
+        assertTrue(payload.startsWith("v1:"))
+        val parsed = crypto.parseTextPayload(payload)
+        assertTrue(parsed != null)
+        assertEquals(24, parsed!!.nonce.size)
+    }
+
+    @Test
+    fun text_samePlaintext_encryptsDifferently() {
+        val a = crypto.encryptText("same", alice.second, bob.first)
+        val b = crypto.encryptText("same", alice.second, bob.first)
+        assertNotEquals(a, b) // random nonce each time
+    }
+
+    @Test
+    fun text_thirdPartyCannotOpen() {
+        val payload = crypto.encryptText("secret", alice.second, bob.first)
+        assertNull(crypto.decryptText(payload, eve.second, alice.first))
+        assertNull(crypto.decryptText(payload, bob.second, eve.first))
+    }
+
+    @Test
+    fun text_tamperedCiphertext_fails() {
+        val payload = crypto.encryptText("secret", alice.second, bob.first)
+        val parts = payload.split(":").toMutableList()
+        val cipher = parts[2]
+        parts[2] = (if (cipher.first() == 'A') 'B' else 'A') + cipher.substring(1)
+        assertNull(crypto.decryptText(parts.joinToString(":"), bob.second, alice.first))
+    }
+
+    @Test
+    fun text_garbagePayloads_rejected() {
+        assertNull(crypto.parseTextPayload(""))
+        assertNull(crypto.parseTextPayload("hello"))
+        assertNull(crypto.parseTextPayload("v2:AAAA:BBBB"))
+        assertNull(crypto.parseTextPayload("v1:not-base64!!:BBBB"))
+        assertNull(crypto.decryptText("v1:AAAA:BBBB", bob.second, alice.first))
+    }
+
+    // ---- images ----
+
+    @Test
+    fun image_roundtrip() {
+        val image = ByteArray(5000) { (it * 31 + 7).toByte() }
+        val path = "alice-id/bob-id/pic.bin"
+        val sealed = crypto.encryptImage(image, path, alice.second, bob.first)
+        assertTrue(sealed.payload.startsWith("img1:"))
+        val pointer = crypto.parseImagePayload(sealed.payload)
+        assertEquals(path, pointer?.path)
+        val back = crypto.decryptImage(sealed.fileBytes, sealed.payload, bob.second, alice.first)
+        assertArrayEquals(image, back)
+    }
+
+    @Test
+    fun image_wrongKey_fails() {
+        val image = ByteArray(100) { it.toByte() }
+        val sealed = crypto.encryptImage(image, "a/b/x.bin", alice.second, bob.first)
+        assertNull(crypto.decryptImage(sealed.fileBytes, sealed.payload, eve.second, alice.first))
+    }
+
+    @Test
+    fun image_tamperedFile_fails() {
+        val image = ByteArray(100) { (255 - it).toByte() }
+        val sealed = crypto.encryptImage(image, "a/b/x.bin", alice.second, bob.first)
+        val tampered = sealed.fileBytes.copyOf()
+        tampered[tampered.lastIndex] = (tampered[tampered.lastIndex] + 1).toByte()
+        assertNull(crypto.decryptImage(tampered, sealed.payload, bob.second, alice.first))
+    }
+
+    @Test
+    fun image_garbagePayloads_rejected() {
+        assertNull(crypto.parseImagePayload(""))
+        assertNull(crypto.parseImagePayload("img1:only:two"))
+        assertNull(crypto.parseImagePayload("v1:AAAA:BBBB:a/b"))
+        assertNull(crypto.decryptImage(ByteArray(10), "img1:x:y:z", bob.second, alice.first))
+    }
+}

@@ -24,6 +24,37 @@ data class RedeemInviteParams(
     @SerialName("p_code") val code: String
 )
 
+/** Row of the `messages` table (see schema.sql). The body is always ciphertext. */
+@Serializable
+data class MessageRow(
+    val id: String,
+    @SerialName("sender_id") val senderId: String,
+    @SerialName("recipient_id") val recipientId: String,
+    val ciphertext: String,
+    @SerialName("msg_type") val msgType: String = TYPE_TEXT,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("delivered_at") val deliveredAt: String? = null,
+    @SerialName("read_at") val readAt: String? = null
+) {
+    companion object {
+        const val TYPE_TEXT = "text"
+        const val TYPE_IMAGE = "image"
+    }
+
+    /** The other party of this message, from [myId]'s point of view. */
+    fun peerId(myId: String): String =
+        if (senderId == myId) recipientId else senderId
+}
+
+/** Insert body for a new message; id and timestamps are server-assigned. */
+@Serializable
+data class MessageInsert(
+    @SerialName("sender_id") val senderId: String,
+    @SerialName("recipient_id") val recipientId: String,
+    val ciphertext: String,
+    @SerialName("msg_type") val msgType: String = MessageRow.TYPE_TEXT
+)
+
 /** Row of the `friendships` table (see schema.sql). */
 @Serializable
 data class Friendship(

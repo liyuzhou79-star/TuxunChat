@@ -32,7 +32,8 @@ import com.tuxunchat.android.ui.auth.ActivationScreen
 import com.tuxunchat.android.ui.auth.AuthScreen
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
-import com.tuxunchat.android.ui.chats.ChatPlaceholderScreen
+import com.tuxunchat.android.ui.chats.ChatScreen
+import com.tuxunchat.android.ui.chats.ImageViewerScreen
 import com.tuxunchat.android.ui.chats.SearchScreen
 import com.tuxunchat.android.ui.contacts.AddFriendScreen
 import com.tuxunchat.android.ui.contacts.FriendProfileScreen
@@ -171,7 +172,8 @@ private fun AppRoot(app: TuxunChatApp) {
                     onOpenMoments = { navController.navigate("moments") },
                     onOpenProfile = { navController.navigate("profile") },
                     onOpenSettings = { navController.navigate("settings") },
-                    onOpenFriendProfile = { navController.navigate("friend_profile/$it") }
+                    onOpenFriendProfile = { navController.navigate("friend_profile/$it") },
+                    onOpenChat = { navController.navigate("chat/$it") }
                 )
             }
         }
@@ -233,14 +235,22 @@ private fun AppRoot(app: TuxunChatApp) {
             route = "chat/{userId}",
             arguments = listOf(navArgument("userId") { type = NavType.StringType })
         ) { entry ->
+            val current = profile
             val userId = entry.arguments?.getString("userId")
-            if (userId != null) {
-                ChatPlaceholderScreen(
+            if (current != null && userId != null) {
+                ChatScreen(
                     app = app,
-                    userId = userId,
+                    myProfile = current,
+                    peerId = userId,
+                    onOpenEncryptionInfo = { navController.navigate("encryption_info") },
+                    onOpenPeerProfile = { navController.navigate("friend_profile/$userId") },
+                    onOpenImage = { navController.navigate("image_viewer") },
                     onBack = { navController.popBackStack() }
                 )
             }
+        }
+        composable("image_viewer") {
+            ImageViewerScreen(onBack = { navController.popBackStack() })
         }
         composable("my_qr") {
             val current = profile

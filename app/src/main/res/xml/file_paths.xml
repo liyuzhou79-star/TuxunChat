@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Captured photos land here briefly before being shrunk and encrypted. -->
+    <cache-path name="captures" path="images/" />
+</paths>

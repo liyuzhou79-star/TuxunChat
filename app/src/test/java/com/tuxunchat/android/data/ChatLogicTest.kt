@@ -1,0 +1,215 @@
+package com.tuxunchat.android.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.ZoneId
+
+class ChatLogicTest {
+
+    private val me = "me"
+    private val peer = "peer"
+    private val zone: ZoneId = ZoneId.of("Asia/Shanghai")
+
+    private fun msg(
+        id: String,
+        sender: String,
+        recipient: String,
+        ms: Long,
+        type: String = MessageRow.TYPE_TEXT,
+        readAt: String? = null,
+        deliveredAt: String? = null,
+        pending: Boolean = false,
+        failed: Boolean = false
+    ) = LocalMessage(
+        id = id,
+        senderId = sender,
+        recipientId = recipient,
+        msgType = type,
+        ciphertext = "v1:x:y-$id",
+        createdAt = ChatLogic.isoOf(ms),
+        createdMs = ms,
+        deliveredAt = deliveredAt,
+        readAt = readAt,
+        pending = pending,
+        failed = failed
+    )
+
+    // ---- time parsing ----
+
+    @Test
+    fun parseIsoMs_offsetsAgree() {
+        val utc = ChatLogic.parseIsoMs("2026-12-01T04:00:00.000Z")
+        val plusEight = ChatLogic.parseIsoMs("2026-12-01T12:00:00.000+08:00")
+        val pgStyle = ChatLogic.parseIsoMs("2026-12-01T04:00:00.123456+00:00")
+        assertEquals(utc, plusEight)
+        assertEquals(utc + 123, pgStyle)
+        assertEquals(0L, ChatLogic.parseIsoMs(null))
+        assertEquals(0L, ChatLogic.parseIsoMs("not a date"))
+    }
+
+    // ---- row merge ----
+
+    @Test
+    fun mergeRow_receiptsNeverGoBackwards() {
+        val local = msg("m1", peer, me, 1000, readAt = "2026-12-01T01:00:00Z")
+        val staleRow = MessageRow(
+            id = "m1", senderId = peer, recipientId = me,
+            ciphertext = "v1:x:y-m1", createdAt = ChatLogic.isoOf(1000)
+        )
+        val merged = ChatLogic.mergeRow(local, staleRow)
+        assertEquals("2026-12-01T01:00:00Z", merged.readAt)
+
+        val freshRow = staleRow.copy(deliveredAt = "2026-12-01T00:30:00Z")
+        val merged2 = ChatLogic.mergeRow(local.copy(readAt = null), freshRow)
+        assertEquals("2026-12-01T00:30:00Z", merged2.deliveredAt)
+    }
+
+    @Test
+    fun mergeRow_clearsPendingAndFailed() {
+        val local = msg("m1", me, peer, 1000, pending = false, failed = true)
+        val row = MessageRow(
+            id = "m1", senderId = me, recipientId = peer,
+            ciphertext = "v1:x:y-m1", createdAt = ChatLogic.isoOf(1000)
+        )
+        val merged = ChatLogic.mergeRow(local, row)
+        assertTrue(!merged.pending && !merged.failed)
+    }
+
+    // ---- bubble state machine ----
+
+    @Test
+    fun bubbleState_machine() {
+        assertEquals(
+            BubbleState.SENDING,
+            ChatLogic.bubbleState(msg("1", me, peer, 1, pending = true), me)
+        )
+        assertEquals(
+            BubbleState.FAILED,
+            ChatLogic.bubbleState(msg("2", me, peer, 1, failed = true), me)
+        )
+        assertEquals(
+            BubbleState.SENT,
+            ChatLogic.bubbleState(msg("3", me, peer, 1), me)
+        )
+        assertEquals(
+            BubbleState.READ,
+            ChatLogic.bubbleState(msg("4", me, peer, 1, readAt = "t"), me)
+        )
+        assertNull(ChatLogic.bubbleState(msg("5", peer, me, 1), me))
+    }
+
+    // ---- unread ----
+
+    @Test
+    fun unread_countsIncomingOnly() {
+        val messages = listOf(
+            msg("1", peer, me, 1),
+            msg("2", peer, me, 2, readAt = "t"),
+            msg("3", me, peer, 3),
+            msg("4", peer, me, 4)
+        )
+        assertEquals(2, ChatLogic.totalUnread(messages, me))
+        assertEquals(2, ChatLogic.unreadFor(messages, me, peer))
+        assertEquals(0, ChatLogic.unreadFor(messages, me, "someone-else"))
+    }
+
+    // ---- conversations ----
+
+    @Test
+    fun conversations_groupSortAndUnread() {
+        val messages = listOf(
+            msg("a1", peer, me, 100),
+            msg("a2", me, peer, 300),
+            msg("b1", "other", me, 200)
+        )
+        val convs = ChatLogic.buildConversations(messages, me, emptyMap())
+        assertEquals(2, convs.size)
+        assertEquals(peer, convs[0].peerId) // newest last message first
+        assertEquals("a2", convs[0].lastMessage.id)
+        assertEquals(1, convs[0].unread)
+        assertEquals("other", convs[1].peerId)
+    }
+
+    @Test
+    fun conversations_pinnedFirst() {
+        val messages = listOf(
+            msg("a1", peer, me, 100),
+            msg("b1", "other", me, 900)
+        )
+        val states = mapOf(peer to ConvState(pinned = true))
+        val convs = ChatLogic.buildConversations(messages, me, states)
+        assertEquals(peer, convs[0].peerId)
+        assertTrue(convs[0].pinned)
+    }
+
+    @Test
+    fun conversations_hiddenUntilNewerArrives() {
+        val old = listOf(msg("a1", peer, me, 100))
+        val states = mapOf(peer to ConvState(hiddenUntilMs = 500))
+        assertTrue(ChatLogic.buildConversations(old, me, states).isEmpty())
+
+        val withNewer = old + msg("a2", peer, me, 800)
+        val convs = ChatLogic.buildConversations(withNewer, me, states)
+        assertEquals(1, convs.size)
+        assertEquals("a2", convs[0].lastMessage.id)
+    }
+
+    // ---- timeline ----
+
+    @Test
+    fun timeline_separatorsOnFirstGapAndDayChange() {
+        val day1Morning = ChatLogic.parseIsoMs("2026-12-01T09:00:00+08:00")
+        val day1Later = ChatLogic.parseIsoMs("2026-12-01T09:03:00+08:00")
+        val day1Gap = ChatLogic.parseIsoMs("2026-12-01T10:00:00+08:00")
+        val day2 = ChatLogic.parseIsoMs("2026-12-02T08:00:00+08:00")
+        val messages = listOf(
+            msg("1", peer, me, day1Morning),
+            msg("2", me, peer, day1Later),
+            msg("3", peer, me, day1Gap),
+            msg("4", me, peer, day2)
+        )
+        val items = ChatLogic.buildTimeline(messages, zone, day2)
+        val separators = items.filterIsInstance<ChatLogic.TimelineItem.Separator>()
+        // first message, the >5min gap, and the day change: 3 separators;
+        // the 3-minute gap gets none.
+        assertEquals(3, separators.size)
+        // "now" is day 2, so day-1 separators carry the 昨天 prefix.
+        assertEquals("昨天 09:00", separators[0].label)
+        assertEquals("昨天 10:00", separators[1].label)
+        assertEquals("08:00", separators[2].label)
+        assertEquals(7, items.size)
+    }
+
+    @Test
+    fun timeline_yesterdayLabel() {
+        val yesterday = ChatLogic.parseIsoMs("2026-11-30T21:30:00+08:00")
+        val now = ChatLogic.parseIsoMs("2026-12-01T09:00:00+08:00")
+        val items = ChatLogic.buildTimeline(listOf(msg("1", peer, me, yesterday)), zone, now)
+        val separator = items.first() as ChatLogic.TimelineItem.Separator
+        assertEquals("昨天 21:30", separator.label)
+    }
+
+    @Test
+    fun listTimeLabel_variants() {
+        val now = ChatLogic.parseIsoMs("2026-12-01T15:00:00+08:00")
+        assertEquals(
+            "09:05",
+            ChatLogic.listTimeLabel(ChatLogic.parseIsoMs("2026-12-01T09:05:00+08:00"), zone, now)
+        )
+        assertEquals(
+            "昨天",
+            ChatLogic.listTimeLabel(ChatLogic.parseIsoMs("2026-11-30T23:00:00+08:00"), zone, now)
+        )
+        assertEquals(
+            "11月5日",
+            ChatLogic.listTimeLabel(ChatLogic.parseIsoMs("2026-11-05T10:00:00+08:00"), zone, now)
+        )
+        assertEquals(
+            "2025/3/2",
+            ChatLogic.listTimeLabel(ChatLogic.parseIsoMs("2025-03-02T10:00:00+08:00"), zone, now)
+        )
+        assertEquals("", ChatLogic.listTimeLabel(0, zone, now))
+    }
+}

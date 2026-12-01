@@ -1,0 +1,168 @@
+package com.tuxunchat.android.data
+
+import android.content.Context
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
+
+@Serializable
+private data class StoreData(
+    val messages: List<LocalMessage> = emptyList(),
+    val convStates: Map<String, ConvState> = emptyMap(),
+    /** Server ids the user deleted locally; re-sync must not resurrect them. */
+    val deletedIds: Set<String> = emptySet()
+)
+
+/**
+ * On-device chat store: one JSON file holding message rows (ciphertext
+ * only — plaintext is never written to disk), per-conversation prefs
+ * and the locally-deleted id set. Small-circle volumes make a plain
+ * file the lightest correct choice; every mutation rewrites it.
+ */
+class LocalChatStore(context: Context) {
+
+    private val file = File(context.applicationContext.filesDir, "chat_store.json")
+    private val json = Json { ignoreUnknownKeys = true }
+    private val mutex = Mutex()
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private var data = StoreData()
+
+    val messages = MutableStateFlow<List<LocalMessage>>(emptyList())
+    val convStates = MutableStateFlow<Map<String, ConvState>>(emptyMap())
+    val loaded = MutableStateFlow(false)
+
+    fun loadAsync() {
+        ioScope.launch {
+            mutex.withLock {
+                data = readFromDisk()
+                publish()
+                loaded.value = true
+            }
+        }
+    }
+
+    suspend fun addLocal(message: LocalMessage) {
+        mutex.withLock {
+            if (data.messages.any { it.id == message.id }) return
+            data = data.copy(messages = sorted(data.messages + message))
+            persist()
+        }
+    }
+
+    suspend fun replaceLocal(tempId: String, replacement: LocalMessage) {
+        mutex.withLock {
+            val rest = data.messages.filterNot { it.id == tempId || it.id == replacement.id }
+            data = data.copy(messages = sorted(rest + replacement))
+            persist()
+        }
+    }
+
+    suspend fun updateLocal(id: String, transform: (LocalMessage) -> LocalMessage) {
+        mutex.withLock {
+            if (data.messages.none { it.id == id }) return
+            data = data.copy(
+                messages = sorted(data.messages.map { if (it.id == id) transform(it) else it })
+            )
+            persist()
+        }
+    }
+
+    /** Merges server rows in; locally deleted ids stay deleted. */
+    suspend fun mergeServerRows(rows: List<MessageRow>) {
+        if (rows.isEmpty()) return
+        mutex.withLock {
+            val byId = data.messages.associateBy { it.id }.toMutableMap()
+            var changed = false
+            for (row in rows) {
+                if (row.id in data.deletedIds) continue
+                val existing = byId[row.id]
+                val merged = if (existing == null) {
+                    ChatLogic.toLocal(row)
+                } else {
+                    ChatLogic.mergeRow(existing, row)
+                }
+                if (merged != existing) {
+                    byId[row.id] = merged
+                    changed = true
+                }
+            }
+            if (changed) {
+                data = data.copy(messages = sorted(byId.values))
+                persist()
+            }
+        }
+    }
+
+    /** Local delete: removes the row here only; the peer keeps theirs. */
+    suspend fun deleteLocal(id: String) {
+        mutex.withLock {
+            data = data.copy(
+                messages = data.messages.filterNot { it.id == id },
+                deletedIds = if (id.startsWith(LOCAL_ID_PREFIX)) {
+                    data.deletedIds
+                } else {
+                    data.deletedIds + id
+                }
+            )
+            persist()
+        }
+    }
+
+    suspend fun updateConvState(peerId: String, transform: (ConvState) -> ConvState) {
+        mutex.withLock {
+            val current = data.convStates[peerId] ?: ConvState()
+            data = data.copy(convStates = data.convStates + (peerId to transform(current)))
+            persist()
+        }
+    }
+
+    private fun sorted(list: Collection<LocalMessage>): List<LocalMessage> =
+        list.sortedWith(compareBy<LocalMessage> { it.createdMs }.thenBy { it.id })
+
+    private fun publish() {
+        messages.value = data.messages
+        convStates.value = data.convStates
+    }
+
+    private fun persist() {
+        publish()
+        try {
+            file.writeText(json.encodeToString(data))
+        } catch (e: Exception) {
+            // A failed cache write must never break chatting; the
+            // server still holds the ciphertext and re-sync refills.
+        }
+    }
+
+    private fun readFromDisk(): StoreData {
+        if (!file.exists()) return StoreData()
+        return try {
+            val decoded = json.decodeFromString<StoreData>(file.readText())
+            // Pending rows from a dead process can never finish sending;
+            // surface them as failed so the user can retry or delete.
+            decoded.copy(
+                messages = sorted(
+                    decoded.messages.map {
+                        if (it.pending) it.copy(pending = false, failed = true) else it
+                    }
+                )
+            )
+        } catch (e: Exception) {
+            StoreData()
+        }
+    }
+
+    companion object {
+        const val LOCAL_ID_PREFIX = "local-"
+    }
+}

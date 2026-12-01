@@ -1,0 +1,394 @@
+package com.tuxunchat.android.data
+
+import android.content.Context
+import com.tuxunchat.android.crypto.IdentityKeyPair
+import com.tuxunchat.android.crypto.KeyVault
+import com.tuxunchat.android.crypto.MessageCrypto
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.query.filter.FilterOperator
+import io.github.jan.supabase.realtime.PostgresAction
+import io.github.jan.supabase.realtime.channel
+import io.github.jan.supabase.realtime.decodeRecordOrNull
+import io.github.jan.supabase.realtime.postgresChangeFlow
+import io.github.jan.supabase.realtime.realtime
+import io.github.jan.supabase.storage.storage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import java.io.File
+import java.util.Base64
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Chat orchestration: local store + PostgREST sync + Realtime +
+ * receipts + encrypted image files in the chat-images bucket.
+ *
+ * The server only ever sees ciphertext (see schema.sql): text bodies
+ * are crypto_box payloads, images are secretbox-sealed files whose
+ * one-time key is box-wrapped for the peer.
+ */
+class ChatRepository(
+    private val store: LocalChatStore,
+    private val vault: KeyVault,
+    private val crypto: MessageCrypto,
+    private val friends: FriendsRepository,
+    context: Context
+) {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val imageCacheDir = File(context.applicationContext.filesDir, "imgcache")
+        .apply { mkdirs() }
+
+    private val _totalUnread = MutableStateFlow(0)
+    val totalUnread: StateFlow<Int> = _totalUnread
+
+    /** Peer whose conversation is on screen right now, if any. */
+    @Volatile
+    var openPeerId: String? = null
+        private set
+
+    private val peerKeys = ConcurrentHashMap<String, ByteArray>()
+    private val plainCache = ConcurrentHashMap<String, String>()
+    private val pendingImageBytes = ConcurrentHashMap<String, ByteArray>()
+
+    @Volatile
+    private var syncStartedFor: String? = null
+
+    init {
+        scope.launch {
+            store.messages.collect { list ->
+                val me = myId()
+                _totalUnread.value = if (me == null) 0 else ChatLogic.totalUnread(list, me)
+            }
+        }
+    }
+
+    fun myId(): String? = Backend.client?.auth?.currentUserOrNull()?.id
+
+    private fun myKeyPair(): IdentityKeyPair? = vault.loadKeyPair()
+
+    // ---- peer keys & decryption (memory only) ----
+
+    suspend fun peerPublicKey(peerId: String): ByteArray? {
+        peerKeys[peerId]?.let { return it }
+        val outcome = friends.profileById(peerId)
+        val profile = (outcome as? RepoOutcome.Ok)?.value ?: return null
+        if (profile.publicKey.isBlank()) return null
+        val decoded = try {
+            Base64.getDecoder().decode(profile.publicKey)
+        } catch (e: IllegalArgumentException) {
+            return null
+        }
+        if (decoded.size != 32) return null
+        peerKeys[peerId] = decoded
+        return decoded
+    }
+
+    /** Plaintext for a text row, or null when it cannot be opened. Memory-cached only. */
+    fun decryptText(message: LocalMessage, peerKey: ByteArray): String? {
+        plainCache[message.id]?.let { return it }
+        val secret = myKeyPair()?.secretKey ?: return null
+        val plain = crypto.decryptText(message.ciphertext, secret, peerKey) ?: return null
+        plainCache[message.id] = plain
+        return plain
+    }
+
+    // ---- sync ----
+
+    /** Starts the initial pull + realtime subscription once per account. */
+    fun startSync() {
+        val client = Backend.client ?: return
+        val me = myId() ?: return
+        if (syncStartedFor == me) return
+        syncStartedFor = me
+        scope.launch {
+            runCatching { fetchAndMerge(client, me) }
+            subscribeRealtime(client, me)
+        }
+    }
+
+    /** Pull-to-refresh: re-pull both directions and merge. */
+    suspend fun syncNow() {
+        val client = Backend.client ?: return
+        val me = myId() ?: return
+        fetchAndMerge(client, me)
+    }
+
+    private suspend fun fetchAndMerge(client: io.github.jan.supabase.SupabaseClient, me: String) {
+        val rows = mutableListOf<MessageRow>()
+        rows += selectMessages(client) { eq("recipient_id", me) }
+        rows += selectMessages(client) { eq("sender_id", me) }
+        store.mergeServerRows(rows)
+        // Anything that reached this device gets its delivered stamp.
+        rows.filter { it.recipientId == me && it.deliveredAt == null }
+            .forEach { markDelivered(it) }
+        // If a conversation is open, its messages are read by definition.
+        openPeerId?.let { markRead(it) }
+    }
+
+    private suspend fun selectMessages(
+        client: io.github.jan.supabase.SupabaseClient,
+        buildFilter: io.github.jan.supabase.postgrest.query.filter.PostgrestFilterBuilder.() -> Unit
+    ): List<MessageRow> = try {
+        client.from("messages").select {
+            filter(buildFilter)
+            limit(FETCH_LIMIT)
+        }.decodeList<MessageRow>()
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    private suspend fun subscribeRealtime(
+        client: io.github.jan.supabase.SupabaseClient,
+        me: String
+    ) {
+        runCatching { client.realtime.connect() }
+        val channel = client.channel("chat-inbox-$me")
+        val inserts = channel.postgresChangeFlow<PostgresAction.Insert>("public") {
+            table = "messages"
+            filter("recipient_id", FilterOperator.EQ, me)
+        }
+        val updates = channel.postgresChangeFlow<PostgresAction.Update>("public") {
+            table = "messages"
+            filter("sender_id", FilterOperator.EQ, me)
+        }
+        runCatching { channel.subscribe() }
+        scope.launch {
+            inserts.collect { action ->
+                action.decodeRecordOrNull<MessageRow>()?.let { onIncomingRow(it) }
+            }
+        }
+        scope.launch {
+            updates.collect { action ->
+                action.decodeRecordOrNull<MessageRow>()?.let {
+                    store.mergeServerRows(listOf(it))
+                }
+            }
+        }
+    }
+
+    private suspend fun onIncomingRow(row: MessageRow) {
+        store.mergeServerRows(listOf(row))
+        val me = myId() ?: return
+        if (row.recipientId != me) return
+        markDelivered(row)
+        if (openPeerId == row.senderId) {
+            markRead(row.senderId)
+        }
+    }
+
+    // ---- opening a conversation ----
+
+    suspend fun openConversation(peerId: String) {
+        openPeerId = peerId
+        val client = Backend.client ?: return
+        val me = myId() ?: return
+        val rows = mutableListOf<MessageRow>()
+        rows += selectMessages(client) {
+            eq("sender_id", me)
+            eq("recipient_id", peerId)
+        }
+        rows += selectMessages(client) {
+            eq("sender_id", peerId)
+            eq("recipient_id", me)
+        }
+        store.mergeServerRows(rows)
+        rows.filter { it.recipientId == me && it.deliveredAt == null }
+            .forEach { markDelivered(it) }
+        markRead(peerId)
+    }
+
+    fun closeConversation() {
+        openPeerId = null
+    }
+
+    // ---- receipts ----
+
+    private suspend fun markDelivered(row: MessageRow) {
+        val client = Backend.client ?: return
+        val stamp = ChatLogic.nowIso()
+        store.updateLocal(row.id) {
+            it.copy(deliveredAt = it.deliveredAt ?: stamp)
+        }
+        runCatching {
+            client.from("messages").update({
+                set("delivered_at", stamp)
+            }) {
+                filter { eq("id", row.id) }
+            }
+        }
+    }
+
+    /** Stamps every unread incoming message from [peerId] as read, locally first. */
+    suspend fun markRead(peerId: String) {
+        val client = Backend.client ?: return
+        val me = myId() ?: return
+        val stamp = ChatLogic.nowIso()
+        val targets = store.messages.value.filter {
+            it.senderId == peerId && it.recipientId == me && it.readAt == null &&
+                !it.id.startsWith(LocalChatStore.LOCAL_ID_PREFIX)
+        }
+        for (target in targets) {
+            store.updateLocal(target.id) {
+                it.copy(
+                    readAt = it.readAt ?: stamp,
+                    deliveredAt = it.deliveredAt ?: stamp
+                )
+            }
+            runCatching {
+                client.from("messages").update({
+                    set("read_at", stamp)
+                    if (target.deliveredAt == null) set("delivered_at", stamp)
+                }) {
+                    filter { eq("id", target.id) }
+                }
+            }
+        }
+    }
+
+    // ---- sending ----
+
+    suspend fun sendText(peerId: String, text: String): Boolean {
+        val client = Backend.client ?: return false
+        val me = myId() ?: return false
+        val keys = myKeyPair() ?: return false
+        val peerKey = peerPublicKey(peerId) ?: return false
+        val payload = try {
+            crypto.encryptText(text, keys.secretKey, peerKey)
+        } catch (e: Exception) {
+            return false
+        }
+        val now = System.currentTimeMillis()
+        val local = LocalMessage(
+            id = LocalChatStore.LOCAL_ID_PREFIX + UUID.randomUUID().toString(),
+            senderId = me,
+            recipientId = peerId,
+            msgType = MessageRow.TYPE_TEXT,
+            ciphertext = payload,
+            createdAt = ChatLogic.isoOf(now),
+            createdMs = now,
+            pending = true
+        )
+        store.addLocal(local)
+        return insertAndSwap(client, local)
+    }
+
+    suspend fun sendImage(peerId: String, jpegBytes: ByteArray): Boolean {
+        val client = Backend.client ?: return false
+        val me = myId() ?: return false
+        val keys = myKeyPair() ?: return false
+        val peerKey = peerPublicKey(peerId) ?: return false
+        val fileName = UUID.randomUUID().toString() + ".bin"
+        val path = "$me/$peerId/$fileName"
+        val sealed = try {
+            crypto.encryptImage(jpegBytes, path, keys.secretKey, peerKey)
+        } catch (e: Exception) {
+            return false
+        }
+        // Cipher cache first, so the bubble can render even before upload ends.
+        runCatching { File(imageCacheDir, fileName).writeBytes(sealed.fileBytes) }
+        val now = System.currentTimeMillis()
+        val tempId = LocalChatStore.LOCAL_ID_PREFIX + UUID.randomUUID().toString()
+        val local = LocalMessage(
+            id = tempId,
+            senderId = me,
+            recipientId = peerId,
+            msgType = MessageRow.TYPE_IMAGE,
+            ciphertext = sealed.payload,
+            createdAt = ChatLogic.isoOf(now),
+            createdMs = now,
+            pending = true
+        )
+        pendingImageBytes[tempId] = jpegBytes
+        store.addLocal(local)
+        val uploaded = runCatching {
+            client.storage.from(BUCKET).upload(path, sealed.fileBytes)
+            true
+        }.getOrDefault(false)
+        if (!uploaded) {
+            store.updateLocal(tempId) { it.copy(pending = false, failed = true) }
+            return false
+        }
+        return insertAndSwap(client, local)
+    }
+
+    /** Retries a failed bubble. Text re-inserts its stored ciphertext; images too (the file is already up when the payload exists). */
+    suspend fun retrySend(local: LocalMessage): Boolean {
+        val client = Backend.client ?: return false
+        store.updateLocal(local.id) { it.copy(pending = true, failed = false) }
+        return insertAndSwap(client, local.copy(pending = true, failed = false))
+    }
+
+    private suspend fun insertAndSwap(
+        client: io.github.jan.supabase.SupabaseClient,
+        local: LocalMessage
+    ): Boolean {
+        return try {
+            client.from("messages").insert(
+                MessageInsert(
+                    senderId = local.senderId,
+                    recipientId = local.recipientId,
+                    ciphertext = local.ciphertext,
+                    msgType = local.msgType
+                )
+            )
+            // The ciphertext is unique per message (random nonce), so it
+            // doubles as the lookup key for the server-assigned row.
+            val rows = selectMessages(client) {
+                eq("sender_id", local.senderId)
+                eq("recipient_id", local.recipientId)
+                eq("ciphertext", local.ciphertext)
+            }
+            val serverRow = rows.maxByOrNull { ChatLogic.parseIsoMs(it.createdAt) }
+            if (serverRow == null) {
+                store.updateLocal(local.id) { it.copy(pending = false, failed = true) }
+                false
+            } else {
+                store.replaceLocal(local.id, ChatLogic.toLocal(serverRow))
+                pendingImageBytes.remove(local.id)
+                true
+            }
+        } catch (e: Exception) {
+            store.updateLocal(local.id) { it.copy(pending = false, failed = true) }
+            false
+        }
+    }
+
+    // ---- images (download / decrypt) ----
+
+    /**
+     * Plaintext bytes of an image message: from the in-memory send
+     * buffer, the on-device cipher cache, or the bucket — decrypted in
+     * memory, never written to disk in the clear.
+     */
+    suspend fun imagePlainBytes(message: LocalMessage, peerKey: ByteArray): ByteArray? {
+        pendingImageBytes[message.id]?.let { return it }
+        val pointer = crypto.parseImagePayload(message.ciphertext) ?: return null
+        val secret = myKeyPair()?.secretKey ?: return null
+        val fileName = pointer.path.substringAfterLast('/')
+        val cacheFile = File(imageCacheDir, fileName)
+        val fileBytes: ByteArray = if (cacheFile.exists()) {
+            runCatching { cacheFile.readBytes() }.getOrNull()
+        } else {
+            null
+        } ?: run {
+            val client = Backend.client ?: return null
+            val downloaded = runCatching {
+                client.storage.from(BUCKET).downloadAuthenticated(pointer.path)
+            }.getOrNull() ?: return null
+            runCatching { cacheFile.writeBytes(downloaded) }
+            downloaded
+        }
+        return crypto.decryptImage(fileBytes, message.ciphertext, secret, peerKey)
+    }
+
+    companion object {
+        const val BUCKET = "chat-images"
+        const val FETCH_LIMIT = 300L
+    }
+}
