@@ -11,7 +11,7 @@ package com.tuxunchat.android.data
  */
 object SupabaseConfig {
     const val URL: String = "https://wauzvnboblhmqgwudhiz.supabase.co"
-    const val PUBLISHABLE_KEY: String = "PASTE_PUBLISHABLE_KEY"
+    const val PUBLISHABLE_KEY: String = "sb_publishable_oR0pkOgy1ggOBe4jNG0Whw_mzDcXFrI"
 
     private const val PLACEHOLDER: String = "PASTE_PUBLISHABLE_KEY"
 
