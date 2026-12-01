@@ -298,7 +298,7 @@ private fun CameraPreview(
                         val cameraProvider = future.get()
                         provider = cameraProvider
                         val preview = Preview.Builder().build().also {
-                            it.surfaceProvider = view.surfaceProvider
+                            it.setSurfaceProvider(view.surfaceProvider)
                         }
                         val analysis = ImageAnalysis.Builder()
                             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
@@ -566,15 +566,12 @@ private class QrAnalyzer(
         try {
             if (paused.get()) return
             val source = luminanceSource(image) ?: return
-            val bitmap = BinaryBitmap(HybridBinarizer(source))
-            val result = try {
-                reader.decodeWithState(bitmap)
-            } catch (e: Exception) {
-                null
-            } finally {
-                reader.reset()
+            var text = decodeText(source)
+            if (text == null && image.imageInfo.rotationDegrees.let { it == 90 || it == 270 }) {
+                // Sensor frames arrive rotated; one counter-clockwise
+                // pass covers the common portrait case.
+                text = decodeText(source.rotateCounterClockwise())
             }
-            val text = result?.text
             if (!text.isNullOrBlank()) {
                 onDecoded(text)
             }
@@ -586,6 +583,16 @@ private class QrAnalyzer(
             } catch (e: Exception) {
                 // Already closed.
             }
+        }
+    }
+
+    private fun decodeText(source: LuminanceSource): String? {
+        return try {
+            reader.decodeWithState(BinaryBitmap(HybridBinarizer(source)))?.text
+        } catch (e: Exception) {
+            null
+        } finally {
+            reader.reset()
         }
     }
 
@@ -625,13 +632,6 @@ private class QrAnalyzer(
                 }
             }
         }
-        var source: LuminanceSource =
-            PlanarYUVLuminanceSource(out, width, height, 0, 0, width, height, false)
-        source = when (image.imageInfo.rotationDegrees) {
-            90 -> source.rotateCounterClockwise()
-            270 -> source.rotateClockwise()
-            else -> source
-        }
-        return source
+        return PlanarYUVLuminanceSource(out, width, height, 0, 0, width, height, false)
     }
 }

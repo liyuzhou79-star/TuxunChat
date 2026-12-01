@@ -363,7 +363,6 @@ fun EncryptionInfoScreen(onBack: () -> Unit) {
     }
 }
 
-@Composable
 /** One collapsible changelog card on the About page. */
 @Composable
 private fun ChangelogEntry(
@@ -397,6 +396,7 @@ private fun ChangelogEntry(
     }
 }
 
+@Composable
 fun AboutScreen(onBack: () -> Unit) {
     var expanded by remember { mutableStateOf(true) }
     var expandedOld by remember { mutableStateOf(false) }
