@@ -906,7 +906,11 @@ fun ChatScreen(
                     }
                 },
                 actions = {
-                    if (!isSelfChat) {
+                    // §30.6: the site-wide calls flag hides the call
+                    // entry entirely (MainActivity backstops the
+                    // start itself as well).
+                    val siteConfig by app.siteConfig.state.collectAsState()
+                    if (!isSelfChat && siteConfig.callsEnabled) {
                         // Call (§18.16): voice / video from one menu.
                         var callMenuOpen by remember { mutableStateOf(false) }
                         IconButton(onClick = {

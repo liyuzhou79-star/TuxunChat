@@ -119,6 +119,24 @@ private fun AuthForm(
     val isRegister = state.mode == AuthMode.Register
     val passwordFocus = remember { FocusRequester() }
 
+    // §30.7: the public site config shapes the register form —
+    // closed sign-ups get a card and a disabled submit button, an
+    // optional invite code relabels its field. A failed load keeps
+    // today's behaviour; the server trigger is the real gate.
+    var siteConfig by remember {
+        mutableStateOf<com.tuxunchat.android.data.SiteConfig?>(null)
+    }
+    LaunchedEffect(Unit) {
+        val outcome = app.siteConfig.loadOutcome()
+        if (outcome is com.tuxunchat.android.data.RepoOutcome.Ok) {
+            siteConfig = outcome.value
+        }
+    }
+    val registrationBlocked = isRegister &&
+        com.tuxunchat.android.data.SiteConfigLogic.registrationBlocked(siteConfig)
+    val inviteOptional =
+        com.tuxunchat.android.data.SiteConfigLogic.inviteOptional(siteConfig)
+
     // §28.5: an expired-account arrival lands ready to type the
     // password — username prefilled, login mode forced, focus in
     // the password field. Runs once per arrival.
@@ -199,6 +217,31 @@ private fun AuthForm(
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.padding(16.dp)
                 )
+            }
+        }
+
+        if (registrationBlocked) {
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 20.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = stringResource(R.string.auth_registration_closed_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                    Text(
+                        text = stringResource(R.string.auth_registration_closed_body),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
             }
         }
 
@@ -307,9 +350,24 @@ private fun AuthForm(
                     OutlinedTextField(
                         value = state.inviteCode,
                         onValueChange = viewModel::setInviteCode,
-                        label = { Text(stringResource(R.string.auth_invite_code)) },
+                        label = {
+                            Text(
+                                stringResource(
+                                    if (inviteOptional) {
+                                        R.string.auth_invite_optional
+                                    } else {
+                                        R.string.auth_invite_code
+                                    }
+                                )
+                            )
+                        },
                         leadingIcon = { Icon(Icons.Filled.Key, contentDescription = null) },
                         singleLine = true,
+                        supportingText = if (inviteOptional) {
+                            { Text(stringResource(R.string.auth_invite_optional_hint)) }
+                        } else {
+                            null
+                        },
                         shape = RoundedCornerShape(24.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -328,7 +386,7 @@ private fun AuthForm(
 
         Button(
             onClick = { viewModel.submit(onLoggedIn, onNeedsRecovery) },
-            enabled = !state.submitting,
+            enabled = !state.submitting && !registrationBlocked,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 24.dp)

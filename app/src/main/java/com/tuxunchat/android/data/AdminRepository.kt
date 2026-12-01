@@ -45,6 +45,32 @@ data class StorageUsageRow(
     @SerialName("storage_bytes") val storageBytes: Long = 0
 )
 
+/** The single row of the admin_overview RPC result (schema-v11 §30.3). */
+@Serializable
+data class AdminOverview(
+    @SerialName("users_total") val usersTotal: Long = 0,
+    @SerialName("users_activated") val usersActivated: Long = 0,
+    @SerialName("codes_unused") val codesUnused: Long = 0,
+    @SerialName("codes_used") val codesUsed: Long = 0,
+    @SerialName("db_bytes") val dbBytes: Long = 0,
+    @SerialName("storage_bytes") val storageBytes: Long = 0
+)
+
+/** One row of the admin_list_users RPC result (schema-v11 §30.3). */
+@Serializable
+data class AdminUserRow(
+    val id: String,
+    val username: String,
+    @SerialName("display_name") val displayName: String = "",
+    @SerialName("tchat_id") val tchatId: String? = null,
+    val activated: Boolean = false,
+    val deactivated: Boolean = false,
+    @SerialName("created_at") val createdAt: String? = null
+) {
+    val shownName: String get() = displayName.ifBlank { username }
+    val shownTChatId: String get() = tchatId?.takeIf { it.isNotBlank() } ?: username
+}
+
 /**
  * Admin tools + account security flows (schema-v6 §7).
  *
@@ -57,15 +83,135 @@ data class StorageUsageRow(
  */
 class AdminRepository {
 
-    /** True when the current user is the app admin. Any failure reads as false. */
-    suspend fun amIAdmin(): Boolean {
-        val client = Backend.client ?: return false
+    /**
+     * The three-state admin check (§30.2, audit U4): a failed query
+     * is NOT "not admin" — offline, a missing RPC and a real denial
+     * each surface as [AdminCheck.Failed] with their kind, so the
+     * UI can show the reason and offer a retry instead of silently
+     * hiding the entry from the admin himself.
+     */
+    suspend fun adminCheck(): AdminCheck {
+        val client = Backend.client
+            ?: return AdminCheck.Failed(AdminFailureKind.UNKNOWN)
         return try {
             val result = client.postgrest.rpc("admin_am_i")
-            result.decodeAsOrNull<Boolean>()
-                ?: result.data.trim().trim('"') == "true"
+            val decoded = result.decodeAsOrNull<Boolean>()
+            if (decoded != null) {
+                if (decoded) AdminCheck.Admin else AdminCheck.NotAdmin
+            } else {
+                AdminLogic.fromRawResult(result.data)
+            }
         } catch (e: Exception) {
-            false
+            AdminCheck.Failed(
+                AdminLogic.classifyError(
+                    (e as? RestException)?.error, rawMessage(e), isNetwork(e)
+                )
+            )
+        }
+    }
+
+    /** Boolean shortcut for older call sites: only a confirmed Admin reads true. */
+    suspend fun amIAdmin(): Boolean = adminCheck() == AdminCheck.Admin
+
+    /** Site-wide counts for the admin menu overview card (schema-v11). */
+    suspend fun overview(): RepoOutcome<AdminOverview> {
+        val client = Backend.client ?: return RepoOutcome.NotConfigured
+        return try {
+            // The RPC returns a one-row table, which PostgREST sends
+            // as a JSON array — decode it as a list and take the row.
+            val row = client.postgrest.rpc("admin_overview")
+                .decodeList<AdminOverview>().firstOrNull()
+            if (row == null) {
+                RepoOutcome.Failed(Str.get(R.string.admin_load_failed))
+            } else {
+                RepoOutcome.Ok(row)
+            }
+        } catch (e: Exception) {
+            RepoOutcome.Failed(adminErrorMessage(e, Str.get(R.string.admin_load_failed)))
+        }
+    }
+
+    /** Newest-first user list for the user-management page (schema-v11). */
+    suspend fun listUsers(limit: Int = 200): RepoOutcome<List<AdminUserRow>> {
+        val client = Backend.client ?: return RepoOutcome.NotConfigured
+        return try {
+            val rows = client.postgrest.rpc(
+                "admin_list_users",
+                buildJsonObject { put("p_limit", limit) }
+            ).decodeList<AdminUserRow>()
+            RepoOutcome.Ok(rows)
+        } catch (e: Exception) {
+            RepoOutcome.Failed(adminErrorMessage(e, Str.get(R.string.admin_load_failed)))
+        }
+    }
+
+    /** Sets or clears a user's deactivated flag; returns the flag's new value. */
+    suspend fun setUserDeactivated(
+        userId: String,
+        deactivated: Boolean
+    ): RepoOutcome<Boolean> {
+        val client = Backend.client ?: return RepoOutcome.NotConfigured
+        return try {
+            val result = client.postgrest.rpc(
+                "admin_set_user_deactivated",
+                buildJsonObject {
+                    put("p_user", userId)
+                    put("p_deactivated", deactivated)
+                }
+            )
+            val value = result.decodeAsOrNull<Boolean>()
+                ?: (result.data.trim().trim('"') == "true")
+            RepoOutcome.Ok(value)
+        } catch (e: Exception) {
+            RepoOutcome.Failed(adminErrorMessage(e, Str.get(R.string.admin_operation_failed)))
+        }
+    }
+
+    /** Replaces the site-wide announcement; empty text takes it down. */
+    suspend fun setAnnouncement(text: String): RepoOutcome<Unit> =
+        adminWrite("admin_set_announcement") { put("p_text", text) }
+
+    /** Registration master switch + invite-code mode (schema-v11). */
+    suspend fun setRegistration(open: Boolean, inviteRequired: Boolean): RepoOutcome<Unit> =
+        adminWrite("admin_set_registration") {
+            put("p_open", open)
+            put("p_invite_required", inviteRequired)
+        }
+
+    /** The three site-wide feature flags: calls / moments / groups. */
+    suspend fun setFeatureFlags(
+        calls: Boolean,
+        moments: Boolean,
+        groups: Boolean
+    ): RepoOutcome<Unit> =
+        adminWrite("admin_set_feature_flags") {
+            put("p_calls", calls)
+            put("p_moments", moments)
+            put("p_groups", groups)
+        }
+
+    /** Maintenance mode switch + its custom message. */
+    suspend fun setMaintenance(on: Boolean, message: String): RepoOutcome<Unit> =
+        adminWrite("admin_set_maintenance") {
+            put("p_on", on)
+            put("p_message", message)
+        }
+
+    /** The force-update floor; empty text removes it. */
+    suspend fun setMinVersion(version: String): RepoOutcome<Unit> =
+        adminWrite("admin_set_min_version") { put("p_version", version) }
+
+    /** Shared body for the void admin write RPCs (schema-v11). */
+    private suspend fun adminWrite(
+        function: String,
+        params: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit
+    ): RepoOutcome<Unit> {
+        val client = Backend.client ?: return RepoOutcome.NotConfigured
+        return try {
+            client.postgrest.rpc(function, buildJsonObject(params))
+            RepoOutcome.Ok(Unit)
+        } catch (e: Exception) {
+            RepoOutcome.Failed(adminErrorMessage(e, Str.get(R.string.admin_operation_failed)))
         }
     }
 
@@ -121,8 +267,12 @@ class AdminRepository {
     suspend fun storageUsage(): Pair<Long, Long>? {
         val client = Backend.client ?: return null
         return try {
+            // Same one-row-table shape as admin_overview: the reply
+            // is a JSON array, so decode a list (decodeSingleOrNull
+            // here silently failed on the array and the card showed
+            // dashes forever).
             val row = client.postgrest.rpc("admin_storage_usage")
-                .decodeSingleOrNull<StorageUsageRow>() ?: return null
+                .decodeList<StorageUsageRow>().firstOrNull() ?: return null
             row.dbBytes to row.storageBytes
         } catch (e: Exception) {
             null
@@ -199,6 +349,31 @@ class AdminRepository {
     }
 
     // ---- plain-language error mapping (same shape as AuthRepository) ----
+
+    /**
+     * Error mapping for the schema-v11 admin RPCs: a missing
+     * function means the server step has not run yet ("伺服器還差
+     * 一步"), the RPCs' own guard messages get their own lines,
+     * everything else falls back like the older admin calls.
+     */
+    private fun adminErrorMessage(e: Exception, fallback: String): String {
+        val raw = rawMessage(e)
+        return when {
+            AdminLogic.isNeedsUpgrade((e as? RestException)?.error, raw) ->
+                Str.get(R.string.admin_needs_upgrade)
+            raw.contains("cannot deactivate yourself") ->
+                Str.get(R.string.admin_users_cannot_self)
+            raw.contains("user not found") ->
+                Str.get(R.string.admin_users_not_found)
+            raw.contains("announcement too long") ->
+                Str.get(R.string.admin_announcement_too_long)
+            raw.contains("maintenance message too long") ->
+                Str.get(R.string.admin_maintenance_too_long)
+            raw.contains("invalid version format") ->
+                Str.get(R.string.admin_min_version_invalid)
+            else -> errorMessage(e, fallback)
+        }
+    }
 
     private fun errorMessage(e: Exception, fallback: String): String {
         val raw = rawMessage(e)

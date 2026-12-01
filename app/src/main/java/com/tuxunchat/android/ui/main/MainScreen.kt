@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.GroupAdd
@@ -144,7 +145,10 @@ fun MainScreen(
     val totalUnread = oneToOneUnread + groupUnread
 
     // Chat sync (initial pull + realtime) starts with the main UI.
+    // The site config (§30.6) refreshes alongside: announcement
+    // bar and feature flags read it from the shared state.
     LaunchedEffect(Unit) {
+        app.siteConfig.refresh()
         app.chat.startSync()
         app.groups.startSync()
     }
@@ -367,6 +371,12 @@ private fun ChatsTab(
     val drafts by app.drafts.drafts.collectAsState()
     val remarksMap by app.remarks.remarks.collectAsState()
 
+    // Site config (§30.6): the announcement bar and the
+    // group-creation flag read the shared state.
+    val siteConfig by app.siteConfig.state.collectAsState()
+    val announcementDismissed by app.settings.announcementDismissed
+        .collectAsState(initial = emptySet())
+
     // Group side of the merged conversation list (design card §10).
     val groupMessages by app.groupStore.messages.collectAsState()
     val groupLastRead by app.groupStore.lastReadMs.collectAsState()
@@ -454,14 +464,19 @@ private fun ChatsTab(
                     )
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.main_create_group)) },
-                        leadingIcon = { Icon(Icons.Filled.GroupAdd, contentDescription = null) },
-                        onClick = {
-                            menuOpen = false
-                            onOpenCreateGroup()
-                        }
-                    )
+                    // §30.6: group creation off site-wide hides the entry.
+                    if (siteConfig.groupsEnabled) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.main_create_group)) },
+                            leadingIcon = {
+                                Icon(Icons.Filled.GroupAdd, contentDescription = null)
+                            },
+                            onClick = {
+                                menuOpen = false
+                                onOpenCreateGroup()
+                            }
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.main_add_friend)) },
                         leadingIcon = { Icon(Icons.Filled.PersonAdd, contentDescription = null) },
@@ -481,6 +496,18 @@ private fun ChatsTab(
                 }
             }
         )
+        // §30.6: the admin's announcement sits between the top bar
+        // and the list until this account dismisses this text.
+        if (com.tuxunchat.android.data.SiteConfigLogic.announcementVisible(
+                siteConfig, profile.id, announcementDismissed
+            )
+        ) {
+            AnnouncementBar(
+                app = app,
+                profile = profile,
+                text = siteConfig.announcementText
+            )
+        }
         when {
             !storeLoaded -> Box(
                 modifier = Modifier.fillMaxSize(),
@@ -1606,6 +1633,8 @@ private fun DiscoverTab(
     onOpenSearch: () -> Unit
 ) {
     var latestAuthor by remember { mutableStateOf<Profile?>(null) }
+    // §30.6: the Moments entry hides while the flag is off.
+    val siteConfig by app.siteConfig.state.collectAsState()
 
     // Preview on the moments row: avatar of whoever posted last.
     LaunchedEffect(Unit) {
@@ -1628,9 +1657,10 @@ private fun DiscoverTab(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Card {
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.main_moments)) },
+            if (siteConfig.momentsEnabled) {
+                Card {
+                    ListItem(
+                        headlineContent = { Text(stringResource(R.string.main_moments)) },
                     supportingContent = { Text(stringResource(R.string.main_moments_sub)) },
                     leadingContent = {
                         Icon(Icons.Filled.PhotoLibrary, contentDescription = null)
@@ -1657,12 +1687,13 @@ private fun DiscoverTab(
                             }
                         }
                     },
-                    colors = CardRowColors(),
-                    modifier = Modifier.clickableRow {
-                        app.haptics.perform(HapticLevel.L1)
-                        onOpenMoments()
-                    }
-                )
+                        colors = CardRowColors(),
+                        modifier = Modifier.clickableRow {
+                            app.haptics.perform(HapticLevel.L1)
+                            onOpenMoments()
+                        }
+                    )
+                }
             }
             Card {
                 Column {
@@ -1795,5 +1826,80 @@ private fun MeTab(
                 )
             }
         }
+    }
+}
+
+/**
+ * The site announcement bar (§30.6): pinned between the chats top
+ * bar and the conversation list. Two lines at most in the bar;
+ * tapping opens the full text; the × dismisses this exact text
+ * for this account (a changed announcement hashes differently
+ * and shows again).
+ */
+@Composable
+private fun AnnouncementBar(
+    app: TuxunChatApp,
+    profile: Profile,
+    text: String
+) {
+    val scope = rememberCoroutineScope()
+    var fullOpen by remember { mutableStateOf(false) }
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickableRow {
+                app.haptics.perform(HapticLevel.L1)
+                fullOpen = true
+            }
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
+        ) {
+            Icon(
+                Icons.Filled.Campaign,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 10.dp)
+            )
+            IconButton(onClick = {
+                app.haptics.perform(HapticLevel.L1)
+                scope.launch {
+                    app.settings.dismissAnnouncement(
+                        com.tuxunchat.android.data.SiteConfigLogic
+                            .announcementKey(profile.id, text)
+                    )
+                }
+            }) {
+                Icon(
+                    Icons.Filled.Close,
+                    contentDescription = stringResource(R.string.site_announcement_close)
+                )
+            }
+        }
+    }
+    if (fullOpen) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { fullOpen = false },
+            title = { Text(stringResource(R.string.site_announcement_title)) },
+            text = { Text(text) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { fullOpen = false }
+                ) {
+                    Text(stringResource(R.string.common_close))
+                }
+            }
+        )
     }
 }

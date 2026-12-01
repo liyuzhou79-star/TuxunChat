@@ -802,6 +802,10 @@ class AuthRepository(
     private fun registerErrorMessage(e: Exception): String {
         val raw = rawMessage(e)
         return when {
+            // §30.3: the server-side registration switch (schema-v11
+            // trigger) refused the profile insert.
+            raw.contains("registration closed") ->
+                "注册暂时关闭了，站长开放之后再来试试"
             raw.contains("already registered") || raw.contains("already exists") ||
                 raw.contains("duplicate") || raw.contains("unique") ->
                 "这个用户名已经被注册了，换一个试试"

@@ -213,6 +213,41 @@ private fun AppRoot(app: TuxunChatApp) {
             gateAccounts = app.auth.savedAccountsSnapshot()
         }
     }
+
+    // ---- site-config blocks (§30.6): a deactivated account,
+    // maintenance mode and the force-update floor stand in front
+    // of the whole navigation graph. Recomputed whenever the
+    // active profile changes (cold start, sign-in, account
+    // switch) and when the block screen's retry bumps the attempt.
+    var block by remember {
+        mutableStateOf(com.tuxunchat.android.data.SiteConfigLogic.Block.NONE)
+    }
+    var blockConfig by remember {
+        mutableStateOf(com.tuxunchat.android.data.SiteConfig.DEFAULT)
+    }
+    var blockAttempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(profile?.id, blockAttempt) {
+        val current = profile ?: return@LaunchedEffect
+        val config = app.siteConfig.refresh()
+        blockConfig = config
+        // The admin check only matters under maintenance: a
+        // confirmed non-admin is blocked, the admin passes, and a
+        // failed check passes too (never lock the admin out of his
+        // own app over a flaky network — audit U4).
+        val admin = if (config.maintenance) {
+            app.admin.adminCheck()
+        } else {
+            com.tuxunchat.android.data.AdminCheck.Failed(
+                com.tuxunchat.android.data.AdminFailureKind.UNKNOWN
+            )
+        }
+        block = com.tuxunchat.android.data.SiteConfigLogic.blockFor(
+            deactivated = current.deactivated,
+            config = config,
+            admin = admin,
+            currentVersion = BuildConfig.VERSION_NAME
+        )
+    }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
@@ -401,6 +436,26 @@ private fun AppRoot(app: TuxunChatApp) {
         return
     }
 
+    // §30.6: the site-config block covers everything below it,
+    // navigation included, until a retry re-derives "no block".
+    if (block != com.tuxunchat.android.data.SiteConfigLogic.Block.NONE &&
+        profile != null
+    ) {
+        com.tuxunchat.android.ui.BlockScreen(
+            block = block,
+            config = blockConfig,
+            onRetry = { blockAttempt++ },
+            onLogout = {
+                scope.launch { app.auth.signOut() }
+                app.bindAccount(null)
+                profile = null
+                block = com.tuxunchat.android.data.SiteConfigLogic.Block.NONE
+                gate = Gate.Auth
+            }
+        )
+        return
+    }
+
     val navController = rememberNavController()
 
     // A notification tap lands here: once the main UI is up, jump
@@ -506,6 +561,7 @@ private fun AppRoot(app: TuxunChatApp) {
         app.bindAccount(null)
         profile = null
         locked = false
+        block = com.tuxunchat.android.data.SiteConfigLogic.Block.NONE
         navController.navigate("auth") {
             popUpTo(0) { inclusive = true }
         }
@@ -747,18 +803,31 @@ private fun AppRoot(app: TuxunChatApp) {
                         onOpenVideo = { navController.navigate("video_player") },
                         onOpenForward = { navController.navigate("forward_picker") },
                         onStartCall = { peerId, video ->
-                            pendingCall = peerId to video
-                            val permissions = if (video) {
-                                arrayOf(
-                                    android.Manifest.permission.RECORD_AUDIO,
-                                    android.Manifest.permission.CAMERA
-                                )
+                            // §30.6: the calls feature flag gates the
+                            // start of a call here as a backstop (the
+                            // chat screen also hides its call button).
+                            if (!app.siteConfig.current.callsEnabled) {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    com.tuxunchat.android.util.Str.get(
+                                        R.string.feature_calls_off
+                                    ),
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
                             } else {
-                                arrayOf(android.Manifest.permission.RECORD_AUDIO)
+                                pendingCall = peerId to video
+                                val permissions = if (video) {
+                                    arrayOf(
+                                        android.Manifest.permission.RECORD_AUDIO,
+                                        android.Manifest.permission.CAMERA
+                                    )
+                                } else {
+                                    arrayOf(android.Manifest.permission.RECORD_AUDIO)
+                                }
+                                com.tuxunchat.android.util.SafeLaunch.launch(
+                                    callPermissions, permissions
+                                )
                             }
-                            com.tuxunchat.android.util.SafeLaunch.launch(
-                                callPermissions, permissions
-                            )
                         },
                         onBack = { navController.popBackStack() }
                     )
@@ -915,7 +984,14 @@ private fun AppRoot(app: TuxunChatApp) {
             }
             composable("create_group") {
                 val current = profile
-                if (current != null) {
+                val siteConfig by app.siteConfig.state.collectAsState()
+                if (current != null && !siteConfig.groupsEnabled) {
+                    com.tuxunchat.android.ui.FeatureOffScreen(
+                        titleRes = R.string.main_create_group,
+                        messageRes = R.string.feature_groups_off,
+                        onBack = { navController.popBackStack() }
+                    )
+                } else if (current != null) {
                     CreateGroupScreen(
                         app = app,
                         myProfile = current,
@@ -1017,7 +1093,14 @@ private fun AppRoot(app: TuxunChatApp) {
             }
             composable("moments") {
                 val current = profile
-                if (current != null) {
+                val siteConfig by app.siteConfig.state.collectAsState()
+                if (current != null && !siteConfig.momentsEnabled) {
+                    com.tuxunchat.android.ui.FeatureOffScreen(
+                        titleRes = R.string.main_moments,
+                        messageRes = R.string.feature_moments_off,
+                        onBack = { navController.popBackStack() }
+                    )
+                } else if (current != null) {
                     MomentsScreen(
                         app = app,
                         profile = current,
@@ -1175,11 +1258,57 @@ private fun AppRoot(app: TuxunChatApp) {
                 AdminToolsScreen(
                     app = app,
                     onOpenInviteCodes = { navController.navigate("invite_codes") },
+                    onOpenUsers = { navController.navigate("admin_users") },
+                    onOpenAnnouncement = { navController.navigate("admin_announcement") },
+                    onOpenRegistration = { navController.navigate("admin_registration") },
+                    onOpenFeatures = { navController.navigate("admin_features") },
+                    onOpenMaintenance = { navController.navigate("admin_maintenance") },
+                    onOpenMinVersion = { navController.navigate("admin_min_version") },
                     onBack = { navController.popBackStack() }
                 )
             }
             composable("invite_codes") {
                 InviteCodesScreen(
+                    app = app,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable("admin_users") {
+                val current = profile
+                if (current != null) {
+                    com.tuxunchat.android.ui.me.AdminUsersScreen(
+                        app = app,
+                        myProfile = current,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable("admin_announcement") {
+                com.tuxunchat.android.ui.me.AdminAnnouncementScreen(
+                    app = app,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable("admin_registration") {
+                com.tuxunchat.android.ui.me.AdminRegistrationScreen(
+                    app = app,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable("admin_features") {
+                com.tuxunchat.android.ui.me.AdminFeaturesScreen(
+                    app = app,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable("admin_maintenance") {
+                com.tuxunchat.android.ui.me.AdminMaintenanceScreen(
+                    app = app,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable("admin_min_version") {
+                com.tuxunchat.android.ui.me.AdminMinVersionScreen(
                     app = app,
                     onBack = { navController.popBackStack() }
                 )

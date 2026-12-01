@@ -10,12 +10,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Construction
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.HowToReg
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.SystemUpdateAlt
+import androidx.compose.material.icons.filled.ToggleOn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -48,6 +54,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.tuxunchat.android.R
 import com.tuxunchat.android.TuxunChatApp
+import com.tuxunchat.android.data.AdminCheck
+import com.tuxunchat.android.data.AdminFailureKind
+import com.tuxunchat.android.data.AdminOverview
 import com.tuxunchat.android.data.InviteCodeRow
 import com.tuxunchat.android.data.Profile
 import com.tuxunchat.android.data.RepoOutcome
@@ -132,28 +141,45 @@ internal fun ServerStorageCard(usage: Pair<Long, Long>?, loaded: Boolean) {
     }
 }
 
+/**
+ * The admin menu (§30.5): a three-state shell around the menu
+ * content. A failed identity check is its own state with a reason
+ * and a retry (audit U4) — it is never silently read as "not
+ * admin", and the menu content below is only composed in the
+ * confirmed-admin state.
+ */
 @Composable
 fun AdminToolsScreen(
     app: TuxunChatApp,
     onOpenInviteCodes: () -> Unit,
+    onOpenUsers: () -> Unit,
+    onOpenAnnouncement: () -> Unit,
+    onOpenRegistration: () -> Unit,
+    onOpenFeatures: () -> Unit,
+    onOpenMaintenance: () -> Unit,
+    onOpenMinVersion: () -> Unit,
     onBack: () -> Unit
 ) {
-    var isAdmin by remember { mutableStateOf<Boolean?>(null) }
-    var usage by remember { mutableStateOf<Pair<Long, Long>?>(null) }
-    var usageLoaded by remember { mutableStateOf(false) }
+    var check by remember { mutableStateOf<AdminCheck?>(null) }
+    var attempt by remember { mutableIntStateOf(0) }
+    var overview by remember { mutableStateOf<AdminOverview?>(null) }
+    var overviewFailed by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        val admin = app.admin.amIAdmin()
-        isAdmin = admin
-        if (admin) {
-            usage = app.admin.storageUsage()
-            usageLoaded = true
+    LaunchedEffect(attempt) {
+        val result = app.admin.adminCheck()
+        check = result
+        if (result == AdminCheck.Admin) {
+            overviewFailed = false
+            when (val outcome = app.admin.overview()) {
+                is RepoOutcome.Ok -> overview = outcome.value
+                else -> overviewFailed = true
+            }
         }
     }
 
     DetailScaffold(title = stringResource(R.string.admin_tools_title), onBack = onBack) { padding ->
-        when {
-            isAdmin == null -> Box(
+        when (val state = check) {
+            null -> Box(
                 modifier = Modifier
                     .padding(padding)
                     .fillMaxSize(),
@@ -161,35 +187,234 @@ fun AdminToolsScreen(
             ) {
                 CircularProgressIndicator()
             }
-            isAdmin == false -> Box(modifier = Modifier.padding(padding)) {
+            is AdminCheck.Failed -> ScrollPage(padding) {
+                Card {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            stringResource(R.string.admin_check_failed_title),
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            stringResource(
+                                when (state.kind) {
+                                    AdminFailureKind.NETWORK ->
+                                        R.string.admin_check_failed_network
+                                    AdminFailureKind.NEEDS_UPGRADE ->
+                                        R.string.admin_check_failed_upgrade
+                                    else -> R.string.admin_check_failed_unknown
+                                }
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Button(onClick = {
+                            check = null
+                            attempt++
+                        }) {
+                            Text(stringResource(R.string.common_retry))
+                        }
+                    }
+                }
+            }
+            AdminCheck.NotAdmin -> Box(modifier = Modifier.padding(padding)) {
                 EmptyState(
                     icon = Icons.Filled.Lock,
                     title = stringResource(R.string.admin_not_admin_title),
                     subtitle = stringResource(R.string.admin_not_admin_sub)
                 )
             }
-            else -> ScrollPage(padding) {
-                Card {
-                    ListItem(
-                        headlineContent = { Text(stringResource(R.string.admin_invite_codes)) },
-                        supportingContent = {
-                            Text(stringResource(R.string.admin_invite_codes_sub))
-                        },
-                        leadingContent = { Icon(Icons.Filled.Key, contentDescription = null) },
-                        colors = CardRowColors(),
-                        trailingContent = {
-                            Icon(Icons.Filled.ChevronRight, contentDescription = null)
-                        },
-                        modifier = Modifier.clickableRow {
-                            app.haptics.perform(HapticLevel.L1)
-                            onOpenInviteCodes()
-                        }
+            AdminCheck.Admin -> AdminMenuContent(
+                app = app,
+                padding = padding,
+                overview = overview,
+                overviewFailed = overviewFailed,
+                onOpenInviteCodes = onOpenInviteCodes,
+                onOpenUsers = onOpenUsers,
+                onOpenAnnouncement = onOpenAnnouncement,
+                onOpenRegistration = onOpenRegistration,
+                onOpenFeatures = onOpenFeatures,
+                onOpenMaintenance = onOpenMaintenance,
+                onOpenMinVersion = onOpenMinVersion
+            )
+        }
+    }
+}
+
+/**
+ * The menu itself — overview card plus the section rows. Only
+ * ever composed after the admin check confirmed Admin (§30.2);
+ * StructureGuardTest pins that call order in AdminScreens.kt.
+ */
+@Composable
+private fun AdminMenuContent(
+    app: TuxunChatApp,
+    padding: androidx.compose.foundation.layout.PaddingValues,
+    overview: AdminOverview?,
+    overviewFailed: Boolean,
+    onOpenInviteCodes: () -> Unit,
+    onOpenUsers: () -> Unit,
+    onOpenAnnouncement: () -> Unit,
+    onOpenRegistration: () -> Unit,
+    onOpenFeatures: () -> Unit,
+    onOpenMaintenance: () -> Unit,
+    onOpenMinVersion: () -> Unit
+) {
+    ScrollPage(padding) {
+        Card {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Filled.Storage,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(end = 12.dp)
+                    )
+                    Text(
+                        stringResource(R.string.admin_overview_title),
+                        style = MaterialTheme.typography.titleMedium
                     )
                 }
-                ServerStorageCard(usage = usage, loaded = usageLoaded)
+                when {
+                    overview != null -> {
+                        Text(
+                            stringResource(
+                                R.string.admin_overview_users,
+                                overview.usersTotal, overview.usersActivated
+                            ),
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                        Text(
+                            stringResource(
+                                R.string.admin_overview_codes,
+                                overview.codesUnused, overview.codesUsed
+                            ),
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                        Text(
+                            stringResource(
+                                R.string.admin_storage_db,
+                                adminFormatBytes(overview.dbBytes)
+                            ),
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                        Text(
+                            stringResource(
+                                R.string.admin_storage_files,
+                                adminFormatBytes(overview.storageBytes)
+                            ),
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                        Text(
+                            stringResource(R.string.admin_storage_estimate_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    overviewFailed -> Text(
+                        stringResource(R.string.admin_overview_failed),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    else -> Text(
+                        stringResource(R.string.admin_storage_loading),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+        Card {
+            Column {
+                AdminMenuRow(
+                    icon = Icons.Filled.Key,
+                    title = stringResource(R.string.admin_invite_codes),
+                    subtitle = stringResource(R.string.admin_invite_codes_sub)
+                ) {
+                    app.haptics.perform(HapticLevel.L1)
+                    onOpenInviteCodes()
+                }
+                GroupDivider(56.dp)
+                AdminMenuRow(
+                    icon = Icons.Filled.People,
+                    title = stringResource(R.string.admin_users_title),
+                    subtitle = stringResource(R.string.admin_users_sub)
+                ) {
+                    app.haptics.perform(HapticLevel.L1)
+                    onOpenUsers()
+                }
+                GroupDivider(56.dp)
+                AdminMenuRow(
+                    icon = Icons.Filled.Campaign,
+                    title = stringResource(R.string.admin_announcement_title),
+                    subtitle = stringResource(R.string.admin_announcement_sub)
+                ) {
+                    app.haptics.perform(HapticLevel.L1)
+                    onOpenAnnouncement()
+                }
+                GroupDivider(56.dp)
+                AdminMenuRow(
+                    icon = Icons.Filled.HowToReg,
+                    title = stringResource(R.string.admin_registration_title),
+                    subtitle = stringResource(R.string.admin_registration_sub)
+                ) {
+                    app.haptics.perform(HapticLevel.L1)
+                    onOpenRegistration()
+                }
+                GroupDivider(56.dp)
+                AdminMenuRow(
+                    icon = Icons.Filled.ToggleOn,
+                    title = stringResource(R.string.admin_features_title),
+                    subtitle = stringResource(R.string.admin_features_sub)
+                ) {
+                    app.haptics.perform(HapticLevel.L1)
+                    onOpenFeatures()
+                }
+                GroupDivider(56.dp)
+                AdminMenuRow(
+                    icon = Icons.Filled.Construction,
+                    title = stringResource(R.string.admin_maintenance_title),
+                    subtitle = stringResource(R.string.admin_maintenance_sub)
+                ) {
+                    app.haptics.perform(HapticLevel.L1)
+                    onOpenMaintenance()
+                }
+                GroupDivider(56.dp)
+                AdminMenuRow(
+                    icon = Icons.Filled.SystemUpdateAlt,
+                    title = stringResource(R.string.admin_min_version_title),
+                    subtitle = stringResource(R.string.admin_min_version_sub)
+                ) {
+                    app.haptics.perform(HapticLevel.L1)
+                    onOpenMinVersion()
+                }
             }
         }
     }
+}
+
+@Composable
+private fun AdminMenuRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    ListItem(
+        headlineContent = { Text(title) },
+        supportingContent = { Text(subtitle) },
+        leadingContent = { Icon(icon, contentDescription = null) },
+        colors = CardRowColors(),
+        trailingContent = {
+            Icon(Icons.Filled.ChevronRight, contentDescription = null)
+        },
+        modifier = Modifier.clickableRow(onClick)
+    )
 }
 
 @Composable

@@ -123,6 +123,31 @@ class SettingsStore(context: Context) {
         store.edit { it[KEY_RECENT_SEARCHES] = next.joinToString("\n") }
     }
 
+    // ---- dismissed site announcements (design card §30.6) ----
+
+    /**
+     * "uid|text-hash" keys of announcements this device has
+     * dismissed. Keyed by account AND text: a new announcement
+     * (different text, different hash) shows again, and another
+     * account on the same phone keeps its own unread state.
+     */
+    val announcementDismissed: Flow<Set<String>> =
+        store.data.map { prefs ->
+            prefs[KEY_ANNOUNCEMENT_DISMISSED]
+                ?.split("\n")
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                ?.toSet()
+                ?: emptySet()
+        }
+
+    suspend fun dismissAnnouncement(key: String) {
+        val current = announcementDismissed.first()
+        if (key in current) return
+        val next = (current + key).takeLast(MAX_ANNOUNCEMENT_KEYS)
+        store.edit { it[KEY_ANNOUNCEMENT_DISMISSED] = next.joinToString("\n") }
+    }
+
     private companion object {
         val KEY_VIBRATION = booleanPreferencesKey("vibration_enabled")
         val KEY_DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
@@ -133,6 +158,8 @@ class SettingsStore(context: Context) {
         val KEY_INTERACTIONS_SEEN = longPreferencesKey("moments_interactions_last_seen_ms")
         val KEY_CHAT_BACKGROUND = stringPreferencesKey("chat_background_path")
         val KEY_RECENT_SEARCHES = stringPreferencesKey("recent_searches")
+        val KEY_ANNOUNCEMENT_DISMISSED = stringPreferencesKey("announcement_dismissed")
         const val MAX_RECENT_SEARCHES = 8
+        const val MAX_ANNOUNCEMENT_KEYS = 32
     }
 }

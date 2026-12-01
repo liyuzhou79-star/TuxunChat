@@ -36,6 +36,7 @@ class TuxunChatApp : Application() {
     lateinit var auth: AuthRepository
         private set
     lateinit var admin: AdminRepository
+    lateinit var siteConfig: com.tuxunchat.android.data.SiteConfigRepository
     lateinit var friends: FriendsRepository
         private set
     lateinit var chatStore: LocalChatStore
@@ -149,6 +150,7 @@ class TuxunChatApp : Application() {
             registryFile = File(filesDir, "accounts_registry.json")
         )
         admin = AdminRepository()
+        siteConfig = com.tuxunchat.android.data.SiteConfigRepository()
         friends = FriendsRepository()
         chatStore = LocalChatStore(this)
         moments = MomentsRepository()

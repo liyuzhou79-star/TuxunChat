@@ -305,4 +305,68 @@ class StructureGuardTest {
             }
         }
     }
+
+    /**
+     * U4 guard (§30.2): the admin menu content may only be composed
+     * from the confirmed-Admin branch of the tri-state check, and
+     * the settings entry must keep its failed-state retry row — a
+     * failed check must never again silently read as "not admin".
+     */
+    @Test
+    fun adminMenuStaysBehindTheTriStateCheck() {
+        val root = mainSourceRoot()
+        val adminScreens = stripCommentsAndStrings(
+            File(root, "ui/me/AdminScreens.kt").readText()
+        )
+        assertTrue(
+            "AdminScreens: AdminMenuContent must be composed from the " +
+                "AdminCheck.Admin branch only",
+            Regex("""AdminCheck\.Admin\s*->\s*AdminMenuContent\(""")
+                .containsMatchIn(adminScreens)
+        )
+        assertTrue(
+            "AdminScreens: AdminMenuContent should have exactly one " +
+                "call site plus its declaration",
+            Regex("""AdminMenuContent\(""").findAll(adminScreens).count() == 2
+        )
+        val meScreens = stripCommentsAndStrings(
+            File(root, "ui/me/MeScreens.kt").readText()
+        )
+        assertTrue(
+            "MeScreens: the settings entry must use the tri-state " +
+                "adminCheck, not the Boolean shortcut",
+            meScreens.contains("adminCheck()")
+        )
+        assertTrue(
+            "MeScreens: a failed admin check must surface the retry " +
+                "row instead of hiding the entry",
+            meScreens.contains("admin_check_failed_row")
+        )
+    }
+
+    /**
+     * U4 guard, data side (§30.2): amIAdmin is a thin shortcut over
+     * the tri-state adminCheck; the old catch-all that returned
+     * false on any error must not come back.
+     */
+    @Test
+    fun amIAdminStaysAThinTriStateShortcut() {
+        val root = mainSourceRoot()
+        val repo = stripCommentsAndStrings(
+            File(root, "data/AdminRepository.kt").readText()
+        )
+        assertTrue(
+            "AdminRepository: the tri-state adminCheck must exist",
+            repo.contains("suspend fun adminCheck(): AdminCheck")
+        )
+        assertTrue(
+            "AdminRepository: amIAdmin must delegate to adminCheck",
+            repo.contains("adminCheck() == AdminCheck.Admin")
+        )
+        assertTrue(
+            "AdminRepository: no unnamed catch-all may swallow errors " +
+                "back into a default value",
+            !repo.contains("catch (_: Exception)")
+        )
+    }
 }

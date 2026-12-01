@@ -47,7 +47,16 @@ data class Profile(
      * yet — means "no suffix"; pats then render exactly as before.
      * Must stay nullable for the same reason as [tchatId].
      */
-    @SerialName("pat_suffix") val patSuffix: String? = null
+    @SerialName("pat_suffix") val patSuffix: String? = null,
+    /**
+     * Deactivated by the admin (schema-v11, §30.4): the gate keeps
+     * the account out of the app until the admin restores it. The
+     * key is absent entirely on a server that has not run
+     * schema-v11 yet — the default false then applies, which is
+     * exactly the pre-v11 behaviour. Must keep its default for the
+     * same reason as [activated].
+     */
+    val deactivated: Boolean = false
 ) {
     val shownName: String
         get() = displayName.ifBlank { username }

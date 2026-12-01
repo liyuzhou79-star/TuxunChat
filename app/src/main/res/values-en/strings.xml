@@ -498,6 +498,10 @@
     <string name="friends_perm_failed">Permissions were not saved. Check your connection and try again.</string>
     <string name="friends_perm_needs_upgrade">The server needs one more step before this can be saved</string>
     <string name="friends_perm_no_relation">You are not friends yet, so this setting does not apply</string>
+        <string name="about_log_216">The admin menu is here, and the admin check is fixed
+· Admin menu: overview, user management, announcements, sign-up switches, feature switches, maintenance mode and a minimum version — all manageable in the app
+· Admin check fixed: the admin entry used to vanish on a bad connection; now a failed check says why and offers a retry
+· Announcements: a note from the admin shows at the top of the chat list; dismiss it, and a new one shows again</string>
     <string name="about_log_215">Find chat history by type, add a pat-a-pat suffix, and set Moments permissions per friend
 · Find chat history: a new entry in chat info lets you browse by date, photos and videos, files, links, contact cards, locations and stickers; tapping a result jumps straight back to that message. You can also keyword-search within just this conversation
 · Chat info completed: one-to-one chat info now has the pin switch, no more hunting through the list long-press menu

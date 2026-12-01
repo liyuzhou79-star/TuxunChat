@@ -129,6 +129,32 @@ class RowModelDecodeTest {
     }
 
     @Test
+    fun profileDeactivatedMissingAndPresentDecode() {
+        // A server that has not run schema-v11 returns rows with
+        // no deactivated key at all; it must default to false so
+        // nobody is gated by a column that does not exist (§30.1).
+        val missing = json.decodeFromString<Profile>(
+            """
+            {
+              "id": "00000000-0000-0000-0000-000000000008",
+              "username": "someuser"
+            }
+            """.trimIndent()
+        )
+        assertEquals(false, missing.deactivated)
+        val flagged = json.decodeFromString<Profile>(
+            """
+            {
+              "id": "00000000-0000-0000-0000-000000000008",
+              "username": "someuser",
+              "deactivated": true
+            }
+            """.trimIndent()
+        )
+        assertEquals(true, flagged.deactivated)
+    }
+
+    @Test
     fun friendshipWithoutPermissionColumnsDecodes() {
         // A server that has not run schema-v10 returns rows with
         // none of the four keys; all four must default to false.

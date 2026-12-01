@@ -801,9 +801,16 @@ fun SettingsAccountScreen(
     onOpenDeleteAccount: () -> Unit,
     onBack: () -> Unit
 ) {
-    var isAdmin by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        isAdmin = app.admin.amIAdmin()
+    // §30.2 (audit U4): the admin entry is three-state — a failed
+    // check shows a retry row instead of silently hiding the entry
+    // from the admin himself; only a confirmed non-admin sees
+    // nothing at all.
+    var adminCheck by remember {
+        mutableStateOf<com.tuxunchat.android.data.AdminCheck?>(null)
+    }
+    var adminAttempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(adminAttempt) {
+        adminCheck = app.admin.adminCheck()
     }
 
     DetailScaffold(title = stringResource(R.string.settings_account), onBack = onBack) { padding ->
@@ -876,15 +883,32 @@ fun SettingsAccountScreen(
                         app.haptics.perform(HapticLevel.L1)
                         onOpenChangePassword()
                     }
-                    if (isAdmin) {
-                        GroupDivider(56.dp)
-                        SettingsRow(
-                            icon = Icons.Filled.Key,
-                            title = stringResource(R.string.admin_tools_title)
-                        ) {
-                            app.haptics.perform(HapticLevel.L1)
-                            onOpenAdminTools()
+                    when (adminCheck) {
+                        com.tuxunchat.android.data.AdminCheck.Admin -> {
+                            GroupDivider(56.dp)
+                            SettingsRow(
+                                icon = Icons.Filled.Key,
+                                title = stringResource(R.string.admin_tools_title)
+                            ) {
+                                app.haptics.perform(HapticLevel.L1)
+                                onOpenAdminTools()
+                            }
                         }
+                        is com.tuxunchat.android.data.AdminCheck.Failed -> {
+                            GroupDivider(56.dp)
+                            SettingsRow(
+                                icon = Icons.Filled.Key,
+                                title = stringResource(R.string.admin_check_failed_row)
+                            ) {
+                                // Retry only: the row turns into the
+                                // real entry once a check confirms
+                                // admin — it never navigates directly.
+                                app.haptics.perform(HapticLevel.L1)
+                                adminCheck = null
+                                adminAttempt++
+                            }
+                        }
+                        else -> Unit
                     }
                 }
             }
@@ -1738,7 +1762,8 @@ private fun ChangelogEntry(
 @Composable
 fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
     val entries = listOf(
-        Triple("v2.1.5", true, R.string.about_log_215),
+        Triple("v2.1.6", true, R.string.about_log_216),
+        Triple("v2.1.5", false, R.string.about_log_215),
         Triple("v2.1.4", false, R.string.about_log_214),
         Triple("v2.1.3", false, R.string.about_log_213),
         Triple("v2.1.2", false, R.string.about_log_212),
