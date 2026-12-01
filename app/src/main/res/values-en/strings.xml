@@ -19,7 +19,7 @@
     <string name="notif_group_body">%1$s sent a message</string>
     <string name="notif_friend_fallback">Unknown user</string>
     <string name="notif_group_fallback">Group chat</string>
-    <string name="notif_member_fallback">A group member</string>
+    <string name="notif_member_fallback">Unknown user</string>
     <string name="notif_channel_name">Messages</string>
     <string name="notif_channel_desc">Alerts you about new messages, showing only who sent them</string>
     <string name="friends_list_failed">Couldn\'t load your friends. Try again later.</string>

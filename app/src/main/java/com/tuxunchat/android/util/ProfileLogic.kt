@@ -121,7 +121,7 @@ object NotifyRules {
 
     fun titleFor(senderShownName: String?): String =
         senderShownName?.takeIf { it.isNotBlank() }
-            ?: Str.get(R.string.notif_friend_fallback).ifEmpty { "好友" }
+            ?: Str.get(R.string.notif_friend_fallback).ifEmpty { "未知用户" }
 
     fun shouldNotify(
         appInForeground: Boolean,
@@ -160,7 +160,7 @@ object NotifyRules {
     /** Notification body for a group message: who wrote, never what. */
     fun groupBodyFor(senderShownName: String?): String {
         val name = senderShownName?.takeIf { it.isNotBlank() }
-            ?: Str.get(R.string.notif_member_fallback).ifEmpty { "群成员" }
+            ?: Str.get(R.string.notif_member_fallback).ifEmpty { "未知用户" }
         val formatted = Str.get(R.string.notif_group_body, name)
         return formatted.ifEmpty { "$name $BODY_TEXT" }
     }

@@ -25,7 +25,7 @@
     <string name="notif_group_body">%1$s 发来一条消息</string>
     <string name="notif_friend_fallback">未知用户</string>
     <string name="notif_group_fallback">群聊</string>
-    <string name="notif_member_fallback">群成员</string>
+    <string name="notif_member_fallback">未知用户</string>
     <string name="notif_channel_name">消息提醒</string>
     <string name="notif_channel_desc">有新消息时提醒你，只显示是谁发来的</string>
 
