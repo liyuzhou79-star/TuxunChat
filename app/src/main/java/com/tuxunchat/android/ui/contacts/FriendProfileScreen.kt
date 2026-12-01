@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PersonOff
 import androidx.compose.material3.AlertDialog
@@ -272,7 +273,7 @@ fun FriendProfileScreen(
                                 },
                                 trailingContent = {
                                     Icon(
-                                        androidx.compose.material.icons.Icons.Filled.Edit,
+                                        Icons.Filled.Edit,
                                         contentDescription = "编辑备注"
                                     )
                                 },

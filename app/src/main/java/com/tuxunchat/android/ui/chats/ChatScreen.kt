@@ -34,6 +34,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Error
@@ -557,7 +558,7 @@ fun ChatScreen(
                     navigationIcon = {
                         IconButton(onClick = { exitMultiSelect() }) {
                             Icon(
-                                androidx.compose.material.icons.Icons.Filled.Close,
+                                Icons.Filled.Close,
                                 contentDescription = "退出多选"
                             )
                         }
