@@ -15,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
@@ -370,7 +371,7 @@ fun FriendProfileScreen(
                                 },
                                 trailingContent = {
                                     Icon(
-                                        androidx.compose.material.icons.Icons.Filled.ChevronRight,
+                                        Icons.Filled.ChevronRight,
                                         contentDescription = null
                                     )
                                 },
