@@ -30,8 +30,12 @@ import androidx.navigation.compose.rememberNavController
 import com.tuxunchat.android.data.Profile
 import com.tuxunchat.android.ui.auth.ActivationScreen
 import com.tuxunchat.android.ui.auth.AuthScreen
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
+import com.tuxunchat.android.ui.chats.ChatPlaceholderScreen
 import com.tuxunchat.android.ui.chats.SearchScreen
 import com.tuxunchat.android.ui.contacts.AddFriendScreen
+import com.tuxunchat.android.ui.contacts.FriendProfileScreen
 import com.tuxunchat.android.ui.contacts.MyQrScreen
 import com.tuxunchat.android.ui.contacts.NewFriendsScreen
 import com.tuxunchat.android.ui.contacts.ScanScreen
@@ -166,7 +170,8 @@ private fun AppRoot(app: TuxunChatApp) {
                     onOpenMyQr = { navController.navigate("my_qr") },
                     onOpenMoments = { navController.navigate("moments") },
                     onOpenProfile = { navController.navigate("profile") },
-                    onOpenSettings = { navController.navigate("settings") }
+                    onOpenSettings = { navController.navigate("settings") },
+                    onOpenFriendProfile = { navController.navigate("friend_profile/$it") }
                 )
             }
         }
@@ -174,17 +179,68 @@ private fun AppRoot(app: TuxunChatApp) {
             SearchScreen(onBack = { navController.popBackStack() })
         }
         composable("add_friend") {
-            AddFriendScreen(
-                app = app,
-                onOpenMyQr = { navController.navigate("my_qr") },
-                onBack = { navController.popBackStack() }
-            )
+            val current = profile
+            if (current != null) {
+                AddFriendScreen(
+                    app = app,
+                    myProfile = current,
+                    onOpenMyQr = { navController.navigate("my_qr") },
+                    onOpenNewFriends = { navController.navigate("new_friends") },
+                    onOpenFriendProfile = { navController.navigate("friend_profile/$it") },
+                    onBack = { navController.popBackStack() }
+                )
+            }
         }
         composable("scan") {
-            ScanScreen(onBack = { navController.popBackStack() })
+            val current = profile
+            if (current != null) {
+                ScanScreen(
+                    app = app,
+                    myProfile = current,
+                    onOpenFriendProfile = { navController.navigate("friend_profile/$it") },
+                    onBack = { navController.popBackStack() }
+                )
+            }
         }
         composable("new_friends") {
-            NewFriendsScreen(onBack = { navController.popBackStack() })
+            val current = profile
+            if (current != null) {
+                NewFriendsScreen(
+                    app = app,
+                    myProfile = current,
+                    onOpenFriendProfile = { navController.navigate("friend_profile/$it") },
+                    onBack = { navController.popBackStack() }
+                )
+            }
+        }
+        composable(
+            route = "friend_profile/{userId}",
+            arguments = listOf(navArgument("userId") { type = NavType.StringType })
+        ) { entry ->
+            val current = profile
+            val userId = entry.arguments?.getString("userId")
+            if (current != null && userId != null) {
+                FriendProfileScreen(
+                    app = app,
+                    myProfile = current,
+                    userId = userId,
+                    onOpenChat = { navController.navigate("chat/$it") },
+                    onBack = { navController.popBackStack() }
+                )
+            }
+        }
+        composable(
+            route = "chat/{userId}",
+            arguments = listOf(navArgument("userId") { type = NavType.StringType })
+        ) { entry ->
+            val userId = entry.arguments?.getString("userId")
+            if (userId != null) {
+                ChatPlaceholderScreen(
+                    app = app,
+                    userId = userId,
+                    onBack = { navController.popBackStack() }
+                )
+            }
         }
         composable("my_qr") {
             val current = profile

@@ -4,6 +4,7 @@ import android.app.Application
 import com.tuxunchat.android.crypto.KeyVault
 import com.tuxunchat.android.crypto.LazysodiumIdentityKeyGenerator
 import com.tuxunchat.android.data.AuthRepository
+import com.tuxunchat.android.data.FriendsRepository
 import com.tuxunchat.android.settings.SettingsStore
 import com.tuxunchat.android.util.Haptics
 
@@ -18,6 +19,8 @@ class TuxunChatApp : Application() {
         private set
     lateinit var auth: AuthRepository
         private set
+    lateinit var friends: FriendsRepository
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -25,5 +28,6 @@ class TuxunChatApp : Application() {
         haptics = Haptics(this)
         keyVault = KeyVault(this)
         auth = AuthRepository(LazysodiumIdentityKeyGenerator(), keyVault)
+        friends = FriendsRepository()
     }
 }

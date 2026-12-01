@@ -9,6 +9,9 @@
 -dontwarn io.github.jan.supabase.**
 -dontwarn io.ktor.**
 
+# ZXing core is plain Java; CameraX ships its own consumer rules.
+-dontwarn com.google.zxing.**
+
 # Lazysodium + JNA: native bindings look classes up by name.
 -keep class com.goterl.lazysodium.** { *; }
 -keep class com.sun.jna.** { *; }

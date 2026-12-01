@@ -1,0 +1,635 @@
+package com.tuxunchat.android.ui.contacts
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.DecodeHintType
+import com.google.zxing.MultiFormatReader
+import com.google.zxing.PlanarYUVLuminanceSource
+import com.google.zxing.common.HybridBinarizer
+import com.tuxunchat.android.TuxunChatApp
+import com.tuxunchat.android.data.Profile
+import com.tuxunchat.android.data.RelationState
+import com.tuxunchat.android.data.Relations
+import com.tuxunchat.android.data.RepoOutcome
+import com.tuxunchat.android.ui.common.AvatarBlock
+import com.tuxunchat.android.ui.common.clickableRow
+import com.tuxunchat.android.util.HapticLevel
+import com.tuxunchat.android.util.QrContent
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.launch
+
+private sealed interface ScanOutcome {
+    data object None : ScanOutcome
+    data class Found(val profile: Profile, var relation: RelationState) : ScanOutcome
+    data class Foreign(val content: String) : ScanOutcome
+    data class Failed(val message: String) : ScanOutcome
+}
+
+/**
+ * Scan-to-add page (design card §8): full-screen camera preview,
+ * purple viewfinder corners with a travelling scan line. A hit
+ * freezes the analysis, vibrates L2 and raises the person's card;
+ * foreign codes get a plain-language note. Every camera/decode step
+ * is guarded — a bad frame can never crash the page.
+ */
+@Composable
+fun ScanScreen(
+    app: TuxunChatApp,
+    myProfile: Profile,
+    onOpenFriendProfile: (String) -> Unit,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var hasPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var permissionAsked by remember { mutableStateOf(false) }
+    val launcher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasPermission = granted
+        permissionAsked = true
+    }
+    LaunchedEffect(Unit) {
+        if (!hasPermission) launcher.launch(Manifest.permission.CAMERA)
+    }
+
+    val paused = remember { AtomicBoolean(false) }
+    var outcome by remember { mutableStateOf<ScanOutcome>(ScanOutcome.None) }
+    var sending by remember { mutableStateOf(false) }
+
+    fun resumeScanning() {
+        outcome = ScanOutcome.None
+        paused.set(false)
+    }
+
+    fun onDecoded(content: String) {
+        if (paused.get()) return
+        paused.set(true)
+        app.haptics.perform(HapticLevel.L2)
+        val username = QrContent.parseUsername(content)
+        if (username == null) {
+            outcome = ScanOutcome.Foreign(content)
+            return
+        }
+        scope.launch {
+            val profile = app.friends.profileByUsername(username)
+            if (profile == null) {
+                outcome = ScanOutcome.Failed(
+                    "码是对的，但没找到这个用户。可能服务器还没配置好，或者对方账号已经不在了。"
+                )
+                return@launch
+            }
+            val relation = when (val rel = app.friends.loadFriendships()) {
+                is RepoOutcome.Ok -> Relations.stateBetween(myProfile.id, profile.id, rel.value)
+                else -> RelationState.NONE
+            }
+            outcome = ScanOutcome.Found(profile, relation)
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+        when {
+            hasPermission -> CameraPreview(
+                paused = paused,
+                onDecoded = { content ->
+                    // Analyzer runs on its own thread; hop to main.
+                    scope.launch { onDecoded(content) }
+                }
+            )
+            permissionAsked -> PermissionGuide(
+                onOpenSettings = {
+                    val intent = Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", context.packageName, null)
+                    )
+                    runCatching { context.startActivity(intent) }
+                },
+                onRetry = { launcher.launch(Manifest.permission.CAMERA) },
+                onBack = onBack
+            )
+            else -> Box(modifier = Modifier.fillMaxSize())
+        }
+
+        // Top bar overlay.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "返回",
+                    tint = Color.White
+                )
+            }
+            Text(
+                "扫一扫",
+                style = MaterialTheme.typography.titleLarge,
+                color = Color.White
+            )
+        }
+
+        if (hasPermission && outcome == ScanOutcome.None) {
+            ViewfinderOverlay()
+        }
+
+        AnimatedVisibility(
+            visible = outcome != ScanOutcome.None,
+            enter = slideInVertically(initialOffsetY = { it }),
+            exit = slideOutVertically(targetOffsetY = { it }),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(16.dp)
+        ) {
+            when (val state = outcome) {
+                is ScanOutcome.Found -> FoundCard(
+                    app = app,
+                    profile = state.profile,
+                    relation = state.relation,
+                    sending = sending,
+                    onAdd = {
+                        sending = true
+                        scope.launch {
+                            when (val result = app.friends.sendRequest(state.profile.id)) {
+                                is RepoOutcome.Ok -> {
+                                    app.haptics.perform(HapticLevel.L2)
+                                    Toast.makeText(
+                                        context, "申请已发出", Toast.LENGTH_SHORT
+                                    ).show()
+                                    outcome = ScanOutcome.Found(
+                                        state.profile, RelationState.OUTGOING_PENDING
+                                    )
+                                }
+                                is RepoOutcome.Failed -> {
+                                    app.haptics.perform(HapticLevel.L4)
+                                    Toast.makeText(
+                                        context, result.message, Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                                RepoOutcome.NotConfigured -> Toast.makeText(
+                                    context, "服务器还没配置好", Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                            sending = false
+                        }
+                    },
+                    onOpen = { onOpenFriendProfile(state.profile.id) },
+                    onResume = { resumeScanning() }
+                )
+                is ScanOutcome.Foreign -> MessageCard(
+                    title = "这不是 TuxunChat 的加好友二维码",
+                    body = "扫到的内容是别的东西，这个页面只认 TuxunChat 的加好友码。",
+                    onResume = { resumeScanning() }
+                )
+                is ScanOutcome.Failed -> MessageCard(
+                    title = "没加上",
+                    body = state.message,
+                    onResume = { resumeScanning() }
+                )
+                ScanOutcome.None -> Unit
+            }
+        }
+    }
+}
+
+@Composable
+private fun CameraPreview(
+    paused: AtomicBoolean,
+    onDecoded: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var previewView by remember { mutableStateOf<PreviewView?>(null) }
+    val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
+    val analyzer = remember {
+        QrAnalyzer(paused) { content -> onDecoded(content) }
+    }
+
+    AndroidView(
+        factory = { ctx ->
+            PreviewView(ctx).apply {
+                scaleType = PreviewView.ScaleType.FILL_CENTER
+                previewView = this
+            }
+        },
+        modifier = Modifier.fillMaxSize()
+    )
+
+    DisposableEffect(previewView, lifecycleOwner) {
+        val view = previewView
+        var provider: ProcessCameraProvider? = null
+        if (view != null) {
+            val future = ProcessCameraProvider.getInstance(context)
+            future.addListener(
+                {
+                    try {
+                        val cameraProvider = future.get()
+                        provider = cameraProvider
+                        val preview = Preview.Builder().build().also {
+                            it.surfaceProvider = view.surfaceProvider
+                        }
+                        val analysis = ImageAnalysis.Builder()
+                            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                            .build()
+                            .also { it.setAnalyzer(analysisExecutor, analyzer) }
+                        cameraProvider.unbindAll()
+                        cameraProvider.bindToLifecycle(
+                            lifecycleOwner,
+                            CameraSelector.DEFAULT_BACK_CAMERA,
+                            preview,
+                            analysis
+                        )
+                    } catch (e: Exception) {
+                        // Camera busy or unavailable: the page stays up,
+                        // the user can back out and try again.
+                    }
+                },
+                ContextCompat.getMainExecutor(context)
+            )
+        }
+        onDispose {
+            try {
+                provider?.unbindAll()
+            } catch (e: Exception) {
+                // Nothing to clean beyond this.
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { analysisExecutor.shutdown() }
+    }
+}
+
+/** Viewfinder: dimmed surroundings, clear square, purple corners, scan line. */
+@Composable
+private fun ViewfinderOverlay() {
+    val transition = rememberInfiniteTransition(label = "scanLine")
+    val progress by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2200, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "scanLineProgress"
+    )
+    val corner = MaterialTheme.colorScheme.primary
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Canvas(modifier = Modifier.size(280.dp)) {
+            val len = 34.dp.toPx()
+            val stroke = 6.dp.toPx()
+            val w = size.width
+            val h = size.height
+            drawRect(
+                color = corner,
+                topLeft = Offset(0f, 0f),
+                size = Size(len, stroke)
+            )
+            drawRect(color = corner, topLeft = Offset(0f, 0f), size = Size(stroke, len))
+            drawRect(
+                color = corner,
+                topLeft = Offset(w - len, 0f),
+                size = Size(len, stroke)
+            )
+            drawRect(
+                color = corner,
+                topLeft = Offset(w - stroke, 0f),
+                size = Size(stroke, len)
+            )
+            drawRect(
+                color = corner,
+                topLeft = Offset(0f, h - stroke),
+                size = Size(len, stroke)
+            )
+            drawRect(
+                color = corner,
+                topLeft = Offset(0f, h - len),
+                size = Size(stroke, len)
+            )
+            drawRect(
+                color = corner,
+                topLeft = Offset(w - len, h - stroke),
+                size = Size(len, stroke)
+            )
+            drawRect(
+                color = corner,
+                topLeft = Offset(w - stroke, h - len),
+                size = Size(stroke, len)
+            )
+            val lineY = progress * h
+            drawRect(
+                color = corner.copy(alpha = 0.85f),
+                topLeft = Offset(8f, lineY),
+                size = Size(w - 16f, 3.dp.toPx())
+            )
+        }
+        Text(
+            "对准对方的加好友二维码",
+            color = Color.White,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(top = 330.dp)
+        )
+    }
+}
+
+@Composable
+private fun FoundCard(
+    app: TuxunChatApp,
+    profile: Profile,
+    relation: RelationState,
+    sending: Boolean,
+    onAdd: () -> Unit,
+    onOpen: () -> Unit,
+    onResume: () -> Unit
+) {
+    Card(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.clickableRow {
+                    app.haptics.perform(HapticLevel.L1)
+                    onOpen()
+                }
+            ) {
+                AvatarBlock(
+                    displayName = profile.shownName,
+                    username = profile.username,
+                    size = 56
+                )
+                Column(modifier = Modifier.padding(start = 12.dp)) {
+                    Text(profile.shownName, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "用户名：${profile.username}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            when (relation) {
+                RelationState.FRIEND -> OutlinedButton(
+                    onClick = onOpen,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("已是好友，查看资料") }
+                RelationState.OUTGOING_PENDING -> OutlinedButton(
+                    onClick = {},
+                    enabled = false,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("等待对方同意") }
+                RelationState.INCOMING_PENDING -> OutlinedButton(
+                    onClick = onOpen,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("对方已申请你，去处理") }
+                RelationState.SELF -> Text(
+                    "这是你自己的二维码",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                RelationState.NONE -> Button(
+                    onClick = onAdd,
+                    enabled = !sending,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Filled.PersonAdd, contentDescription = null)
+                    Text("添加好友", modifier = Modifier.padding(start = 8.dp))
+                }
+            }
+            OutlinedButton(onClick = onResume, modifier = Modifier.fillMaxWidth()) {
+                Text("继续扫描")
+            }
+        }
+    }
+}
+
+@Composable
+private fun MessageCard(title: String, body: String, onResume: () -> Unit) {
+    Card(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(
+                body,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Button(onClick = onResume, modifier = Modifier.fillMaxWidth()) {
+                Text("继续扫描")
+            }
+        }
+    }
+}
+
+@Composable
+private fun PermissionGuide(
+    onOpenSettings: () -> Unit,
+    onRetry: () -> Unit,
+    onBack: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(32.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Card(shape = RoundedCornerShape(24.dp)) {
+            Column(
+                modifier = Modifier.padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Icon(
+                    Icons.Filled.CameraAlt,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(40.dp)
+                )
+                Text("扫码需要相机权限", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "刚才没给相机权限，扫一扫用不了。可以再问一次，或者去系统设置里手动打开。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Button(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
+                    Text("再问一次")
+                }
+                OutlinedButton(onClick = onOpenSettings, modifier = Modifier.fillMaxWidth()) {
+                    Text("去系统设置")
+                }
+                OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) {
+                    Text("返回")
+                }
+            }
+        }
+    }
+}
+
+/**
+ * ZXing analyzer over CameraX frames. The Y plane is compacted row by
+ * row with explicit bounds checks (a stride larger than the buffer's
+ * remaining bytes must never throw), and the whole frame is wrapped
+ * so a decode failure just skips the frame.
+ */
+private class QrAnalyzer(
+    private val paused: AtomicBoolean,
+    private val onDecoded: (String) -> Unit
+) : ImageAnalysis.Analyzer {
+
+    private val reader = MultiFormatReader().apply {
+        setHints(
+            mapOf(
+                DecodeHintType.POSSIBLE_FORMATS to listOf(
+                    com.google.zxing.BarcodeFormat.QR_CODE
+                ),
+                DecodeHintType.TRY_HARDER to true
+            )
+        )
+    }
+
+    override fun analyze(image: ImageProxy) {
+        try {
+            if (paused.get()) return
+            val source = luminanceSource(image) ?: return
+            val bitmap = BinaryBitmap(HybridBinarizer(source))
+            val result = try {
+                reader.decodeWithState(bitmap)
+            } catch (e: Exception) {
+                null
+            } finally {
+                reader.reset()
+            }
+            val text = result?.text
+            if (!text.isNullOrBlank()) {
+                onDecoded(text)
+            }
+        } catch (e: Exception) {
+            // A bad frame is skipped, never fatal.
+        } finally {
+            try {
+                image.close()
+            } catch (e: Exception) {
+                // Already closed.
+            }
+        }
+    }
+
+    private fun luminanceSource(image: ImageProxy): PlanarYUVLuminanceSource? {
+        val plane = image.planes.firstOrNull() ?: return null
+        val width = image.width
+        val height = image.height
+        if (width <= 0 || height <= 0) return null
+        val rowStride = plane.rowStride
+        val pixelStride = plane.pixelStride
+        val buffer = plane.buffer.duplicate()
+        val capacity = buffer.capacity()
+        val out = ByteArray(width * height)
+        if (pixelStride == 1) {
+            val rowBuf = ByteArray(rowStride)
+            for (y in 0 until height) {
+                val pos = y * rowStride
+                if (pos < 0 || pos >= capacity) return null
+                val avail = minOf(rowStride, capacity - pos)
+                buffer.position(pos)
+                buffer.get(rowBuf, 0, avail)
+                val copy = minOf(width, avail)
+                if (copy <= 0) return null
+                System.arraycopy(rowBuf, 0, out, y * width, copy)
+                if (copy < width) {
+                    // Short last row: pad with the last known byte.
+                    val fill = rowBuf[copy - 1]
+                    for (x in copy until width) out[y * width + x] = fill
+                }
+            }
+        } else {
+            for (y in 0 until height) {
+                for (x in 0 until width) {
+                    val idx = y * rowStride + x * pixelStride
+                    if (idx < 0 || idx >= capacity) return null
+                    out[y * width + x] = buffer.get(idx)
+                }
+            }
+        }
+        var source = PlanarYUVLuminanceSource(out, width, height, 0, 0, width, height, false)
+        source = when (image.imageInfo.rotationDegrees) {
+            90 -> source.rotateCounterClockwise()
+            270 -> source.rotateClockwise()
+            else -> source
+        }
+        return source
+    }
+}

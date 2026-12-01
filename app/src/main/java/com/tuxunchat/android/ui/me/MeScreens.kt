@@ -364,8 +364,42 @@ fun EncryptionInfoScreen(onBack: () -> Unit) {
 }
 
 @Composable
+/** One collapsible changelog card on the About page. */
+@Composable
+private fun ChangelogEntry(
+    version: String,
+    current: Boolean,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    lines: String
+) {
+    Card {
+        Column {
+            ListItem(
+                headlineContent = { Text(version) },
+                supportingContent = { Text(if (current) "当前版本" else "历史版本") },
+                trailingContent = {
+                    Icon(
+                        if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                        contentDescription = if (expanded) "收起" else "展开"
+                    )
+                },
+                modifier = Modifier.clickableRow { onToggle() }
+            )
+            AnimatedVisibility(visible = expanded) {
+                Text(
+                    text = lines,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
+                )
+            }
+        }
+    }
+}
+
 fun AboutScreen(onBack: () -> Unit) {
     var expanded by remember { mutableStateOf(true) }
+    var expandedOld by remember { mutableStateOf(false) }
     DetailScaffold(title = "关于", onBack = onBack) { padding ->
         ScrollPage(padding) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -382,34 +416,27 @@ fun AboutScreen(onBack: () -> Unit) {
                 )
             }
             Text("更新记录", style = MaterialTheme.typography.titleMedium)
-            Card {
-                Column {
-                    ListItem(
-                        headlineContent = { Text("v${BuildConfig.VERSION_NAME}") },
-                        supportingContent = { Text("当前版本") },
-                        trailingContent = {
-                            Icon(
-                                if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                                contentDescription = if (expanded) "收起" else "展开"
-                            )
-                        },
-                        modifier = Modifier.clickableRow { expanded = !expanded }
-                    )
-                    AnimatedVisibility(visible = expanded) {
-                        Text(
-                            text = "· 注册和登录，带邀请码激活\n" +
-                                "· 加密密钥在手机本地生成，公钥指纹可以在设置里查看核对\n" +
-                                "· 聊天、通讯录、发现、我四栏主界面，紫色新界面，支持深色模式\n" +
-                                "· 震动反馈分级，设置里可以关\n" +
-                                "好友和聊天正在路上，下一版见",
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(
-                                start = 16.dp, end = 16.dp, bottom = 16.dp
-                            )
-                        )
-                    }
-                }
-            }
+            ChangelogEntry(
+                version = "v1.1.0",
+                current = true,
+                expanded = expanded,
+                onToggle = { expanded = !expanded },
+                lines = "· 加好友全线开通：搜用户名发申请，在「新的朋友」里接受或拒绝\n" +
+                    "· 通讯录是真名单了：好友按拼音首字母分组，右边有字母索引\n" +
+                    "· 我的二维码换成真码，别人扫一扫就能加你；二维码图片能存到相册\n" +
+                    "· 扫一扫上线：扫对方的码，定格弹卡，一键发申请\n" +
+                    "· 好友资料页：能看对方的公钥指纹，也能删好友"
+            )
+            ChangelogEntry(
+                version = "v1.0.0",
+                current = false,
+                expanded = expandedOld,
+                onToggle = { expandedOld = !expandedOld },
+                lines = "· 注册和登录，带邀请码激活\n" +
+                    "· 加密密钥在手机本地生成，公钥指纹可以在设置里查看核对\n" +
+                    "· 聊天、通讯录、发现、我四栏主界面，紫色新界面，支持深色模式\n" +
+                    "· 震动反馈分级，设置里可以关"
+            )
         }
     }
 }

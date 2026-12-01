@@ -23,3 +23,22 @@ data class Profile(
 data class RedeemInviteParams(
     @SerialName("p_code") val code: String
 )
+
+/** Row of the `friendships` table (see schema.sql). */
+@Serializable
+data class Friendship(
+    @SerialName("requester_id") val requesterId: String,
+    @SerialName("addressee_id") val addresseeId: String,
+    val status: String = STATUS_PENDING,
+    @SerialName("created_at") val createdAt: String? = null
+) {
+    companion object {
+        const val STATUS_PENDING = "pending"
+        const val STATUS_ACCEPTED = "accepted"
+        const val STATUS_BLOCKED = "blocked"
+    }
+
+    /** The other party of this relation, from [myId]'s point of view. */
+    fun otherId(myId: String): String =
+        if (requesterId == myId) addresseeId else requesterId
+}
