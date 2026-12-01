@@ -678,4 +678,5 @@
     <string name="cleanup_receipt_failed">%1$d files could not be deleted and are still in the list; you can try again.</string>
     <string name="cleanup_ok">OK</string>
     <string name="about_log_2211">This version adds Clean up server files under Settings, Data management: chat files, Moments photos and videos you uploaded to the server are listed so you can tick and delete them to free space. The consequences are spelled out before deleting and your login password is required; only the server copy is removed, copies already on this phone stay, and deleted files cannot be pulled back on a new phone.</string>
+    <string name="about_log_2212">This version fixes the blank band at the top of the main pages: the Chats, Contacts, Discover and Me title bars all sat one status-bar height too low, leaving an awkward gap above them. The bars now sit right under the status bar and the page proportions look right again. Every other page was checked one by one; pages whose top spacing was already correct are unchanged.</string>
 </resources>

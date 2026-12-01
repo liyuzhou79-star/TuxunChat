@@ -95,6 +95,10 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
@@ -221,6 +225,16 @@ fun MainScreen(
     }
 
     Scaffold(
+        // §43: this shell has no topBar, so Scaffold would hand the
+        // content a top padding equal to the status-bar inset — and
+        // every tab's own TopAppBar pads for the status bar again,
+        // counting it twice and leaving a blank band above each
+        // tab's title (owner's real-device screenshot). The shell
+        // stops handing the status-bar inset down; each tab's
+        // TopAppBar keeps padding for it exactly once. Bottom and
+        // sides are unchanged (the NavigationBar's measured height
+        // already includes the navigation-bar inset).
+        contentWindowInsets = WindowInsets.systemBars.exclude(WindowInsets.statusBars),
         bottomBar = {
             NavigationBar {
                 TABS.forEachIndexed { index, def ->

@@ -1308,4 +1308,38 @@ class StructureGuardTest {
             repo.contains("ownPathsOnly")
         )
     }
+
+    /**
+     * §43 guard: the main shell counts the status-bar inset once.
+     * The shell Scaffold has no topBar, so by default it hands the
+     * content a status-bar-high top padding, while every tab's own
+     * TopAppBar pads for the status bar again — the double count
+     * that left a blank band above the "TuxunChat" title on the
+     * owner's device. The fix lives in the shell (its
+     * contentWindowInsets excludes the status bars); it must not
+     * be reverted or moved into per-tab patches.
+     */
+    @Test
+    fun mainShellCountsStatusBarInsetOnce() {
+        val root = mainSourceRoot()
+        val main = stripCommentsAndStrings(
+            File(root, "ui/main/MainScreen.kt").readText()
+        )
+        val shellStart = main.indexOf("fun MainScreen(")
+        assertTrue("MainScreen: the shell composable must exist", shellStart >= 0)
+        val shellEnd = main.indexOf("private fun ChatsTab", shellStart)
+        assertTrue("MainScreen: ChatsTab must follow the shell", shellEnd > shellStart)
+        val shell = main.substring(shellStart, shellEnd)
+        assertTrue(
+            "MainScreen: the shell Scaffold must narrow its " +
+                "contentWindowInsets (§43)",
+            shell.contains("contentWindowInsets")
+        )
+        assertTrue(
+            "MainScreen: the shell must exclude the status bars from " +
+                "the insets it hands down, so each tab's TopAppBar " +
+                "pads for the status bar exactly once (§43)",
+            shell.contains("exclude(WindowInsets.statusBars)")
+        )
+    }
 }

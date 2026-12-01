@@ -2166,7 +2166,8 @@ private fun ChangelogEntry(
 @Composable
 fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
     val entries = listOf(
-        Triple("v2.2.11", true, R.string.about_log_2211),
+        Triple("v2.2.12", true, R.string.about_log_2212),
+        Triple("v2.2.11", false, R.string.about_log_2211),
         Triple("v2.2.10", false, R.string.about_log_2210),
         Triple("v2.2.9", false, R.string.about_log_229),
         Triple("v2.2.8", false, R.string.about_log_228),
