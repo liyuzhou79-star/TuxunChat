@@ -66,6 +66,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
+import com.google.zxing.LuminanceSource
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.HybridBinarizer
@@ -588,7 +589,7 @@ private class QrAnalyzer(
         }
     }
 
-    private fun luminanceSource(image: ImageProxy): PlanarYUVLuminanceSource? {
+    private fun luminanceSource(image: ImageProxy): LuminanceSource? {
         val plane = image.planes.firstOrNull() ?: return null
         val width = image.width
         val height = image.height
@@ -624,7 +625,8 @@ private class QrAnalyzer(
                 }
             }
         }
-        var source = PlanarYUVLuminanceSource(out, width, height, 0, 0, width, height, false)
+        var source: LuminanceSource =
+            PlanarYUVLuminanceSource(out, width, height, 0, 0, width, height, false)
         source = when (image.imageInfo.rotationDegrees) {
             90 -> source.rotateCounterClockwise()
             270 -> source.rotateClockwise()
