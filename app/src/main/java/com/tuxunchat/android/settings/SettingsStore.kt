@@ -25,9 +25,10 @@ class SettingsStore(context: Context) {
     )
 
     /**
-     * Audit D7: five of the values below describe ONE account, not
+     * Audit D7: the values below describe ONE account, not
      * the device — the moments watermarks, recent searches, the
-     * local-only avatar flag and the chat background. They live
+     * local-only avatar flag, the chat background and (§38) the
+     * incoming-call ringtone. They live
      * under per-account keys once an account is bound; the first
      * account bound after the upgrade adopts the legacy global
      * values (same one-way adoption as AccountScope's files).
@@ -45,6 +46,7 @@ class SettingsStore(context: Context) {
                 adopt(prefs, KEY_INTERACTIONS_SEEN, longPreferencesKey("moments_interactions_last_seen_ms_$uid"))
                 adopt(prefs, KEY_CHAT_BACKGROUND, stringPreferencesKey("chat_background_path_$uid"))
                 adopt(prefs, KEY_RECENT_SEARCHES, stringPreferencesKey("recent_searches_$uid"))
+                adopt(prefs, KEY_CALL_RINGTONE, stringPreferencesKey("call_ringtone_uri_$uid"))
             }
         }
     }
@@ -75,6 +77,9 @@ class SettingsStore(context: Context) {
 
     private fun recentSearchesKey(): Preferences.Key<String> =
         boundUid?.let { stringPreferencesKey("recent_searches_$it") } ?: KEY_RECENT_SEARCHES
+
+    private fun callRingtoneKey(): Preferences.Key<String> =
+        boundUid?.let { stringPreferencesKey("call_ringtone_uri_$it") } ?: KEY_CALL_RINGTONE
 
     val vibrationEnabled: Flow<Boolean> =
         store.data.map { it[KEY_VIBRATION] ?: true }
@@ -132,6 +137,31 @@ class SettingsStore(context: Context) {
         return com.tuxunchat.android.util.NotifyRules.inQuietHours(
             hourOfDay, quietHoursStart.first(), quietHoursEnd.first()
         )
+    }
+
+    // ---- incoming call ringtone (design card §38.3) ----
+
+    /**
+     * The per-account custom incoming-call ringtone URI, or null
+     * for the system default. Stored as a plain string; whether it
+     * still resolves is re-checked at ring time (§38.4), so a
+     * deleted file degrades to the default instead of silence.
+     * Deliberately independent of the quiet-hours keys: the
+     * ringtone decides WHAT rings, quiet hours decide WHETHER
+     * message notifications pop — neither reads the other.
+     */
+    val callRingtoneUri: Flow<String?> =
+        store.data.map { it[callRingtoneKey()] }
+
+    suspend fun setCallRingtoneUri(uri: String?) {
+        val key = callRingtoneKey()
+        store.edit { prefs ->
+            if (uri.isNullOrBlank()) {
+                prefs.remove(key)
+            } else {
+                prefs[key] = uri
+            }
+        }
     }
 
     // ---- read receipts (design card §31.3.2) ----
@@ -272,6 +302,7 @@ class SettingsStore(context: Context) {
         val KEY_INTERACTIONS_SEEN = longPreferencesKey("moments_interactions_last_seen_ms")
         val KEY_CHAT_BACKGROUND = stringPreferencesKey("chat_background_path")
         val KEY_RECENT_SEARCHES = stringPreferencesKey("recent_searches")
+        val KEY_CALL_RINGTONE = stringPreferencesKey("call_ringtone_uri")
         val KEY_ANNOUNCEMENT_DISMISSED = stringPreferencesKey("announcement_dismissed")
         val KEY_QUIET_ENABLED = booleanPreferencesKey("quiet_hours_enabled")
         val KEY_QUIET_START = androidx.datastore.preferences.core.intPreferencesKey("quiet_hours_start")

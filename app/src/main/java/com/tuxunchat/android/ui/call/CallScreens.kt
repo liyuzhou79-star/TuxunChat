@@ -140,7 +140,12 @@ private fun CallActionButton(
 
 @Composable
 private fun IncomingCallPage(app: TuxunChatApp, state: CallState.Incoming, peer: Profile?) {
-    RingAndVibrateEffect()
+    // §38.4: the ringtone choice is per account; the effect is
+    // keyed on the raw stored value, so changing it in settings
+    // mid-ring never restarts this call's tone — the next call
+    // picks the new choice up.
+    val ringtoneRaw by app.settings.callRingtoneUri.collectAsState(initial = null)
+    RingAndVibrateEffect(ringtoneRaw)
     // Audit U3: accepting used to start the call with no permission
     // check at all — on a fresh install (or after a revoke) the
     // call "connected" with a dead microphone and camera. Gate the
@@ -469,9 +474,9 @@ private fun InCallPage(app: TuxunChatApp, state: CallState.InCall, peer: Profile
  * must never crash the call flow.
  */
 @Composable
-private fun RingAndVibrateEffect() {
+private fun RingAndVibrateEffect(ringtoneRaw: String?) {
     val context = LocalContext.current
-    DisposableEffect(Unit) {
+    DisposableEffect(ringtoneRaw) {
         var ringtone: Ringtone? = null
         runCatching {
             val vibrator =
@@ -481,8 +486,17 @@ private fun RingAndVibrateEffect() {
             )
         }
         runCatching {
-            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+            // §38.4: the stored custom choice wins only while it
+            // still resolves; resolveCallRingtoneUri already falls
+            // back to the system default URI, and a null Ringtone
+            // retries once against that default — a deleted file
+            // must never turn an incoming call silent.
+            val uri = com.tuxunchat.android.util.resolveCallRingtoneUri(context, ringtoneRaw)
             ringtone = RingtoneManager.getRingtone(context, uri)
+                ?: RingtoneManager.getRingtone(
+                    context,
+                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                )
             ringtone?.isLooping = true
             ringtone?.play()
         }

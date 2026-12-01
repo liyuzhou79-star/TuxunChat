@@ -313,6 +313,12 @@
     <string name="notif_quiet_start">开始时间</string>
     <string name="notif_quiet_end">结束时间</string>
     <string name="notif_quiet_hour">%1$d:00</string>
+    <string name="notif_ringtone">来电铃声</string>
+    <string name="notif_ringtone_default">系统默认</string>
+    <string name="notif_ringtone_picker_title">选择来电铃声</string>
+    <string name="notif_ringtone_picker_failed">铃声选择打不开，先用系统默认铃声</string>
+    <string name="notif_ringtone_reset">恢复默认</string>
+    <string name="notif_ringtone_reset_desc">清掉自选铃声，来电时用系统默认铃声</string>
     <string name="privacy_receipts">发送已读回执</string>
     <string name="privacy_receipts_desc">关掉后，对方看不到你已读</string>
     <string name="privacy_hide_recents">在最近任务里隐藏内容</string>
@@ -645,6 +651,7 @@
     <string name="friends_perm_failed">朋友权限没存上，检查一下网络再试</string>
     <string name="friends_perm_needs_upgrade">服务器还差一步，这个设置先存不上</string>
     <string name="friends_perm_no_relation">你们还不是好友，这个设置用不上</string>
+        <string name="about_log_227">来电铃声能自己选了：在「设置 → 消息通知」里挑一首，有电话打进来就响你选的这首；选的那首要是被删了，会自动回到系统默认铃声，不会没声。顺带把共同群组、好友动态和通话链路又巡查了一遍</string>
         <string name="about_log_226">好友资料页补齐两处：能看你们共同所在的群，点一下直接进群聊；资料页多了朋友圈入口，能单独翻这位好友的动态。权限照旧：互相设了不让看的，页面进得去，也看不到任何一条动态</string>
         <string name="about_log_225">会话列表的预览改成后台慢慢解：翻列表更顺，刚打开时预览会一条条补上，不再先闪一句「解不开」；好友资料页能直接打语音和视频电话了，还能看到你们是哪天加的好友；群里钥匙后到的消息，预览也会自己补上</string>
         <string name="about_log_224">巡查打磨：引用图片、语音、视频时的小标签会跟着你选的语言走，英文界面下的冒号和兜底名字也对齐了英文；冷启动和几个长列表又复查了一遍，没有发现新的卡顿源头</string>

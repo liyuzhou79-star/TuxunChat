@@ -1,9 +1,12 @@
 package com.tuxunchat.android.ui.me
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.media.RingtoneManager
+import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -39,6 +42,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
@@ -100,6 +104,8 @@ import com.tuxunchat.android.ui.common.ScrollPage
 import com.tuxunchat.android.ui.common.clickableRow
 import com.tuxunchat.android.util.DisplayNameRules
 import com.tuxunchat.android.util.HapticLevel
+import com.tuxunchat.android.util.RingtoneLogic
+import com.tuxunchat.android.util.callRingtoneTitle
 import com.tuxunchat.android.util.ImageShrink
 import com.tuxunchat.android.util.UiPrefs
 import java.io.File
@@ -956,6 +962,49 @@ fun SettingsNotificationsScreen(app: TuxunChatApp, onBack: () -> Unit) {
     var showQuietStartDialog by remember { mutableStateOf(false) }
     var showQuietEndDialog by remember { mutableStateOf(false) }
     val hourLabels = (0..23).map { stringResource(R.string.notif_quiet_hour, it) }
+    // Incoming-call ringtone (§38): a per-account choice. The row
+    // title is decoration resolved off the main thread; a stored
+    // choice that no longer resolves reads as "system default"
+    // here and falls back at ring time (§38.4).
+    val ringtoneRaw by app.settings.callRingtoneUri.collectAsState(initial = null)
+    var ringtoneTitle by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(ringtoneRaw) {
+        ringtoneTitle = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            callRingtoneTitle(context, ringtoneRaw)
+        }
+    }
+    val ringtonePickerTitle = stringResource(R.string.notif_ringtone_picker_title)
+    val ringtonePickerFailedText = stringResource(R.string.notif_ringtone_picker_failed)
+    val ringtonePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            @Suppress("DEPRECATION")
+            val picked = result.data
+                ?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI) as? Uri
+            if (picked != null) {
+                // Best-effort: keep read access to a picked file
+                // behind a grant. Library ringtones do not need it
+                // and a refusal is harmless.
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(
+                        picked, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                }
+                val defaultUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                scope.launch {
+                    app.settings.setCallRingtoneUri(
+                        if (RingtoneLogic.isDefaultUri(picked.toString(), defaultUri?.toString())) {
+                            null
+                        } else {
+                            picked.toString()
+                        }
+                    )
+                }
+                app.haptics.perform(HapticLevel.L2)
+            }
+        }
+    }
 
     DetailScaffold(
         title = stringResource(R.string.settings_notifications),
@@ -1103,6 +1152,89 @@ fun SettingsNotificationsScreen(app: TuxunChatApp, onBack: () -> Unit) {
                             modifier = Modifier.clickableRow {
                                 app.haptics.perform(HapticLevel.L1)
                                 showQuietEndDialog = true
+                            }
+                        )
+                    }
+                }
+            }
+            Card {
+                Column {
+                    ListItem(
+                        headlineContent = {
+                            Text(stringResource(R.string.notif_ringtone))
+                        },
+                        supportingContent = {
+                            Text(
+                                ringtoneTitle
+                                    ?: stringResource(R.string.notif_ringtone_default)
+                            )
+                        },
+                        leadingContent = {
+                            Icon(Icons.Filled.MusicNote, contentDescription = null)
+                        },
+                        trailingContent = {
+                            Icon(
+                                Icons.Filled.ChevronRight,
+                                contentDescription = null
+                            )
+                        },
+                        colors = CardRowColors(),
+                        modifier = Modifier.clickableRow {
+                            app.haptics.perform(HapticLevel.L1)
+                            val pickerIntent = Intent(
+                                RingtoneManager.ACTION_RINGTONE_PICKER
+                            ).apply {
+                                putExtra(
+                                    RingtoneManager.EXTRA_RINGTONE_TYPE,
+                                    RingtoneManager.TYPE_RINGTONE
+                                )
+                                putExtra(
+                                    RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true
+                                )
+                                putExtra(
+                                    RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false
+                                )
+                                putExtra(
+                                    RingtoneManager.EXTRA_RINGTONE_TITLE,
+                                    ringtonePickerTitle
+                                )
+                                val existing = RingtoneLogic.storedOrNull(ringtoneRaw)
+                                    ?.let { Uri.parse(it) }
+                                    ?: RingtoneManager.getDefaultUri(
+                                        RingtoneManager.TYPE_RINGTONE
+                                    )
+                                if (existing != null) {
+                                    putExtra(
+                                        RingtoneManager.EXTRA_RINGTONE_EXISTING_URI,
+                                        existing
+                                    )
+                                }
+                            }
+                            com.tuxunchat.android.util.SafeLaunch.launch(
+                                ringtonePicker, pickerIntent
+                            ) {
+                                android.widget.Toast.makeText(
+                                    context, ringtonePickerFailedText,
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                    )
+                    if (RingtoneLogic.hasCustomChoice(ringtoneRaw)) {
+                        GroupDivider(56.dp)
+                        ListItem(
+                            headlineContent = {
+                                Text(stringResource(R.string.notif_ringtone_reset))
+                            },
+                            supportingContent = {
+                                Text(stringResource(R.string.notif_ringtone_reset_desc))
+                            },
+                            colors = CardRowColors(),
+                            modifier = Modifier.clickableRow {
+                                scope.launch {
+                                    app.settings.setCallRingtoneUri(null)
+                                }
+                                app.haptics.perform(HapticLevel.L2)
                             }
                         )
                     }
@@ -2015,7 +2147,8 @@ private fun ChangelogEntry(
 @Composable
 fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
     val entries = listOf(
-        Triple("v2.2.6", true, R.string.about_log_226),
+        Triple("v2.2.7", true, R.string.about_log_227),
+        Triple("v2.2.6", false, R.string.about_log_226),
         Triple("v2.2.5", false, R.string.about_log_225),
         Triple("v2.2.4", false, R.string.about_log_224),
         Triple("v2.2.3", false, R.string.about_log_223),

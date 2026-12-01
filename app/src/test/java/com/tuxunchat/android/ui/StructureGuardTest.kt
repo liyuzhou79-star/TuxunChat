@@ -1009,4 +1009,54 @@ class StructureGuardTest {
             screen.contains("onOpenFriendMoments") && screen.contains("authorThumbPaths")
         )
     }
+
+    /**
+     * §38 guard: the incoming-call ringtone choice stays wired end
+     * to end — the per-account store key, the settings picker
+     * (through SafeLaunch, never a raw launch), and the incoming
+     * page resolving through the fallback logic instead of ringing
+     * the raw stored value or only the default.
+     */
+    @Test
+    fun callRingtoneStaysWiredWithFallback() {
+        val root = mainSourceRoot()
+        val store = File(root, "settings/SettingsStore.kt").readText()
+        assertTrue(
+            "SettingsStore: the ringtone must live under a per-account key",
+            store.contains("call_ringtone_uri_") &&
+                store.contains("KEY_CALL_RINGTONE")
+        )
+        assertTrue(
+            "SettingsStore: the legacy global ringtone key must be adopted on bind",
+            store.contains("adopt(prefs, KEY_CALL_RINGTONE")
+        )
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "MeScreens: the ringtone picker intent must exist",
+            meScreens.contains("ACTION_RINGTONE_PICKER")
+        )
+        val squashed = meScreens.replace(Regex("\\s+"), " ")
+        assertTrue(
+            "MeScreens: the ringtone picker must go through SafeLaunch",
+            squashed.contains("SafeLaunch.launch( ringtonePicker, pickerIntent")
+        )
+        assertTrue(
+            "MeScreens: picking must persist through the settings store",
+            meScreens.contains("setCallRingtoneUri")
+        )
+        val callScreens = File(root, "ui/call/CallScreens.kt").readText()
+        assertTrue(
+            "CallScreens: the incoming page must read the stored ringtone choice",
+            callScreens.contains("callRingtoneUri")
+        )
+        assertTrue(
+            "CallScreens: ringing must resolve through the §38.4 fallback logic",
+            callScreens.contains("resolveCallRingtoneUri")
+        )
+        val logic = File(root, "util/RingtoneLogic.kt").readText()
+        assertTrue(
+            "RingtoneLogic: the fallback decision must stay in the pure logic",
+            logic.contains("effectiveCustomUri") && logic.contains("storedResolvable")
+        )
+    }
 }
