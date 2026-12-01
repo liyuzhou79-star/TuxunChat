@@ -46,6 +46,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
@@ -95,12 +96,13 @@ import com.tuxunchat.android.ui.me.FingerprintScreen
 import com.tuxunchat.android.ui.me.InviteCodesScreen
 import com.tuxunchat.android.ui.me.ProfileScreen
 import com.tuxunchat.android.ui.me.SettingsAccountScreen
-import com.tuxunchat.android.ui.me.SettingsChatSettingsScreen
 import com.tuxunchat.android.ui.me.SettingsGeneralScreen
 import com.tuxunchat.android.ui.me.SettingsNotificationsScreen
 import com.tuxunchat.android.ui.me.SettingsPrivacyScreen
 import com.tuxunchat.android.ui.me.SettingsScreen
-import com.tuxunchat.android.ui.me.SettingsStorageScreen
+import com.tuxunchat.android.ui.me.DataExportDestroyScreen
+import com.tuxunchat.android.ui.me.DestroyDueHost
+import com.tuxunchat.android.ui.me.SettingsDataScreen
 import com.tuxunchat.android.ui.me.SwitchAccountScreen
 import com.tuxunchat.android.ui.theme.TuxunChatTheme
 import com.tuxunchat.android.util.CrashGuard
@@ -108,6 +110,8 @@ import com.tuxunchat.android.util.ShortcutBus
 import com.tuxunchat.android.util.UiPrefs
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.status.SessionStatus
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.first
 import java.util.Locale
 import kotlinx.coroutines.launch
 
@@ -160,10 +164,38 @@ class MainActivity : ComponentActivity() {
         handleIntentExtras(intent)
         enableEdgeToEdge()
         val app = application as TuxunChatApp
+        // §31.3.4: enforce the media-cache ceiling once per cold start.
+        lifecycleScope.launch {
+            val limit = runCatching { app.settings.cacheLimitMb.first() }
+                .getOrDefault(0)
+            if (limit > 0) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    com.tuxunchat.android.util.CacheTrimLogic.trimDirs(
+                        listOf(
+                            java.io.File(filesDir, "imgcache"),
+                            java.io.File(filesDir, "mediacache")
+                        ),
+                        limit
+                    )
+                }
+            }
+        }
         setContent {
             val dynamicColor by app.settings.dynamicColor.collectAsState(initial = false)
             val vibration by app.settings.vibrationEnabled.collectAsState(initial = true)
+            val hideInRecents by app.settings.hideInRecents.collectAsState(initial = false)
             SideEffect { app.haptics.enabled = vibration }
+            // §31.3.3: hide chats from the recents screen and
+            // screenshots while the privacy switch is on.
+            SideEffect {
+                if (hideInRecents) {
+                    window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                } else {
+                    window.clearFlags(
+                        android.view.WindowManager.LayoutParams.FLAG_SECURE
+                    )
+                }
+            }
             TuxunChatTheme(dynamicColorEnabled = dynamicColor, darkMode = darkMode) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     AppRoot(app)
@@ -1143,9 +1175,8 @@ private fun AppRoot(app: TuxunChatApp) {
                         navController.navigate("settings_notifications")
                     },
                     onOpenGeneral = { navController.navigate("settings_general") },
-                    onOpenChatSettings = { navController.navigate("settings_chat") },
                     onOpenPrivacy = { navController.navigate("settings_privacy") },
-                    onOpenStorage = { navController.navigate("settings_storage") },
+                    onOpenData = { navController.navigate("settings_data") },
                     onOpenAbout = { navController.navigate("about") },
                     onOpenSwitchAccount = { navController.navigate("switch_account") },
                     onLogout = ::onLogout,
@@ -1190,23 +1221,30 @@ private fun AppRoot(app: TuxunChatApp) {
                     onBack = { navController.popBackStack() }
                 )
             }
-            composable("settings_chat") {
-                SettingsChatSettingsScreen(
+            composable("settings_data") {
+                SettingsDataScreen(
                     app = app,
+                    onOpenExportDestroy = {
+                        navController.navigate("data_export_destroy")
+                    },
                     onBack = { navController.popBackStack() }
                 )
+            }
+            composable("data_export_destroy") {
+                val current = profile
+                if (current != null) {
+                    DataExportDestroyScreen(
+                        app = app,
+                        profile = current,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
             }
             composable("settings_privacy") {
                 SettingsPrivacyScreen(
                     app = app,
                     onOpenFavorites = { navController.navigate("favorites") },
                     onOpenEncryptionInfo = { navController.navigate("encryption_info") },
-                    onBack = { navController.popBackStack() }
-                )
-            }
-            composable("settings_storage") {
-                SettingsStorageScreen(
-                    app = app,
                     onBack = { navController.popBackStack() }
                 )
             }
@@ -1446,6 +1484,18 @@ private fun AppRoot(app: TuxunChatApp) {
                     onBack = { navController.popBackStack() }
                 )
             }
+        }
+
+        // Export-and-destroy due host (§31.4): asks for the final
+        // confirmation when a countdown runs out. Suppressed on the
+        // export page itself, which runs the same flow inline.
+        val wipeCurrent = profile
+        val currentRoute = navController
+            .currentBackStackEntryAsState().value?.destination?.route
+        if (gate == Gate.Main && wipeCurrent != null && !locked &&
+            currentRoute != "data_export_destroy"
+        ) {
+            DestroyDueHost(app = app, profile = wipeCurrent)
         }
 
         // Call overlay (§18.16): above every route while a call runs.

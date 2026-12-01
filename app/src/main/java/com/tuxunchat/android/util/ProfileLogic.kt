@@ -159,6 +159,23 @@ object NotifyRules {
         senderShownName?.takeIf { it.isNotBlank() }
             ?: Str.get(R.string.notif_friend_fallback).ifEmpty { "未知用户" }
 
+    /**
+     * Quiet hours (§31.3.1): true when [hourOfDay] falls inside the
+     * [startHour]–[endHour] window. The window may wrap midnight
+     * (23→7); start == end means an empty window (never quiet).
+     * Pure and unit-tested.
+     */
+    fun inQuietHours(hourOfDay: Int, startHour: Int, endHour: Int): Boolean {
+        val hour = hourOfDay.coerceIn(0, 23)
+        val start = startHour.coerceIn(0, 23)
+        val end = endHour.coerceIn(0, 23)
+        return when {
+            start == end -> false
+            start < end -> hour in start until end
+            else -> hour >= start || hour < end
+        }
+    }
+
     fun shouldNotify(
         appInForeground: Boolean,
         openPeerId: String?,
@@ -170,9 +187,13 @@ object NotifyRules {
         nowMs: Long,
         notificationsEnabled: Boolean,
         permissionGranted: Boolean,
-        conversationMuted: Boolean = false
+        conversationMuted: Boolean = false,
+        quietHoursActive: Boolean = false
     ): Boolean {
         if (!notificationsEnabled || !permissionGranted) return false
+        // Quiet hours (§31.3.1): the message still lands, it just
+        // does not pop a notification.
+        if (quietHoursActive) return false
         // A muted conversation never pops a notification (§11.4).
         if (conversationMuted) return false
         if (myId == null || recipientId != myId) return false
@@ -217,9 +238,11 @@ object NotifyRules {
         nowMs: Long,
         notificationsEnabled: Boolean,
         permissionGranted: Boolean,
-        groupMuted: Boolean = false
+        groupMuted: Boolean = false,
+        quietHoursActive: Boolean = false
     ): Boolean {
         if (!notificationsEnabled || !permissionGranted) return false
+        if (quietHoursActive) return false
         if (groupMuted) return false
         if (myId == null) return false
         if (senderId == myId) return false

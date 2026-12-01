@@ -328,7 +328,7 @@
     <string name="scan_copied">已复制</string>
     <string name="scan_continue">继续扫码</string>
     <string name="cloud_title">云备份</string>
-    <string name="cloud_desc">备份文件用你设的口令加密后，存到服务器上你自己的空间里；服务器看不到内容，口令丢了谁也解不开。</string>
+    <string name="cloud_desc">备份用口令加密后存到服务器上你自己的空间，服务器看不到内容</string>
     <string name="cloud_backup_now">备份到云端</string>
     <string name="cloud_restore">从云端恢复</string>
     <string name="cloud_last">上次备份：%1$s</string>

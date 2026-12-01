@@ -327,7 +327,7 @@
     <string name="scan_copied">Copied</string>
     <string name="scan_continue">Keep scanning</string>
     <string name="cloud_title">Cloud backup</string>
-    <string name="cloud_desc">The backup is sealed with your password, then stored in your own server space. The server can\'t read it, and a lost password means it can\'t be opened by anyone.</string>
+    <string name="cloud_desc">The backup is sealed with your password and stored in your own server space; the server cannot read it</string>
     <string name="cloud_backup_now">Back up now</string>
     <string name="cloud_restore">Restore from cloud</string>
     <string name="cloud_last">Last backup: %1$s</string>

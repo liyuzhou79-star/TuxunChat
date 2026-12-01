@@ -41,6 +41,8 @@ class TuxunChatApp : Application() {
         private set
     lateinit var chatStore: LocalChatStore
         private set
+    lateinit var destroySchedule: com.tuxunchat.android.data.DestroyScheduleStore
+        private set
     lateinit var chat: ChatRepository
         private set
     lateinit var groupStore: GroupStore
@@ -114,6 +116,7 @@ class TuxunChatApp : Application() {
         keyVault.bindAccount(uid)
         groupKeyVault.bindAccount(uid)
         chatStore.bindAccount(uid)
+        destroySchedule.bindAccount(uid)
         groupStore.bindAccount(uid)
         favorites.bindAccount(uid)
         stickers.bindAccount(uid)
@@ -153,6 +156,7 @@ class TuxunChatApp : Application() {
         siteConfig = com.tuxunchat.android.data.SiteConfigRepository()
         friends = FriendsRepository()
         chatStore = LocalChatStore(this)
+        destroySchedule = com.tuxunchat.android.data.DestroyScheduleStore(this)
         moments = MomentsRepository()
         profileRepo = ProfileRepository()
         notifier = MessageNotifier(this)

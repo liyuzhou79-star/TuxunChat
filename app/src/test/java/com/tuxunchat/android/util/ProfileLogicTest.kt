@@ -347,4 +347,53 @@ class ProfileLogicTest {
     fun pat_rejectsNewlines() {
         assertTrue(PatRules.validate("第一行\n第二行") is PatRules.Result.Error)
     }
+
+    // ---- quiet hours (§31.3.1) ----
+
+    @Test
+    fun quietHours_windowInsideOutside() {
+        // Same-day window 09:00–18:00.
+        assertTrue(NotifyRules.inQuietHours(9, 9, 18))
+        assertTrue(NotifyRules.inQuietHours(12, 9, 18))
+        assertFalse(NotifyRules.inQuietHours(18, 9, 18))
+        assertFalse(NotifyRules.inQuietHours(8, 9, 18))
+    }
+
+    @Test
+    fun quietHours_wrapsMidnight() {
+        // Default 23:00–07:00: late night and early morning inside.
+        assertTrue(NotifyRules.inQuietHours(23, 23, 7))
+        assertTrue(NotifyRules.inQuietHours(0, 23, 7))
+        assertTrue(NotifyRules.inQuietHours(6, 23, 7))
+        assertFalse(NotifyRules.inQuietHours(7, 23, 7))
+        assertFalse(NotifyRules.inQuietHours(12, 23, 7))
+        assertFalse(NotifyRules.inQuietHours(22, 23, 7))
+    }
+
+    @Test
+    fun quietHours_emptyWindow_neverQuiet() {
+        assertFalse(NotifyRules.inQuietHours(10, 10, 10))
+        assertFalse(NotifyRules.inQuietHours(0, 0, 0))
+    }
+
+    @Test
+    fun quietHours_blocksBothNotifyPaths() {
+        assertFalse(
+            NotifyRules.shouldNotify(
+                appInForeground = false, openPeerId = null,
+                senderId = "peer-1", recipientId = "me", myId = "me",
+                alreadyRead = false, createdMs = 1_000_000L,
+                nowMs = 1_000_000L + 30_000L, notificationsEnabled = true,
+                permissionGranted = true, quietHoursActive = true
+            )
+        )
+        assertFalse(
+            NotifyRules.shouldNotifyGroup(
+                appInForeground = false, openGroupId = null, groupId = "g1",
+                senderId = "peer-1", myId = "me", createdMs = 1_000_000L,
+                nowMs = 1_000_000L + 30_000L, notificationsEnabled = true,
+                permissionGranted = true, quietHoursActive = true
+            )
+        )
+    }
 }

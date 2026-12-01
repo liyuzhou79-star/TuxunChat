@@ -533,6 +533,14 @@ class ChatRepository(
         val enabled = settings?.let {
             runCatching { it.notificationsEnabled.first() }.getOrDefault(true)
         } ?: true
+        val quiet = settings?.let {
+            runCatching {
+                it.quietHoursActiveNow(
+                    java.util.Calendar.getInstance()
+                        .get(java.util.Calendar.HOUR_OF_DAY)
+                )
+            }.getOrDefault(false)
+        } ?: false
         val should = com.tuxunchat.android.util.NotifyRules.shouldNotify(
             appInForeground = isForeground(),
             openPeerId = openPeerId,
@@ -544,7 +552,8 @@ class ChatRepository(
             nowMs = System.currentTimeMillis(),
             notificationsEnabled = enabled,
             permissionGranted = notifier.permissionGranted(),
-            conversationMuted = store.convStates.value[row.senderId]?.muted == true
+            conversationMuted = store.convStates.value[row.senderId]?.muted == true,
+            quietHoursActive = quiet
         )
         if (!should) return
         val rawName = senderNames[row.senderId] ?: run {
@@ -614,6 +623,14 @@ class ChatRepository(
         val client = Backend.client ?: return
         val me = myId() ?: return
         val stamp = ChatLogic.nowIso()
+        // §31.3.2: with read receipts off, my side still marks the
+        // rows read locally (my UI behaves as always) but the read
+        // stamp never goes back to the server, so the sender never
+        // sees "read". The delivered stamp still goes — it is a
+        // different signal and the setting only covers read.
+        val receiptsOn = settings?.let {
+            runCatching { it.sendReadReceipts.first() }.getOrDefault(true)
+        } ?: true
         val targets = store.messages.value.filter {
             it.senderId == peerId && it.recipientId == me && it.readAt == null &&
                 !it.id.startsWith(LocalChatStore.LOCAL_ID_PREFIX)
@@ -627,13 +644,71 @@ class ChatRepository(
             }
             runCatching {
                 client.from("messages").update({
-                    set("read_at", stamp)
+                    if (receiptsOn) set("read_at", stamp)
                     if (target.deliveredAt == null) set("delivered_at", stamp)
                 }) {
                     filter { eq("id", target.id) }
                 }
             }
         }
+    }
+
+    /** Outcome of a server-side destruction pass (§31.4). */
+    data class DestroyServerResult(
+        val serverRowsDeleted: Int,
+        val serverRowsFailed: Int,
+        val filesDeleted: Int
+    )
+
+    /**
+     * The server half of an export-and-destroy execution (§31.4):
+     * deletes the message rows I SENT among [rows] (the only rows
+     * the schema-v12 policy lets me delete) and the storage files
+     * I uploaded for them; the sealed on-device cache file of every
+     * attachment row in [rows] goes too, whichever direction it
+     * travelled. Rows the peer sent are never touched server-side —
+     * they are the peer's rows; the local store handles my copies.
+     * Failures are counted, never hidden: before schema-v12 runs,
+     * every row delete fails and lands in [DestroyServerResult.serverRowsFailed].
+     */
+    suspend fun destroyServerCopies(rows: List<LocalMessage>): DestroyServerResult {
+        val me = myId()
+        val client = Backend.client
+        val myRows = rows.filter {
+            it.senderId == me &&
+                !it.id.startsWith(LocalChatStore.LOCAL_ID_PREFIX)
+        }
+        if (client == null || me == null) {
+            return DestroyServerResult(0, myRows.size, 0)
+        }
+        var deleted = 0
+        var failed = 0
+        for (batch in myRows.chunked(100)) {
+            val ok = runCatching {
+                client.from("messages").delete {
+                    filter { isIn("id", batch.map { it.id }) }
+                }
+                true
+            }.getOrDefault(false)
+            if (ok) deleted += batch.size else failed += batch.size
+        }
+        var files = 0
+        val paths = rows.flatMap { attachmentPaths(it.ciphertext) }.distinct()
+        for (path in paths) {
+            runCatching {
+                File(imageCacheDir, path.substringAfterLast('/')).delete()
+            }
+            // Only files under my own folder are mine to delete
+            // (the storage policy enforces the same line).
+            if (path.substringBefore('/') == me) {
+                val ok = runCatching {
+                    client.storage.from(BUCKET).delete(listOf(path))
+                    true
+                }.getOrDefault(false)
+                if (ok) files++
+            }
+        }
+        return DestroyServerResult(deleted, failed, files)
     }
 
     // ---- sending ----

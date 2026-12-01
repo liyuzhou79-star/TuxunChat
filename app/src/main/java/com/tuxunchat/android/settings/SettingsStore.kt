@@ -50,6 +50,60 @@ class SettingsStore(context: Context) {
         store.edit { it[KEY_NOTIF_ASKED] = true }
     }
 
+    // ---- quiet hours (design card §31.3.1) ----
+
+    val quietHoursEnabled: Flow<Boolean> =
+        store.data.map { it[KEY_QUIET_ENABLED] ?: false }
+
+    val quietHoursStart: Flow<Int> =
+        store.data.map { it[KEY_QUIET_START] ?: 23 }
+
+    val quietHoursEnd: Flow<Int> =
+        store.data.map { it[KEY_QUIET_END] ?: 7 }
+
+    suspend fun setQuietHours(enabled: Boolean, startHour: Int, endHour: Int) {
+        store.edit { prefs ->
+            prefs[KEY_QUIET_ENABLED] = enabled
+            prefs[KEY_QUIET_START] = startHour.coerceIn(0, 23)
+            prefs[KEY_QUIET_END] = endHour.coerceIn(0, 23)
+        }
+    }
+
+    /** True when quiet hours are switched on and [hourOfDay] is inside the window (§31.3.1). */
+    suspend fun quietHoursActiveNow(hourOfDay: Int): Boolean {
+        if (!quietHoursEnabled.first()) return false
+        return com.tuxunchat.android.util.NotifyRules.inQuietHours(
+            hourOfDay, quietHoursStart.first(), quietHoursEnd.first()
+        )
+    }
+
+    // ---- read receipts (design card §31.3.2) ----
+
+    val sendReadReceipts: Flow<Boolean> =
+        store.data.map { it[KEY_SEND_RECEIPTS] ?: true }
+
+    suspend fun setSendReadReceipts(value: Boolean) {
+        store.edit { it[KEY_SEND_RECEIPTS] = value }
+    }
+
+    // ---- hide in recents (design card §31.3.3) ----
+
+    val hideInRecents: Flow<Boolean> =
+        store.data.map { it[KEY_HIDE_RECENTS] ?: false }
+
+    suspend fun setHideInRecents(value: Boolean) {
+        store.edit { it[KEY_HIDE_RECENTS] = value }
+    }
+
+    // ---- media cache limit (design card §31.3.4); 0 = never trim ----
+
+    val cacheLimitMb: Flow<Int> =
+        store.data.map { it[KEY_CACHE_LIMIT_MB] ?: 0 }
+
+    suspend fun setCacheLimitMb(value: Int) {
+        store.edit { it[KEY_CACHE_LIMIT_MB] = value }
+    }
+
     // ---- local-only avatar fallback ----
 
     /**
@@ -159,6 +213,12 @@ class SettingsStore(context: Context) {
         val KEY_CHAT_BACKGROUND = stringPreferencesKey("chat_background_path")
         val KEY_RECENT_SEARCHES = stringPreferencesKey("recent_searches")
         val KEY_ANNOUNCEMENT_DISMISSED = stringPreferencesKey("announcement_dismissed")
+        val KEY_QUIET_ENABLED = booleanPreferencesKey("quiet_hours_enabled")
+        val KEY_QUIET_START = androidx.datastore.preferences.core.intPreferencesKey("quiet_hours_start")
+        val KEY_QUIET_END = androidx.datastore.preferences.core.intPreferencesKey("quiet_hours_end")
+        val KEY_SEND_RECEIPTS = booleanPreferencesKey("send_read_receipts")
+        val KEY_HIDE_RECENTS = booleanPreferencesKey("hide_in_recents")
+        val KEY_CACHE_LIMIT_MB = androidx.datastore.preferences.core.intPreferencesKey("cache_limit_mb")
         const val MAX_RECENT_SEARCHES = 8
         const val MAX_ANNOUNCEMENT_KEYS = 32
     }

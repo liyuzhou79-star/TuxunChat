@@ -185,6 +185,29 @@ class LocalChatStore(context: Context) {
     }
 
     /**
+     * Bulk removal for export-and-destroy (§31.4): every row whose
+     * id is in [ids] goes, and the server ids join the deleted set
+     * so a later sync cannot resurrect them (the peer's rows still
+     * exist server-side — they are the peer's — but my copies stay
+     * gone). Returns how many rows were actually removed.
+     */
+    suspend fun removeMessagesById(ids: Set<String>): Int {
+        if (ids.isEmpty()) return 0
+        return mutex.withLock {
+            val doomed = data.messages.filter { it.id in ids }
+            if (doomed.isEmpty()) return@withLock 0
+            val serverIds = doomed.map { it.id }
+                .filterNot { it.startsWith(LOCAL_ID_PREFIX) }
+            data = data.copy(
+                messages = data.messages.filterNot { it.id in ids },
+                deletedIds = data.deletedIds + serverIds
+            )
+            persist()
+            doomed.size
+        }
+    }
+
+    /**
      * Records one observation of the accepted-friend set (§28.8):
      * peers established since the previous observation get their
      * [ConvState.friendNoticeMs] stamped with [nowMs], which is

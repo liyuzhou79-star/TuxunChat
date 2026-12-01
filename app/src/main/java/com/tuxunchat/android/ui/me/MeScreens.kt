@@ -32,6 +32,8 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.FormatSize
+import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
@@ -660,9 +662,8 @@ fun SettingsScreen(
     onOpenAccount: () -> Unit,
     onOpenNotifications: () -> Unit,
     onOpenGeneral: () -> Unit,
-    onOpenChatSettings: () -> Unit,
     onOpenPrivacy: () -> Unit,
-    onOpenStorage: () -> Unit,
+    onOpenData: () -> Unit,
     onOpenAbout: () -> Unit,
     onOpenSwitchAccount: () -> Unit,
     onLogout: () -> Unit,
@@ -672,6 +673,7 @@ fun SettingsScreen(
 
     DetailScaffold(title = stringResource(R.string.settings_title), onBack = onBack) { padding ->
         ScrollPage(padding) {
+            // Account (§31.1 card 1).
             Card {
                 Column {
                     SettingsRow(
@@ -683,6 +685,18 @@ fun SettingsScreen(
                         onOpenAccount()
                     }
                     GroupDivider(56.dp)
+                    SettingsRow(
+                        icon = Icons.Filled.SwapHoriz,
+                        title = stringResource(R.string.settings_switch_account)
+                    ) {
+                        app.haptics.perform(HapticLevel.L1)
+                        onOpenSwitchAccount()
+                    }
+                }
+            }
+            // Preferences (§31.1 card 2).
+            Card {
+                Column {
                     SettingsRow(
                         icon = Icons.Filled.Notifications,
                         title = stringResource(R.string.settings_notifications),
@@ -700,16 +714,11 @@ fun SettingsScreen(
                         app.haptics.perform(HapticLevel.L1)
                         onOpenGeneral()
                     }
-                    GroupDivider(56.dp)
-                    SettingsRow(
-                        icon = Icons.Filled.Image,
-                        title = stringResource(R.string.settings_chat),
-                        subtitle = stringResource(R.string.settings_chat_sub)
-                    ) {
-                        app.haptics.perform(HapticLevel.L1)
-                        onOpenChatSettings()
-                    }
-                    GroupDivider(56.dp)
+                }
+            }
+            // Data & privacy (§31.1 card 3).
+            Card {
+                Column {
                     SettingsRow(
                         icon = Icons.Filled.Lock,
                         title = stringResource(R.string.settings_privacy),
@@ -721,32 +730,24 @@ fun SettingsScreen(
                     GroupDivider(56.dp)
                     SettingsRow(
                         icon = Icons.Filled.Storage,
-                        title = stringResource(R.string.settings_storage),
-                        subtitle = stringResource(R.string.settings_storage_sub)
+                        title = stringResource(R.string.settings_data),
+                        subtitle = stringResource(R.string.settings_data_sub)
                     ) {
                         app.haptics.perform(HapticLevel.L1)
-                        onOpenStorage()
-                    }
-                    GroupDivider(56.dp)
-                    SettingsRow(
-                        icon = Icons.Filled.Info,
-                        title = stringResource(R.string.settings_about),
-                        subtitle = stringResource(
-                            R.string.about_version, BuildConfig.VERSION_NAME
-                        )
-                    ) {
-                        app.haptics.perform(HapticLevel.L1)
-                        onOpenAbout()
+                        onOpenData()
                     }
                 }
             }
             Card {
                 SettingsRow(
-                    icon = Icons.Filled.SwapHoriz,
-                    title = stringResource(R.string.settings_switch_account)
+                    icon = Icons.Filled.Info,
+                    title = stringResource(R.string.settings_about),
+                    subtitle = stringResource(
+                        R.string.about_version, BuildConfig.VERSION_NAME
+                    )
                 ) {
                     app.haptics.perform(HapticLevel.L1)
-                    onOpenSwitchAccount()
+                    onOpenAbout()
                 }
             }
             OutlinedButton(
@@ -947,6 +948,14 @@ fun SettingsNotificationsScreen(app: TuxunChatApp, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val notifications by app.settings.notificationsEnabled.collectAsState(initial = true)
     var permissionGranted by remember { mutableStateOf(app.notifier.permissionGranted()) }
+    // Quiet hours (§31.3.1): three keys, one write — the repository
+    // reads them together when a message lands.
+    val quietEnabled by app.settings.quietHoursEnabled.collectAsState(initial = false)
+    val quietStart by app.settings.quietHoursStart.collectAsState(initial = 23)
+    val quietEnd by app.settings.quietHoursEnd.collectAsState(initial = 7)
+    var showQuietStartDialog by remember { mutableStateOf(false) }
+    var showQuietEndDialog by remember { mutableStateOf(false) }
+    val hourLabels = (0..23).map { stringResource(R.string.notif_quiet_hour, it) }
 
     DetailScaffold(
         title = stringResource(R.string.settings_notifications),
@@ -1016,7 +1025,121 @@ fun SettingsNotificationsScreen(app: TuxunChatApp, onBack: () -> Unit) {
                     )
                 }
             }
+            Card {
+                Column {
+                    ListItem(
+                        headlineContent = {
+                            Text(stringResource(R.string.notif_quiet))
+                        },
+                        supportingContent = {
+                            Text(stringResource(R.string.notif_quiet_desc))
+                        },
+                        leadingContent = {
+                            Icon(Icons.Filled.Notifications, contentDescription = null)
+                        },
+                        trailingContent = {
+                            Switch(
+                                checked = quietEnabled,
+                                onCheckedChange = { value ->
+                                    scope.launch {
+                                        app.settings.setQuietHours(
+                                            value, quietStart, quietEnd
+                                        )
+                                    }
+                                    app.haptics.perform(HapticLevel.L2)
+                                }
+                            )
+                        },
+                        colors = CardRowColors()
+                    )
+                    if (quietEnabled) {
+                        GroupDivider(56.dp)
+                        ListItem(
+                            headlineContent = {
+                                Text(stringResource(R.string.notif_quiet_start))
+                            },
+                            trailingContent = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        stringResource(
+                                            R.string.notif_quiet_hour, quietStart
+                                        ),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Icon(
+                                        Icons.Filled.ChevronRight,
+                                        contentDescription = null
+                                    )
+                                }
+                            },
+                            colors = CardRowColors(),
+                            modifier = Modifier.clickableRow {
+                                app.haptics.perform(HapticLevel.L1)
+                                showQuietStartDialog = true
+                            }
+                        )
+                        GroupDivider(56.dp)
+                        ListItem(
+                            headlineContent = {
+                                Text(stringResource(R.string.notif_quiet_end))
+                            },
+                            trailingContent = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        stringResource(
+                                            R.string.notif_quiet_hour, quietEnd
+                                        ),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Icon(
+                                        Icons.Filled.ChevronRight,
+                                        contentDescription = null
+                                    )
+                                }
+                            },
+                            colors = CardRowColors(),
+                            modifier = Modifier.clickableRow {
+                                app.haptics.perform(HapticLevel.L1)
+                                showQuietEndDialog = true
+                            }
+                        )
+                    }
+                }
+            }
         }
+    }
+
+    if (showQuietStartDialog) {
+        ChoiceDialog(
+            title = stringResource(R.string.notif_quiet_start),
+            options = hourLabels,
+            selectedIndex = quietStart,
+            onSelect = { index ->
+                showQuietStartDialog = false
+                scope.launch {
+                    app.settings.setQuietHours(true, index, quietEnd)
+                }
+                app.haptics.perform(HapticLevel.L2)
+            },
+            onDismiss = { showQuietStartDialog = false }
+        )
+    }
+    if (showQuietEndDialog) {
+        ChoiceDialog(
+            title = stringResource(R.string.notif_quiet_end),
+            options = hourLabels,
+            selectedIndex = quietEnd,
+            onSelect = { index ->
+                showQuietEndDialog = false
+                scope.launch {
+                    app.settings.setQuietHours(true, quietStart, index)
+                }
+                app.haptics.perform(HapticLevel.L2)
+            },
+            onDismiss = { showQuietEndDialog = false }
+        )
     }
 }
 
@@ -1293,62 +1416,26 @@ fun SettingsGeneralScreen(
     }
 }
 
+/**
+ * Data management (§31.1): storage, the cache ceiling, chat-history
+ * transfer, cloud backup and the door to export & destroy. The old
+ * storage page and the transfer/backup cards from the retired chat
+ * settings page all live here now — nothing was dropped, only moved.
+ */
 @Composable
-fun SettingsChatSettingsScreen(app: TuxunChatApp, onBack: () -> Unit) {
-    DetailScaffold(title = stringResource(R.string.settings_chat), onBack = onBack) { padding ->
-        ScrollPage(padding) {
-            Text(
-                stringResource(R.string.settings_chat_desc),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            DataTransferCard(app = app)
-            CloudBackupCard(app = app)
-        }
-    }
-}
-
-@Composable
-fun SettingsPrivacyScreen(
+fun SettingsDataScreen(
     app: TuxunChatApp,
-    onOpenFavorites: () -> Unit,
-    onOpenEncryptionInfo: () -> Unit,
+    onOpenExportDestroy: () -> Unit,
     onBack: () -> Unit
 ) {
-    DetailScaffold(title = stringResource(R.string.settings_privacy), onBack = onBack) { padding ->
-        ScrollPage(padding) {
-            Card {
-                Column {
-                    SettingsRow(
-                        icon = Icons.Filled.Star,
-                        title = stringResource(R.string.favorites_title),
-                        subtitle = stringResource(R.string.settings_privacy_favorites_desc)
-                    ) {
-                        app.haptics.perform(HapticLevel.L1)
-                        onOpenFavorites()
-                    }
-                    GroupDivider(56.dp)
-                    SettingsRow(
-                        icon = Icons.Filled.Lock,
-                        title = stringResource(R.string.me_encryption_title),
-                        subtitle = stringResource(R.string.settings_privacy_encryption_desc)
-                    ) {
-                        app.haptics.perform(HapticLevel.L1)
-                        onOpenEncryptionInfo()
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun SettingsStorageScreen(app: TuxunChatApp, onBack: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var sizes by remember { mutableStateOf(storageSizes(context)) }
     var isAdmin by remember { mutableStateOf(false) }
     var serverUsage by remember { mutableStateOf<Pair<Long, Long>?>(null) }
     var serverLoaded by remember { mutableStateOf(false) }
+    val cacheLimitMb by app.settings.cacheLimitMb.collectAsState(initial = 0)
+    var showCacheDialog by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (app.admin.amIAdmin()) {
             isAdmin = true
@@ -1356,8 +1443,14 @@ fun SettingsStorageScreen(app: TuxunChatApp, onBack: () -> Unit) {
             serverLoaded = true
         }
     }
+    val cacheOptions = listOf(0, 100, 300, 1024)
+    val cacheLabels = listOf(
+        stringResource(R.string.settings_cache_limit_off),
+        "100 MB", "300 MB", "1 GB"
+    )
+    val cacheIndex = cacheOptions.indexOf(cacheLimitMb).coerceAtLeast(0)
 
-    DetailScaffold(title = stringResource(R.string.settings_storage), onBack = onBack) { padding ->
+    DetailScaffold(title = stringResource(R.string.settings_data), onBack = onBack) { padding ->
         ScrollPage(padding) {
             Card {
                 ListItem(
@@ -1388,9 +1481,169 @@ fun SettingsStorageScreen(app: TuxunChatApp, onBack: () -> Unit) {
             if (isAdmin && serverLoaded && serverUsage != null) {
                 ServerStorageCard(usage = serverUsage, loaded = true)
             }
+            Card {
+                ListItem(
+                    headlineContent = {
+                        Text(stringResource(R.string.settings_cache_limit))
+                    },
+                    supportingContent = {
+                        Text(stringResource(R.string.settings_cache_limit_desc))
+                    },
+                    leadingContent = { Icon(Icons.Filled.Storage, contentDescription = null) },
+                    trailingContent = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                cacheLabels[cacheIndex],
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Icon(Icons.Filled.ChevronRight, contentDescription = null)
+                        }
+                    },
+                    colors = CardRowColors(),
+                    modifier = Modifier.clickableRow {
+                        app.haptics.perform(HapticLevel.L1)
+                        showCacheDialog = true
+                    }
+                )
+            }
+            DataTransferCard(app = app)
+            CloudBackupCard(app = app)
+            Card {
+                SettingsRow(
+                    icon = Icons.Filled.Delete,
+                    title = stringResource(R.string.wipe_title),
+                    subtitle = stringResource(R.string.wipe_entry_sub)
+                ) {
+                    app.haptics.perform(HapticLevel.L1)
+                    onOpenExportDestroy()
+                }
+            }
+        }
+    }
+
+    if (showCacheDialog) {
+        ChoiceDialog(
+            title = stringResource(R.string.settings_cache_limit),
+            options = cacheLabels,
+            selectedIndex = cacheIndex,
+            onSelect = { index ->
+                showCacheDialog = false
+                val picked = cacheOptions[index]
+                if (picked != cacheLimitMb) {
+                    scope.launch {
+                        app.settings.setCacheLimitMb(picked)
+                        // Apply at once, not only at the next cold
+                        // start, so the choice is visibly real.
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            com.tuxunchat.android.util.CacheTrimLogic.trimDirs(
+                                listOf(
+                                    File(context.filesDir, "imgcache"),
+                                    File(context.filesDir, "mediacache")
+                                ),
+                                picked
+                            )
+                        }
+                        sizes = storageSizes(context)
+                    }
+                    app.haptics.perform(HapticLevel.L2)
+                }
+            },
+            onDismiss = { showCacheDialog = false }
+        )
+    }
+}
+
+@Composable
+fun SettingsPrivacyScreen(
+    app: TuxunChatApp,
+    onOpenFavorites: () -> Unit,
+    onOpenEncryptionInfo: () -> Unit,
+    onBack: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val receipts by app.settings.sendReadReceipts.collectAsState(initial = true)
+    val hideRecents by app.settings.hideInRecents.collectAsState(initial = false)
+
+    DetailScaffold(title = stringResource(R.string.settings_privacy), onBack = onBack) { padding ->
+        ScrollPage(padding) {
+            Card {
+                Column {
+                    ListItem(
+                        headlineContent = {
+                            Text(stringResource(R.string.privacy_receipts))
+                        },
+                        supportingContent = {
+                            Text(stringResource(R.string.privacy_receipts_desc))
+                        },
+                        leadingContent = {
+                            Icon(Icons.Filled.DoneAll, contentDescription = null)
+                        },
+                        trailingContent = {
+                            Switch(
+                                checked = receipts,
+                                onCheckedChange = { value ->
+                                    scope.launch {
+                                        app.settings.setSendReadReceipts(value)
+                                    }
+                                    app.haptics.perform(HapticLevel.L2)
+                                }
+                            )
+                        },
+                        colors = CardRowColors()
+                    )
+                    GroupDivider(56.dp)
+                    ListItem(
+                        headlineContent = {
+                            Text(stringResource(R.string.privacy_hide_recents))
+                        },
+                        supportingContent = {
+                            Text(stringResource(R.string.privacy_hide_recents_desc))
+                        },
+                        leadingContent = {
+                            Icon(Icons.Filled.VisibilityOff, contentDescription = null)
+                        },
+                        trailingContent = {
+                            Switch(
+                                checked = hideRecents,
+                                onCheckedChange = { value ->
+                                    scope.launch {
+                                        app.settings.setHideInRecents(value)
+                                    }
+                                    app.haptics.perform(HapticLevel.L2)
+                                }
+                            )
+                        },
+                        colors = CardRowColors()
+                    )
+                }
+            }
+            Card {
+                Column {
+                    SettingsRow(
+                        icon = Icons.Filled.Star,
+                        title = stringResource(R.string.favorites_title),
+                        subtitle = stringResource(R.string.settings_privacy_favorites_desc)
+                    ) {
+                        app.haptics.perform(HapticLevel.L1)
+                        onOpenFavorites()
+                    }
+                    GroupDivider(56.dp)
+                    SettingsRow(
+                        icon = Icons.Filled.Lock,
+                        title = stringResource(R.string.me_encryption_title),
+                        subtitle = stringResource(R.string.settings_privacy_encryption_desc)
+                    ) {
+                        app.haptics.perform(HapticLevel.L1)
+                        onOpenEncryptionInfo()
+                    }
+                }
+            }
         }
     }
 }
+
+
 
 @Composable
 fun SwitchAccountScreen(
@@ -1762,7 +2015,8 @@ private fun ChangelogEntry(
 @Composable
 fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
     val entries = listOf(
-        Triple("v2.1.6", true, R.string.about_log_216),
+        Triple("v2.2.0", true, R.string.about_log_220),
+        Triple("v2.1.6", false, R.string.about_log_216),
         Triple("v2.1.5", false, R.string.about_log_215),
         Triple("v2.1.4", false, R.string.about_log_214),
         Triple("v2.1.3", false, R.string.about_log_213),

@@ -319,6 +319,19 @@ class AdminRepository {
     }
 
     /**
+     * Public password proof for sensitive flows outside this file
+     * (§31.4 export-and-destroy gates on it twice). Ok only when
+     * the password actually verifies against the server.
+     */
+    suspend fun verifyLoginPassword(
+        username: String,
+        password: String
+    ): RepoOutcome<Unit> {
+        verifyPassword(username, password)?.let { return it }
+        return RepoOutcome.Ok(Unit)
+    }
+
+    /**
      * Signs in again with the synthetic mailbox to prove the password.
      * Returns the failure to surface, or null when the password checks out.
      */

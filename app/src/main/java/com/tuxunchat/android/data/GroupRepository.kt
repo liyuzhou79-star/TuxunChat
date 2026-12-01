@@ -812,6 +812,14 @@ class GroupRepository(
         val enabled = settings?.let {
             runCatching { it.notificationsEnabled.first() }.getOrDefault(true)
         } ?: true
+        val quiet = settings?.let {
+            runCatching {
+                it.quietHoursActiveNow(
+                    java.util.Calendar.getInstance()
+                        .get(java.util.Calendar.HOUR_OF_DAY)
+                )
+            }.getOrDefault(false)
+        } ?: false
         val should = com.tuxunchat.android.util.NotifyRules.shouldNotifyGroup(
             appInForeground = isForeground(),
             openGroupId = openGroupId,
@@ -822,7 +830,8 @@ class GroupRepository(
             nowMs = System.currentTimeMillis(),
             notificationsEnabled = enabled,
             permissionGranted = notifier.permissionGranted(),
-            groupMuted = store.convStates.value[row.groupId]?.muted == true
+            groupMuted = store.convStates.value[row.groupId]?.muted == true,
+            quietHoursActive = quiet
         )
         if (!should) return
         val rawSenderName = senderNames[row.senderId] ?: run {
