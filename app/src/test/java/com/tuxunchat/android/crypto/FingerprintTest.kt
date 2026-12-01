@@ -20,10 +20,15 @@ class FingerprintTest {
 
     @Test
     fun grouped_format() {
-        val grouped = PublicKeyFingerprint.grouped(ByteArray(32) { it.toByte() })
-        assertTrue(grouped.startsWith("0001 0203"))
+        val key = ByteArray(32) { it.toByte() }
+        val grouped = PublicKeyFingerprint.grouped(key)
         assertEquals(16, grouped.split(" ").size)
         assertTrue(grouped.split(" ").all { it.length == 4 })
+        // Grouping must be the plain fingerprint hex with spaces inserted.
+        assertEquals(
+            PublicKeyFingerprint.fingerprintHex(key),
+            grouped.replace(" ", "")
+        )
     }
 
     @Test
