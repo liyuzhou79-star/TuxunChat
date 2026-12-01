@@ -1985,7 +1985,17 @@ private fun AnnouncementBar(
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { fullOpen = false },
             title = { Text(stringResource(R.string.site_announcement_title)) },
-            text = { Text(text) },
+            // §41 F2: the announcement body can run to 500 chars;
+            // an unscrolled dialog text pushes the close button
+            // off screen at large font sizes. Scroll it (§39 F4
+            // shape).
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                ) {
+                    Text(text)
+                }
+            },
             confirmButton = {
                 androidx.compose.material3.TextButton(
                     onClick = { fullOpen = false }

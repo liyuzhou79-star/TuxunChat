@@ -1214,4 +1214,45 @@ class StructureGuardTest {
                 inCallBody.contains("buttonSizes.rowPaddingDp")
         )
     }
+
+    /**
+     * §41 guard: the two dialog text areas the full-patrol round
+     * found unscrolled — the group announcement editor (a
+     * multi-line field plus a hint, §39 F4's class) and the
+     * full-text site announcement (up to 500 chars, far taller
+     * than the screen at fontScale 1.3) — must keep their text
+     * areas scrollable so the buttons stay reachable.
+     */
+    @Test
+    fun patrolDialogTextsStayScrollable() {
+        val root = mainSourceRoot()
+        val manage = stripCommentsAndStrings(
+            File(root, "ui/groups/GroupManageScreens.kt").readText()
+        )
+        val annAt = manage.indexOf("gmanage_announcement_title")
+        assertTrue(
+            "GroupManageScreens: the announcement dialog must exist",
+            annAt >= 0
+        )
+        assertTrue(
+            "GroupManageScreens: the announcement dialog text area " +
+                "must scroll (§41 F1)",
+            manage.substring(annAt, minOf(annAt + 700, manage.length))
+                .contains("verticalScroll")
+        )
+        val main = stripCommentsAndStrings(
+            File(root, "ui/main/MainScreen.kt").readText()
+        )
+        val siteAt = main.lastIndexOf("site_announcement_title")
+        assertTrue(
+            "MainScreen: the full announcement dialog must exist",
+            siteAt >= 0
+        )
+        assertTrue(
+            "MainScreen: the full announcement dialog text must " +
+                "scroll (§41 F2)",
+            main.substring(siteAt, minOf(siteAt + 700, main.length))
+                .contains("verticalScroll")
+        )
+    }
 }
