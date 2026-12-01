@@ -113,7 +113,7 @@ dependencies {
 
     // WebRTC for 1:1 voice/video calls (§18.16); Stream's maintained
     // fork of the official Android SDK, classic org.webrtc API.
-    implementation("io.getstream:webrtc-android:1.3.0")
+    implementation("io.getstream:stream-webrtc-android:1.3.9")
     implementation("androidx.biometric:biometric:1.1.0")
 
     // QR codes: ZXing core encodes and decodes; CameraX feeds it frames.
