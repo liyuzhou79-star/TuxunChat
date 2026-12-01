@@ -815,6 +815,26 @@ private fun AppRoot(app: TuxunChatApp) {
                 val current = profile
                 val userId = entry.arguments?.getString("userId")
                 if (current != null && userId != null) {
+                    // Call start from the profile page (§36.2): the
+                    // same permission gate as the chat destination —
+                    // site-flag backstop, microphone is the hard
+                    // requirement (audit U3), launches via SafeLaunch.
+                    var pendingProfileCall by remember {
+                        mutableStateOf<Pair<String, Boolean>?>(null)
+                    }
+                    val profileCallPermissions =
+                        androidx.activity.compose.rememberLauncherForActivityResult(
+                            androidx.activity.result.contract.ActivityResultContracts
+                                .RequestMultiplePermissions()
+                        ) { result ->
+                            val call = pendingProfileCall
+                            pendingProfileCall = null
+                            if (call != null &&
+                                result[android.Manifest.permission.RECORD_AUDIO] == true
+                            ) {
+                                app.callController.startCall(call.first, call.second)
+                            }
+                        }
                     FriendProfileScreen(
                         app = app,
                         myProfile = current,
@@ -822,6 +842,30 @@ private fun AppRoot(app: TuxunChatApp) {
                         onOpenChat = { navController.navigate("chat/$it") },
                         onOpenPermissions = {
                             navController.navigate("friend_permissions/$userId")
+                        },
+                        onStartCall = { peerId, video ->
+                            if (!app.siteConfig.current.callsEnabled) {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    com.tuxunchat.android.util.Str.get(
+                                        R.string.feature_calls_off
+                                    ),
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            } else {
+                                pendingProfileCall = peerId to video
+                                val permissions = if (video) {
+                                    arrayOf(
+                                        android.Manifest.permission.RECORD_AUDIO,
+                                        android.Manifest.permission.CAMERA
+                                    )
+                                } else {
+                                    arrayOf(android.Manifest.permission.RECORD_AUDIO)
+                                }
+                                com.tuxunchat.android.util.SafeLaunch.launch(
+                                    profileCallPermissions, permissions
+                                )
+                            }
                         },
                         onBack = { navController.popBackStack() }
                     )

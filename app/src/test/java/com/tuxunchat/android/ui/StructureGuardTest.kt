@@ -448,6 +448,7 @@ class StructureGuardTest {
         val resetChat = region.indexOf("chat.resetSessionState()")
         val resetGroups = region.indexOf("groups.resetSessionState()")
         val stopMoments = region.indexOf("moments.stopWatching()")
+        val voidPreviews = region.indexOf("previews.invalidateAll()")
         val scopeSet = region.indexOf("AccountScope.set(")
         val firstStoreBind = region.indexOf(".bindAccount(")
         assertTrue(
@@ -455,11 +456,19 @@ class StructureGuardTest {
             resetChat >= 0 && resetGroups >= 0 && stopMoments >= 0
         )
         assertTrue(
+            "TuxunChatApp.bindAccount: the preview assembler must be " +
+                "voided too (§36.1) — its decryptions are the outgoing " +
+                "account's plaintext",
+            voidPreviews >= 0
+        )
+        assertTrue(
             "TuxunChatApp.bindAccount: resets must precede the scope " +
                 "switch and every store rebind",
             scopeSet > resetChat && scopeSet > resetGroups &&
-                scopeSet > stopMoments && firstStoreBind > resetChat &&
-                firstStoreBind > resetGroups && firstStoreBind > stopMoments
+                scopeSet > stopMoments && scopeSet > voidPreviews &&
+                firstStoreBind > resetChat &&
+                firstStoreBind > resetGroups && firstStoreBind > stopMoments &&
+                firstStoreBind > voidPreviews
         )
         val groupRepo = stripCommentsAndStrings(
             File(root, "data/GroupRepository.kt").readText()
@@ -825,6 +834,90 @@ class StructureGuardTest {
         assertTrue(
             "GroupAvatar: no hardcoded group glyph",
             groupAvatarLiterals.none { it.contains("群") }
+        )
+    }
+
+    /**
+     * §36.1 guard: conversation-row previews are decrypted by the
+     * preview assembler on a background dispatcher. A
+     * `remember(last…)` block in MainScreen is the synchronous
+     * shape coming back — box opens on the main thread during
+     * composition, exactly what v2.2.5 removed. Each of the three
+     * row kinds must hold exactly one assembler request site, and
+     * the ledger's generation guard must stay in the data layer.
+     */
+    @Test
+    fun conversationPreviewsStayAsync() {
+        val root = mainSourceRoot()
+        val main = stripCommentsAndStrings(
+            File(root, "ui/main/MainScreen.kt").readText()
+        )
+        assertTrue(
+            "MainScreen: no synchronous remember(last…) decryption " +
+                "may come back — previews go through the assembler",
+            !main.contains("remember(last")
+        )
+        assertTrue(
+            "MainScreen: the three conversation rows must each " +
+                "request their preview from the assembler",
+            Regex("""previews\.request\(""").findAll(main).count() == 3
+        )
+        assertTrue(
+            "MainScreen: rows must read the assembler's state flow",
+            main.contains("app.previews.states")
+        )
+        val assembler = File(root, "data/PreviewAssembler.kt").readText()
+        assertTrue(
+            "PreviewAssembler: the ledger and its generation guard " +
+                "must stay (account-switch voiding lives there)",
+            assembler.contains("class PreviewLedger") &&
+                assembler.contains("fun invalidateAll()") &&
+                assembler.contains("generation != this.generation")
+        )
+    }
+
+    /**
+     * §36.2 guard: the friend profile's WeChat-parity additions —
+     * the call row must stay behind the site-wide calls flag
+     * (hiding the entry is the flag's whole point) and reuse the
+     * chat screen's call labels, and the friend-since row must
+     * resolve its label through resources.
+     */
+    @Test
+    fun friendProfileParityAdditionsStayWired() {
+        val root = mainSourceRoot()
+        val profile = File(root, "ui/contacts/FriendProfileScreen.kt").readText()
+        assertTrue(
+            "FriendProfileScreen: the call entry must exist and be " +
+                "gated by the site calls flag",
+            profile.contains("onStartCall") &&
+                profile.contains("callsEnabled")
+        )
+        assertTrue(
+            "FriendProfileScreen: call buttons reuse the chat " +
+                "screen's bilingual call labels",
+            profile.contains("R.string.chat_call_voice") &&
+                profile.contains("R.string.chat_call_video")
+        )
+        assertTrue(
+            "FriendProfileScreen: the friend-since row resolves " +
+                "through R.string.profile_friend_since",
+            profile.contains("R.string.profile_friend_since")
+        )
+        // §36.3 patrol: the tag list's full-width comma is the
+        // same defect class as the §35 full-width colon — it must
+        // resolve through the bilingual separator resource.
+        assertTrue(
+            "FriendProfileScreen: the tag separator resolves " +
+                "through R.string.list_comma_separator",
+            profile.contains("R.string.list_comma_separator")
+        )
+        val literals = stringLiterals(
+            File(root, "ui/contacts/FriendProfileScreen.kt").readText()
+        )
+        assertTrue(
+            "FriendProfileScreen: no full-width comma literals",
+            literals.none { it.contains('，') }
         )
     }
 }

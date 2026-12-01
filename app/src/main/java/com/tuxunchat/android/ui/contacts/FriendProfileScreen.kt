@@ -65,7 +65,12 @@ import kotlinx.coroutines.launch
 private sealed interface FriendProfileUi {
     data object Loading : FriendProfileUi
     data class Failed(val message: String) : FriendProfileUi
-    data class Loaded(val profile: Profile, val relation: RelationState) : FriendProfileUi
+    data class Loaded(
+        val profile: Profile,
+        val relation: RelationState,
+        /** When the accepted friendship row was created (§36.2); null when unknown. */
+        val friendSinceMs: Long? = null
+    ) : FriendProfileUi
 }
 
 /**
@@ -80,11 +85,14 @@ fun FriendProfileScreen(
     userId: String,
     onOpenChat: (String) -> Unit,
     onOpenPermissions: () -> Unit = {},
+    /** Voice/video call entry (§36.2), wired by the nav host with the same permission gate as the chat page. */
+    onStartCall: (peerId: String, video: Boolean) -> Unit = { _, _ -> },
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val convStates by app.chatStore.convStates.collectAsState()
+    val siteConfig by app.siteConfig.state.collectAsState()
     val remarksMap by app.remarks.remarks.collectAsState()
     val tagsData by app.tags.state.collectAsState()
     var ui by remember { mutableStateOf<FriendProfileUi>(FriendProfileUi.Loading) }
@@ -132,11 +140,26 @@ fun FriendProfileScreen(
             ui = FriendProfileUi.Failed(userGoneText)
             return
         }
-        val relation = when (val rel = app.friends.loadFriendships()) {
-            is RepoOutcome.Ok -> Relations.stateBetween(myProfile.id, userId, rel.value)
-            else -> RelationState.NONE
+        var relation = RelationState.NONE
+        var friendSinceMs: Long? = null
+        when (val rel = app.friends.loadFriendships()) {
+            is RepoOutcome.Ok -> {
+                relation = Relations.stateBetween(myProfile.id, userId, rel.value)
+                // §36.2: the accepted row's creation stamp is the
+                // "friends since" date; a missing or unparseable
+                // stamp simply hides the row — never invent one.
+                friendSinceMs = rel.value.firstOrNull { row ->
+                    row.status == com.tuxunchat.android.data.Friendship.STATUS_ACCEPTED &&
+                        row.otherId(myProfile.id) == userId &&
+                        (row.requesterId == myProfile.id || row.addresseeId == myProfile.id)
+                }?.createdAt?.let { stamp ->
+                    runCatching { java.time.Instant.parse(stamp).toEpochMilli() }
+                        .getOrNull()
+                }
+            }
+            else -> Unit
         }
-        ui = FriendProfileUi.Loaded(profile, relation)
+        ui = FriendProfileUi.Loaded(profile, relation, friendSinceMs)
     }
 
     // Audit U11: an Error (not just an Exception) escaping an entry
@@ -352,7 +375,9 @@ fun FriendProfileScreen(
                                         if (friendTags.isEmpty()) {
                                             stringResource(R.string.tags_unset)
                                         } else {
-                                            friendTags.joinToString("，")
+                                            friendTags.joinToString(
+                                                stringResource(R.string.list_comma_separator)
+                                            )
                                         }
                                     )
                                 },
@@ -417,6 +442,33 @@ fun FriendProfileScreen(
                             )
                         }
                     }
+                    // §36.2: "friends since" — display only, and
+                    // only when the server row carried a parseable
+                    // creation stamp.
+                    AnimatedVisibility(
+                        visible = state.relation == RelationState.FRIEND &&
+                            state.friendSinceMs != null
+                    ) {
+                        val sinceDate = java.time.Instant
+                            .ofEpochMilli(state.friendSinceMs ?: 0L)
+                            .atZone(java.time.ZoneId.systemDefault())
+                            .toLocalDate()
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            ListItem(
+                                colors = CardRowColors(),
+                                headlineContent = {
+                                    Text(stringResource(R.string.profile_friend_since))
+                                },
+                                trailingContent = {
+                                    Text(
+                                        "${sinceDate.year}/${sinceDate.monthValue}/${sinceDate.dayOfMonth}",
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            )
+                        }
+                    }
                     AnimatedVisibility(visible = state.relation == RelationState.FRIEND) {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Button(
@@ -426,6 +478,31 @@ fun FriendProfileScreen(
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) { Text(stringResource(R.string.profile_send_message)) }
+                            // §36.2: the WeChat profile's second
+                            // action row — voice / video call, under
+                            // the same site-wide calls flag that
+                            // gates the chat page's call button.
+                            if (siteConfig.callsEnabled) {
+                                androidx.compose.foundation.layout.Row(
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            app.haptics.perform(HapticLevel.L1)
+                                            onStartCall(profile.id, false)
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    ) { Text(stringResource(R.string.chat_call_voice)) }
+                                    OutlinedButton(
+                                        onClick = {
+                                            app.haptics.perform(HapticLevel.L1)
+                                            onStartCall(profile.id, true)
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    ) { Text(stringResource(R.string.chat_call_video)) }
+                                }
+                            }
                             // Danger zone (§13.3): kept apart from the
                             // primary action, red text, full width.
                             Card(modifier = Modifier.fillMaxWidth()) {

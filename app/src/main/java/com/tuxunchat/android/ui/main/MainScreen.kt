@@ -104,6 +104,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import com.tuxunchat.android.data.ChatLogic
+import com.tuxunchat.android.data.PreviewKeys
+import com.tuxunchat.android.data.previewNeedsDecrypt
 import java.time.ZoneId
 import java.util.Base64
 import kotlinx.coroutines.flow.first
@@ -676,21 +678,46 @@ private fun SelfConversationRow(
             runCatching { Base64.getDecoder().decode(it) }.getOrNull()
         }
     }
-    val decoded = remember(last?.id, last?.ciphertext, myKey) {
-        if (last != null && myKey != null && !last.isVideo() &&
-            !last.isVoice() && !last.isImage()
+    // §36.1: the preview decryption runs on the preview
+    // assembler's background dispatcher, never in composition.
+    // While it is in flight the preview line stays empty (the
+    // row's two-line shape does not move); a genuinely
+    // undecryptable row lands as a resolved null and only then
+    // shows the "cannot decrypt" label.
+    val previews by app.previews.states.collectAsState()
+    val needsDecrypt = last != null && previewNeedsDecrypt(
+        last.isRecalled, last.isVideo(), last.isVoice(),
+        last.isImage(), last.isSticker(), isFriendNotice = false
+    )
+    val previewKey = last?.let { PreviewKeys.self(it.id) }
+    val previewToken = last?.let {
+        PreviewKeys.token(it.ciphertext, myKey?.contentHashCode() ?: -1)
+    }
+    val previewEntry = if (previewKey != null && previewToken != null) {
+        previews[previewKey]?.takeIf { it.token == previewToken }
+    } else {
+        null
+    }
+    LaunchedEffect(previewKey, previewToken) {
+        val message = last
+        val keyBytes = myKey
+        if (message != null && keyBytes != null && needsDecrypt &&
+            previewKey != null && previewToken != null
         ) {
-            app.chat.decryptEnvelope(last, myKey)
-        } else {
-            null
+            app.previews.request(previewKey, previewToken) {
+                app.chat.decryptEnvelope(message, keyBytes)
+            }
         }
     }
+    val previewPending = needsDecrypt && myKey != null && previewEntry == null
     val preview = if (last == null) {
         stringResource(R.string.main_self_chat_sub)
+    } else if (previewPending) {
+        ""
     } else {
         summaryTextFor(
             last.isVideo(), last.isVoice(), last.isImage(),
-            last.isSticker(), last.isRecalled, decoded
+            last.isSticker(), last.isRecalled, previewEntry?.decoded
         )
     }
     Surface(
@@ -808,22 +835,38 @@ private fun ConversationRow(
             runCatching { Base64.getDecoder().decode(it) }.getOrNull()
         }
     }
-    val decoded = remember(last.id, last.ciphertext, peerKey) {
-        if (peerKey != null && !last.isFriendNotice() &&
-            !last.isVideo() && !last.isVoice() && !last.isImage()
-        ) {
-            app.chat.decryptEnvelope(last, peerKey)
-        } else {
-            null
+    // §36.1: preview decryption is asynchronous now (see the
+    // self-chat row for the full note). A pending row shows an
+    // empty preview line rather than flashing "cannot decrypt"
+    // for a message that simply has not been opened yet.
+    val previews by app.previews.states.collectAsState()
+    val needsDecrypt = previewNeedsDecrypt(
+        last.isRecalled, last.isVideo(), last.isVoice(),
+        last.isImage(), last.isSticker(), last.isFriendNotice()
+    )
+    val previewKey = PreviewKeys.peer(last.id)
+    val previewToken = PreviewKeys.token(
+        last.ciphertext, peerKey?.contentHashCode() ?: -1
+    )
+    val previewEntry = previews[previewKey]?.takeIf { it.token == previewToken }
+    LaunchedEffect(previewKey, previewToken) {
+        val keyBytes = peerKey
+        if (keyBytes != null && needsDecrypt) {
+            app.previews.request(previewKey, previewToken) {
+                app.chat.decryptEnvelope(last, keyBytes)
+            }
         }
     }
+    val previewPending = needsDecrypt && peerKey != null && previewEntry == null
     // §28.8: a notice-only conversation previews the notice itself.
     val summaryText = if (last.isFriendNotice()) {
         stringResource(R.string.chat_friend_notice)
+    } else if (previewPending) {
+        ""
     } else {
         summaryTextFor(
             last.isVideo(), last.isVoice(), last.isImage(),
-            last.isSticker(), last.isRecalled, decoded
+            last.isSticker(), last.isRecalled, previewEntry?.decoded
         )
     }
     // Remark wins over the nickname (§13.2).
@@ -1057,19 +1100,37 @@ private fun GroupConversationRow(
     val last = summary.lastMessage
     val groupId = summary.groupId
 
-    val groupDecoded = remember(last.id, last.ciphertext) {
-        if (!last.isVideo() && !last.isVoice() && !last.isImage()) {
-            app.groups.decryptEnvelope(last)
-        } else {
-            null
+    // §36.1: asynchronous preview decryption, as on the peer row.
+    // The token carries the group-key epoch, so a key wrap that
+    // lands late re-runs rows that could not open before.
+    val previews by app.previews.states.collectAsState()
+    val needsDecrypt = previewNeedsDecrypt(
+        last.isRecalled, last.isVideo(), last.isVoice(),
+        last.isImage(), last.isSticker(), isFriendNotice = false
+    )
+    val previewKey = PreviewKeys.group(last.id)
+    val previewToken = PreviewKeys.token(
+        last.ciphertext, app.groups.previewKeyEpoch(groupId)
+    )
+    val previewEntry = previews[previewKey]?.takeIf { it.token == previewToken }
+    LaunchedEffect(previewKey, previewToken) {
+        if (needsDecrypt) {
+            app.previews.request(previewKey, previewToken) {
+                app.groups.decryptEnvelope(last)
+            }
         }
     }
+    val previewPending = needsDecrypt && previewEntry == null
     val basePreview = summaryTextFor(
         last.isVideo(), last.isVoice(), last.isImage(),
-        last.isSticker(), last.isRecalled, groupDecoded
+        last.isSticker(), last.isRecalled, previewEntry?.decoded
     )
     val sender = memberProfiles[last.senderId]
-    val summaryText = if (last.senderId != myId && sender != null) {
+    val summaryText = if (previewPending) {
+        // The whole line (sender prefix included) waits for the
+        // decryption; an empty line keeps the row's shape still.
+        ""
+    } else if (last.senderId != myId && sender != null) {
         // Remark wins over the nickname (§13.2).
         "${com.tuxunchat.android.data.DisplayNames.resolve(sender, remarksMap[sender.id])}${stringResource(R.string.label_separator)}$basePreview"
     } else {

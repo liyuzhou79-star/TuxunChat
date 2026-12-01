@@ -45,6 +45,9 @@ class TuxunChatApp : Application() {
         private set
     lateinit var chat: ChatRepository
         private set
+    /** Conversation-list preview decryption, off the main thread (§36.1). */
+    lateinit var previews: com.tuxunchat.android.data.PreviewAssembler
+        private set
     lateinit var groupStore: GroupStore
         private set
     lateinit var groupKeyVault: GroupKeyVault
@@ -122,6 +125,10 @@ class TuxunChatApp : Application() {
         runCatching { chat.resetSessionState() }
         runCatching { groups.resetSessionState() }
         runCatching { moments.stopWatching() }
+        // §36.1: preview decryptions are account-bound too — void
+        // the outgoing account's results and in-flight work so its
+        // plaintext can never land in the new account's list.
+        runCatching { previews.invalidateAll() }
         // Audit D1 (§32.4): on an actual account change (not the
         // same account re-binding at process start), the shared
         // image cache goes too — it is keyed by storage path, not
@@ -178,6 +185,7 @@ class TuxunChatApp : Application() {
         admin = AdminRepository()
         siteConfig = com.tuxunchat.android.data.SiteConfigRepository()
         friends = FriendsRepository()
+        previews = com.tuxunchat.android.data.PreviewAssembler()
         chatStore = LocalChatStore(this)
         destroySchedule = com.tuxunchat.android.data.DestroyScheduleStore(this)
         moments = MomentsRepository()

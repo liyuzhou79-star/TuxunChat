@@ -1134,6 +1134,16 @@ class GroupRepository(
     /** Whether I hold any group key at all (drives the "key not here yet" placeholder). */
     fun hasAnyKey(groupId: String): Boolean = keyVault.keysFor(groupId).isNotEmpty()
 
+    /**
+     * How many key versions I hold for [groupId] (§36.1). Part of
+     * the conversation-row preview token: when a key wrap lands
+     * late, the count changes, the token changes, and rows that
+     * could not open their last message re-run their preview
+     * instead of sitting on "undecryptable" until some unrelated
+     * recomposition. A map-size read — cheap enough for composition.
+     */
+    fun previewKeyEpoch(groupId: String): Int = keyVault.keysFor(groupId).size
+
     // ---- messages: send ----
 
     suspend fun sendText(

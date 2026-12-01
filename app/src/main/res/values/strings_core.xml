@@ -352,6 +352,7 @@
     <string name="moments_list_separator">、</string>
     <string name="moments_comment_separator">：</string>
     <string name="label_separator">：</string>
+    <string name="list_comma_separator">，</string>
     <string name="moments_image">动态图片</string>
     <string name="moments_image_failed">图片没加载出来</string>
     <string name="moments_add_photo">添加图片</string>

@@ -351,6 +351,7 @@
     <string name="moments_list_separator">, </string>
     <string name="moments_comment_separator">: </string>
     <string name="label_separator">: </string>
+    <string name="list_comma_separator">, </string>
     <string name="moments_image">Moment photo</string>
     <string name="moments_image_failed">Photo didn\'t load</string>
     <string name="moments_add_photo">Add photo</string>

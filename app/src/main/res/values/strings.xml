@@ -159,6 +159,7 @@
     <string name="profile_mute">消息免打扰</string>
     <string name="profile_mute_desc">开了之后，他的新消息不弹通知，也不计入底部未读总数；列表里照常能看到</string>
     <string name="profile_send_message">发消息</string>
+    <string name="profile_friend_since">添加时间</string>
     <string name="profile_delete_friend">删除好友</string>
     <string name="profile_add_friend">添加好友</string>
     <string name="profile_accepted">已成为好友</string>
@@ -638,6 +639,7 @@
     <string name="friends_perm_failed">朋友权限没存上，检查一下网络再试</string>
     <string name="friends_perm_needs_upgrade">服务器还差一步，这个设置先存不上</string>
     <string name="friends_perm_no_relation">你们还不是好友，这个设置用不上</string>
+        <string name="about_log_225">会话列表的预览改成后台慢慢解：翻列表更顺，刚打开时预览会一条条补上，不再先闪一句「解不开」；好友资料页能直接打语音和视频电话了，还能看到你们是哪天加的好友；群里钥匙后到的消息，预览也会自己补上</string>
         <string name="about_log_224">巡查打磨：引用图片、语音、视频时的小标签会跟着你选的语言走，英文界面下的冒号和兜底名字也对齐了英文；冷启动和几个长列表又复查了一遍，没有发现新的卡顿源头</string>
         <string name="about_log_223">邀请码输错太多次会先停一会儿再让试，没法再被反复乱猜；朋友圈里设过的「不让他看」「不看他的」，现在服务器也会照着拦，被拦的人换个软件也拉不到你的动态；群里邀请成员的页面补齐了英文，保存下来的二维码名片图也会跟着你选的语言走</string>
         <string name="about_log_222">里里外外巡查了一遍：本地记录保存更稳，丢数据更难了；踢人后群密钥轮换更可靠，被踢出群自己这边也会及时清掉；图片和视频加载更省内存；英文界面的时间和报错提示都对齐了英文；来电接听的权限流程更稳妥，导入超大文件会先拦下来</string>
