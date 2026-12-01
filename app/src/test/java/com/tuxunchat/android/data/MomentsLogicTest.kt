@@ -266,8 +266,11 @@ class MomentsLogicTest {
         assertEquals(2, merged.size)
         assertEquals(MomentsLogic.Interaction.Kind.REMIND, merged[0].kind)
         assertEquals(MomentsLogic.Interaction.Kind.LIKE, merged[1].kind)
-        // The merged reminder counts toward the same unread watermark.
-        assertEquals(1, MomentsLogic.unreadInteractions(merged, merged[0].createdMs))
+        // The merged reminder counts toward the same unread
+        // watermark: past the LIKE's time only the REMIND is
+        // unread; at the newest item's own time nothing is.
+        assertEquals(1, MomentsLogic.unreadInteractions(merged, merged[1].createdMs))
+        assertEquals(0, MomentsLogic.unreadInteractions(merged, merged[0].createdMs))
     }
 
     @Test
