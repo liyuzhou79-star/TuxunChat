@@ -6,7 +6,11 @@ plugins {
 
 android {
     namespace = "com.tuxunchat.android"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         applicationId = "com.tuxunchat.android"
