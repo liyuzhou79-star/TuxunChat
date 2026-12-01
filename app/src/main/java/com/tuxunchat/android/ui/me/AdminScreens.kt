@@ -55,6 +55,8 @@ import com.tuxunchat.android.ui.common.DetailScaffold
 import com.tuxunchat.android.ui.common.EmptyState
 import com.tuxunchat.android.ui.common.ScrollPage
 import com.tuxunchat.android.ui.common.clickableRow
+import com.tuxunchat.android.ui.common.CardRowColors
+import com.tuxunchat.android.ui.common.GroupDivider
 import com.tuxunchat.android.util.HapticLevel
 import com.tuxunchat.android.util.Validation
 import kotlinx.coroutines.launch
@@ -174,6 +176,7 @@ fun AdminToolsScreen(
                             Text(stringResource(R.string.admin_invite_codes_sub))
                         },
                         leadingContent = { Icon(Icons.Filled.Key, contentDescription = null) },
+                        colors = CardRowColors(),
                         trailingContent = {
                             Icon(Icons.Filled.ChevronRight, contentDescription = null)
                         },
@@ -410,11 +413,14 @@ fun InviteCodesScreen(app: TuxunChatApp, onBack: () -> Unit) {
                 }
                 else -> Card {
                     Column {
-                        codes.forEach { row ->
+                        codes.forEachIndexed { index, row ->
                             InviteCodeRowItem(
                                 row = row,
                                 onRevoke = { revokeTarget = row }
                             )
+                            if (index < codes.lastIndex) {
+                                GroupDivider(16.dp)
+                            }
                         }
                     }
                 }

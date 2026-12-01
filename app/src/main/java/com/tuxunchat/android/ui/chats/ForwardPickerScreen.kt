@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Groups
@@ -51,6 +52,7 @@ import com.tuxunchat.android.ui.common.AvatarBlock
 import com.tuxunchat.android.ui.common.EmptyState
 import com.tuxunchat.android.ui.common.GroupAvatar
 import com.tuxunchat.android.ui.common.clickableRow
+import com.tuxunchat.android.ui.common.GroupDivider
 import com.tuxunchat.android.util.HapticLevel
 import kotlinx.coroutines.launch
 
@@ -275,8 +277,9 @@ fun ForwardPickerScreen(
                                     )
                                 )
                             }
-                            items(friends, key = { "peer-${it.id}" }) { friend ->
-                                ListItem(
+                            itemsIndexed(friends, key = { _, item -> "peer-${item.id}" }) { index, friend ->
+                                Column {
+                                                                    ListItem(
                                     headlineContent = { Text(friend.shownName) },
                                     supportingContent = { Text(stringResource(R.string.me_username_line, friend.username)) },
                                     leadingContent = {
@@ -302,6 +305,10 @@ fun ForwardPickerScreen(
                                         }
                                     }
                                 )
+                                    if (index < friends.lastIndex) {
+                                        GroupDivider(72.dp)
+                                    }
+                                }
                             }
                         }
                         if (groups.isNotEmpty()) {
@@ -315,8 +322,9 @@ fun ForwardPickerScreen(
                                     )
                                 )
                             }
-                            items(groups, key = { "group-${it.id}" }) { group ->
-                                ListItem(
+                            itemsIndexed(groups, key = { _, item -> "group-${item.id}" }) { index, group ->
+                                Column {
+                                                                    ListItem(
                                     headlineContent = { Text(group.name) },
                                     leadingContent = {
                                         val members = groupMembers[group.id]
@@ -344,6 +352,10 @@ fun ForwardPickerScreen(
                                         }
                                     }
                                 )
+                                    if (index < groups.lastIndex) {
+                                        GroupDivider(72.dp)
+                                    }
+                                }
                             }
                         }
                         item(key = "tail") {

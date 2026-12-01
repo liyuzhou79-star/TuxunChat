@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.ChatBubbleOutline
@@ -43,6 +44,7 @@ import com.tuxunchat.android.ui.common.AvatarBlock
 import com.tuxunchat.android.ui.common.DetailScaffold
 import com.tuxunchat.android.ui.common.EmptyState
 import com.tuxunchat.android.ui.common.clickableRow
+import com.tuxunchat.android.ui.common.GroupDivider
 import com.tuxunchat.android.util.HapticLevel
 import java.time.ZoneId
 import kotlinx.coroutines.launch
@@ -137,13 +139,14 @@ fun MomentsInteractionsScreen(
                     )
                 } else {
                     LazyColumn(modifier = Modifier.fillMaxSize()) {
-                        items(items, key = {
+                        itemsIndexed(items, key = { _, it ->
                             "${it.kind}-${it.momentId}-${it.actorId}-${it.createdMs}"
-                        }) { item ->
+                        }) { index, item ->
                             val actor = profiles[item.actorId]
                             // Remark wins over the nickname (§13.2).
                             val actorName = actor?.let { app.displayName(it) } ?: friendFallback
-                            ListItem(
+                            Column {
+                                                            ListItem(
                                 headlineContent = {
                                     // Comment bodies wrap in full —
                                     // body text is never truncated (§14.1).
@@ -238,6 +241,10 @@ fun MomentsInteractionsScreen(
                                         onOpenMoment(item.momentId)
                                     }
                             )
+                                if (index < items.lastIndex) {
+                                    GroupDivider(72.dp)
+                                }
+                            }
                         }
                     }
                 }

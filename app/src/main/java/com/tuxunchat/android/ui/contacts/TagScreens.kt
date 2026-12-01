@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -48,6 +49,8 @@ import com.tuxunchat.android.ui.common.DetailScaffold
 import com.tuxunchat.android.ui.common.EmptyState
 import com.tuxunchat.android.ui.common.ScrollPage
 import com.tuxunchat.android.ui.common.clickableRow
+import com.tuxunchat.android.ui.common.CardRowColors
+import com.tuxunchat.android.ui.common.GroupDivider
 import com.tuxunchat.android.util.HapticLevel
 
 /**
@@ -157,9 +160,10 @@ private fun TagMembersEditDialog(
                 Text(stringResource(R.string.tags_no_friends))
             } else {
                 LazyColumn(modifier = Modifier.heightIn(max = 400.dp)) {
-                    items(friends, key = { it.id }) { friend ->
+                    itemsIndexed(friends, key = { _, item -> item.id }) { index, friend ->
                         val display = app.displayProfile(friend)
-                        ListItem(
+                        Column {
+                                                    ListItem(
                             headlineContent = { Text(display.shownName) },
                             leadingContent = {
                                 AvatarBlock(
@@ -183,6 +187,10 @@ private fun TagMembersEditDialog(
                                 }
                             }
                         )
+                            if (index < friends.lastIndex) {
+                                GroupDivider(72.dp)
+                            }
+                        }
                     }
                 }
             }
@@ -320,9 +328,10 @@ fun TagManageScreen(
                 } else {
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column {
-                            for (member in members) {
+                            members.forEachIndexed { index, member ->
                                 val display = app.displayProfile(member)
                                 ListItem(
+                                    colors = CardRowColors(),
                                     headlineContent = { Text(display.shownName) },
                                     supportingContent = {
                                         Text(
@@ -344,6 +353,9 @@ fun TagManageScreen(
                                         onOpenFriend(member.id)
                                     }
                                 )
+                                if (index < members.lastIndex) {
+                                    GroupDivider(72.dp)
+                                }
                             }
                         }
                     }
@@ -383,9 +395,10 @@ fun TagManageScreen(
                 }
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column {
-                        for (tag in tagsData.tags) {
+                        tagsData.tags.forEachIndexed { index, tag ->
                             val count = TagsLogic.friendsWithTag(tagsData, tag).size
                             ListItem(
+                                colors = CardRowColors(),
                                 headlineContent = { Text(tag) },
                                 supportingContent = {
                                     Text(stringResource(R.string.tags_members_count, count))
@@ -429,6 +442,9 @@ fun TagManageScreen(
                                     selectedTag = tag
                                 }
                             )
+                            if (index < tagsData.tags.lastIndex) {
+                                GroupDivider(56.dp)
+                            }
                         }
                     }
                 }

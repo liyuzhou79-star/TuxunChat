@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -52,6 +53,7 @@ import com.tuxunchat.android.ui.common.AvatarBlock
 import com.tuxunchat.android.ui.common.DetailScaffold
 import com.tuxunchat.android.ui.common.EmptyState
 import com.tuxunchat.android.ui.common.clickableRow
+import com.tuxunchat.android.ui.common.GroupDivider
 import com.tuxunchat.android.util.HapticLevel
 import java.time.ZoneId
 import java.util.Base64
@@ -259,8 +261,9 @@ fun SearchScreen(
                         item(key = "contacts-header") {
                             SectionHeader(stringResource(R.string.search_contacts))
                         }
-                        items(contactHits, key = { "c-" + it.id }) { friend ->
-                            ListItem(
+                        itemsIndexed(contactHits, key = { _, item -> "c-" + item.id }) { index, friend ->
+                            Column {
+                                                            ListItem(
                                 headlineContent = {
                                     HighlightedText(text = friend.shownName, query = trimmed)
                                 },
@@ -281,15 +284,20 @@ fun SearchScreen(
                                         rememberAndGo { onOpenFriendProfile(friend.id) }
                                     }
                             )
+                                if (index < contactHits.lastIndex) {
+                                    GroupDivider(72.dp)
+                                }
+                            }
                         }
                     }
                     if (showRecords && recordHits.isNotEmpty()) {
                         item(key = "records-header") {
                             SectionHeader(stringResource(R.string.search_records))
                         }
-                        items(recordHits, key = { "r-" + it.message.id }) { hit ->
+                        itemsIndexed(recordHits, key = { _, item -> "r-" + item.message.id }) { index, hit ->
                             val peer = hit.peer
-                            ListItem(
+                            Column {
+                                                            ListItem(
                                 headlineContent = {
                                     Text(
                                         peer?.let { app.displayName(it) } ?: friendFallback,
@@ -331,14 +339,19 @@ fun SearchScreen(
                                         }
                                     }
                             )
+                                if (index < recordHits.lastIndex) {
+                                    GroupDivider(72.dp)
+                                }
+                            }
                         }
                     }
                     if (showFavorites && favoriteHits.isNotEmpty()) {
                         item(key = "favorites-header") {
                             SectionHeader(stringResource(com.tuxunchat.android.R.string.search_filter_favorites))
                         }
-                        items(favoriteHits, key = { "f-" + it.id }) { entry ->
-                            ListItem(
+                        itemsIndexed(favoriteHits, key = { _, item -> "f-" + item.id }) { index, entry ->
+                            Column {
+                                                            ListItem(
                                 headlineContent = {
                                     HighlightedText(
                                         text = entry.body.ifEmpty {
@@ -366,6 +379,10 @@ fun SearchScreen(
                                         }
                                     }
                             )
+                                if (index < favoriteHits.lastIndex) {
+                                    GroupDivider(16.dp)
+                                }
+                            }
                         }
                     }
                 }

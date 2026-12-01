@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -57,6 +58,8 @@ import com.tuxunchat.android.ui.common.AvatarBlock
 import com.tuxunchat.android.ui.common.DetailScaffold
 import com.tuxunchat.android.ui.common.EmptyState
 import com.tuxunchat.android.ui.common.clickableRow
+import com.tuxunchat.android.ui.common.GroupDivider
+import com.tuxunchat.android.ui.common.CardRowColors
 import com.tuxunchat.android.util.HapticLevel
 import kotlinx.coroutines.launch
 
@@ -210,11 +213,12 @@ fun AddFriendScreen(
                                 contentPadding = PaddingValues(vertical = 8.dp),
                                 modifier = Modifier.fillMaxSize()
                             ) {
-                                items(state.hits, key = { it.id }) { hit ->
+                                itemsIndexed(state.hits, key = { _, item -> item.id }) { index, hit ->
                                     val relation = Relations.stateBetween(
                                         myProfile.id, hit.id, friendships
                                     )
-                                    SearchResultRow(
+                                    Column {
+                                                                            SearchResultRow(
                                         app = app,
                                         profile = hit,
                                         relation = relation,
@@ -223,6 +227,10 @@ fun AddFriendScreen(
                                         onOpenNewFriends = onOpenNewFriends,
                                         onOpen = { onOpenFriendProfile(hit.id) }
                                     )
+                                        if (index < state.hits.lastIndex) {
+                                            GroupDivider(72.dp)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -235,6 +243,7 @@ fun AddFriendScreen(
                     .padding(16.dp)
             ) {
                 ListItem(
+                    colors = CardRowColors(),
                     headlineContent = { Text(stringResource(R.string.contacts_my_qr)) },
                     supportingContent = { Text(stringResource(R.string.contacts_my_qr_sub)) },
                     leadingContent = { Icon(Icons.Filled.QrCode, contentDescription = null) },

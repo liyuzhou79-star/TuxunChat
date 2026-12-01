@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.People
@@ -47,6 +48,7 @@ import com.tuxunchat.android.ui.common.AvatarBlock
 import com.tuxunchat.android.ui.common.EmptyState
 import com.tuxunchat.android.ui.common.GroupAvatar
 import com.tuxunchat.android.ui.common.clickableRow
+import com.tuxunchat.android.ui.common.GroupDivider
 import com.tuxunchat.android.util.HapticLevel
 import kotlinx.coroutines.launch
 
@@ -170,9 +172,10 @@ fun FriendMultiPicker(
                         )
                     } else {
                         LazyColumn(modifier = Modifier.fillMaxSize()) {
-                            items(state.friends, key = { it.id }) { friend ->
+                            itemsIndexed(state.friends, key = { _, item -> item.id }) { index, friend ->
                                 val inGroup = friend.id in excludeIds
-                                ListItem(
+                                Column {
+                                                                    ListItem(
                                     headlineContent = { Text(friend.shownName) },
                                     supportingContent = {
                                         Text(
@@ -218,6 +221,10 @@ fun FriendMultiPicker(
                                             }
                                         }
                                 )
+                                    if (index < state.friends.lastIndex) {
+                                        GroupDivider(72.dp)
+                                    }
+                                }
                             }
                         }
                     }
@@ -415,8 +422,9 @@ fun GroupListScreen(
                     }
                 )
                 else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
-                    items(groups, key = { it.id }) { group: GroupRow ->
-                        ListItem(
+                    itemsIndexed(groups, key = { _, item -> item.id }) { index, group ->
+                        Column {
+                                                    ListItem(
                             headlineContent = { Text(group.name) },
                             supportingContent = {
                                 Text(stringResource(R.string.picker_group_meta, memberCounts[group.id] ?: 1))
@@ -434,6 +442,10 @@ fun GroupListScreen(
                                     onOpenGroupChat(group.id)
                                 }
                         )
+                            if (index < groups.lastIndex) {
+                                GroupDivider(72.dp)
+                            }
+                        }
                     }
                 }
             }

@@ -39,6 +39,8 @@ import com.tuxunchat.android.ui.common.AvatarBlock
 import com.tuxunchat.android.ui.common.DetailScaffold
 import com.tuxunchat.android.ui.common.ScrollPage
 import com.tuxunchat.android.ui.common.clickableRow
+import com.tuxunchat.android.ui.common.CardRowColors
+import com.tuxunchat.android.ui.common.GroupDivider
 import com.tuxunchat.android.util.HapticLevel
 import kotlinx.coroutines.launch
 
@@ -78,6 +80,7 @@ fun ChatInfoScreen(
         ScrollPage(padding) {
             Card {
                 ListItem(
+                    colors = CardRowColors(),
                     headlineContent = {
                         Text(
                             if (isSelf) {
@@ -129,6 +132,7 @@ fun ChatInfoScreen(
             Card {
                 Column {
                     ListItem(
+                        colors = CardRowColors(),
                         headlineContent = {
                             Text(stringResource(R.string.chat_info_dnd))
                         },
@@ -149,7 +153,9 @@ fun ChatInfoScreen(
                             )
                         }
                     )
+                    GroupDivider(56.dp)
                     ListItem(
+                        colors = CardRowColors(),
                         headlineContent = {
                             Text(stringResource(R.string.chat_info_background))
                         },
@@ -164,7 +170,9 @@ fun ChatInfoScreen(
                             onOpenChatBackground()
                         }
                     )
+                    GroupDivider(56.dp)
                     ListItem(
+                        colors = CardRowColors(),
                         headlineContent = {
                             Text(stringResource(R.string.chat_info_files))
                         },
@@ -183,6 +191,7 @@ fun ChatInfoScreen(
             }
             Card {
                 ListItem(
+                    colors = CardRowColors(),
                     headlineContent = {
                         Text(
                             if (cleared) {

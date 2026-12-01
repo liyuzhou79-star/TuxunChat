@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
@@ -58,6 +59,7 @@ import com.tuxunchat.android.data.Profile
 import com.tuxunchat.android.ui.common.AvatarBlock
 import com.tuxunchat.android.ui.common.EmptyState
 import com.tuxunchat.android.ui.common.clickableRow
+import com.tuxunchat.android.ui.common.GroupDivider
 import com.tuxunchat.android.util.HapticLevel
 import com.tuxunchat.android.util.ImageShrink
 import kotlinx.coroutines.launch
@@ -359,10 +361,11 @@ fun BroadcastScreen(
                             )
                         }
                         LazyColumn(modifier = Modifier.fillMaxSize()) {
-                            items(visibleFriends, key = { it.id }) { friend ->
+                            itemsIndexed(visibleFriends, key = { _, item -> item.id }) { index, friend ->
                                 val display = app.displayProfile(friend)
                                 val isChecked = friend.id in selected
-                                ListItem(
+                                Column {
+                                                                    ListItem(
                                     headlineContent = { Text(display.shownName) },
                                     supportingContent = {
                                         Text(
@@ -395,6 +398,10 @@ fun BroadcastScreen(
                                         }
                                     }
                                 )
+                                    if (index < visibleFriends.lastIndex) {
+                                        GroupDivider(72.dp)
+                                    }
+                                }
                             }
                         }
                     }
@@ -487,10 +494,11 @@ fun BroadcastScreen(
                             }
                         }
                     }
-                    items(recipients, key = { it.id }) { friend ->
+                    itemsIndexed(recipients, key = { _, item -> item.id }) { index, friend ->
                         val display = app.displayProfile(friend)
                         val status = statuses[friend.id] ?: BroadcastStatus.WAITING
-                        ListItem(
+                        Column {
+                                                    ListItem(
                             headlineContent = { Text(display.shownName) },
                             leadingContent = {
                                 AvatarBlock(
@@ -540,6 +548,10 @@ fun BroadcastScreen(
                                 }
                             }
                         )
+                            if (index < recipients.lastIndex) {
+                                GroupDivider(72.dp)
+                            }
+                        }
                     }
                 }
             }

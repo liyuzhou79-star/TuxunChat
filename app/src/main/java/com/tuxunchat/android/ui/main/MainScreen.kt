@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -79,8 +80,11 @@ import com.tuxunchat.android.data.Profile
 import com.tuxunchat.android.data.Relations
 import com.tuxunchat.android.data.RepoOutcome
 import com.tuxunchat.android.ui.common.AvatarBlock
+import com.tuxunchat.android.ui.common.CardRowColors
 import com.tuxunchat.android.ui.common.EmptyState
+import com.tuxunchat.android.ui.common.EmptyStateContent
 import com.tuxunchat.android.ui.common.GroupAvatar
+import com.tuxunchat.android.ui.common.GroupDivider
 import com.tuxunchat.android.ui.common.clickableRow
 import com.tuxunchat.android.util.ContactGroup
 import com.tuxunchat.android.util.ContactGroups
@@ -522,63 +526,69 @@ private fun ChatsTab(
                     // they do not — either way it is always here.
                     if (conversations.none { it.peerId == profile.id }) {
                         item(key = "self-chat") {
-                            SelfConversationRow(
-                                app = app,
-                                profile = profile,
-                                summary = null,
-                                zone = zone,
-                                onOpenChat = onOpenChat
-                            )
+                            Column {
+                                SelfConversationRow(
+                                    app = app,
+                                    profile = profile,
+                                    summary = null,
+                                    zone = zone,
+                                    onOpenChat = onOpenChat
+                                )
+                                GroupDivider(72.dp)
+                            }
                         }
                     }
                     items(merged, key = { it.key }) { row ->
-                        when (row) {
-                            is MergedConv.Peer ->
-                                if (row.summary.peerId == profile.id) {
-                                    SelfConversationRow(
-                                        app = app,
-                                        profile = profile,
-                                        summary = row.summary,
-                                        zone = zone,
-                                        onOpenChat = onOpenChat
-                                    )
-                                } else {
-                                    ConversationRow(
-                                app = app,
-                                summary = row.summary,
-                                peerProfile = profiles[row.summary.peerId],
-                                remark = remarksMap[row.summary.peerId],
-                                draft = drafts[
-                                    com.tuxunchat.android.data.DraftLogic
-                                        .peerKey(row.summary.peerId)
-                                ],
-                                peerState = Relations.peerConvState(
-                                    row.summary.peerId, friendIdSet
-                                ),
-                                muted = convStates[row.summary.peerId]?.muted == true,
-                                zone = zone,
-                                onOpenChat = onOpenChat
-                                    )
-                                }
-                            is MergedConv.Group -> GroupConversationRow(
-                                app = app,
-                                myId = profile.id,
-                                summary = row.summary,
-                                muted = groupConvStates[row.summary.groupId]?.muted == true,
-                                mentionAlert =
-                                    groupConvStates[row.summary.groupId]?.mentionAlert == true &&
-                                        row.summary.unread > 0,
-                                group = myGroups.firstOrNull { it.id == row.summary.groupId },
-                                memberProfiles = groupProfiles[row.summary.groupId]
-                                    ?: emptyMap(),
-                                remarksMap = remarksMap,
-                                draft = drafts[
-                                    com.tuxunchat.android.data.DraftLogic
-                                        .groupKey(row.summary.groupId)
-                                ],
-                                zone = zone,
-                                onOpenGroupChat = onOpenGroupChat
-                            )
+                        Column {
+                            when (row) {
+                                is MergedConv.Peer ->
+                                    if (row.summary.peerId == profile.id) {
+                                        SelfConversationRow(
+                                            app = app,
+                                            profile = profile,
+                                            summary = row.summary,
+                                            zone = zone,
+                                            onOpenChat = onOpenChat
+                                        )
+                                    } else {
+                                        ConversationRow(
+                                    app = app,
+                                    summary = row.summary,
+                                    peerProfile = profiles[row.summary.peerId],
+                                    remark = remarksMap[row.summary.peerId],
+                                    draft = drafts[
+                                        com.tuxunchat.android.data.DraftLogic
+                                            .peerKey(row.summary.peerId)
+                                    ],
+                                    peerState = Relations.peerConvState(
+                                        row.summary.peerId, friendIdSet
+                                    ),
+                                    muted = convStates[row.summary.peerId]?.muted == true,
+                                    zone = zone,
+                                    onOpenChat = onOpenChat
+                                        )
+                                    }
+                                is MergedConv.Group -> GroupConversationRow(
+                                    app = app,
+                                    myId = profile.id,
+                                    summary = row.summary,
+                                    muted = groupConvStates[row.summary.groupId]?.muted == true,
+                                    mentionAlert =
+                                        groupConvStates[row.summary.groupId]?.mentionAlert == true &&
+                                            row.summary.unread > 0,
+                                    group = myGroups.firstOrNull { it.id == row.summary.groupId },
+                                    memberProfiles = groupProfiles[row.summary.groupId]
+                                        ?: emptyMap(),
+                                    remarksMap = remarksMap,
+                                    draft = drafts[
+                                        com.tuxunchat.android.data.DraftLogic
+                                            .groupKey(row.summary.groupId)
+                                    ],
+                                    zone = zone,
+                                    onOpenGroupChat = onOpenGroupChat
+                                )
+                            }
+                            GroupDivider(72.dp)
                         }
                     }
                 }
@@ -1274,156 +1284,32 @@ private fun ContactsTab(
 
     LaunchedEffect(remarksMap) { load() }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        TopAppBar(title = { Text(stringResource(R.string.main_contacts_title)) })
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp)
-        ) {
-            Column {
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.main_new_friends)) },
-                    leadingContent = {
-                        Icon(Icons.Filled.PersonAdd, contentDescription = null)
-                    },
-                    trailingContent = {
-                        if (pendingCount > 0) {
-                            Badge { Text(pendingCount.toString()) }
-                        }
-                    },
-                    modifier = Modifier.clickableRow {
-                        app.haptics.perform(HapticLevel.L1)
-                        onOpenNewFriends()
-                    }
-                )
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.main_groups)) },
-                    leadingContent = {
-                        Icon(Icons.Filled.Groups, contentDescription = null)
-                    },
-                    modifier = Modifier.clickableRow {
-                        app.haptics.perform(HapticLevel.L1)
-                        onOpenGroups()
-                    }
-                )
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.main_my_qr)) },
-                    leadingContent = {
-                        Icon(Icons.Filled.QrCode, contentDescription = null)
-                    },
-                    modifier = Modifier.clickableRow {
-                        app.haptics.perform(HapticLevel.L1)
-                        onOpenMyQr()
-                    }
-                )
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.main_broadcast)) },
-                    supportingContent = {
-                        Text(stringResource(R.string.main_broadcast_sub))
-                    },
-                    leadingContent = {
-                        Icon(Icons.Filled.Campaign, contentDescription = null)
-                    },
-                    modifier = Modifier.clickableRow {
-                        app.haptics.perform(HapticLevel.L1)
-                        onOpenBroadcast()
-                    }
-                )
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.main_tags)) },
-                    supportingContent = {
-                        Text(stringResource(R.string.main_tags_sub))
-                    },
-                    leadingContent = {
-                        Icon(Icons.Filled.Label, contentDescription = null)
-                    },
-                    modifier = Modifier.clickableRow {
-                        app.haptics.perform(HapticLevel.L1)
-                        onOpenTags()
-                    }
-                )
-            }
-        }
-        Box(modifier = Modifier.weight(1f)) {
-            when (val state = ui) {
-                ContactsUi.Loading -> Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) { CircularProgressIndicator() }
-                is ContactsUi.Failed -> EmptyState(
-                    icon = Icons.Filled.WifiOff,
-                    title = state.message,
-                    subtitle = stringResource(R.string.main_load_failed_sub),
-                    buttonText = stringResource(R.string.common_retry),
-                    onButton = {
-                        ui = ContactsUi.Loading
-                        scope.launch { load() }
-                    }
-                )
-                is ContactsUi.Loaded -> {
-                    if (state.groups.isEmpty()) {
-                        EmptyState(
-                            icon = Icons.Filled.Contacts,
-                            title = stringResource(R.string.main_no_friends_title),
-                            subtitle = stringResource(R.string.main_no_friends_sub),
-                            buttonText = stringResource(R.string.main_scan_add_friend),
-                            onButton = {
-                                app.haptics.perform(HapticLevel.L1)
-                                onOpenScan()
-                            }
-                        )
-                    } else {
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            if (tagsState.tags.isNotEmpty()) {
-                                com.tuxunchat.android.ui.contacts.TagFilterChips(
-                                    tags = tagsState.tags,
-                                    selected = selectedTag,
-                                    onSelect = { selectedTag = it }
-                                )
-                            }
-                            val visibleGroups = if (selectedTag == null) {
-                                state.groups
-                            } else {
-                                val memberIds = app.tags.friendsWithTag(selectedTag!!)
-                                state.groups.mapNotNull { group ->
-                                    val kept = group.friends
-                                        .filter { it.id in memberIds }
-                                    if (kept.isEmpty()) {
-                                        null
-                                    } else {
-                                        group.copy(friends = kept)
-                                    }
-                                }
-                            }
-                            GroupedFriendList(
-                                app = app,
-                                groups = visibleGroups,
-                                onOpenFriendProfile = onOpenFriendProfile
-                            )
-                        }
-                    }
-                }
+    // §26: the whole tab is ONE LazyColumn — the entry card, the
+    // tag filter row, the letter sections and the empty/failed
+    // states are all items of the same list, so the page scrolls
+    // as a whole at any height. The alphabet index bar floats
+    // over the list area.
+    val listState = rememberLazyListState()
+    val loadedGroups = (ui as? ContactsUi.Loaded)?.groups
+    val visibleGroups = remember(loadedGroups, selectedTag, tagsState) {
+        val groups = loadedGroups ?: return@remember emptyList()
+        if (selectedTag == null) {
+            groups
+        } else {
+            val memberIds = app.tags.friendsWithTag(selectedTag!!)
+            groups.mapNotNull { group ->
+                val kept = group.friends.filter { it.id in memberIds }
+                if (kept.isEmpty()) null else group.copy(friends = kept)
             }
         }
     }
-}
-
-/** Friend list with sticky letter headers and a tappable/draggable index bar. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun GroupedFriendList(
-    app: TuxunChatApp,
-    groups: List<ContactGroup>,
-    onOpenFriendProfile: (String) -> Unit
-) {
-    val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
-    // Flat position of each section's header inside the LazyColumn.
-    val sectionStart = remember(groups) {
+    val showChips = tagsState.tags.isNotEmpty() && loadedGroups != null
+    // Flat position of each section header inside the LazyColumn:
+    // the entry card (1 item) and the chips row (0/1 item) lead.
+    val sectionStart = remember(visibleGroups, showChips) {
         val map = mutableMapOf<String, Int>()
-        var index = 0
-        for (group in groups) {
+        var index = 1 + if (showChips) 1 else 0
+        for (group in visibleGroups) {
             map[group.letter] = index
             index += 1 + group.friends.size
         }
@@ -1440,99 +1326,257 @@ private fun GroupedFriendList(
         scope.launch { listState.animateScrollToItem(target) }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize()
-        ) {
-            for (group in groups) {
-                stickyHeader(key = "h-" + group.letter) {
-                    Text(
-                        text = group.letter,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary,
+    Column(modifier = Modifier.fillMaxSize()) {
+        TopAppBar(title = { Text(stringResource(R.string.main_contacts_title)) })
+        Box(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize()
+            ) {
+                item(key = "entries") {
+                    Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surface)
-                            .padding(horizontal = 16.dp, vertical = 6.dp)
-                    )
-                }
-                items(group.friends, key = { it.id }) { friend ->
-                    ListItem(
-                        headlineContent = { Text(friend.shownName) },
-                        supportingContent = { Text(stringResource(R.string.me_username_line, friend.username)) },
-                        leadingContent = {
-                            AvatarBlock(
-                                displayName = friend.shownName,
-                                username = friend.username,
-                                size = 48,
-                                avatarPath = friend.avatarPath
+                            .padding(16.dp)
+                    ) {
+                        Column {
+                            ListItem(
+                                headlineContent = { Text(stringResource(R.string.main_new_friends)) },
+                                leadingContent = {
+                                    Icon(Icons.Filled.PersonAdd, contentDescription = null)
+                                },
+                                trailingContent = {
+                                    if (pendingCount > 0) {
+                                        Badge { Text(pendingCount.toString()) }
+                                    }
+                                },
+                                colors = CardRowColors(),
+                                modifier = Modifier.clickableRow {
+                                    app.haptics.perform(HapticLevel.L1)
+                                    onOpenNewFriends()
+                                }
                             )
-                        },
-                        modifier = Modifier
-                            .animateItem()
-                            .clickableRow {
-                                app.haptics.perform(HapticLevel.L1)
-                                onOpenFriendProfile(friend.id)
-                            }
-                    )
-                }
-            }
-        }
-        // Alphabet index bar: tap a letter, or drag across letters.
-        var barHeightPx by remember { mutableIntStateOf(0) }
-        val letters = groups.map { it.letter }
-        Column(
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = 4.dp)
-                .onSizeChanged { barHeightPx = it.height }
-                .pointerInput(letters) {
-                    detectVerticalDragGestures { change, _ ->
-                        if (barHeightPx > 0 && letters.isNotEmpty()) {
-                            val slot = barHeightPx.toFloat() / letters.size
-                            val idx = (change.position.y / slot)
-                                .toInt()
-                                .coerceIn(0, letters.lastIndex)
-                            jumpTo(letters[idx])
+                            GroupDivider(56.dp)
+                            ListItem(
+                                headlineContent = { Text(stringResource(R.string.main_groups)) },
+                                leadingContent = {
+                                    Icon(Icons.Filled.Groups, contentDescription = null)
+                                },
+                                colors = CardRowColors(),
+                                modifier = Modifier.clickableRow {
+                                    app.haptics.perform(HapticLevel.L1)
+                                    onOpenGroups()
+                                }
+                            )
+                            GroupDivider(56.dp)
+                            ListItem(
+                                headlineContent = { Text(stringResource(R.string.main_my_qr)) },
+                                leadingContent = {
+                                    Icon(Icons.Filled.QrCode, contentDescription = null)
+                                },
+                                colors = CardRowColors(),
+                                modifier = Modifier.clickableRow {
+                                    app.haptics.perform(HapticLevel.L1)
+                                    onOpenMyQr()
+                                }
+                            )
+                            GroupDivider(56.dp)
+                            ListItem(
+                                headlineContent = { Text(stringResource(R.string.main_broadcast)) },
+                                supportingContent = {
+                                    Text(stringResource(R.string.main_broadcast_sub))
+                                },
+                                leadingContent = {
+                                    Icon(Icons.Filled.Campaign, contentDescription = null)
+                                },
+                                colors = CardRowColors(),
+                                modifier = Modifier.clickableRow {
+                                    app.haptics.perform(HapticLevel.L1)
+                                    onOpenBroadcast()
+                                }
+                            )
+                            GroupDivider(56.dp)
+                            ListItem(
+                                headlineContent = { Text(stringResource(R.string.main_tags)) },
+                                supportingContent = {
+                                    Text(stringResource(R.string.main_tags_sub))
+                                },
+                                leadingContent = {
+                                    Icon(Icons.Filled.Label, contentDescription = null)
+                                },
+                                colors = CardRowColors(),
+                                modifier = Modifier.clickableRow {
+                                    app.haptics.perform(HapticLevel.L1)
+                                    onOpenTags()
+                                }
+                            )
                         }
                     }
-                },
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            for (letter in letters) {
-                // The visual dot stays 22dp, but the tap slot is a
-                // 36x24dp area and the whole bar also drags (§14.1).
-                Box(
-                    modifier = Modifier
-                        .size(width = 36.dp, height = 24.dp)
-                        .clickableRow { jumpTo(letter) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(22.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (letter == activeLetter) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                                }
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = letter,
-                            style = MaterialTheme.typography.labelSmall,
-                            textAlign = TextAlign.Center,
-                            color = if (letter == activeLetter) {
-                                MaterialTheme.colorScheme.onPrimary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
+                }
+                if (showChips) {
+                    item(key = "tag-chips") {
+                        com.tuxunchat.android.ui.contacts.TagFilterChips(
+                            tags = tagsState.tags,
+                            selected = selectedTag,
+                            onSelect = { selectedTag = it }
                         )
                     }
+                }
+                when (val state = ui) {
+                    ContactsUi.Loading -> item(key = "loading") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 48.dp),
+                            contentAlignment = Alignment.Center
+                        ) { CircularProgressIndicator() }
+                    }
+                    is ContactsUi.Failed -> item(key = "failed") {
+                        EmptyStateContent(
+                            icon = Icons.Filled.WifiOff,
+                            title = state.message,
+                            subtitle = stringResource(R.string.main_load_failed_sub),
+                            buttonText = stringResource(R.string.common_retry),
+                            onButton = {
+                                ui = ContactsUi.Loading
+                                scope.launch { load() }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 32.dp, vertical = 48.dp)
+                        )
+                    }
+                    is ContactsUi.Loaded -> {
+                        if (visibleGroups.isEmpty()) {
+                            item(key = "empty") {
+                                EmptyStateContent(
+                                    icon = Icons.Filled.Contacts,
+                                    title = stringResource(R.string.main_no_friends_title),
+                                    subtitle = stringResource(R.string.main_no_friends_sub),
+                                    buttonText = stringResource(R.string.main_scan_add_friend),
+                                    onButton = {
+                                        app.haptics.perform(HapticLevel.L1)
+                                        onOpenScan()
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 32.dp, vertical = 48.dp)
+                                )
+                            }
+                        } else {
+                            for (group in visibleGroups) {
+                                stickyHeader(key = "h-" + group.letter) {
+                                    Text(
+                                        text = group.letter,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(MaterialTheme.colorScheme.surface)
+                                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                                    )
+                                }
+                                itemsIndexed(
+                                    group.friends,
+                                    key = { _, friend -> friend.id }
+                                ) { index, friend ->
+                                    Column(modifier = Modifier.animateItem()) {
+                                        ListItem(
+                                            headlineContent = { Text(friend.shownName) },
+                                            supportingContent = { Text(stringResource(R.string.me_username_line, friend.username)) },
+                                            leadingContent = {
+                                                AvatarBlock(
+                                                    displayName = friend.shownName,
+                                                    username = friend.username,
+                                                    size = 48,
+                                                    avatarPath = friend.avatarPath
+                                                )
+                                            },
+                                            modifier = Modifier.clickableRow {
+                                                app.haptics.perform(HapticLevel.L1)
+                                                onOpenFriendProfile(friend.id)
+                                            }
+                                        )
+                                        if (index < group.friends.lastIndex) {
+                                            GroupDivider(72.dp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (visibleGroups.isNotEmpty()) {
+                AlphabetIndexBar(
+                    letters = visibleGroups.map { it.letter },
+                    activeLetter = activeLetter,
+                    onJump = { jumpTo(it) },
+                    modifier = Modifier.align(Alignment.CenterEnd)
+                )
+            }
+        }
+    }
+}
+
+/** Alphabet index bar overlaid on the contacts list: tap a letter, or drag across letters. */
+@Composable
+private fun AlphabetIndexBar(
+    letters: List<String>,
+    activeLetter: String?,
+    onJump: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var barHeightPx by remember { mutableIntStateOf(0) }
+    Column(
+        modifier = modifier
+            .padding(end = 4.dp)
+            .onSizeChanged { barHeightPx = it.height }
+            .pointerInput(letters) {
+                detectVerticalDragGestures { change, _ ->
+                    if (barHeightPx > 0 && letters.isNotEmpty()) {
+                        val slot = barHeightPx.toFloat() / letters.size
+                        val idx = (change.position.y / slot)
+                            .toInt()
+                            .coerceIn(0, letters.lastIndex)
+                        onJump(letters[idx])
+                    }
+                }
+            },
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        for (letter in letters) {
+            // The visual dot stays 22dp, but the tap slot is a
+            // 36x24dp area and the whole bar also drags (§14.1).
+            Box(
+                modifier = Modifier
+                    .size(width = 36.dp, height = 24.dp)
+                    .clickableRow { onJump(letter) },
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (letter == activeLetter) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                            }
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = letter,
+                        style = MaterialTheme.typography.labelSmall,
+                        textAlign = TextAlign.Center,
+                        color = if (letter == activeLetter) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
                 }
             }
         }
@@ -1601,6 +1645,7 @@ private fun DiscoverTab(
                             }
                         }
                     },
+                    colors = CardRowColors(),
                     modifier = Modifier.clickableRow {
                         app.haptics.perform(HapticLevel.L1)
                         onOpenMoments()
@@ -1615,17 +1660,20 @@ private fun DiscoverTab(
                         leadingContent = {
                             Icon(Icons.Filled.QrCodeScanner, contentDescription = null)
                         },
+                        colors = CardRowColors(),
                         modifier = Modifier.clickableRow {
                             app.haptics.perform(HapticLevel.L1)
                             onOpenScan()
                         }
                     )
+                    GroupDivider(56.dp)
                     ListItem(
                         headlineContent = { Text(stringResource(R.string.main_search_title)) },
                         supportingContent = { Text(stringResource(R.string.main_search_sub)) },
                         leadingContent = {
                             Icon(Icons.Filled.Search, contentDescription = null)
                         },
+                        colors = CardRowColors(),
                         modifier = Modifier.clickableRow {
                             app.haptics.perform(HapticLevel.L1)
                             onOpenSearch()
@@ -1693,6 +1741,7 @@ private fun MeTab(
                             )
                         }
                     },
+                    colors = CardRowColors(),
                     modifier = Modifier.clickableRow {
                         app.haptics.perform(HapticLevel.L1)
                         onOpenProfile()
@@ -1713,6 +1762,7 @@ private fun MeTab(
                     leadingContent = {
                         Icon(Icons.Filled.Star, contentDescription = null)
                     },
+                    colors = CardRowColors(),
                     modifier = Modifier.clickableRow {
                         app.haptics.perform(HapticLevel.L1)
                         onOpenFavorites()
@@ -1725,6 +1775,7 @@ private fun MeTab(
                     leadingContent = {
                         Icon(Icons.Filled.Settings, contentDescription = null)
                     },
+                    colors = CardRowColors(),
                     modifier = Modifier.clickableRow {
                         app.haptics.perform(HapticLevel.L1)
                         onOpenSettings()

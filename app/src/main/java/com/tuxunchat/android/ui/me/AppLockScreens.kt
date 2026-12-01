@@ -54,6 +54,8 @@ import com.tuxunchat.android.TuxunChatApp
 import com.tuxunchat.android.ui.common.DetailScaffold
 import com.tuxunchat.android.ui.common.ScrollPage
 import com.tuxunchat.android.ui.common.clickableRow
+import com.tuxunchat.android.ui.common.CardRowColors
+import com.tuxunchat.android.ui.common.GroupDivider
 import com.tuxunchat.android.util.AppLock
 import com.tuxunchat.android.util.AppLockLogic
 import com.tuxunchat.android.util.HapticLevel
@@ -111,6 +113,7 @@ fun AppLockSettingsScreen(app: TuxunChatApp, onBack: () -> Unit) {
             Card {
                 Column {
                     ListItem(
+                        colors = CardRowColors(),
                         headlineContent = { Text(stringResource(R.string.lock_enable_title)) },
                         supportingContent = { Text(stringResource(R.string.lock_enable_desc)) },
                         leadingContent = { Icon(Icons.Filled.Lock, contentDescription = null) },
@@ -125,7 +128,9 @@ fun AppLockSettingsScreen(app: TuxunChatApp, onBack: () -> Unit) {
                         }
                     )
                     if (enabled) {
+                        GroupDivider(56.dp)
                         ListItem(
+                            colors = CardRowColors(),
                             headlineContent = { Text(stringResource(R.string.lock_change_pin)) },
                             leadingContent = { Icon(Icons.Filled.Lock, contentDescription = null) },
                             modifier = Modifier.clickableRow {

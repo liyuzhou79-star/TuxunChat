@@ -68,6 +68,8 @@ import com.tuxunchat.android.ui.common.AvatarBlock
 import com.tuxunchat.android.ui.common.EmptyState
 import com.tuxunchat.android.ui.common.GroupAvatar
 import com.tuxunchat.android.ui.common.clickableRow
+import com.tuxunchat.android.ui.common.CardRowColors
+import com.tuxunchat.android.ui.common.GroupDivider
 import com.tuxunchat.android.util.HapticLevel
 import kotlinx.coroutines.launch
 
@@ -726,6 +728,7 @@ private fun GroupManageBody(
         item {
             Card {
                 ListItem(
+                    colors = CardRowColors(),
                     headlineContent = { Text(stringResource(com.tuxunchat.android.R.string.gmanage_dnd)) },
                     supportingContent = {
                         Text(stringResource(com.tuxunchat.android.R.string.gmanage_dnd_sub))
@@ -743,6 +746,7 @@ private fun GroupManageBody(
             Card {
                 Column {
                     ListItem(
+                        colors = CardRowColors(),
                         headlineContent = { Text(stringResource(com.tuxunchat.android.R.string.gmanage_announcement)) },
                         supportingContent = {
                             Text(
@@ -768,7 +772,9 @@ private fun GroupManageBody(
                             Modifier
                         }
                     )
+                    GroupDivider(16.dp)
                     ListItem(
+                        colors = CardRowColors(),
                         headlineContent = { Text(stringResource(com.tuxunchat.android.R.string.gmanage_my_nickname)) },
                         supportingContent = {
                             Text(
@@ -789,6 +795,7 @@ private fun GroupManageBody(
             Card {
                 Column {
                     ListItem(
+                        colors = CardRowColors(),
                         headlineContent = { Text(stringResource(com.tuxunchat.android.R.string.gmanage_all_mute)) },
                         supportingContent = { Text(stringResource(com.tuxunchat.android.R.string.gmanage_all_mute_sub)) },
                         trailingContent = {
@@ -800,7 +807,9 @@ private fun GroupManageBody(
                             )
                         }
                     )
+                    GroupDivider(16.dp)
                     ListItem(
+                        colors = CardRowColors(),
                         headlineContent = { Text(stringResource(com.tuxunchat.android.R.string.gmanage_files)) },
                         trailingContent = {
                             Icon(Icons.Filled.ChevronRight, contentDescription = null)
@@ -808,6 +817,7 @@ private fun GroupManageBody(
                         modifier = Modifier.clickableRow(onClick = onOpenChatFiles)
                     )
                     ListItem(
+                        colors = CardRowColors(),
                         headlineContent = {
                             Text(
                                 stringResource(com.tuxunchat.android.R.string.gmanage_clear),
@@ -821,7 +831,9 @@ private fun GroupManageBody(
         }
         item {
             Card {
+                GroupDivider(16.dp)
                 ListItem(
+                    colors = CardRowColors(),
                     headlineContent = { Text(stringResource(com.tuxunchat.android.R.string.gmanage_name)) },
                     supportingContent = { Text(group.name) },
                     trailingContent = {

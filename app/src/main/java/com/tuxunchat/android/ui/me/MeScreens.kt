@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -88,8 +89,10 @@ import com.tuxunchat.android.data.SavedAccount
 import com.tuxunchat.android.data.SwitchResult
 import com.tuxunchat.android.ui.auth.BackupStep
 import com.tuxunchat.android.ui.common.AvatarBlock
+import com.tuxunchat.android.ui.common.CardRowColors
 import com.tuxunchat.android.ui.common.DetailScaffold
 import com.tuxunchat.android.ui.common.EmptyState
+import com.tuxunchat.android.ui.common.GroupDivider
 import com.tuxunchat.android.ui.common.RemoteImageCache
 import com.tuxunchat.android.ui.common.ScrollPage
 import com.tuxunchat.android.ui.common.clickableRow
@@ -619,6 +622,7 @@ private fun SettingsRow(
         supportingContent = subtitle?.let { sub -> { Text(sub) } },
         leadingContent = { Icon(icon, contentDescription = null) },
         trailingContent = { Icon(Icons.Filled.ChevronRight, contentDescription = null) },
+        colors = CardRowColors(),
         modifier = Modifier.clickableRow(onClick = onClick)
     )
 }
@@ -651,6 +655,7 @@ fun SettingsScreen(
                         app.haptics.perform(HapticLevel.L1)
                         onOpenAccount()
                     }
+                    GroupDivider(56.dp)
                     SettingsRow(
                         icon = Icons.Filled.Notifications,
                         title = stringResource(R.string.settings_notifications),
@@ -659,6 +664,7 @@ fun SettingsScreen(
                         app.haptics.perform(HapticLevel.L1)
                         onOpenNotifications()
                     }
+                    GroupDivider(56.dp)
                     SettingsRow(
                         icon = Icons.Filled.Palette,
                         title = stringResource(R.string.settings_general),
@@ -667,6 +673,7 @@ fun SettingsScreen(
                         app.haptics.perform(HapticLevel.L1)
                         onOpenGeneral()
                     }
+                    GroupDivider(56.dp)
                     SettingsRow(
                         icon = Icons.Filled.Image,
                         title = stringResource(R.string.settings_chat),
@@ -675,6 +682,7 @@ fun SettingsScreen(
                         app.haptics.perform(HapticLevel.L1)
                         onOpenChatSettings()
                     }
+                    GroupDivider(56.dp)
                     SettingsRow(
                         icon = Icons.Filled.Lock,
                         title = stringResource(R.string.settings_privacy),
@@ -683,6 +691,7 @@ fun SettingsScreen(
                         app.haptics.perform(HapticLevel.L1)
                         onOpenPrivacy()
                     }
+                    GroupDivider(56.dp)
                     SettingsRow(
                         icon = Icons.Filled.Storage,
                         title = stringResource(R.string.settings_storage),
@@ -691,6 +700,7 @@ fun SettingsScreen(
                         app.haptics.perform(HapticLevel.L1)
                         onOpenStorage()
                     }
+                    GroupDivider(56.dp)
                     SettingsRow(
                         icon = Icons.Filled.Info,
                         title = stringResource(R.string.settings_about),
@@ -781,6 +791,7 @@ fun SettingsAccountScreen(
                         app.haptics.perform(HapticLevel.L1)
                         onOpenProfile()
                     }
+                    GroupDivider(56.dp)
                     SettingsRow(
                         icon = Icons.Filled.QrCode,
                         title = stringResource(R.string.contacts_my_qr)
@@ -788,6 +799,7 @@ fun SettingsAccountScreen(
                         app.haptics.perform(HapticLevel.L1)
                         onOpenMyQr()
                     }
+                    GroupDivider(56.dp)
                     SettingsRow(
                         icon = Icons.Filled.Fingerprint,
                         title = stringResource(R.string.me_fingerprint_title)
@@ -795,6 +807,7 @@ fun SettingsAccountScreen(
                         app.haptics.perform(HapticLevel.L1)
                         onOpenFingerprint()
                     }
+                    GroupDivider(56.dp)
                     SettingsRow(
                         icon = Icons.Filled.Key,
                         title = stringResource(R.string.me_backup_title)
@@ -802,6 +815,7 @@ fun SettingsAccountScreen(
                         app.haptics.perform(HapticLevel.L1)
                         onOpenBackup()
                     }
+                    GroupDivider(56.dp)
                     SettingsRow(
                         icon = Icons.Filled.Lock,
                         title = stringResource(R.string.me_encryption_title)
@@ -809,6 +823,7 @@ fun SettingsAccountScreen(
                         app.haptics.perform(HapticLevel.L1)
                         onOpenEncryptionInfo()
                     }
+                    GroupDivider(56.dp)
                     SettingsRow(
                         icon = Icons.Filled.Lock,
                         title = stringResource(R.string.lock_settings_title),
@@ -835,6 +850,7 @@ fun SettingsAccountScreen(
                         onOpenChangePassword()
                     }
                     if (isAdmin) {
+                        GroupDivider(56.dp)
                         SettingsRow(
                             icon = Icons.Filled.Key,
                             title = stringResource(R.string.admin_tools_title)
@@ -863,6 +879,7 @@ fun SettingsAccountScreen(
                     trailingContent = {
                         Icon(Icons.Filled.ChevronRight, contentDescription = null)
                     },
+                    colors = CardRowColors(),
                     modifier = Modifier.clickableRow {
                         app.haptics.perform(HapticLevel.L1)
                         onOpenDeleteAccount()
@@ -907,8 +924,10 @@ fun SettingsNotificationsScreen(app: TuxunChatApp, onBack: () -> Unit) {
                                     app.haptics.perform(HapticLevel.L2)
                                 }
                             )
-                        }
+                        },
+                        colors = CardRowColors()
                     )
+                    GroupDivider(56.dp)
                     ListItem(
                         headlineContent = {
                             Text(stringResource(R.string.settings_notif_permission))
@@ -941,7 +960,8 @@ fun SettingsNotificationsScreen(app: TuxunChatApp, onBack: () -> Unit) {
                                     Text(stringResource(R.string.settings_notif_open))
                                 }
                             }
-                        }
+                        },
+                        colors = CardRowColors()
                     )
                 }
             }
@@ -1046,11 +1066,13 @@ fun SettingsGeneralScreen(
                         trailingContent = {
                             Icon(Icons.Filled.ChevronRight, contentDescription = null)
                         },
+                        colors = CardRowColors(),
                         modifier = Modifier.clickableRow {
                             app.haptics.perform(HapticLevel.L1)
                             showLanguageDialog = true
                         }
                     )
+                    GroupDivider(56.dp)
                     ListItem(
                         headlineContent = {
                             Text(stringResource(R.string.settings_font_size))
@@ -1062,6 +1084,7 @@ fun SettingsGeneralScreen(
                         trailingContent = {
                             Icon(Icons.Filled.ChevronRight, contentDescription = null)
                         },
+                        colors = CardRowColors(),
                         modifier = Modifier.clickableRow {
                             app.haptics.perform(HapticLevel.L1)
                             showFontDialog = true
@@ -1138,8 +1161,10 @@ fun SettingsGeneralScreen(
                                     if (value) app.haptics.perform(HapticLevel.L2)
                                 }
                             )
-                        }
+                        },
+                        colors = CardRowColors()
                     )
+                    GroupDivider(56.dp)
                     ListItem(
                         headlineContent = {
                             Text(stringResource(R.string.settings_dynamic_color))
@@ -1158,8 +1183,10 @@ fun SettingsGeneralScreen(
                                     app.haptics.perform(HapticLevel.L2)
                                 }
                             )
-                        }
+                        },
+                        colors = CardRowColors()
                     )
+                    GroupDivider(56.dp)
                     SettingsRow(
                         icon = Icons.Filled.Image,
                         title = stringResource(R.string.background_title),
@@ -1249,6 +1276,7 @@ fun SettingsPrivacyScreen(
                         app.haptics.perform(HapticLevel.L1)
                         onOpenFavorites()
                     }
+                    GroupDivider(56.dp)
                     SettingsRow(
                         icon = Icons.Filled.Lock,
                         title = stringResource(R.string.me_encryption_title),
@@ -1294,6 +1322,7 @@ fun SettingsStorageScreen(app: TuxunChatApp, onBack: () -> Unit) {
                         )
                     },
                     leadingContent = { Icon(Icons.Filled.Storage, contentDescription = null) },
+                    colors = CardRowColors(),
                     trailingContent = {
                         TextButton(onClick = {
                             clearCache(context)
@@ -1361,8 +1390,9 @@ fun SwitchAccountScreen(
                             )
                         }
                     }
-                    items(accounts, key = { it.uid }) { account ->
+                    itemsIndexed(accounts, key = { _, account -> account.uid }) { index, account ->
                         val isCurrent = account.uid == currentProfile.id
+                        Column(modifier = Modifier.animateItem()) {
                         ListItem(
                             headlineContent = { Text(account.displayName) },
                             supportingContent = {
@@ -1411,7 +1441,7 @@ fun SwitchAccountScreen(
                                 }
                             },
                             modifier = Modifier
-                                .animateItem()
+                                
                                 .clickableRow {
                                     if (isCurrent || switchingUid != null) {
                                         return@clickableRow
@@ -1434,20 +1464,27 @@ fun SwitchAccountScreen(
                                     }
                                 }
                         )
+                            if (index < accounts.lastIndex) {
+                                GroupDivider(72.dp)
+                            }
+                        }
                     }
                     item(key = "add") {
-                        ListItem(
-                            headlineContent = {
-                                Text(stringResource(R.string.account_add))
-                            },
-                            leadingContent = {
-                                Icon(Icons.Filled.PersonAdd, contentDescription = null)
-                            },
-                            modifier = Modifier.clickableRow {
-                                app.haptics.perform(HapticLevel.L1)
-                                onAddAccount()
-                            }
-                        )
+                        Column {
+                            GroupDivider(72.dp)
+                            ListItem(
+                                headlineContent = {
+                                    Text(stringResource(R.string.account_add))
+                                },
+                                leadingContent = {
+                                    Icon(Icons.Filled.PersonAdd, contentDescription = null)
+                                },
+                                modifier = Modifier.clickableRow {
+                                    app.haptics.perform(HapticLevel.L1)
+                                    onAddAccount()
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -1637,6 +1674,7 @@ private fun ChangelogEntry(
                         }
                     )
                 },
+                colors = CardRowColors(),
                 trailingContent = {
                     Icon(
                         if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
@@ -1663,7 +1701,8 @@ private fun ChangelogEntry(
 @Composable
 fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
     val entries = listOf(
-        Triple("v2.1.1", true, R.string.about_log_211),
+        Triple("v2.1.2", true, R.string.about_log_212),
+        Triple("v2.1.1", false, R.string.about_log_211),
         Triple("v2.1.0", false, R.string.about_log_210),
         Triple("v2.0.3", false, R.string.about_log_203),
         Triple("v2.0.2", false, R.string.about_log_202),
@@ -1682,7 +1721,7 @@ fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
         Triple("v1.1.0", false, R.string.about_log_110),
         Triple("v1.0.0", false, R.string.about_log_100)
     )
-    var expanded by remember { mutableStateOf(setOf("v2.1.1")) }
+    var expanded by remember { mutableStateOf(setOf("v2.1.2")) }
     DetailScaffold(title = stringResource(R.string.about_title), onBack = onBack) { padding ->
         ScrollPage(padding) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

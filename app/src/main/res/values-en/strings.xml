@@ -278,6 +278,10 @@
     <string name="about_history">Earlier version</string>
     <string name="about_expand">Expand</string>
     <string name="about_collapse">Collapse</string>
+    <string name="about_log_212">Clearer page outlines: grouped cards, and every page scrolls to the bottom
+· List pages across the app now use grouped cards: Contacts, Discover, Settings and Me group their entries into cards with a fine divider between rows, instead of one flat white sheet
+· Contacts scrolls as one list: the entry card, tag filter and friend list are a single scrolling list now, so even on a small screen you can reach the bottom; the empty and failed states sit inside the list instead of being cut off
+· The chat list gained a light divider under every conversation, so neighbouring chats are easier to tell apart</string>
     <string name="about_log_211">Sign-up and login fixes, and login with your user ID
 · One invite code, once: a code entered during sign-up is never asked for a second time; if sign-up was interrupted, registering again with the same username and password picks up where it left off instead of wasting the code
 · Login with your user ID: sign in with your username or your user ID (TChatID) — a freshly changed ID works right away; sign-up now asks for the password twice and flags a mismatch on the spot

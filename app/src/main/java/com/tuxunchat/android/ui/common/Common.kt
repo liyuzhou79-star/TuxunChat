@@ -19,8 +19,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItemColors
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -34,9 +37,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.tuxunchat.android.ui.theme.AvatarPalette
 import com.tuxunchat.android.util.AvatarStyle
@@ -44,6 +49,32 @@ import com.tuxunchat.android.util.AvatarStyle
 /** Clickable list row with the platform ripple. */
 fun Modifier.clickableRow(onClick: () -> Unit): Modifier =
     this.clickable(onClick = onClick)
+
+/**
+ * Hairline between two rows of one group (design card §26): the
+ * official divider in its default outlineVariant colour, inset on
+ * the left so it starts at the text edge, WeChat-style. Inset
+ * conventions: 56.dp for icon rows inside a card (16 padding +
+ * 24 icon + 16 gap), 72.dp for avatar rows, 16.dp for text-only
+ * rows. Safe inside lazy items (it is not a scrollable).
+ */
+@Composable
+fun GroupDivider(startInset: Dp = 16.dp, modifier: Modifier = Modifier) {
+    HorizontalDivider(
+        modifier = modifier.padding(start = startInset)
+    )
+}
+
+/**
+ * Colours for a [androidx.compose.material3.ListItem] that sits
+ * inside a Card (§26): the row itself stays transparent so the
+ * card's own container colour shows through — with the theme's
+ * background == surface, a default ListItem would paint the card
+ * the same colour as the page and the grouping would vanish.
+ */
+@Composable
+fun CardRowColors(): ListItemColors =
+    ListItemDefaults.colors(containerColor = Color.Transparent)
 
 /**
  * Squircle avatar: the user's photo when [avatarPath] resolves

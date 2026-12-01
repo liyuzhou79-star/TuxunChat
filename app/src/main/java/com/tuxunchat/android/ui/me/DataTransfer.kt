@@ -42,6 +42,8 @@ import com.tuxunchat.android.crypto.ChatExportCrypto
 import com.tuxunchat.android.data.ChatExportLogic
 import com.tuxunchat.android.data.ImportStats
 import com.tuxunchat.android.ui.common.clickableRow
+import com.tuxunchat.android.ui.common.CardRowColors
+import com.tuxunchat.android.ui.common.GroupDivider
 import com.tuxunchat.android.util.HapticLevel
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.storage.storage
@@ -141,6 +143,7 @@ fun DataTransferCard(app: TuxunChatApp) {
     Card {
         Column {
             ListItem(
+                colors = CardRowColors(),
                 headlineContent = { Text(stringResource(R.string.transfer_export_title)) },
                 supportingContent = {
                     Text(stringResource(R.string.transfer_export_desc))
@@ -160,7 +163,9 @@ fun DataTransferCard(app: TuxunChatApp) {
                     }
                 }
             )
+            GroupDivider(56.dp)
             ListItem(
+                colors = CardRowColors(),
                 headlineContent = { Text(stringResource(R.string.transfer_import_title)) },
                 supportingContent = {
                     Text(stringResource(R.string.transfer_import_desc))
@@ -442,6 +447,7 @@ fun CloudBackupCard(app: TuxunChatApp) {
     Card {
         Column {
             ListItem(
+                colors = CardRowColors(),
                 headlineContent = { Text(stringResource(R.string.cloud_title)) },
                 supportingContent = { Text(stringResource(R.string.cloud_desc)) }
             )
@@ -470,6 +476,7 @@ fun CloudBackupCard(app: TuxunChatApp) {
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
             )
             ListItem(
+                colors = CardRowColors(),
                 headlineContent = { Text(stringResource(R.string.cloud_backup_now)) },
                 leadingContent = {
                     Icon(
@@ -491,7 +498,9 @@ fun CloudBackupCard(app: TuxunChatApp) {
                     }
                 }
             )
+            GroupDivider(56.dp)
             ListItem(
+                colors = CardRowColors(),
                 headlineContent = { Text(stringResource(R.string.cloud_restore)) },
                 leadingContent = {
                     Icon(
@@ -541,7 +550,9 @@ fun CloudBackupCard(app: TuxunChatApp) {
                     }
                 }
             )
+            GroupDivider(56.dp)
             ListItem(
+                colors = CardRowColors(),
                 headlineContent = { Text(stringResource(R.string.cloud_reminder)) },
                 supportingContent = { Text(stringResource(R.string.cloud_reminder_sub)) },
                 trailingContent = {

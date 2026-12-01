@@ -57,6 +57,7 @@ import com.tuxunchat.android.ui.common.DetailScaffold
 import com.tuxunchat.android.ui.common.EmptyState
 import com.tuxunchat.android.ui.common.ScrollPage
 import com.tuxunchat.android.ui.common.clickableRow
+import com.tuxunchat.android.ui.common.CardRowColors
 import com.tuxunchat.android.util.HapticLevel
 import kotlinx.coroutines.launch
 
@@ -299,6 +300,7 @@ fun FriendProfileScreen(
                     AnimatedVisibility(visible = state.relation == RelationState.FRIEND) {
                         Card(modifier = Modifier.fillMaxWidth()) {
                             ListItem(
+                                colors = CardRowColors(),
                                 headlineContent = { Text(stringResource(R.string.profile_remark)) },
                                 supportingContent = {
                                     Text(
@@ -328,6 +330,7 @@ fun FriendProfileScreen(
                     AnimatedVisibility(visible = state.relation == RelationState.FRIEND) {
                         Card(modifier = Modifier.fillMaxWidth()) {
                             ListItem(
+                                colors = CardRowColors(),
                                 headlineContent = { Text(stringResource(R.string.tags_title)) },
                                 supportingContent = {
                                     val friendTags = tagsData.assignments[userId]
@@ -359,6 +362,7 @@ fun FriendProfileScreen(
                     AnimatedVisibility(visible = state.relation == RelationState.FRIEND) {
                         Card(modifier = Modifier.fillMaxWidth()) {
                             ListItem(
+                                colors = CardRowColors(),
                                 headlineContent = { Text(stringResource(R.string.profile_mute)) },
                                 supportingContent = {
                                     Text(stringResource(R.string.profile_mute_desc))

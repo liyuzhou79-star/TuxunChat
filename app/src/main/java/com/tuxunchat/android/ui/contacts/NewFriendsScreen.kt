@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -43,6 +45,9 @@ import com.tuxunchat.android.ui.common.EmptyState
 import com.tuxunchat.android.ui.common.clickableRow
 import com.tuxunchat.android.util.HapticLevel
 import kotlinx.coroutines.launch
+import androidx.compose.material3.Card
+import com.tuxunchat.android.ui.common.CardRowColors
+import com.tuxunchat.android.ui.common.GroupDivider
 
 private data class RequestRow(
     val friendship: Friendship,
@@ -186,33 +191,57 @@ fun NewFriendsScreen(
                                 item {
                                     SectionTitle(stringResource(R.string.contacts_received))
                                 }
-                                items(state.incoming, key = { "in-" + it.other.id }) { row ->
-                                    val accepted = row.other.id in justAccepted
-                                    IncomingRow(
-                                        app = app,
-                                        row = row,
-                                        accepted = accepted,
-                                        busy = busyId == row.other.id,
-                                        onAccept = { accept(row) },
-                                        onReject = { remove(row, rejectedText) },
-                                        onOpen = { onOpenFriendProfile(row.other.id) },
-                                        modifier = Modifier.animateItem()
-                                    )
+                                item(key = "incoming-card") {
+                                    Card(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp)
+                                    ) {
+                                        Column {
+                                            state.incoming.forEachIndexed { index, row ->
+                                                val accepted = row.other.id in justAccepted
+                                                IncomingRow(
+                                                    app = app,
+                                                    row = row,
+                                                    accepted = accepted,
+                                                    busy = busyId == row.other.id,
+                                                    onAccept = { accept(row) },
+                                                    onReject = { remove(row, rejectedText) },
+                                                    onOpen = { onOpenFriendProfile(row.other.id) }
+                                                )
+                                                if (index < state.incoming.lastIndex) {
+                                                    GroupDivider(72.dp)
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                             if (state.outgoing.isNotEmpty()) {
                                 item {
                                     SectionTitle(stringResource(R.string.contacts_sent))
                                 }
-                                items(state.outgoing, key = { "out-" + it.other.id }) { row ->
-                                    OutgoingRow(
-                                        app = app,
-                                        row = row,
-                                        busy = busyId == row.other.id,
-                                        onWithdraw = { remove(row, withdrawnText) },
-                                        onOpen = { onOpenFriendProfile(row.other.id) },
-                                        modifier = Modifier.animateItem()
-                                    )
+                                item(key = "outgoing-card") {
+                                    Card(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp)
+                                    ) {
+                                        Column {
+                                            state.outgoing.forEachIndexed { index, row ->
+                                                OutgoingRow(
+                                                    app = app,
+                                                    row = row,
+                                                    busy = busyId == row.other.id,
+                                                    onWithdraw = { remove(row, withdrawnText) },
+                                                    onOpen = { onOpenFriendProfile(row.other.id) }
+                                                )
+                                                if (index < state.outgoing.lastIndex) {
+                                                    GroupDivider(72.dp)
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -245,6 +274,7 @@ private fun IncomingRow(
     modifier: Modifier = Modifier
 ) {
     ListItem(
+        colors = CardRowColors(),
         headlineContent = { Text(app.displayName(row.other)) },
         supportingContent = {
             Text(
@@ -299,6 +329,7 @@ private fun OutgoingRow(
     modifier: Modifier = Modifier
 ) {
     ListItem(
+        colors = CardRowColors(),
         headlineContent = { Text(app.displayName(row.other)) },
         supportingContent = { Text(stringResource(R.string.me_username_line, row.other.username)) },
         leadingContent = {
