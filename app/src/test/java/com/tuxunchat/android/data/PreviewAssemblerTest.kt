@@ -5,6 +5,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -67,11 +68,11 @@ class PreviewAssemblerTest {
 
     /** Queues a marker behind everything already submitted. */
     private fun CoroutineScope.launchWhenIdleProbe(latch: CountDownLatch) {
-        kotlinx.coroutines.launch { latch.countDown() }
+        launch { latch.countDown() }
     }
 
     /** Queues a blocker that holds the thread until [gate] opens. */
     private fun CoroutineScope.occupyUntil(gate: CountDownLatch) {
-        kotlinx.coroutines.launch { gate.await(5, TimeUnit.SECONDS) }
+        launch { gate.await(5, TimeUnit.SECONDS) }
     }
 }
