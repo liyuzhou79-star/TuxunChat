@@ -8,7 +8,9 @@ import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
@@ -34,17 +36,24 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.FlashlightOff
+import androidx.compose.material.icons.filled.FlashlightOn
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -81,15 +90,21 @@ import com.tuxunchat.android.ui.common.AvatarBlock
 import com.tuxunchat.android.ui.common.clickableRow
 import com.tuxunchat.android.util.HapticLevel
 import com.tuxunchat.android.util.QrContent
+import com.tuxunchat.android.util.QrStillDecode
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private sealed interface ScanOutcome {
     data object None : ScanOutcome
     data class Found(val profile: Profile, var relation: RelationState) : ScanOutcome
     data class Foreign(val content: String) : ScanOutcome
     data class Failed(val message: String) : ScanOutcome
+
+    /** Album import failures carry their own title (§27.1). */
+    data class AlbumFailed(val message: String) : ScanOutcome
 }
 
 /**
@@ -104,6 +119,7 @@ fun ScanScreen(
     app: TuxunChatApp,
     myProfile: Profile,
     onOpenFriendProfile: (String) -> Unit,
+    onOpenMyQr: () -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -111,6 +127,9 @@ fun ScanScreen(
     val notFoundText = stringResource(R.string.scan_not_found)
     val requestSentText = stringResource(R.string.contacts_request_sent)
     val notConfiguredText = stringResource(R.string.contacts_not_configured)
+    val albumNoCodeText = stringResource(R.string.scan_album_no_code)
+    val albumUnreadableText = stringResource(R.string.scan_album_unreadable)
+    val pickerFailedText = stringResource(R.string.scan_picker_failed)
     var hasPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
@@ -135,6 +154,20 @@ fun ScanScreen(
     val paused = remember { AtomicBoolean(false) }
     var outcome by remember { mutableStateOf<ScanOutcome>(ScanOutcome.None) }
     var sending by remember { mutableStateOf(false) }
+
+    // ---- album import + torch (§27.1) ----
+    var boundCamera by remember { mutableStateOf<Camera?>(null) }
+    var torchOn by remember { mutableStateOf(false) }
+    var importing by remember { mutableStateOf(false) }
+    LaunchedEffect(torchOn, boundCamera) {
+        runCatching { boundCamera?.cameraControl?.enableTorch(torchOn) }
+    }
+    LaunchedEffect(outcome) {
+        if (outcome != ScanOutcome.None) torchOn = false
+    }
+    // The album picker itself is declared after onDecoded below:
+    // its callback routes through that local function, and local
+    // functions must be declared before the lambdas that use them.
 
     fun resumeScanning() {
         outcome = ScanOutcome.None
@@ -164,10 +197,39 @@ fun ScanScreen(
         }
     }
 
+    val pickImage = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null && !importing) {
+            importing = true
+            // The camera analyzer stands down while the still
+            // pipeline works; the result re-enters through the very
+            // same onDecoded routing as a camera hit.
+            paused.set(true)
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    QrStillDecode.decodeUri(context, uri)
+                }
+                importing = false
+                when (result) {
+                    is QrStillDecode.Result.Found -> {
+                        paused.set(false)
+                        onDecoded(result.text)
+                    }
+                    QrStillDecode.Result.NoCode ->
+                        outcome = ScanOutcome.AlbumFailed(albumNoCodeText)
+                    QrStillDecode.Result.Unreadable ->
+                        outcome = ScanOutcome.AlbumFailed(albumUnreadableText)
+                }
+            }
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         when {
             hasPermission -> CameraPreview(
                 paused = paused,
+                onCameraBound = { boundCamera = it },
                 onDecoded = { content ->
                     // Analyzer runs on its own thread; hop to main.
                     scope.launch { onDecoded(content) }
@@ -214,8 +276,123 @@ fun ScanScreen(
             )
         }
 
-        if (hasPermission && outcome == ScanOutcome.None) {
+        if (hasPermission && outcome == ScanOutcome.None && !importing) {
             ViewfinderOverlay()
+        }
+
+        if (importing) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Card(shape = RoundedCornerShape(24.dp)) {
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        CircularProgressIndicator()
+                        Text(
+                            stringResource(R.string.scan_album_decoding),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+            }
+        }
+
+        // Bottom controls, WeChat layout (§27.1): my-QR capsule on
+        // the left, torch in the middle, album import on the right.
+        // They yield the space whenever a result card is up.
+        if (hasPermission && outcome == ScanOutcome.None && !importing) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 24.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom
+            ) {
+                Surface(
+                    onClick = {
+                        app.haptics.perform(HapticLevel.L1)
+                        onOpenMyQr()
+                    },
+                    shape = RoundedCornerShape(50),
+                    color = Color.White.copy(alpha = 0.16f),
+                    contentColor = Color.White
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Filled.QrCode2,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            stringResource(R.string.contacts_my_qr),
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(start = 8.dp)
+                        )
+                    }
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Surface(
+                        onClick = {
+                            app.haptics.perform(HapticLevel.L1)
+                            torchOn = !torchOn
+                        },
+                        shape = CircleShape,
+                        color = Color.White.copy(alpha = 0.16f),
+                        contentColor = Color.White,
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                if (torchOn) Icons.Filled.FlashlightOn
+                                else Icons.Filled.FlashlightOff,
+                                contentDescription = stringResource(R.string.scan_torch),
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        stringResource(R.string.scan_torch),
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+                Surface(
+                    onClick = {
+                        app.haptics.perform(HapticLevel.L1)
+                        com.tuxunchat.android.util.SafeLaunch.launch(
+                            pickImage,
+                            PickVisualMediaRequest(
+                                ActivityResultContracts.PickVisualMedia.ImageOnly
+                            )
+                        ) {
+                            Toast.makeText(
+                                context, pickerFailedText, Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    },
+                    shape = CircleShape,
+                    color = Color.White.copy(alpha = 0.16f),
+                    contentColor = Color.White,
+                    modifier = Modifier.size(52.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Filled.PhotoLibrary,
+                            contentDescription = stringResource(R.string.scan_album),
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                }
+            }
         }
 
         AnimatedVisibility(
@@ -270,6 +447,11 @@ fun ScanScreen(
                     body = state.message,
                     onResume = { resumeScanning() }
                 )
+                is ScanOutcome.AlbumFailed -> MessageCard(
+                    title = stringResource(R.string.scan_album_failed_title),
+                    body = state.message,
+                    onResume = { resumeScanning() }
+                )
                 ScanOutcome.None -> Unit
             }
         }
@@ -279,6 +461,7 @@ fun ScanScreen(
 @Composable
 private fun CameraPreview(
     paused: AtomicBoolean,
+    onCameraBound: (Camera) -> Unit,
     onDecoded: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -317,12 +500,13 @@ private fun CameraPreview(
                             .build()
                             .also { it.setAnalyzer(analysisExecutor, analyzer) }
                         cameraProvider.unbindAll()
-                        cameraProvider.bindToLifecycle(
+                        val bound = cameraProvider.bindToLifecycle(
                             lifecycleOwner,
                             CameraSelector.DEFAULT_BACK_CAMERA,
                             preview,
                             analysis
                         )
+                        onCameraBound(bound)
                     } catch (e: Exception) {
                         // Camera busy or unavailable: the page stays up,
                         // the user can back out and try again.

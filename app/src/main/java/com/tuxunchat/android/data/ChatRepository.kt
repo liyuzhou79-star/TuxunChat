@@ -19,6 +19,7 @@ import io.github.jan.supabase.storage.storage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -50,7 +51,10 @@ class ChatRepository(
     private val isForeground: () -> Boolean = { true }
 ) {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Default +
+            com.tuxunchat.android.util.CrashGuard.backgroundHandler
+    )
     private val imageCacheDir = File(context.applicationContext.filesDir, "imgcache")
         .apply { mkdirs() }
 
@@ -81,6 +85,12 @@ class ChatRepository(
 
     @Volatile
     private var reconnectWatchFor: String? = null
+
+    private var initialSyncJob: Job? = null
+    private var reconnectJob: Job? = null
+    private var inboxChannel: io.github.jan.supabase.realtime.RealtimeChannel? = null
+    private var friendChannel: io.github.jan.supabase.realtime.RealtimeChannel? = null
+    private val realtimeJobs = mutableListOf<Job>()
 
     private val outboxMutex = Mutex()
 
@@ -196,11 +206,55 @@ class ChatRepository(
             return
         }
         syncStartedFor = me
-        scope.launch {
+        initialSyncJob = scope.launch {
             runCatching { fetchAndMerge(client, me) }
-            subscribeRealtime(client, me)
+            if (SyncOwnership.isCurrent(me, AccountScope.currentUid)) {
+                // A subscription failure degrades to pull-only; it
+                // must never escape this launch (§27.2).
+                runCatching { subscribeRealtime(client, me) }
+            }
             runCatching { flushOutbox() }
         }
+    }
+
+    /**
+     * Stops every sync owned by the current account (audit D1):
+     * collect jobs are cancelled, channels are unsubscribed and the
+     * in-memory plaintext/key/pending state is dropped. Called by
+     * the app container BEFORE another account is bound, so a late
+     * callback from the old account has nowhere left to land.
+     */
+    fun stopSync() {
+        syncStartedFor = null
+        reconnectWatchFor = null
+        initialSyncJob?.cancel()
+        initialSyncJob = null
+        reconnectJob?.cancel()
+        reconnectJob = null
+        synchronized(realtimeJobs) {
+            realtimeJobs.forEach { it.cancel() }
+            realtimeJobs.clear()
+        }
+        val channels = listOfNotNull(inboxChannel, friendChannel)
+        inboxChannel = null
+        friendChannel = null
+        if (channels.isNotEmpty()) {
+            scope.launch {
+                channels.forEach { channel ->
+                    runCatching { channel.unsubscribe() }
+                }
+            }
+        }
+        openPeerId = null
+        peerKeys.clear()
+        plainCache.clear()
+        pendingImageBytes.clear()
+        pendingVoiceBytes.clear()
+        pendingVideoBytes.clear()
+        pendingVideoThumbBytes.clear()
+        senderNames.clear()
+        lastSendFailure = null
+        _totalUnread.value = 0
     }
 
     /** Pull-to-refresh: re-pull both directions and merge. */
@@ -228,7 +282,7 @@ class ChatRepository(
     ) {
         if (reconnectWatchFor == me) return
         reconnectWatchFor = me
-        scope.launch {
+        reconnectJob = scope.launch {
             var attempt = 0
             var wasConnected =
                 client.realtime.status.value == Realtime.Status.CONNECTED
@@ -292,9 +346,13 @@ class ChatRepository(
         val rows = mutableListOf<MessageRow>()
         rows += selectMessages(client) { eq("recipient_id", me) }
         rows += selectMessages(client) { eq("sender_id", me) }
-        store.mergeServerRows(rows)
+        if (!SyncOwnership.isCurrent(me, AccountScope.currentUid)) return
+        val ownedRows = rows.filter {
+            SyncOwnership.ownsDirectRow(me, AccountScope.currentUid, it.senderId, it.recipientId)
+        }
+        store.mergeServerRows(ownedRows)
         // Anything that reached this device gets its delivered stamp.
-        rows.filter { it.recipientId == me && it.deliveredAt == null }
+        ownedRows.filter { it.recipientId == me && it.deliveredAt == null }
             .forEach { markDelivered(it) }
         // If a conversation is open, its messages are read by definition.
         openPeerId?.let { markRead(it) }
@@ -316,7 +374,32 @@ class ChatRepository(
         emptyList()
     }
 
+    /** Accounts this process already holds live subscriptions for (§27.2). */
+    private val subscriptionRegistry =
+        com.tuxunchat.android.util.SubscriptionRegistry()
+
     private suspend fun subscribeRealtime(
+        client: io.github.jan.supabase.SupabaseClient,
+        me: String
+    ) {
+        // Idempotent per account (§27.2): supabase-kt caches channels
+        // by name and a joined channel refuses postgresChangeFlow —
+        // re-running this for an account that is already subscribed
+        // threw exactly that IllegalStateException into the crash
+        // record. The collectors below drop events for accounts that
+        // are not current, so a reused subscription is safe.
+        if (!subscriptionRegistry.register(me)) return
+        try {
+            subscribeRealtimeFresh(client, me)
+        } catch (e: Exception) {
+            // Roll the registration back so a later startSync can
+            // retry instead of leaving this account muted forever.
+            subscriptionRegistry.unregister(me)
+            throw e
+        }
+    }
+
+    private suspend fun subscribeRealtimeFresh(
         client: io.github.jan.supabase.SupabaseClient,
         me: String
     ) {
@@ -337,23 +420,43 @@ class ChatRepository(
             table = "messages"
             filter("recipient_id", FilterOperator.EQ, me)
         }
+        inboxChannel = channel
         runCatching { channel.subscribe() }
-        scope.launch {
-            inserts.collect { action ->
-                action.decodeRecordOrNull<MessageRow>()?.let { onIncomingRow(it) }
-            }
-        }
-        scope.launch {
-            updates.collect { action ->
-                action.decodeRecordOrNull<MessageRow>()?.let {
-                    store.mergeServerRows(listOf(it))
+        synchronized(realtimeJobs) {
+            realtimeJobs += scope.launch {
+                inserts.collect { action ->
+                    val row = action.decodeRecordOrNull<MessageRow>()
+                        ?: return@collect
+                    if (SyncOwnership.ownsDirectRow(
+                            me, AccountScope.currentUid, row.senderId, row.recipientId
+                        )
+                    ) {
+                        onIncomingRow(row)
+                    }
                 }
             }
-        }
-        scope.launch {
-            updatesForMe.collect { action ->
-                action.decodeRecordOrNull<MessageRow>()?.let {
-                    store.mergeServerRows(listOf(it))
+            realtimeJobs += scope.launch {
+                updates.collect { action ->
+                    val row = action.decodeRecordOrNull<MessageRow>()
+                        ?: return@collect
+                    if (SyncOwnership.ownsDirectRow(
+                            me, AccountScope.currentUid, row.senderId, row.recipientId
+                        )
+                    ) {
+                        store.mergeServerRows(listOf(row))
+                    }
+                }
+            }
+            realtimeJobs += scope.launch {
+                updatesForMe.collect { action ->
+                    val row = action.decodeRecordOrNull<MessageRow>()
+                        ?: return@collect
+                    if (SyncOwnership.ownsDirectRow(
+                            me, AccountScope.currentUid, row.senderId, row.recipientId
+                        )
+                    ) {
+                        store.mergeServerRows(listOf(row))
+                    }
                 }
             }
         }
@@ -362,23 +465,39 @@ class ChatRepository(
         // friendships table joins the realtime publication in
         // schema-v5; until it runs, this subscription simply never
         // fires and the tab-switch refresh still covers it.
-        val friendChannel = client.channel("friendships-$me")
-        val friendInserts = friendChannel.postgresChangeFlow<PostgresAction.Insert>("public") {
+        val friendChannelRef = client.channel("friendships-$me")
+        val friendInserts = friendChannelRef.postgresChangeFlow<PostgresAction.Insert>("public") {
             table = "friendships"
             filter("addressee_id", FilterOperator.EQ, me)
         }
-        runCatching { friendChannel.subscribe() }
-        scope.launch {
-            friendInserts.collect { friendshipChanges.value += 1 }
+        friendChannel = friendChannelRef
+        runCatching { friendChannelRef.subscribe() }
+        synchronized(realtimeJobs) {
+            realtimeJobs += scope.launch {
+                friendInserts.collect {
+                    if (SyncOwnership.isCurrent(me, AccountScope.currentUid)) {
+                        friendshipChanges.value += 1
+                    }
+                }
+            }
         }
     }
 
     private val senderNames = ConcurrentHashMap<String, String>()
 
     private suspend fun onIncomingRow(row: MessageRow) {
-        store.mergeServerRows(listOf(row))
         val me = myId() ?: return
+        // Verify BEFORE the merge (audit D1): the old code merged
+        // first and checked the recipient afterwards, which is how
+        // an old account's row could be persisted under a new one.
+        if (!SyncOwnership.ownsDirectRow(
+                me, AccountScope.currentUid, row.senderId, row.recipientId
+            )
+        ) {
+            return
+        }
         if (row.recipientId != me) return
+        store.mergeServerRows(listOf(row))
         // Self-chat rows (§17.6) are mine on both ends: no receipts,
         // no notification, no unread — the merge above is all they need.
         if (row.senderId == me) return
@@ -444,8 +563,12 @@ class ChatRepository(
             eq("sender_id", peerId)
             eq("recipient_id", me)
         }
-        store.mergeServerRows(rows)
-        rows.filter { it.recipientId == me && it.deliveredAt == null }
+        if (!SyncOwnership.isCurrent(me, AccountScope.currentUid)) return
+        val ownedRows = rows.filter {
+            SyncOwnership.ownsDirectRow(me, AccountScope.currentUid, it.senderId, it.recipientId)
+        }
+        store.mergeServerRows(ownedRows)
+        ownedRows.filter { it.recipientId == me && it.deliveredAt == null }
             .forEach { markDelivered(it) }
         markRead(peerId)
     }

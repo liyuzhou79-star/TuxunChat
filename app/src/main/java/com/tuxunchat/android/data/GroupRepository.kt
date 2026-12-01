@@ -64,7 +64,10 @@ class GroupRepository(
     private val isForeground: () -> Boolean = { true }
 ) {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Default +
+            com.tuxunchat.android.util.CrashGuard.backgroundHandler
+    )
     private val imageCacheDir = File(context.applicationContext.filesDir, "imgcache")
         .apply { mkdirs() }
 
@@ -678,7 +681,9 @@ class GroupRepository(
         syncStartedFor = me
         scope.launch {
             runCatching { refreshMyGroups() }
-            subscribeRealtime(client, me)
+            // A subscription failure degrades to pull-only; it must
+            // never escape this launch (§27.2).
+            runCatching { subscribeRealtime(client, me) }
             runCatching { flushOutbox() }
         }
     }
@@ -726,7 +731,29 @@ class GroupRepository(
         }
     }
 
+    /** Accounts this process already holds live subscriptions for (§27.2). */
+    private val subscriptionRegistry =
+        com.tuxunchat.android.util.SubscriptionRegistry()
+
     private suspend fun subscribeRealtime(
+        client: io.github.jan.supabase.SupabaseClient,
+        me: String
+    ) {
+        // Idempotent per account (§27.2): a joined channel refuses
+        // postgresChangeFlow, so an account that is already
+        // subscribed is never subscribed twice. The collectors
+        // filter by group membership and current account, so a
+        // reused subscription is safe.
+        if (!subscriptionRegistry.register(me)) return
+        try {
+            subscribeRealtimeFresh(client, me)
+        } catch (e: Exception) {
+            subscriptionRegistry.unregister(me)
+            throw e
+        }
+    }
+
+    private suspend fun subscribeRealtimeFresh(
         client: io.github.jan.supabase.SupabaseClient,
         me: String
     ) {

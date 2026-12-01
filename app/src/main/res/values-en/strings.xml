@@ -173,6 +173,13 @@
     <string name="scan_permission_body">Camera permission wasn\'t granted, so scanning can\'t work. You can allow it now, or turn it on later in system settings.</string>
     <string name="scan_permission_retry">Ask again</string>
     <string name="scan_permission_settings">Open system settings</string>
+    <string name="scan_album">Import from album</string>
+    <string name="scan_album_decoding">Reading the picture…</string>
+    <string name="scan_album_no_code">No QR code found in this picture — try a clearer one</string>
+    <string name="scan_album_unreadable">This picture couldn\'t be read — try another one</string>
+    <string name="scan_album_failed_title">Nothing found</string>
+    <string name="scan_picker_failed">Couldn\'t open the album — try again</string>
+    <string name="scan_torch">Tap to light</string>
     <string name="me_profile_title">Profile</string>
     <string name="me_change_avatar">Change photo</string>
     <string name="me_saving">Saving…</string>
@@ -278,6 +285,11 @@
     <string name="about_history">Earlier version</string>
     <string name="about_expand">Expand</string>
     <string name="about_collapse">Collapse</string>
+    <string name="about_log_213">Scan from the album, and crash notices that no longer cry wolf
+· Album scan: the scan page has a new album button at the bottom right — pick a screenshot or photo carrying a QR code and it is handled exactly like a camera scan; if there is no code in the picture, the page says so instead of staying silent
+· Scan page completed: a My QR code shortcut sits at the bottom left, and a flashlight in the middle helps in the dark
+· No more false crash notices: reopening the app or signing in again used to pop up a “something went wrong last time” notice — it was the background realtime connection subscribing twice and being mistaken for a crash, while messages worked fine all along. Fixed at the source; ordinary background hiccups no longer count as crashes, and a real record is only announced once instead of on every launch
+· Crash records in plain words first: Settings → About → Last crash record now starts with a plain summary — when it happened, on which page, what the problem is and what likely caused it; the raw record folds away underneath, and copying takes both</string>
     <string name="about_log_212">Clearer page outlines: grouped cards, and every page scrolls to the bottom
 · List pages across the app now use grouped cards: Contacts, Discover, Settings and Me group their entries into cards with a fine divider between rows, instead of one flat white sheet
 · Contacts scrolls as one list: the entry card, tag filter and friend list are a single scrolling list now, so even on a small screen you can reach the bottom; the empty and failed states sit inside the list instead of being cut off

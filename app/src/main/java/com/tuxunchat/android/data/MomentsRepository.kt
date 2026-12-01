@@ -49,7 +49,10 @@ data class MomentsInteractionsData(
  */
 class MomentsRepository {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Default +
+            com.tuxunchat.android.util.CrashGuard.backgroundHandler
+    )
 
     private val _incomingMoments = MutableSharedFlow<Moment>(extraBufferCapacity = 16)
 
@@ -70,11 +73,18 @@ class MomentsRepository {
         watching = true
         scope.launch {
             runCatching { client.realtime.connect() }
-            val channel = client.channel("moments-watch")
-            val inserts = channel.postgresChangeFlow<PostgresAction.Insert>("public") {
-                table = "moments"
-            }
-            runCatching { channel.subscribe() }
+            // Flow creation stays inside the guard (§27.2): on an
+            // already-joined channel postgresChangeFlow throws, and
+            // that must degrade to "no live dot", never to a crash
+            // record.
+            val inserts = runCatching {
+                val channel = client.channel("moments-watch")
+                val flow = channel.postgresChangeFlow<PostgresAction.Insert>("public") {
+                    table = "moments"
+                }
+                runCatching { channel.subscribe() }
+                flow
+            }.getOrNull() ?: return@launch
             runCatching {
                 inserts.collect { action ->
                     action.decodeRecordOrNull<Moment>()?.let { _incomingMoments.emit(it) }

@@ -263,4 +263,46 @@ class StructureGuardTest {
         }
         assertTrue(violations.joinToString("\n"), violations.isEmpty())
     }
+
+    /**
+     * §27.2: supabase-kt caches realtime channels by name, and
+     * calling postgresChangeFlow on an already-joined channel
+     * throws IllegalStateException — the v2.1.1 false "crash" that
+     * popped up on every restart and re-login. Guards: flows are
+     * created only inside the three repositories; the chat and
+     * group repositories must subscribe through the idempotent
+     * SubscriptionRegistry; and every repository scope must route
+     * background failures to CrashGuard.backgroundHandler (a log
+     * file), never to the crash-record path.
+     */
+    @Test
+    fun realtimeFlowsStayBehindTheSubscriptionRegistry() {
+        val flowHomes = setOf(
+            "ChatRepository.kt", "GroupRepository.kt", "MomentsRepository.kt"
+        )
+        val idempotentHomes = setOf("ChatRepository.kt", "GroupRepository.kt")
+        for (file in mainKotlinFiles()) {
+            val cleaned = stripCommentsAndStrings(file.readText())
+            if (cleaned.contains("postgresChangeFlow")) {
+                assertTrue(
+                    "${file.name}: postgresChangeFlow outside the repositories",
+                    file.name in flowHomes
+                )
+            }
+            if (file.name in flowHomes) {
+                assertTrue(
+                    "${file.name}: repository scope must carry " +
+                        "CrashGuard.backgroundHandler",
+                    cleaned.contains("backgroundHandler")
+                )
+            }
+            if (file.name in idempotentHomes) {
+                assertTrue(
+                    "${file.name}: subscribeRealtime must register with " +
+                        "the SubscriptionRegistry before creating flows",
+                    cleaned.contains("subscriptionRegistry.register")
+                )
+            }
+        }
+    }
 }

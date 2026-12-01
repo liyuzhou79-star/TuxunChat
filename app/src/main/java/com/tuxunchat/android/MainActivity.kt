@@ -238,13 +238,26 @@ private fun AppRoot(app: TuxunChatApp) {
         if (gate == Gate.Main && app.appLock.isEnabled()) locked = true
     }
 
-    // ---- last-crash notice (§17.1): shown once, never a mask ----
+    // ---- last-crash notice (§17.1, §27.4): a record is shown at
+    // most once, ever — the shown fingerprint is persisted at
+    // display time, so restarts, account switches and re-logins
+    // never re-show the same record; a fresh crash (new timestamp)
+    // shows once as before. Never a mask.
     var crashNote by remember { mutableStateOf<String?>(null) }
     var crashShown by remember { mutableStateOf(false) }
     LaunchedEffect(gate) {
         if (gate == Gate.Main && !crashShown) {
             crashShown = true
-            crashNote = CrashGuard.peek(context)
+            val record = CrashGuard.peek(context)
+            if (CrashGuard.shouldShowNotice(
+                    record, CrashGuard.shownFingerprint(context)
+                )
+            ) {
+                record?.let {
+                    CrashGuard.markNoticeShown(context, it)
+                    crashNote = it
+                }
+            }
         }
     }
 
@@ -612,6 +625,7 @@ private fun AppRoot(app: TuxunChatApp) {
                         app = app,
                         myProfile = current,
                         onOpenFriendProfile = { navController.navigate("friend_profile/$it") },
+                        onOpenMyQr = { navController.navigate("my_qr") },
                         onBack = { navController.popBackStack() }
                     )
                 }

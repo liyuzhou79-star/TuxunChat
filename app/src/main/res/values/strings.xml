@@ -193,6 +193,13 @@
     <string name="scan_permission_body">刚才没给相机权限，扫一扫用不了。可以再问一次，或者去系统设置里手动打开。</string>
     <string name="scan_permission_retry">再问一次</string>
     <string name="scan_permission_settings">去系统设置</string>
+    <string name="scan_album">从相册导入</string>
+    <string name="scan_album_decoding">正在认图…</string>
+    <string name="scan_album_no_code">这张图里没认出二维码，换一张更清楚的试试</string>
+    <string name="scan_album_unreadable">这张图读不出来，换一张试试</string>
+    <string name="scan_album_failed_title">没认出来</string>
+    <string name="scan_picker_failed">打不开相册，再试一次</string>
+    <string name="scan_torch">轻触照亮</string>
 
     <!-- me/settings/about/transfer/favorites/background/update -->
     <!-- Me: profile / fingerprint / backup / encryption (me_) -->
@@ -307,6 +314,11 @@
     <string name="about_history">历史版本</string>
     <string name="about_expand">展开</string>
     <string name="about_collapse">收起</string>
+    <string name="about_log_213">扫一扫能从相册导入图片了，崩溃提示不再误报
+· 相册导入扫码：扫一扫右下角新增相册按钮，选一张带二维码的截图或照片就能认，认出来的处理和相机扫到的完全一样；图里没码会明说，不会没反应
+· 扫码页补齐：左下角有「我的二维码」入口，中间有手电筒，暗处扫码更方便
+· 崩溃提示不再误报：之前每次重开 App 或重新登录都会弹「上次出了点问题」，其实是后台实时连接重复订阅了一次被误记成崩溃，消息一直正常；这一版从源头修掉，正常的后台小错误也不会再被当成崩溃；同一条真崩溃记录也只会提醒一次，不再每次打开都弹
+· 崩溃记录先说人话：设置 → 关于 → 上次崩溃记录，现在先给大白话说明——什么时间、哪个页面、是什么问题、可能是什么原因；原始记录折叠在下面，复制时两份一起复制</string>
     <string name="about_log_212">页面轮廓化：分组更清楚，整页都能滑到底
 · 全 App 的列表页统一改成卡片分组：通讯录、发现、设置和「我」的页面，入口按组分开排，组内每一行之间有细分隔线，看着不再是一片白
 · 通讯录整页一起滑：顶部的功能入口、标签筛选和好友名单现在是同一个列表，小屏幕上也能一口气滑到底；好友为空、加载失败的提示也排在列表里，不会被挡住

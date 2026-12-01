@@ -55,4 +55,63 @@ class CrashGuardTest {
         assertTrue(text.contains("java.lang.NullPointerException"))
         assertTrue(text.contains("thread: bg"))
     }
+
+    // §27.2 notice-once: a record is announced exactly once, however
+    // often the app restarts, switches account or signs in again.
+
+    @Test
+    fun fingerprint_comesFromTheTimeLine() {
+        val record = CrashGuard.formatRecord(
+            IllegalStateException("boom"), "2.1.2", "main", 1_700_000_000_000L
+        )
+        val fingerprint = CrashGuard.fingerprintOf(record)
+        assertTrue(fingerprint.startsWith("2023-"))
+        assertTrue(fingerprint.contains("T"))
+        // A different crash (different time) fingerprints differently.
+        val other = CrashGuard.formatRecord(
+            IllegalStateException("boom"), "2.1.2", "main", 1_700_000_060_000L
+        )
+        assertFalse(fingerprint == CrashGuard.fingerprintOf(other))
+    }
+
+    @Test
+    fun notice_showsForAFreshRecord() {
+        val record = CrashGuard.formatRecord(
+            IllegalStateException("boom"), "2.1.2", "main", 1_700_000_000_000L
+        )
+        assertTrue(CrashGuard.shouldShowNotice(record, null))
+        assertTrue(CrashGuard.shouldShowNotice(record, "some-older-fingerprint"))
+    }
+
+    @Test
+    fun notice_neverShowsWithoutARecord() {
+        assertFalse(CrashGuard.shouldShowNotice(null, null))
+        assertFalse(CrashGuard.shouldShowNotice("", null))
+        assertFalse(CrashGuard.shouldShowNotice("   ", null))
+    }
+
+    @Test
+    fun notice_doesNotRepeatForTheSameRecord() {
+        val record = CrashGuard.formatRecord(
+            IllegalStateException("boom"), "2.1.2", "main", 1_700_000_000_000L
+        )
+        val shown = CrashGuard.fingerprintOf(record)
+        // Restart, account switch and re-login all re-read the same
+        // record with the same shown fingerprint: no second popup.
+        assertFalse(CrashGuard.shouldShowNotice(record, shown))
+        assertFalse(CrashGuard.shouldShowNotice(record, shown))
+    }
+
+    @Test
+    fun notice_showsAgainForANewerCrash() {
+        val first = CrashGuard.formatRecord(
+            IllegalStateException("one"), "2.1.2", "main", 1_700_000_000_000L
+        )
+        val second = CrashGuard.formatRecord(
+            IllegalStateException("two"), "2.1.2", "main", 1_700_000_060_000L
+        )
+        assertTrue(
+            CrashGuard.shouldShowNotice(second, CrashGuard.fingerprintOf(first))
+        )
+    }
 }

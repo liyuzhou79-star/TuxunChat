@@ -96,7 +96,10 @@ data class CallLogEvent(val peerId: String, val kind: String, val durationSec: I
 class CallController(context: Context) {
 
     private val appContext: Context = context.applicationContext
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Default +
+            com.tuxunchat.android.util.CrashGuard.backgroundHandler
+    )
     private val audioManager: AudioManager? =
         appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
 
