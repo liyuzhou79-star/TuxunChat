@@ -7,7 +7,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -57,6 +57,8 @@ import com.tuxunchat.android.TuxunChatApp
 import com.tuxunchat.android.data.CallState
 import com.tuxunchat.android.data.Profile
 import com.tuxunchat.android.ui.common.AvatarBlock
+import com.tuxunchat.android.util.CallButtonLayout
+import com.tuxunchat.android.util.CallPageMetrics
 import kotlinx.coroutines.delay
 import org.webrtc.SurfaceViewRenderer
 
@@ -196,19 +198,23 @@ private fun IncomingCallPage(app: TuxunChatApp, state: CallState.Incoming, peer:
             )
         }
     }
-    Box(
+    // §40.4: on short heights (landscape / split-screen) the fixed
+    // pieces shrink via CallPageMetrics so the answer row can
+    // never be pushed off the bottom of the screen.
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface)
     ) {
+        val metrics = CallPageMetrics.forHeight(maxHeight.value.toInt())
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(Modifier.height(72.dp))
-            PeerHeader(peer, state.peerId, app, avatarSize = 96)
+            Spacer(Modifier.height(metrics.topSpacerDp.dp))
+            PeerHeader(peer, state.peerId, app, avatarSize = metrics.avatarDp)
             Spacer(Modifier.height(12.dp))
             Text(
                 text = stringResource(
@@ -248,26 +254,28 @@ private fun IncomingCallPage(app: TuxunChatApp, state: CallState.Incoming, peer:
                     onClick = { acceptWithPermissionGate() }
                 )
             }
-            Spacer(Modifier.height(48.dp))
+            Spacer(Modifier.height(metrics.bottomSpacerDp.dp))
         }
     }
 }
 
 @Composable
 private fun OutgoingCallPage(app: TuxunChatApp, state: CallState.Outgoing, peer: Profile?) {
-    Box(
+    // §40.4: same short-height metrics as the incoming page.
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface)
     ) {
+        val metrics = CallPageMetrics.forHeight(maxHeight.value.toInt())
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(Modifier.height(72.dp))
-            PeerHeader(peer, state.peerId, app, avatarSize = 96)
+            Spacer(Modifier.height(metrics.topSpacerDp.dp))
+            PeerHeader(peer, state.peerId, app, avatarSize = metrics.avatarDp)
             Spacer(Modifier.height(12.dp))
             Text(
                 text = stringResource(
@@ -296,7 +304,7 @@ private fun OutgoingCallPage(app: TuxunChatApp, state: CallState.Outgoing, peer:
                 label = stringResource(R.string.common_cancel),
                 onClick = { app.callController.hangup() }
             )
-            Spacer(Modifier.height(48.dp))
+            Spacer(Modifier.height(metrics.bottomSpacerDp.dp))
         }
     }
 }
@@ -327,13 +335,19 @@ private fun InCallPage(app: TuxunChatApp, state: CallState.InCall, peer: Profile
         }
     }
 
-    Box(
+    // §40: the page measures itself once — CallPageMetrics picks
+    // the vertical tier (short landscape / split-screen heights
+    // shrink the header), CallButtonLayout picks the button-row
+    // tier (narrow windows shrink the buttons, never the layout).
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(
                 if (state.video) Color.Black else MaterialTheme.colorScheme.surface
             )
     ) {
+        val metrics = CallPageMetrics.forHeight(maxHeight.value.toInt())
+        val buttonSizes = CallButtonLayout.forWidth(maxWidth.value.toInt(), state.video)
         if (state.video) {
             AndroidView(
                 factory = { remoteRenderer },
@@ -354,8 +368,8 @@ private fun InCallPage(app: TuxunChatApp, state: CallState.InCall, peer: Profile
                     .padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Spacer(Modifier.height(72.dp))
-                PeerHeader(peer, state.peerId, app, avatarSize = 96)
+                Spacer(Modifier.height(metrics.topSpacerDp.dp))
+                PeerHeader(peer, state.peerId, app, avatarSize = metrics.avatarDp)
             }
         }
 
@@ -372,7 +386,7 @@ private fun InCallPage(app: TuxunChatApp, state: CallState.InCall, peer: Profile
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 40.dp),
+                .padding(horizontal = buttonSizes.rowPaddingDp.dp, vertical = 40.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -385,14 +399,14 @@ private fun InCallPage(app: TuxunChatApp, state: CallState.InCall, peer: Profile
                     containerColor = MaterialTheme.colorScheme.surfaceVariant,
                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                 ),
-                modifier = Modifier.size(56.dp)
+                modifier = Modifier.size(buttonSizes.smallButtonDp.dp)
             ) {
                 Icon(
                     if (muted) Icons.Filled.MicOff else Icons.Filled.Mic,
                     contentDescription = stringResource(
                         if (muted) R.string.call_unmute else R.string.call_mute
                     ),
-                    modifier = Modifier.size(26.dp)
+                    modifier = Modifier.size(buttonSizes.smallIconDp.dp)
                 )
             }
 
@@ -403,13 +417,13 @@ private fun InCallPage(app: TuxunChatApp, state: CallState.InCall, peer: Profile
                     containerColor = CallRed,
                     contentColor = Color.White
                 ),
-                modifier = Modifier.size(72.dp),
+                modifier = Modifier.size(buttonSizes.hangupButtonDp.dp),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
             ) {
                 Icon(
                     Icons.Filled.CallEnd,
                     contentDescription = stringResource(R.string.call_hangup),
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(buttonSizes.hangupIconDp.dp)
                 )
             }
 
@@ -422,12 +436,12 @@ private fun InCallPage(app: TuxunChatApp, state: CallState.InCall, peer: Profile
                     containerColor = MaterialTheme.colorScheme.surfaceVariant,
                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                 ),
-                modifier = Modifier.size(56.dp)
+                modifier = Modifier.size(buttonSizes.smallButtonDp.dp)
             ) {
                 Icon(
                     if (speaker) Icons.Filled.VolumeUp else Icons.Filled.VolumeOff,
                     contentDescription = stringResource(R.string.call_speaker),
-                    modifier = Modifier.size(26.dp)
+                    modifier = Modifier.size(buttonSizes.smallIconDp.dp)
                 )
             }
 
@@ -441,12 +455,12 @@ private fun InCallPage(app: TuxunChatApp, state: CallState.InCall, peer: Profile
                         containerColor = MaterialTheme.colorScheme.surfaceVariant,
                         contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                     ),
-                    modifier = Modifier.size(56.dp)
+                    modifier = Modifier.size(buttonSizes.smallButtonDp.dp)
                 ) {
                     Icon(
                         if (cameraOn) Icons.Filled.Videocam else Icons.Filled.VideocamOff,
                         contentDescription = stringResource(R.string.call_camera),
-                        modifier = Modifier.size(26.dp)
+                        modifier = Modifier.size(buttonSizes.smallIconDp.dp)
                     )
                 }
                 FilledIconButton(
@@ -455,12 +469,12 @@ private fun InCallPage(app: TuxunChatApp, state: CallState.InCall, peer: Profile
                         containerColor = MaterialTheme.colorScheme.surfaceVariant,
                         contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                     ),
-                    modifier = Modifier.size(56.dp)
+                    modifier = Modifier.size(buttonSizes.smallButtonDp.dp)
                 ) {
                     Icon(
                         Icons.Filled.Cameraswitch,
                         contentDescription = stringResource(R.string.call_switch_camera),
-                        modifier = Modifier.size(26.dp)
+                        modifier = Modifier.size(buttonSizes.smallIconDp.dp)
                     )
                 }
             }

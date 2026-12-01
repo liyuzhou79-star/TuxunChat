@@ -1163,4 +1163,55 @@ class StructureGuardTest {
             Regex("verticalScroll").findAll(settingsBody).count() >= 3
         )
     }
+
+    /**
+     * §40 guard: the in-call button row must size itself through
+     * CallButtonLayout — at the old fixed sizes the video row
+     * needed 344dp and clipped its end buttons on ≤320dp windows.
+     * All three call pages must take their vertical metrics from
+     * CallPageMetrics inside a BoxWithConstraints — the old fixed
+     * spacers pushed the answer row off short landscape /
+     * split-screen heights, where the flexible spacer can only
+     * shrink to zero.
+     */
+    @Test
+    fun callPagesStayAdaptive() {
+        val root = mainSourceRoot()
+        val calls = stripCommentsAndStrings(
+            File(root, "ui/call/CallScreens.kt").readText()
+        )
+        assertTrue(
+            "CallScreens: the in-call row must size through CallButtonLayout",
+            calls.contains("CallButtonLayout.forWidth(")
+        )
+        assertTrue(
+            "CallScreens: all three pages must use CallPageMetrics",
+            Regex("""CallPageMetrics\.forHeight\(""").findAll(calls).count() == 3
+        )
+        assertTrue(
+            "CallScreens: all three pages must measure themselves " +
+                "with BoxWithConstraints",
+            Regex("""BoxWithConstraints\(""").findAll(calls).count() == 3
+        )
+        // Inside InCallPage no button may go back to a hardcoded
+        // size; every size comes from the chosen tier. (The
+        // incoming/outgoing CallActionButton keeps its own 72.dp —
+        // it lives outside InCallPage.)
+        val inCallStart = calls.indexOf("fun InCallPage")
+        assertTrue("CallScreens: InCallPage must exist", inCallStart >= 0)
+        val inCallBody = functionBody(calls, inCallStart)
+        assertTrue(
+            "CallScreens: InCallPage buttons must not hardcode sizes",
+            !inCallBody.contains(".size(56.dp)") &&
+                !inCallBody.contains(".size(72.dp)") &&
+                !inCallBody.contains(".size(26.dp)") &&
+                !inCallBody.contains(".size(32.dp)")
+        )
+        assertTrue(
+            "CallScreens: InCallPage must consume the tier sizes",
+            inCallBody.contains("buttonSizes.smallButtonDp") &&
+                inCallBody.contains("buttonSizes.hangupButtonDp") &&
+                inCallBody.contains("buttonSizes.rowPaddingDp")
+        )
+    }
 }
