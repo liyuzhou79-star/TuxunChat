@@ -1,0 +1,35 @@
+# TuxunChat
+
+TuxunChat 是一个给小圈子用的 Android 聊天 App：界面是熟悉的四栏布局（聊天 / 通讯录 / 发现 / 我），消息走端到端加密，服务器只存密文，看不到聊天内容。
+
+## 特性
+
+- **端到端加密地基**：注册时在手机本地用 libsodium 生成身份密钥，私钥由 Android Keystore 保护、只留在本机，服务器只保存公钥和密文
+- **邀请码注册**：用户名 + 密码注册（不绑手机号），用邀请码激活账号，外人进不来
+- **恢复密码备份**：私钥可用恢复密码加密备份（PBKDF2 + AES-256-GCM），换手机时靠密码找回
+- **公钥指纹核对**：设置里能查看自己的公钥指纹，和好友当面对一对，防冒充
+- **Material 3 Expressive 界面**：紫色主题、大圆角、深色模式、分级震动反馈（设置里可关）
+- **后端开源可迁移**：基于 Supabase（Postgres + Auth + Realtime），全部表都开了行级安全（RLS），结构见 `schema.sql`，将来可整套自托管
+
+## 当前进度
+
+v1.0.0 是地基版：注册 / 登录 / 邀请码激活、加密密钥生成与备份、四栏主界面和设置都已就位。好友与聊天功能在后续版本陆续点亮。
+
+## 构建
+
+- JDK 17，Gradle wrapper 已包含在仓库里
+- `./gradlew :app:assembleRelease` 构建发布包（arm64-v8a 与 armeabi-v7a 两个 ABI 分包）
+- 构建使用仓库内 `tools/test-signing.keystore` 的固定测试签名（alias `tuxuntest`），保证各版本可以覆盖升级；CI 会校验成品 APK 的证书指纹与这把钥匙一致
+
+## 后端
+
+把 `schema.sql` 在 Supabase 项目的 SQL Editor 里跑一遍即可建好全部表和安全规则；再把项目地址和 publishable 钥匙填进 `app/src/main/java/com/tuxunchat/android/data/SupabaseConfig.kt`。publishable 钥匙是设计上公开的客户端钥匙，数据安全靠服务器端的行级规则把关。
+
+## 许可证
+
+GPLv3，见 `LICENSE`。
+
+## 贡献者
+
+- Tuxun
+- museai
