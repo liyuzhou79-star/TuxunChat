@@ -236,8 +236,10 @@ class ProfileLogicTest {
     fun notify_textNeverContainsContent() {
         assertEquals("发来一条消息", NotifyRules.BODY_TEXT)
         assertEquals("阿龙", NotifyRules.titleFor("阿龙"))
-        assertEquals("好友", NotifyRules.titleFor(null))
-        assertEquals("好友", NotifyRules.titleFor("  "))
+        // §28.7: the nameless floor is the neutral 未知用户， never a
+        // role word that reads as a real name.
+        assertEquals("未知用户", NotifyRules.titleFor(null))
+        assertEquals("未知用户", NotifyRules.titleFor("  "))
     }
 
     // ---- do-not-disturb (design card §11.4) ----
@@ -315,6 +317,6 @@ class ProfileLogicTest {
         assertEquals("群聊", NotifyRules.groupTitleFor(null))
         assertEquals("群聊", NotifyRules.groupTitleFor("  "))
         assertEquals("阿龙 发来一条消息", NotifyRules.groupBodyFor("阿龙"))
-        assertEquals("群成员 发来一条消息", NotifyRules.groupBodyFor(null))
+        assertEquals("未知用户 发来一条消息", NotifyRules.groupBodyFor(null))
     }
 }
