@@ -1342,4 +1342,60 @@ class StructureGuardTest {
             shell.contains("exclude(WindowInsets.statusBars)")
         )
     }
+
+    /**
+     * §44 spacing ruler: the minority values the v2.2.13 audit
+     * converged must not creep back — the group-manage list scrolls
+     * via contentPadding (never a modifier padding that clips the
+     * scroll window), the auth forms use the app-wide 12.dp form
+     * rhythm (not the old 14.dp outlier), and the encryption-info
+     * text cards use the 16.dp content-card inset (not 20.dp).
+     */
+    @Test
+    fun spacingRulerStaysConverged() {
+        val root = mainSourceRoot()
+        val groupManage = stripCommentsAndStrings(
+            File(root, "ui/groups/GroupManageScreens.kt").readText()
+        )
+        assertTrue(
+            "GroupManageScreens: the manage list must pad via " +
+                "contentPadding (§44 F3)",
+            groupManage.contains("contentPadding = PaddingValues(16.dp)")
+        )
+        assertTrue(
+            "GroupManageScreens: the manage list must not shrink its " +
+                "scroll window with a modifier padding (§44 F3)",
+            !groupManage.contains(".fillMaxSize()\n            .padding(16.dp)")
+        )
+        for (name in listOf(
+            "ui/auth/AuthScreen.kt",
+            "ui/auth/ActivationScreen.kt",
+            "ui/auth/KeyRecoveryScreen.kt"
+        )) {
+            val src = stripCommentsAndStrings(File(root, name).readText())
+            assertTrue(
+                "$name: form columns use the app-wide 12.dp rhythm, " +
+                    "not the 14.dp outlier (§44 F4)",
+                !src.contains("spacedBy(14.dp)")
+            )
+        }
+        val me = stripCommentsAndStrings(
+            File(root, "ui/me/MeScreens.kt").readText()
+        )
+        val cardStart = me.indexOf("private fun EncryptionCard")
+        assertTrue("MeScreens: EncryptionCard must exist", cardStart >= 0)
+        val cardEnd = me.indexOf("@Composable", cardStart + 10)
+        assertTrue("MeScreens: a composable must follow EncryptionCard", cardEnd > cardStart)
+        val cardBody = me.substring(cardStart, cardEnd)
+        assertTrue(
+            "MeScreens: EncryptionCard is a text-only content card and " +
+                "uses the 16.dp content inset (§44 F5)",
+            cardBody.contains("Modifier.padding(16.dp)")
+        )
+        assertTrue(
+            "MeScreens: EncryptionCard must not return to the 20.dp " +
+                "form-card inset (§44 F5)",
+            !cardBody.contains("padding(20.dp)")
+        )
+    }
 }

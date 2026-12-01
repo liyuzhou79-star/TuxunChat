@@ -2108,7 +2108,10 @@ fun EncryptionInfoScreen(onBack: () -> Unit) {
 private fun EncryptionCard(title: String, body: String) {
     Card {
         Column(
-            modifier = Modifier.padding(20.dp),
+            // §44 F5: text-only content card — the app-wide content
+            // card inset is 16.dp (favorites, moments, cleanup,
+            // destroy-status and crash-record cards).
+            modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(title, style = MaterialTheme.typography.titleMedium)
@@ -2166,7 +2169,8 @@ private fun ChangelogEntry(
 @Composable
 fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
     val entries = listOf(
-        Triple("v2.2.12", true, R.string.about_log_2212),
+        Triple("v2.2.13", true, R.string.about_log_2213),
+        Triple("v2.2.12", false, R.string.about_log_2212),
         Triple("v2.2.11", false, R.string.about_log_2211),
         Triple("v2.2.10", false, R.string.about_log_2210),
         Triple("v2.2.9", false, R.string.about_log_229),

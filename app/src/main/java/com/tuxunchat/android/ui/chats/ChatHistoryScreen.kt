@@ -454,11 +454,18 @@ private fun HistoryBody(
                     val hits = HistoryLogic.search(entries, query)
                         .mapNotNull { byId[it.id] }
                     if (hits.isEmpty()) {
-                        Box(modifier = Modifier.fillMaxSize()) {
+                        // §44 F1: centre the empty state like the
+                        // full-page EmptyState instead of hugging the top.
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
                             EmptyStateContent(
                                 icon = Icons.Filled.ImageSearch,
                                 title = stringResource(R.string.history_search_empty),
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 32.dp)
                             )
                         }
                     } else {
@@ -602,11 +609,16 @@ private fun CategoryResults(
             )
         }
         when {
-            filtered.isEmpty() -> Box(modifier = Modifier.fillMaxSize()) {
+            filtered.isEmpty() -> Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
                 EmptyStateContent(
                     icon = Icons.Filled.ImageSearch,
                     title = stringResource(R.string.history_category_empty),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 32.dp)
                 )
             }
             category == HistoryLogic.Category.DATE -> DateResults(

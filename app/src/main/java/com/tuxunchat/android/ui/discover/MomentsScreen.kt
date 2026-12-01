@@ -485,7 +485,12 @@ fun MomentsScreen(
                                         app.haptics.perform(HapticLevel.L1)
                                         onOpenCompose()
                                     },
-                                    modifier = Modifier.fillMaxWidth()
+                                    // §44 F2: same breathing room as the
+                                    // in-list empty states on the contacts
+                                    // tab (h32 v48).
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 32.dp, vertical = 48.dp)
                                 )
                             }
                         } else {
