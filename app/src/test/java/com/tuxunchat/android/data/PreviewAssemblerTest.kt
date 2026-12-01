@@ -29,12 +29,12 @@ class PreviewAssemblerTest {
     @Test
     fun requestPublishesUnderItsOwnKey() {
         val (assembler, scope) = assemblerOnSingleThread()
-        val landed = CountDownLatch(1)
-        scope.launchWhenIdleProbe(landed)
         assembler.request("peer:m1", "tok1") { TextEnvelope.Decoded("hello") }
         // The single-thread dispatcher drains FIFO: once a marker
         // task queued after the request runs, the publication has
         // happened (the assembler publishes inside its own task).
+        val landed = CountDownLatch(1)
+        scope.launchWhenIdleProbe(landed)
         assertTrue(landed.await(5, TimeUnit.SECONDS))
         val entry = assembler.states.value["peer:m1"]
         assertEquals("tok1", entry?.token)
