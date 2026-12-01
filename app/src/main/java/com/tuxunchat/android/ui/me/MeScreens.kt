@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Fingerprint
@@ -1565,6 +1566,7 @@ fun SettingsGeneralScreen(
 fun SettingsDataScreen(
     app: TuxunChatApp,
     onOpenExportDestroy: () -> Unit,
+    onOpenServerCleanup: () -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -1656,6 +1658,16 @@ fun SettingsDataScreen(
                 ) {
                     app.haptics.perform(HapticLevel.L1)
                     onOpenExportDestroy()
+                }
+            }
+            Card {
+                SettingsRow(
+                    icon = Icons.Filled.DeleteSweep,
+                    title = stringResource(R.string.cleanup_title),
+                    subtitle = stringResource(R.string.cleanup_entry_sub)
+                ) {
+                    app.haptics.perform(HapticLevel.L1)
+                    onOpenServerCleanup()
                 }
             }
         }
@@ -2154,7 +2166,8 @@ private fun ChangelogEntry(
 @Composable
 fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
     val entries = listOf(
-        Triple("v2.2.10", true, R.string.about_log_2210),
+        Triple("v2.2.11", true, R.string.about_log_2211),
+        Triple("v2.2.10", false, R.string.about_log_2210),
         Triple("v2.2.9", false, R.string.about_log_229),
         Triple("v2.2.8", false, R.string.about_log_228),
         Triple("v2.2.7", false, R.string.about_log_227),

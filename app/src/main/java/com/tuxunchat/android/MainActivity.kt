@@ -1350,6 +1350,9 @@ private fun AppRoot(app: TuxunChatApp) {
                     onOpenExportDestroy = {
                         navController.navigate("data_export_destroy")
                     },
+                    onOpenServerCleanup = {
+                        navController.navigate("server_cleanup")
+                    },
                     onBack = { navController.popBackStack() }
                 )
             }
@@ -1357,6 +1360,16 @@ private fun AppRoot(app: TuxunChatApp) {
                 val current = profile
                 if (current != null) {
                     DataExportDestroyScreen(
+                        app = app,
+                        profile = current,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable("server_cleanup") {
+                val current = profile
+                if (current != null) {
+                    com.tuxunchat.android.ui.me.ServerCleanupScreen(
                         app = app,
                         profile = current,
                         onBack = { navController.popBackStack() }

@@ -626,4 +626,56 @@
 · Pat-a-pat suffix: add a suffix in your profile and friends see it when they pat you; changing it later never rewrites older pats
 · Friend permissions: per friend, choose chat-only, hide your Moments from them, or stop seeing theirs; changes take effect right away</string>
     <string name="transfer_file_too_large">This file is too large to import</string>
+
+    <!-- §42 manual server-file cleanup -->
+    <string name="cleanup_title">Clean up server files</string>
+    <string name="cleanup_entry_sub">Delete files you uploaded to the server to free space</string>
+    <string name="cleanup_intro">Only the copy on the server is deleted: copies already downloaded to this phone stay, and copies on the other person's phone cannot be deleted. After deletion, signing in on a new phone or after a reinstall cannot bring these files back, and the matching messages will show the file is no longer on the server.</string>
+    <string name="cleanup_loading">Looking at your files on the server…</string>
+    <string name="cleanup_load_failed">Could not load the file list from the server. Check your connection and try again.</string>
+    <string name="cleanup_retry">Retry</string>
+    <string name="cleanup_empty_title">No files of yours on the server</string>
+    <string name="cleanup_empty_sub">Photos and files you sent in chats, and Moments photos and videos, will be listed here.</string>
+    <string name="cleanup_total">%1$d uploaded files, %2$s in total</string>
+    <string name="cleanup_total_unknown">%1$d files have an unknown size and are not counted in the total.</string>
+    <string name="cleanup_truncated">There are too many files to list all at once; only the first part is shown. Delete some and come back to see the rest.</string>
+    <string name="cleanup_group_moments">Moments and profile media</string>
+    <string name="cleanup_group_other">Other</string>
+    <string name="cleanup_group_count">%1$d files · %2$s</string>
+    <string name="cleanup_select_all">Select all</string>
+    <string name="cleanup_unselect_all">Clear selection</string>
+    <string name="cleanup_selected_bar">%1$d selected · %2$s</string>
+    <string name="cleanup_delete_button">Delete</string>
+    <string name="cleanup_kind_chat_image">Chat photo</string>
+    <string name="cleanup_kind_chat_voice">Chat voice message</string>
+    <string name="cleanup_kind_chat_video">Chat video</string>
+    <string name="cleanup_kind_video_thumb">Video cover</string>
+    <string name="cleanup_kind_sticker">Sticker</string>
+    <string name="cleanup_kind_attachment">Chat file</string>
+    <string name="cleanup_kind_moment_image">Moment photo</string>
+    <string name="cleanup_kind_moment_video">Moment video</string>
+    <string name="cleanup_kind_avatar">Avatar</string>
+    <string name="cleanup_kind_cover">Cover</string>
+    <string name="cleanup_kind_image">Photo</string>
+    <string name="cleanup_kind_video">Video</string>
+    <string name="cleanup_kind_voice">Voice file</string>
+    <string name="cleanup_kind_file">File</string>
+    <string name="cleanup_size_unknown">size unknown</string>
+    <string name="cleanup_orphan">not on this phone</string>
+    <string name="cleanup_confirm_title">Delete these server files?</string>
+    <string name="cleanup_confirm_body">%1$d files selected, %2$s in total. Only the copy on the server is deleted: copies already on this phone stay, copies on the other person's phone cannot be deleted; after deletion, a new phone or a reinstall cannot bring these files back, and the matching messages will show the file is no longer on the server.</string>
+    <string name="cleanup_confirm_avatar_note">The selection includes an avatar or cover; deleting it restores the default look.</string>
+    <string name="cleanup_confirm_continue">Continue</string>
+    <string name="cleanup_cancel">Cancel</string>
+    <string name="cleanup_password_title">Enter your login password</string>
+    <string name="cleanup_password_body">Deleting server files cannot be undone. Verify your login password to confirm it is really you.</string>
+    <string name="cleanup_password_label">Login password</string>
+    <string name="cleanup_password_wrong">That password is not right. Try again.</string>
+    <string name="cleanup_password_failed">Verification did not go through. Check your connection and try again.</string>
+    <string name="cleanup_deleting">Deleting… %1$d / %2$d</string>
+    <string name="cleanup_receipt_title">Cleanup done</string>
+    <string name="cleanup_receipt_body">Deleted %1$d files and freed %2$s.</string>
+    <string name="cleanup_receipt_failed">%1$d files could not be deleted and are still in the list; you can try again.</string>
+    <string name="cleanup_ok">OK</string>
+    <string name="about_log_2211">This version adds Clean up server files under Settings, Data management: chat files, Moments photos and videos you uploaded to the server are listed so you can tick and delete them to free space. The consequences are spelled out before deleting and your login password is required; only the server copy is removed, copies already on this phone stay, and deleted files cannot be pulled back on a new phone.</string>
 </resources>

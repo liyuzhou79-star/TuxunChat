@@ -672,4 +672,56 @@
 · 拍一拍后缀：个人资料里能给拍一拍加一句后缀，朋友拍你时就会显示「拍了拍你的&lt;后缀&gt;」；改后缀不会影响以前的拍一拍记录
 · 朋友权限：好友资料里能按人设置——只聊天不看朋友圈、不让他看我的、或者不看他的，改完立刻生效</string>
     <string name="transfer_file_too_large">这个文件太大了，没法导入</string>
+
+    <!-- §42 手动清理服务器文件 -->
+    <string name="cleanup_title">清理服务器文件</string>
+    <string name="cleanup_entry_sub">删掉服务器上你上传的文件，腾出空间</string>
+    <string name="cleanup_intro">删的只是服务器上的那一份：已经下载到这台手机的还在，对方手机上的也删不掉。删掉之后，换新手机或重装再登录，这些文件就拉不回来了，对应的消息会显示文件已不在服务器。</string>
+    <string name="cleanup_loading">正在查看服务器上的文件…</string>
+    <string name="cleanup_load_failed">没能拿到服务器上的文件清单，检查网络后再试。</string>
+    <string name="cleanup_retry">重试</string>
+    <string name="cleanup_empty_title">服务器上没有你上传的文件</string>
+    <string name="cleanup_empty_sub">聊天里发过的图片、文件和朋友圈的照片视频，都会列在这里。</string>
+    <string name="cleanup_total">你上传的文件共 %1$d 个，占 %2$s</string>
+    <string name="cleanup_total_unknown">其中 %1$d 个文件大小未知，没有计入总大小。</string>
+    <string name="cleanup_truncated">文件太多，这里只列出了前一部分；删掉一些再进来，剩下的会继续列出来。</string>
+    <string name="cleanup_group_moments">朋友圈与头像</string>
+    <string name="cleanup_group_other">其他</string>
+    <string name="cleanup_group_count">%1$d 个 · %2$s</string>
+    <string name="cleanup_select_all">全选</string>
+    <string name="cleanup_unselect_all">取消全选</string>
+    <string name="cleanup_selected_bar">已选 %1$d 个 · 共 %2$s</string>
+    <string name="cleanup_delete_button">删除</string>
+    <string name="cleanup_kind_chat_image">聊天图片</string>
+    <string name="cleanup_kind_chat_voice">聊天语音</string>
+    <string name="cleanup_kind_chat_video">聊天视频</string>
+    <string name="cleanup_kind_video_thumb">视频封面</string>
+    <string name="cleanup_kind_sticker">贴图</string>
+    <string name="cleanup_kind_attachment">聊天文件</string>
+    <string name="cleanup_kind_moment_image">动态图片</string>
+    <string name="cleanup_kind_moment_video">动态视频</string>
+    <string name="cleanup_kind_avatar">头像</string>
+    <string name="cleanup_kind_cover">封面</string>
+    <string name="cleanup_kind_image">图片</string>
+    <string name="cleanup_kind_video">视频</string>
+    <string name="cleanup_kind_voice">语音文件</string>
+    <string name="cleanup_kind_file">文件</string>
+    <string name="cleanup_size_unknown">大小未知</string>
+    <string name="cleanup_orphan">本机无记录</string>
+    <string name="cleanup_confirm_title">删除这些服务器文件？</string>
+    <string name="cleanup_confirm_body">已选 %1$d 个文件，共 %2$s。删的只是服务器那一份：本机已经下载的还在，对方手机上的也删不掉；删掉后换新手机或重装再登录，这些文件拉不回来了，对应消息会显示文件已不在服务器。</string>
+    <string name="cleanup_confirm_avatar_note">选中的文件里有头像或封面，删掉后会恢复成默认的样子。</string>
+    <string name="cleanup_confirm_continue">继续</string>
+    <string name="cleanup_cancel">取消</string>
+    <string name="cleanup_password_title">输入登录密码</string>
+    <string name="cleanup_password_body">删除服务器文件不能恢复，先验证一下你的登录密码，确认是你本人操作。</string>
+    <string name="cleanup_password_label">登录密码</string>
+    <string name="cleanup_password_wrong">密码不对，再试一次。</string>
+    <string name="cleanup_password_failed">没验证成功，检查网络后再试。</string>
+    <string name="cleanup_deleting">正在删除…%1$d / %2$d</string>
+    <string name="cleanup_receipt_title">删除完成</string>
+    <string name="cleanup_receipt_body">成功删除 %1$d 个文件，释放了 %2$s。</string>
+    <string name="cleanup_receipt_failed">有 %1$d 个没删掉，已经留在清单里，可以再试一次。</string>
+    <string name="cleanup_ok">知道了</string>
+    <string name="about_log_2211">这一版在「设置 → 数据管理」里加了「清理服务器文件」：服务器上你上传过的聊天文件、朋友圈照片和视频都能列出来，勾选删掉就能腾出空间。删之前会把后果写清，还要输入登录密码确认；删的只是服务器那一份，本机已经下载的还在，删掉的文件换手机就拉不回来了。</string>
 </resources>

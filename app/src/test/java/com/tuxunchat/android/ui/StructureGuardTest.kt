@@ -1255,4 +1255,55 @@ class StructureGuardTest {
                 .contains("verticalScroll")
         )
     }
+
+    /**
+     * §42 guard: the manual server-file cleanup page stays wired
+     * end to end — route, data-page entry, the password gate in
+     * front of deletion, and the own-folder-only listing/deletion
+     * boundary in the repository.
+     */
+    @Test
+    fun serverCleanupStaysWiredAndGated() {
+        val root = mainSourceRoot()
+        val activity = File(root, "MainActivity.kt").readText()
+        assertTrue(
+            "MainActivity: the server_cleanup route must exist",
+            activity.contains("composable(\"server_cleanup\")")
+        )
+        assertTrue(
+            "MainActivity: the data page must navigate to server_cleanup",
+            activity.contains("navigate(\"server_cleanup\")")
+        )
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "MeScreens: the data page must carry the cleanup entry",
+            meScreens.contains("cleanup_title") &&
+                meScreens.contains("onOpenServerCleanup")
+        )
+        val screen = File(root, "ui/me/ServerCleanupScreen.kt").readText()
+        assertTrue(
+            "ServerCleanupScreen: deletion must pass the password gate",
+            screen.contains("verifyLoginPassword")
+        )
+        assertTrue(
+            "ServerCleanupScreen: the password gate must run before " +
+                "any deletion call",
+            screen.indexOf("verifyLoginPassword") <
+                screen.indexOf("repository.deleteFiles")
+        )
+        assertTrue(
+            "ServerCleanupScreen: the consequences copy must be in " +
+                "the confirmation dialog",
+            screen.contains("cleanup_confirm_body")
+        )
+        val repo = File(root, "data/ServerFiles.kt").readText()
+        assertTrue(
+            "ServerFiles: listing must start at my own folder only",
+            repo.contains("list(me)") && repo.contains("list(\"$me/$folder\")")
+        )
+        assertTrue(
+            "ServerFiles: deletion must re-check the own-folder boundary",
+            repo.contains("ownPathsOnly")
+        )
+    }
 }
