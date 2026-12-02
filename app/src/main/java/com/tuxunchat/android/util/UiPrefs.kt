@@ -54,6 +54,34 @@ object UiPrefs {
         prefs(context).edit().putString(KEY_DARK_MODE, mode).apply()
     }
 
+    /**
+     * Builds a listener that reports dark-mode changes (§73 F1).
+     *
+     * The appearance choice used to be write-only in-process:
+     * MainActivity re-read it in onResume, so a tap in settings
+     * changed nothing until the app had been backgrounded and
+     * foregrounded again. The activity registers the returned
+     * listener and holds it in a field — SharedPreferences keeps
+     * only a WEAK reference to its listeners, so an unheld
+     * listener would be garbage-collected and the live link lost.
+     */
+    fun darkModeListener(
+        onChanged: (String) -> Unit
+    ): android.content.SharedPreferences.OnSharedPreferenceChangeListener =
+        android.content.SharedPreferences.OnSharedPreferenceChangeListener { shared, key ->
+            if (key == KEY_DARK_MODE) {
+                onChanged(shared.getString(KEY_DARK_MODE, DARK_SYSTEM) ?: DARK_SYSTEM)
+            }
+        }
+
+    /** Registers a listener built by [darkModeListener] on the UI prefs file. */
+    fun registerDarkModeListener(
+        context: Context,
+        listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener
+    ) {
+        prefs(context).registerOnSharedPreferenceChangeListener(listener)
+    }
+
     fun localeFor(language: String): Locale =
         if (language == LANG_EN) Locale.ENGLISH else Locale.SIMPLIFIED_CHINESE
 }

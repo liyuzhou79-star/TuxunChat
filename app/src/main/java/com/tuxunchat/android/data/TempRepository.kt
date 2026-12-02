@@ -83,15 +83,18 @@ class TempRepository {
         val me = myId() ?: return null
         val expiresAt = ChatLogic.isoOf(System.currentTimeMillis() + ROOM_LIFE_MS)
         return runCatching {
-            val rows = client.from("temp_convs").insert(
+            // §73 F3 family: same trap as the status publish —
+            // an INSERT's returned representation is filtered
+            // through the SELECT policy, and an empty one made a
+            // landed room read as "could not open" (a retry then
+            // inserted a second row). Insert plainly, then find
+            // the room through the ordinary refresh/read path.
+            client.from("temp_convs").insert(
                 TempConvInsert(userA = me, userB = peerId, expiresAt = expiresAt)
-            ) {
-                select()
-            }.decodeList<TempConvRow>()
+            )
             capable = true
-            val row = rows.first()
-            _rooms.value = listOf(row) + _rooms.value
-            row
+            refresh()
+            roomWith(peerId)
         }.getOrNull()
     }
 

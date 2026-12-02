@@ -33,21 +33,21 @@ jobs:
           restore-keys: gradle-${{ runner.os }}-
 
       - name: Run unit tests
-        run: ./gradlew :app:testDebugUnitTest --stacktrace
+        run: ./gradlew :app:testStandardDebugUnitTest --stacktrace
 
       - name: Build release APKs (pinned test signing)
         run: ./gradlew :app:assembleRelease --stacktrace
 
       - name: Verify pinned signing certificate fingerprint
         run: |
-          ls -la app/build/outputs/apk/release/
-          APK=$(ls app/build/outputs/apk/release/*arm64-v8a*.apk | head -1)
+          ls -la app/build/outputs/apk/standard/release/ app/build/outputs/apk/twin/release/
+          APK=$(ls app/build/outputs/apk/standard/release/*arm64-v8a*.apk | head -1)
           echo "APK: $APK"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort | tail -1)
           "$APKSIGNER" verify --print-certs "$APK" | head -8
           python3 - <<'EOF'
           import struct, hashlib, glob
-          path = sorted(glob.glob("app/build/outputs/apk/release/*arm64-v8a*.apk"))[0]
+          path = sorted(glob.glob("app/build/outputs/apk/standard/release/*arm64-v8a*.apk"))[0]
           data = open(path, "rb").read()
           eocd = data.rfind(b"PK\x05\x06")
           cd_off = struct.unpack_from("<I", data, eocd + 16)[0]
@@ -78,10 +78,13 @@ jobs:
           assert certs == ["a24a6ed06fc6025e840b65eaff838edaa40a781d398009387c0b3d06887b322f"], certs
           print("pinned test signing certificate OK")
           EOF
+          TWIN_APK=$(ls app/build/outputs/apk/twin/release/*arm64-v8a*.apk | head -1)
+          echo "TWIN APK: $TWIN_APK"
+          "$APKSIGNER" verify --print-certs "$TWIN_APK" | grep -i "SHA-256" | grep -i "a24a6ed06fc6025e840b65eaff838edaa40a781d398009387c0b3d06887b322f" && echo "twin certificate OK"
 
       - name: Upload release APKs
         uses: actions/upload-artifact@v4
         with:
           name: tuxunchat-release-apks
-          path: app/build/outputs/apk/release/*.apk
+          path: app/build/outputs/apk/*/release/*.apk
           if-no-files-found: error

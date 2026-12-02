@@ -6,6 +6,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -662,7 +663,7 @@ private fun VideoPage(
             // soon as the pager moves — leaving the page stops
             // the sound by construction.
             key(entry.videoId) {
-                YoutubePlayer(videoId = entry.videoId)
+                YoutubePlayer(videoId = entry.videoId, thumbUrl = thumbUrl)
             }
         } else {
             UrlImage(
@@ -801,14 +802,19 @@ internal fun ChannelAvatar(channel: SubChannel?, size: Int) {
 
 /**
  * The app's ONLY WebView (§59.24 controlled exception): it loads
- * one local HTML page whose sole content is the official YouTube
- * embed iframe. JavaScript is on for this view only, file access
- * stays off, main-frame navigation is refused, and the view is
- * destroyed with the page — its lifecycle is the feed's.
- * §65 F2: the iframe points at the privacy-enhanced nocookie
- * host, cookies are refused outright, mixed content is refused
- * explicitly, and whatever DOM storage playback wrote is wiped
- * when the player is destroyed (PlayerDataCleaner).
+ * the official YouTube embed page itself. JavaScript is on for
+ * this view only, file access stays off, main-frame navigation
+ * is refused, and the view is destroyed with the page — its
+ * lifecycle is the feed's.
+ * §65 F2: the embed points at the privacy-enhanced nocookie
+ * host, mixed content is refused explicitly, and whatever the
+ * session wrote is wiped when the player is destroyed
+ * (PlayerDataCleaner). §73 F4: the player used to load a local
+ * HTML page wrapping the embed in a cross-origin iframe with
+ * every cookie refused; it now loads the embed URL directly
+ * and allows first-party cookies for the session (third-party
+ * still refused, the destroy-time wipe unchanged) — see the
+ * settings block in YoutubePlayerView for the full reasoning.
  */
 /**
  * Lifecycle gate for the player (§69 F8): the WebView only
@@ -820,7 +826,7 @@ internal fun ChannelAvatar(channel: SubChannel?, size: Int) {
  * player; this closes the one door composition cannot see.
  */
 @Composable
-private fun YoutubePlayer(videoId: String) {
+private fun YoutubePlayer(videoId: String, thumbUrl: String) {
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     var foreground by remember(videoId) { mutableStateOf(true) }
     DisposableEffect(lifecycleOwner, videoId) {
@@ -837,7 +843,7 @@ private fun YoutubePlayer(videoId: String) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     if (foreground) {
-        YoutubePlayerView(videoId = videoId)
+        YoutubePlayerView(videoId = videoId, thumbUrl = thumbUrl)
     } else {
         Box(modifier = Modifier.fillMaxSize().background(Color.Black))
     }
@@ -845,12 +851,21 @@ private fun YoutubePlayer(videoId: String) {
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun YoutubePlayerView(videoId: String) {
+private fun YoutubePlayerView(videoId: String, thumbUrl: String) {
     val context = LocalContext.current
     // §69 F9: the embed page failing to arrive (network died,
     // the embed host is blocked) used to be a silent black box,
     // indistinguishable from a video that forbids embedding.
     var loadFailed by remember(videoId) { mutableStateOf(false) }
+    // §73 F4: readiness is a positive signal, not the absence of
+    // an error — the failure shape that reached the owner was an
+    // embed document that ARRIVED (no error callback fired) with
+    // a player inside that never came up, black and tap-dead.
+    var ready by remember(videoId) { mutableStateOf(false) }
+    var timedOut by remember(videoId) { mutableStateOf(false) }
+    var loadTick by remember(videoId) { mutableIntStateOf(0) }
+    val documentDone = remember(videoId) { mutableIntStateOf(0) }
+    val failed = loadFailed || timedOut
     val webView = remember(videoId) {
         WebView(context).apply {
             settings.javaScriptEnabled = true
@@ -858,21 +873,34 @@ private fun YoutubePlayerView(videoId: String) {
             settings.mediaPlaybackRequiresUserGesture = false
             settings.allowFileAccess = false
             settings.allowContentAccess = false
-            // §65 F2: no cookies, ever — the embed runs in
-            // privacy-enhanced mode (youtube-nocookie host, see
-            // VideoLinkLogic.embedUrl) and the platform cookie
-            // store stays empty, so no video-site tracking
-            // residue accumulates inside the chat app. Mixed
-            // content is refused explicitly instead of relying
-            // on the platform default.
+            // §73 F4 (revises §65 F2's mechanism, keeps its
+            // goal): the embed URL is now loaded DIRECTLY, so the
+            // embed page is this view's own first-party document
+            // and its cookies are first-party. The old setup —
+            // a local HTML page wrapping a cross-origin iframe,
+            // with every cookie refused process-wide — made all
+            // of the player's requests third-party and cookie-
+            // less, a combination some WebView builds stall on
+            // silently during player initialisation. First-party
+            // cookies are therefore allowed for the session;
+            // third-party cookies stay refused, mixed content
+            // stays refused, and PlayerDataCleaner still wipes
+            // the whole web store when the player is destroyed —
+            // the privacy guarantee is "nothing accumulates
+            // across sessions or accounts", enforced by the wipe.
             runCatching {
                 val cookieManager = android.webkit.CookieManager.getInstance()
-                cookieManager.setAcceptCookie(false)
+                cookieManager.setAcceptCookie(true)
                 cookieManager.setAcceptThirdPartyCookies(this, false)
             }
             settings.mixedContentMode =
                 android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
             setBackgroundColor(android.graphics.Color.BLACK)
+            webChromeClient = object : android.webkit.WebChromeClient() {
+                override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                    if (newProgress >= 100) documentDone.intValue++
+                }
+            }
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(
                     view: WebView?,
@@ -880,11 +908,9 @@ private fun YoutubePlayerView(videoId: String) {
                 ): Boolean = true
 
                 // §69 F9: what counts is the embed DOCUMENT
-                // itself — the main frame, or the /embed/ page
-                // on a YouTube host (the iframe is a sub-frame,
-                // so a main-frame-only check would catch
-                // nothing; a bare host check would false-fire
-                // on some subresource inside a working player).
+                // itself — now the main frame (the embed URL is
+                // loaded directly, §73 F4), or any /embed/ page
+                // on a YouTube host reached through a redirect.
                 private fun isPlayerFailure(request: WebResourceRequest?): Boolean {
                     if (request?.isForMainFrame == true) return true
                     val url = request?.url ?: return false
@@ -911,14 +937,42 @@ private fun YoutubePlayerView(videoId: String) {
                     if (isPlayerFailure(request)) loadFailed = true
                 }
             }
-            loadDataWithBaseURL(
-                "https://www.youtube.com",
-                VideoLinkLogic.embedHtml(videoId),
-                "text/html",
-                "utf-8",
-                null
-            )
+            loadUrl(VideoLinkLogic.embedUrl(videoId))
         }
+    }
+    // §73 F4 readiness probe: once the embed document has
+    // finished loading, ask it a few times whether the player
+    // element actually exists yet — the document arriving is
+    // not the player being up.
+    LaunchedEffect(documentDone.intValue, loadTick) {
+        if (documentDone.intValue == 0 || ready) return@LaunchedEffect
+        repeat(6) {
+            if (ready) return@LaunchedEffect
+            webView.evaluateJavascript(
+                "(function(){return (document.querySelector(" +
+                    "'.html5-video-player')!==null||" +
+                    "document.querySelector('video')!==null).toString()})()"
+            ) { result ->
+                if (result == "\"true\"") ready = true
+            }
+            kotlinx.coroutines.delay(700)
+        }
+    }
+    // §73 F4 watchdog: mounted and still not ready after the
+    // deadline — say so and offer a real reload instead of
+    // sitting black. An F9 error short-circuits the wait.
+    LaunchedEffect(loadTick) {
+        timedOut = false
+        kotlinx.coroutines.delay(PLAYER_READY_TIMEOUT_MS)
+        if (!ready && !loadFailed) timedOut = true
+    }
+    fun retryLoad() {
+        loadFailed = false
+        timedOut = false
+        ready = false
+        documentDone.intValue = 0
+        loadTick++
+        webView.loadUrl(VideoLinkLogic.embedUrl(videoId))
     }
     DisposableEffect(webView) {
         onDispose {
@@ -926,8 +980,9 @@ private fun YoutubePlayerView(videoId: String) {
                 webView.loadUrl("about:blank")
                 webView.destroy()
             }
-            // §65 F2: DOM storage written during playback goes
-            // with the player; nothing web-shaped outlives it.
+            // §65 F2/§73 F4: everything the session wrote —
+            // cookies included — goes with the player; nothing
+            // web-shaped outlives it.
             com.tuxunchat.android.util.PlayerDataCleaner.clear(context)
         }
     }
@@ -936,21 +991,56 @@ private fun YoutubePlayerView(videoId: String) {
             factory = { webView },
             modifier = Modifier.fillMaxSize()
         )
-        if (loadFailed) {
-            // §69 F9: the player page never arrived — say so on
-            // the spot instead of leaving a silent black box.
-            Text(
-                stringResource(R.string.videos_play_failed),
-                color = Color.White.copy(alpha = 0.8f),
-                style = MaterialTheme.typography.bodyMedium,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(32.dp)
+        if (!ready && !failed) {
+            // §73 F4: while the player is coming up the page
+            // shows the cover and a spinner — never a bare black
+            // box that reads as dead.
+            UrlImage(
+                url = thumbUrl,
+                modifier = Modifier.fillMaxSize()
             )
+            androidx.compose.material3.CircularProgressIndicator(
+                color = Color.White,
+                modifier = Modifier.align(Alignment.Center)
+            )
+        }
+        if (failed) {
+            // §69 F9 + §73 F4: the player never came up — say so
+            // on the spot, and the whole overlay is the retry
+            // (a tap on the black used to do nothing at all).
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable { retryLoad() },
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.padding(32.dp)
+                ) {
+                    Text(
+                        stringResource(R.string.videos_play_failed),
+                        color = Color.White.copy(alpha = 0.85f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center
+                    )
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = { retryLoad() }
+                    ) {
+                        Text(
+                            stringResource(R.string.videos_retry),
+                            color = Color.White
+                        )
+                    }
+                }
+            }
         }
     }
 }
+
+/** §73 F4: how long a mounted player gets to become ready. */
+private const val PLAYER_READY_TIMEOUT_MS = 6_000L
 
 @Composable
 private fun ShareVideoDialog(

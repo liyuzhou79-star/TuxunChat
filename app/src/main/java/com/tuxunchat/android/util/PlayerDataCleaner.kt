@@ -13,8 +13,9 @@ import android.webkit.WebStorage
  * per-account: cookies and DOM storage written by the embed
  * would otherwise outlive sessions, account switches and even
  * account removal, leaving a video-site tracking residue
- * inside a chat app. The player additionally runs with cookies
- * refused outright; this cleaner is the belt-and-braces half —
+ * inside a chat app. Since §73 F4 the player allows first-party
+ * cookies for its own session (third-party still refused), so
+ * this cleaner is the load-bearing half of that posture —
  * called when a player is destroyed, when the app lands back
  * on the sign-in gate, and when a saved account is removed.
  *

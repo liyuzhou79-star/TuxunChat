@@ -147,9 +147,11 @@ object VideoLinkLogic {
             "?autoplay=1&playsinline=1&rel=0"
 
     /**
-     * The single-page HTML the controlled WebView loads (§59.24:
-     * the only WebView in the app; it exists solely to carry the
-     * official YouTube IFrame embed).
+     * The single-page HTML wrapper for the embed (§59.24).
+     * Retained for reference and its unit tests: since §73 F4
+     * the player loads [embedUrl] directly instead — the
+     * cross-origin wrapper plus a total cookie refusal could
+     * stall the player's initialisation silently.
      */
     fun embedHtml(videoId: String): String =
         "<!DOCTYPE html><html><head><meta charset=\"utf-8\">" +

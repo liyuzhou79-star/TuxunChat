@@ -129,19 +129,27 @@ private val NavMotionEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 private const val NAV_MOTION_MS = 340
 
 /**
- * §67 F8: the pop pair's settle spec. While the predictive-back
- * gesture drags, the framework seeks the transition by gesture
- * progress (the spec does not quantize the drag); on release the
- * SAME spec animates the remainder — a spring settles with a
- * slight give where the old shared tween's decelerate tail
- * dragged and read as stiffness.
+ * §67 F8: the pop pair's settle spec. On release the spring
+ * animates the remainder — a spring settles with a slight give
+ * where the old shared tween's decelerate tail dragged and read
+ * as stiffness.
+ *
+ * §73 F5, stated plainly because §67 got it wrong: the gesture
+ * seeking this spec frame-by-frame (predictive back) only
+ * exists on Android 14+ (API 34's OnBackAnimationCallback
+ * carries gesture progress). On Android 13 the app never sees
+ * the drag — the shrinking preview mid-gesture is drawn by the
+ * system/ROM window animation, and all the app controls is the
+ * settle after the finger lets go. These specs are that settle;
+ * on an Android 14+ device the same values are scrubbed by the
+ * gesture with no further change needed.
  */
 private val NavPopSpring = spring<Float>(
-    dampingRatio = 0.86f,
+    dampingRatio = 0.90f,
     stiffness = Spring.StiffnessMediumLow
 )
 private val NavPopSpringOffset = spring<androidx.compose.ui.unit.IntOffset>(
-    dampingRatio = 0.86f,
+    dampingRatio = 0.90f,
     stiffness = Spring.StiffnessMediumLow
 )
 
@@ -173,8 +181,16 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_OPEN_PROFILE = "open_profile_id"
     }
 
-    /** Appearance choice, refreshed on resume (§18.1). */
+    /** Appearance choice (§18.1); kept live by [darkModeListener]. */
     private var darkMode by mutableStateOf(UiPrefs.DARK_SYSTEM)
+
+    /**
+     * §73 F1: SharedPreferences holds only a weak reference to
+     * its change listeners — this field is what keeps the
+     * dark-mode live link alive for the activity's lifetime.
+     */
+    private var darkModeListener:
+        android.content.SharedPreferences.OnSharedPreferenceChangeListener? = null
 
     /**
      * Language + font scale (§17.4) must be in place before the
@@ -194,6 +210,16 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         darkMode = UiPrefs.getDarkMode(this)
+        // §73 F1: the settings page writes the choice to
+        // SharedPreferences; without this listener nothing in the
+        // foreground ever re-read it, so the theme only changed
+        // after a background→foreground round trip (the onResume
+        // re-read below stays as a backstop).
+        if (darkModeListener == null) {
+            val listener = UiPrefs.darkModeListener { mode -> darkMode = mode }
+            darkModeListener = listener
+            UiPrefs.registerDarkModeListener(this, listener)
+        }
         handleIntentExtras(intent)
         enableEdgeToEdge()
         val app = application as TuxunChatApp
@@ -251,7 +277,18 @@ class MainActivity : ComponentActivity() {
             val dynamicColor by app.settings.dynamicColor.collectAsState(initial = false)
             val vibration by app.settings.vibrationEnabled.collectAsState(initial = true)
             val hideInRecents by app.settings.hideInRecents.collectAsState(initial = false)
-            SideEffect { app.haptics.enabled = vibration }
+            // §73 F2: both effect values are read HERE, in the
+            // composition body, on purpose. A state read that only
+            // happens inside a SideEffect lambda subscribes
+            // nothing — SideEffect is not a snapshot observation
+            // scope — so when the value flipped, no recomposition
+            // was scheduled and the effect never re-ran. That is
+            // exactly how the temp room's screenshot protection
+            // stayed off for a whole visit (the hold flipped,
+            // nobody recomposed, the flag kept its old value),
+            // and the vibration switch had the same latent shape.
+            val vibrationNow = vibration
+            SideEffect { app.haptics.enabled = vibrationNow }
             // §31.3.3: hide chats from the recents screen and
             // screenshots while the privacy switch is on.
             // §60 F3: this is the ONLY writer of FLAG_SECURE —
@@ -259,8 +296,9 @@ class MainActivity : ComponentActivity() {
             // SecureWindowFlag instead of touching the window.
             val secureHeld by com.tuxunchat.android.util.SecureWindowFlag.held
                 .collectAsState()
+            val secureNow = hideInRecents || secureHeld
             SideEffect {
-                if (hideInRecents || secureHeld) {
+                if (secureNow) {
                     window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
                 } else {
                     window.clearFlags(
@@ -894,28 +932,34 @@ private fun AppRoot(app: TuxunChatApp) {
             navController = navController,
             startDestination = start,
             // §28.6: ONE paired push/pop parallax for the whole graph,
-            // retuned in §67 F8. What made the old set feel stiff:
-            // both pages cross-faded at full amplitude for the whole
-            // 300 ms (a smear, not layers), nothing ever scaled, and
-            // the pop settle rode the same decelerate tween whose
-            // long tail dragged after the finger let go. Now:
-            // forward — the new page slides the full width over a
-            // 30% parallax of the old, its fade finishes in the
-            // first 160 ms so the page reads solid early, and the
-            // old page only dims to 0.88 (a scrim over the exposed
-            // parallax strip, not a vanish). Back — the page
-            // underneath returns from the same 30% / 0.88 state,
-            // and the leaving page slides out while scaling to
-            // 0.93, both on a spring spec: the predictive-back
-            // gesture seeks these transitions by progress (no step
-            // anywhere in this layer) and the spring only shapes
-            // the release settle. The scaled page's edges reveal
+            // retuned in §67 F8 and §73 F5. What made the old set
+            // feel stiff: both pages cross-faded at full amplitude
+            // for the whole 300 ms (a smear, not layers), nothing
+            // ever scaled, and the pop settle rode the same
+            // decelerate tween whose long tail dragged after the
+            // finger let go. Now: forward — the new page slides
+            // the full width over a 30% parallax of the old, its
+            // fade finishes in the first 160 ms so the page reads
+            // solid early, and the old page only dims to 0.88 (a
+            // scrim over the exposed parallax strip, not a vanish).
+            // Back — the page underneath returns from the same
+            // 30% / 0.88 state while scaling 0.96→1, and the
+            // leaving page slides out while scaling to 0.90, both
+            // pop legs on the spring spec. §73 F5 enlarged the
+            // shrink (0.93→0.90) and softened the spring
+            // (0.86→0.90 damping) because on Android 13 this
+            // release settle is the ONLY part of the back motion
+            // the app owns — mid-gesture, the shrinking preview is
+            // the ROM's own window animation (see the NavPopSpring
+            // note); the old 0.93 settle was small enough to read
+            // as "nothing changed". The scaled page's edges reveal
             // the theme background, which reads as a floating
             // sheet; the transition DSL has no per-destination
             // clip, so literal corner rounding is approximated
-            // this way (§67 F8 card). The manifest already enables
-            // OnBackInvokedCallback; navigation-compose drives
-            // these specs for both the gesture and timed paths.
+            // this way (§67 F8 card). The manifest enables
+            // OnBackInvokedCallback; on Android 14+ navigation-
+            // compose additionally scrubs these specs by gesture
+            // progress.
             enterTransition = {
                 slideInHorizontally(
                     animationSpec = tween(NAV_MOTION_MS, easing = NavMotionEasing)
@@ -938,6 +982,10 @@ private fun AppRoot(app: TuxunChatApp) {
                     fadeIn(
                         animationSpec = tween(NAV_MOTION_MS, easing = NavMotionEasing),
                         initialAlpha = 0.88f
+                    ) +
+                    androidx.compose.animation.scaleIn(
+                        animationSpec = tween(NAV_MOTION_MS, easing = NavMotionEasing),
+                        initialScale = 0.96f
                     )
             },
             popExitTransition = {
@@ -946,7 +994,7 @@ private fun AppRoot(app: TuxunChatApp) {
                 ) { it } +
                     scaleOut(
                         animationSpec = NavPopSpring,
-                        targetScale = 0.93f
+                        targetScale = 0.90f
                     ) +
                     fadeOut(animationSpec = tween(200, easing = NavMotionEasing))
             }

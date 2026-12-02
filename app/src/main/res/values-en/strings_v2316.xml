@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- v2.3.16 (§73 F3): a status failure the classifier cannot
+         name carries the server's error code, so one glance at
+         the toast says what went wrong. -->
+    <string name="status_publish_failed_code">Could not set it — try again later (error %1$s)</string>
+</resources>

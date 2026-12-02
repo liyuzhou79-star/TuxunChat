@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="scan"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_scan"
+        android:shortcutLongLabel="@string/shortcut_scan">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.tuxunchat.android2"
+            android:targetClass="com.tuxunchat.android.MainActivity">
+            <extra
+                android:name="tuxunchat_shortcut"
+                android:value="scan" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="my_qr"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_my_qr"
+        android:shortcutLongLabel="@string/shortcut_my_qr">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.tuxunchat.android2"
+            android:targetClass="com.tuxunchat.android.MainActivity">
+            <extra
+                android:name="tuxunchat_shortcut"
+                android:value="my_qr" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="self_chat"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_self_chat"
+        android:shortcutLongLabel="@string/shortcut_self_chat">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.tuxunchat.android2"
+            android:targetClass="com.tuxunchat.android.MainActivity">
+            <extra
+                android:name="tuxunchat_shortcut"
+                android:value="self_chat" />
+        </intent>
+    </shortcut>
+</shortcuts>

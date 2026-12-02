@@ -1545,9 +1545,12 @@ fun SettingsGeneralScreen(
                 }
             }
             // Appearance (§18.1): three-way dark-mode choice, written
-            // straight to UiPrefs; MainActivity collects the value and
-            // re-drives TuxunChatTheme, so no recreate is needed here —
-            // the local state only refreshes this page's checkmarks.
+            // straight to UiPrefs; MainActivity listens for the
+            // write (§73 F1: a SharedPreferences change listener
+            // feeds its theme state, so the new appearance applies
+            // the moment a row is tapped — no recreate, no
+            // background round trip) — the local state only
+            // refreshes this page's checkmarks.
             Card {
                 Column(modifier = Modifier.padding(vertical = 8.dp)) {
                     Text(

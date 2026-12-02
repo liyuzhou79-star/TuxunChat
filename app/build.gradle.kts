@@ -16,8 +16,27 @@ android {
         applicationId = "com.tuxunchat.android"
         minSdk = 29
         targetSdk = 36
-        versionCode = 67
-        versionName = "2.3.15"
+        versionCode = 68
+        versionName = "2.3.16"
+    }
+
+    // §73.7: two editions of the same app. "standard" is the
+    // app itself; "twin" is byte-for-byte the same build under
+    // a second applicationId (com.tuxunchat.android2) so the
+    // owner can keep two installs side by side for two-account
+    // testing. Name, icon, features, version and the pinned
+    // test signing are shared — only the id differs (plus the
+    // shortcuts resource override under src/twin, which points
+    // the launcher shortcuts at the twin's own activity).
+    flavorDimensions += "edition"
+    productFlavors {
+        create("standard") {
+            dimension = "edition"
+        }
+        create("twin") {
+            dimension = "edition"
+            applicationId = "com.tuxunchat.android2"
+        }
     }
 
     // Pinned signing for every build: the keystore committed at

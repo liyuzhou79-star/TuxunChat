@@ -121,7 +121,18 @@ class StatusRepository(context: Context) {
         }
         val expiresAt = ChatLogic.isoOf(System.currentTimeMillis() + hours * 3600_000L)
         return try {
-            val rows = client.from("statuses").insert(
+            // §73 F3: the insert deliberately does NOT ask for
+            // the representation back. PostgREST filters an
+            // INSERT's returned rows through the SELECT policy,
+            // and an empty representation used to turn a landed
+            // insert into a reported failure (rows.first() threw
+            // into the generic branch below). Insert plainly —
+            // the MomentsRepository.publish shape — then confirm
+            // through the ordinary read path; if the fresh row is
+            // not visible yet, the submitted values stand in
+            // locally (the caller only needs the outcome and
+            // refreshes from the read path right after).
+            client.from("statuses").insert(
                 StatusInsert(
                     authorId = me,
                     emoji = emoji,
@@ -130,11 +141,21 @@ class StatusRepository(context: Context) {
                     expiresAt = expiresAt,
                     spoiler = spoiler
                 )
-            ) {
-                select()
-            }.decodeList<StatusRow>()
+            )
             capable = true
-            StatusOutcome.Ok(rows.first())
+            val confirmed = statusOf(me)
+            StatusOutcome.Ok(
+                confirmed ?: StatusRow(
+                    id = java.util.UUID.randomUUID().toString(),
+                    authorId = me,
+                    emoji = emoji,
+                    body = body,
+                    imagePath = imagePath,
+                    createdAt = ChatLogic.nowIso(),
+                    expiresAt = expiresAt,
+                    spoiler = spoiler
+                )
+            )
         } catch (e: Exception) {
             if (imagePath != null) {
                 runCatching {
@@ -164,6 +185,19 @@ class StatusRepository(context: Context) {
                 // hand-matched text subset this branch used to keep.
                 NetErrorLogic.isNetworkError(e) ->
                     StatusOutcome.Failed(Str.get(R.string.common_network_error))
+                // §73 F3: the generic branch no longer throws the
+                // server's error code away — a failure the ruler
+                // cannot name carries its PostgREST/Postgres code
+                // in the message, so one glance at the toast is
+                // enough to tell a permission gap (42501) from a
+                // schema-cache miss (PGRST204) from anything else.
+                rest?.error != null ->
+                    StatusOutcome.Failed(
+                        Str.get(
+                            R.string.status_publish_failed_code,
+                            rest?.error ?: ""
+                        )
+                    )
                 else -> StatusOutcome.Failed(
                     Str.get(R.string.status_publish_failed)
                 )

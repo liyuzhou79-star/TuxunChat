@@ -4003,4 +4003,124 @@ class StructureGuardTest {
             }
         }
     }
+
+    @Test
+    fun `v2316 queue-jump fixes stay wired`() {
+        val root = mainSourceRoot()
+        val mainActivity = File(root, "MainActivity.kt").readText()
+        val uiPrefs = File(root, "util/UiPrefs.kt").readText()
+
+        // §73 F1: the dark-mode choice is observed live, not only
+        // re-read on resume. UiPrefs builds a key-filtered change
+        // listener, and MainActivity registers it while holding a
+        // strong field reference (SharedPreferences keeps only a
+        // weak one — an unheld listener would silently die).
+        assertTrue(
+            "UiPrefs builds a dark-mode change listener (§73 F1)",
+            uiPrefs.contains("fun darkModeListener(") &&
+                uiPrefs.contains("key == KEY_DARK_MODE") &&
+                uiPrefs.contains("registerOnSharedPreferenceChangeListener")
+        )
+        assertTrue(
+            "MainActivity holds and registers the listener (§73 F1)",
+            mainActivity.contains("private var darkModeListener:") &&
+                mainActivity.contains("UiPrefs.registerDarkModeListener(this, listener)") &&
+                mainActivity.contains("darkMode = mode")
+        )
+
+        // §73 F2: the secure-window decision is computed in the
+        // composition body (a read inside a SideEffect lambda
+        // subscribes nothing, which is how the temp room's
+        // screenshot protection stayed off for a whole visit).
+        assertTrue(
+            "FLAG_SECURE is driven by a body-computed value (§73 F2)",
+            mainActivity.contains("val secureNow = hideInRecents || secureHeld") &&
+                mainActivity.contains("if (secureNow) {")
+        )
+        assertTrue(
+            "the in-SideEffect read shape does not return (§73 F2)",
+            !mainActivity.contains("if (hideInRecents || secureHeld) {")
+        )
+
+        // §73 F5: the pop settle carries the enlarged shrink and
+        // the softened spring; the old 0.93 target does not return.
+        assertTrue(
+            "pop settle is the enlarged spring shape (§73 F5)",
+            mainActivity.contains("targetScale = 0.90f") &&
+                mainActivity.contains("dampingRatio = 0.90f") &&
+                mainActivity.contains("initialScale = 0.96f")
+        )
+        assertTrue(
+            "the old pop shrink does not return (§73 F5)",
+            !mainActivity.contains("targetScale = 0.93f")
+        )
+
+        // §73 F3: the status publish inserts without asking for
+        // the representation and confirms through the read path;
+        // the generic failure branch carries the server code.
+        val statusRepo = File(root, "data/StatusRepository.kt").readText()
+        val publishBody = statusRepo
+            .substringAfter("suspend fun publish(")
+            .substringBefore("suspend fun clearMine(")
+        assertTrue(
+            "status publish inserts plainly and reads back (§73 F3)",
+            !publishBody.contains("select()") &&
+                !publishBody.contains("decodeList") &&
+                publishBody.contains("statusOf(me)") &&
+                publishBody.contains("status_publish_failed_code")
+        )
+
+        // §73 F3 family: the temp-room open had the same
+        // representation trap and is fixed the same way.
+        val tempRepo = File(root, "data/TempRepository.kt").readText()
+        val openBody = tempRepo
+            .substringAfter("suspend fun openRoom(")
+            .substringBefore("suspend fun setMyAllowSave(")
+        assertTrue(
+            "temp room open inserts plainly and reads back (§73 F3)",
+            !openBody.contains("select()") &&
+                openBody.contains("refresh()") &&
+                openBody.contains("roomWith(peerId)")
+        )
+
+        // §73 F4: the player loads the embed page directly (no
+        // local-HTML wrapper), probes readiness, and the
+        // watchdog deadline literal is in place.
+        val videos = File(root, "ui/videos/VideosScreen.kt").readText()
+        assertTrue(
+            "player loads the embed directly behind a watchdog (§73 F4)",
+            videos.contains("loadUrl(VideoLinkLogic.embedUrl(videoId))") &&
+                !videos.contains("loadDataWithBaseURL") &&
+                videos.contains("PLAYER_READY_TIMEOUT_MS = 6_000L") &&
+                videos.contains("evaluateJavascript") &&
+                videos.contains("setAcceptThirdPartyCookies(this, false)")
+        )
+
+        // §73.7: the twin edition is declared with its own id,
+        // and its shortcuts point at its own package.
+        val resDir = File(root, "../../../../res").canonicalFile
+        val gradle = File(resDir, "../../../build.gradle.kts").readText()
+        assertTrue(
+            "the twin edition is declared (§73.7)",
+            gradle.contains("flavorDimensions += \"edition\"") &&
+                gradle.contains("create(\"twin\")") &&
+                gradle.contains("com.tuxunchat.android2")
+        )
+        val twinShortcuts = File(resDir, "../../twin/res/xml/shortcuts.xml").readText()
+        assertTrue(
+            "twin shortcuts target the twin package (§73.7)",
+            twinShortcuts.contains("android:targetPackage=\"com.tuxunchat.android2\"") &&
+                !twinShortcuts.contains("android:targetPackage=\"com.tuxunchat.android\"")
+        )
+
+        // The new key exists in both languages.
+        for (dirName in listOf("values", "values-en")) {
+            val text = File(resDir, "$dirName/strings_v2316.xml").readText()
+            assertTrue(
+                "strings_v2316 carries status_publish_failed_code in $dirName (§73)",
+                text.contains("name=\"status_publish_failed_code\"")
+            )
+        }
+    }
 }
+
