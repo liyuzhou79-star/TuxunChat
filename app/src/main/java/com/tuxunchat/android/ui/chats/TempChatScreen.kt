@@ -67,8 +67,8 @@ import java.time.ZoneId
  * The screenshot-blocked temporary conversation (§59.17).
  *
  * Rules of the room, enforced here and stated on its first card:
- * FLAG_SECURE while the room is on screen (no screenshots, no
- * recents preview), everything expires 30 days after the room
+ * screenshot protection while the room is on screen (no
+ * screenshots, no recents preview), everything expires 30 days after the room
  * opened (server cleanup + the local store hides expired rooms),
  * and the other side's images cannot be saved to the gallery
  * unless that side switches "allow save" on in this room.

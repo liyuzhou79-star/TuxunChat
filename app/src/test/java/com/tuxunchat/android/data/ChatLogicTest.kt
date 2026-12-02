@@ -446,7 +446,9 @@ class ChatLogicTest {
         )
         assertEquals(1, convs.size)
         assertEquals("t1", convs.single().lastMessage.id)
-        assertEquals(0, convs.single().unread)
+        // Only the ordinary row counts as unread — the (also
+        // unread) temp row must not add to it.
+        assertEquals(1, convs.single().unread)
         // A peer with ONLY temp rows has no ordinary conversation.
         val onlyTemp = ChatLogic.buildConversations(
             listOf(temp), me, emptyMap()
