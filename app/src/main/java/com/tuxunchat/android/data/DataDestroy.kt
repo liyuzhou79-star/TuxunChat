@@ -153,6 +153,7 @@ private data class ScheduleData(
  */
 class DestroyScheduleStore(context: Context) {
 
+    private val appContext = context.applicationContext
     private val filesDir = context.applicationContext.filesDir
     private val json = Json { ignoreUnknownKeys = true }
     private val mutex = Mutex()
@@ -232,7 +233,12 @@ class DestroyScheduleStore(context: Context) {
         records.value = data.records
         val target = activeFile ?: return
         try {
-            target.writeText(json.encodeToString(data))
+            // §51 F1: temp file + rename like every other store —
+            // a plain writeText used to be able to leave a torn
+            // half-file behind for the next launch.
+            com.tuxunchat.android.util.AtomicFiles.writeTextAtomic(
+                target, json.encodeToString(data)
+            )
         } catch (e: Exception) {
             // A failed write must never break the flow that caused
             // it; the in-memory state still drives this session.
@@ -244,6 +250,15 @@ class DestroyScheduleStore(context: Context) {
         return try {
             json.decodeFromString<ScheduleData>(file.readText())
         } catch (e: Exception) {
+            // §51 F1: keep the undecodable file as evidence and
+            // announce the recovery, like every other store (audit
+            // D15) — a pending destruction silently vanishing is
+            // the worst recovery outcome in the app.
+            if (com.tuxunchat.android.util.AtomicFiles.preserveCorrupt(file)) {
+                com.tuxunchat.android.util.StoreRecovery.record(
+                    appContext, com.tuxunchat.android.util.StoreRecovery.DESTROY
+                )
+            }
             ScheduleData()
         }
     }

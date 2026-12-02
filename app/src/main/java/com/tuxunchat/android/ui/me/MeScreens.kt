@@ -1989,6 +1989,8 @@ fun SwitchAccountScreen(
                     removeTarget = null
                     scope.launch {
                         app.auth.removeSavedAccount(target.uid)
+                        // §51 F3: the scoped settings keys go too.
+                        app.settings.forgetAccount(target.uid)
                         app.haptics.perform(HapticLevel.L2)
                         if (target.uid == currentProfile.id) {
                             onLogout()
@@ -2184,7 +2186,8 @@ private fun ChangelogEntry(
 @Composable
 fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
     val entries = listOf(
-        Triple("v2.2.19", true, R.string.about_log_2219),
+        Triple("v2.2.20", true, R.string.about_log_2220),
+        Triple("v2.2.19", false, R.string.about_log_2219),
         Triple("v2.2.18", false, R.string.about_log_2218),
         Triple("v2.2.17", false, R.string.about_log_2217),
         Triple("v2.2.16", false, R.string.about_log_2216),

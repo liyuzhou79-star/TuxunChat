@@ -28,6 +28,7 @@ private data class FavoritesData(
  */
 class FavoritesStore(context: Context) {
 
+    private val appContext = context.applicationContext
     private val filesDir = context.applicationContext.filesDir
     private val json = Json { ignoreUnknownKeys = true }
     private val mutex = Mutex()
@@ -170,7 +171,11 @@ class FavoritesStore(context: Context) {
             FavoritesData(FavoritesLogic.sorted(decoded.entries))
         } catch (e: Exception) {
             // Audit D15: keep the undecodable file as evidence instead of silently starting empty.
-            com.tuxunchat.android.util.AtomicFiles.preserveCorrupt(indexFile)
+            if (com.tuxunchat.android.util.AtomicFiles.preserveCorrupt(indexFile)) {
+                com.tuxunchat.android.util.StoreRecovery.record(
+                    appContext, com.tuxunchat.android.util.StoreRecovery.FAVORITES
+                )
+            }
             FavoritesData()
         }
     }

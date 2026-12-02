@@ -99,6 +99,7 @@ object TagsLogic {
  */
 class TagsStore(context: Context) {
 
+    private val appContext = context.applicationContext
     private val filesDir = context.applicationContext.filesDir
     private val json = Json { ignoreUnknownKeys = true }
     private val mutex = Mutex()
@@ -177,7 +178,11 @@ class TagsStore(context: Context) {
             json.decodeFromString<TagsData>(file.readText())
         } catch (e: Exception) {
             // Audit D15: keep the undecodable file as evidence instead of silently starting empty.
-            com.tuxunchat.android.util.AtomicFiles.preserveCorrupt(file)
+            if (com.tuxunchat.android.util.AtomicFiles.preserveCorrupt(file)) {
+                com.tuxunchat.android.util.StoreRecovery.record(
+                    appContext, com.tuxunchat.android.util.StoreRecovery.TAGS
+                )
+            }
             TagsData()
         }
     }

@@ -23,6 +23,7 @@ import java.io.File
  */
 class RemarksStore(context: Context) {
 
+    private val appContext = context.applicationContext
     private val filesDir = context.applicationContext.filesDir
     private val json = Json { ignoreUnknownKeys = true }
     private val mutex = Mutex()
@@ -114,7 +115,11 @@ class RemarksStore(context: Context) {
             json.decodeFromString<RemarksData>(file.readText()).remarks
         } catch (e: Exception) {
             // Audit D15: keep the undecodable file as evidence instead of silently starting empty.
-            com.tuxunchat.android.util.AtomicFiles.preserveCorrupt(file)
+            if (com.tuxunchat.android.util.AtomicFiles.preserveCorrupt(file)) {
+                com.tuxunchat.android.util.StoreRecovery.record(
+                    appContext, com.tuxunchat.android.util.StoreRecovery.REMARKS
+                )
+            }
             emptyMap()
         }
     }

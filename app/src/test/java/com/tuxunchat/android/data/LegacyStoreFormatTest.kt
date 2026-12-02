@@ -1,0 +1,136 @@
+package com.tuxunchat.android.data
+
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Legacy local-format compatibility (§51, dimension 1): every
+ * on-disk model must keep decoding files written by older app
+ * versions — fields added later absent (defaults fill in) and
+ * fields removed since still present in the file (ignored via
+ * ignoreUnknownKeys, the same Json configuration every store
+ * uses). The samples below are shaped like the earliest versions
+ * of each model plus one long-removed unknown field each; if a
+ * future change breaks upgrade compatibility, these fail.
+ */
+class LegacyStoreFormatTest {
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    @Test
+    fun legacyLocalMessageDecodesWithDefaults() {
+        val message = json.decodeFromString<LocalMessage>(
+            """
+            {
+              "id": "m1",
+              "senderId": "u1",
+              "recipientId": "u2",
+              "ciphertext": "cipher",
+              "createdAt": "2026-11-30T10:00:00+00:00",
+              "createdMs": 1796000000000,
+              "removedLegacyField": "whatever it held"
+            }
+            """.trimIndent()
+        )
+        assertEquals("text", message.msgType)
+        assertNull(message.deliveredAt)
+        assertNull(message.readAt)
+        assertNull(message.recalledAt)
+        assertFalse(message.pending)
+        assertFalse(message.failed)
+    }
+
+    @Test
+    fun legacyConvStateDecodesWithDefaults() {
+        val empty = json.decodeFromString<ConvState>("{}")
+        assertFalse(empty.pinned)
+        assertEquals(0L, empty.hiddenUntilMs)
+        assertFalse(empty.muted)
+        assertEquals(0L, empty.friendNoticeMs)
+        assertFalse(empty.mentionAlert)
+
+        val pinnedOnly = json.decodeFromString<ConvState>(
+            """{"pinned": true, "removedLegacyField": 1}"""
+        )
+        assertTrue(pinnedOnly.pinned)
+        assertFalse(pinnedOnly.muted)
+    }
+
+    @Test
+    fun legacyGroupMessageDecodesWithDefaults() {
+        val message = json.decodeFromString<LocalGroupMessage>(
+            """
+            {
+              "id": "g1",
+              "groupId": "grp1",
+              "senderId": "u1",
+              "ciphertext": "cipher",
+              "createdAt": "2026-11-30T10:00:00+00:00",
+              "createdMs": 1796000000000,
+              "removedLegacyField": true
+            }
+            """.trimIndent()
+        )
+        assertEquals("text", message.msgType)
+        assertNull(message.recalledAt)
+        assertFalse(message.pending)
+        assertFalse(message.failed)
+    }
+
+    @Test
+    fun legacySavedAccountDecodesWithDefaults() {
+        val account = json.decodeFromString<SavedAccount>(
+            """
+            {
+              "uid": "u1",
+              "username": "hhh",
+              "displayName": "hhh",
+              "removedLegacyField": "x"
+            }
+            """.trimIndent()
+        )
+        assertNull(account.avatarPath)
+        assertFalse(account.expired)
+        assertEquals("", account.sessionJson)
+    }
+
+    @Test
+    fun minimalExportPayloadDecodesWithDefaults() {
+        val payload = json.decodeFromString<ChatExportPayload>(
+            """{"version": 1, "removedLegacyField": []}"""
+        )
+        assertEquals(1, payload.version)
+        assertEquals("", payload.owner)
+        assertTrue(payload.chatMessages.isEmpty())
+        assertTrue(payload.groupMessages.isEmpty())
+        assertTrue(payload.favorites.isEmpty())
+    }
+
+    @Test
+    fun exportPayloadWithLegacyMessagesDecodes() {
+        val payload = json.decodeFromString<ChatExportPayload>(
+            """
+            {
+              "version": 1,
+              "chatMessages": [
+                {
+                  "id": "m1",
+                  "senderId": "u1",
+                  "recipientId": "u2",
+                  "ciphertext": "cipher",
+                  "createdAt": "2026-11-30T10:00:00+00:00",
+                  "createdMs": 1796000000000
+                }
+              ]
+            }
+            """.trimIndent()
+        )
+        assertEquals(1, payload.chatMessages.size)
+        assertEquals("m1", payload.chatMessages[0].id)
+        assertEquals("text", payload.chatMessages[0].msgType)
+    }
+}

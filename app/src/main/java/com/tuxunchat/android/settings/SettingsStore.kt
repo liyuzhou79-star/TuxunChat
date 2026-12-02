@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -13,11 +14,29 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "settings",
+    corruptionHandler = androidx.datastore.core.handlers.ReplaceFileCorruptionHandler {
+        // §51 F4: a damaged preferences file used to throw
+        // CorruptionException into every collector — the settings
+        // layer was the one persistent layer with no fallback, and
+        // the screens reading it could crash on every launch.
+        // Resetting to empty preferences keeps the app alive
+        // (every read in this store has a default); the recovery
+        // is announced through the §51 F2 notice. No Context is
+        // available inside the handler, so the record starts in
+        // memory and is flushed to disk on the next account bind.
+        com.tuxunchat.android.util.StoreRecovery.recordInMemory(
+            com.tuxunchat.android.util.StoreRecovery.SETTINGS
+        )
+        emptyPreferences()
+    }
+)
 
 /** Small user preferences: haptics master switch + appearance. */
 class SettingsStore(context: Context) {
 
+    private val appContext = context.applicationContext
     private val store = context.applicationContext.dataStore
 
     private val scope = kotlinx.coroutines.CoroutineScope(
@@ -38,6 +57,9 @@ class SettingsStore(context: Context) {
 
     fun bindAccount(uid: String?) {
         boundUid = uid
+        // §51 F4: persist any in-memory recovery records (the
+        // corruption handler has no Context of its own).
+        com.tuxunchat.android.util.StoreRecovery.flush(appContext)
         if (uid == null) return
         scope.launch {
             store.edit { prefs ->
@@ -47,6 +69,24 @@ class SettingsStore(context: Context) {
                 adopt(prefs, KEY_CHAT_BACKGROUND, stringPreferencesKey("chat_background_path_$uid"))
                 adopt(prefs, KEY_RECENT_SEARCHES, stringPreferencesKey("recent_searches_$uid"))
                 adopt(prefs, KEY_CALL_RINGTONE, stringPreferencesKey("call_ringtone_uri_$uid"))
+            }
+        }
+    }
+
+    /**
+     * Drops every per-account key of [uid] (§51 F3): removing an
+     * account from this device deleted its files but used to leave
+     * these six scoped keys behind as orphans in this store.
+     */
+    fun forgetAccount(uid: String) {
+        scope.launch {
+            store.edit { prefs ->
+                prefs.remove(booleanPreferencesKey("avatar_local_only_$uid"))
+                prefs.remove(longPreferencesKey("moments_last_seen_ms_$uid"))
+                prefs.remove(longPreferencesKey("moments_interactions_last_seen_ms_$uid"))
+                prefs.remove(stringPreferencesKey("chat_background_path_$uid"))
+                prefs.remove(stringPreferencesKey("recent_searches_$uid"))
+                prefs.remove(stringPreferencesKey("call_ringtone_uri_$uid"))
             }
         }
     }

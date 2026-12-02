@@ -182,6 +182,14 @@ class TuxunChatApp : Application() {
             keyVault,
             registryFile = File(filesDir, "accounts_registry.json")
         )
+        // §51 F2: a recovered registry joins the one-time
+        // plain-language recovery notice (AuthRepository itself
+        // holds no Context to record with).
+        auth.onRegistryRecovered = {
+            com.tuxunchat.android.util.StoreRecovery.record(
+                this, com.tuxunchat.android.util.StoreRecovery.ACCOUNTS
+            )
+        }
         admin = AdminRepository()
         siteConfig = com.tuxunchat.android.data.SiteConfigRepository()
         friends = FriendsRepository()

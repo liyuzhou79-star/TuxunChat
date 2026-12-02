@@ -1932,4 +1932,99 @@ class StructureGuardTest {
                 group.contains("ActivityResultContracts.RequestPermission()")
         )
     }
+
+    /**
+     * §51 guard: the upgrade/resilience fixes stay wired — the
+     * destroy schedule writes atomically and preserves + reports a
+     * damaged file like every other store, every store reports its
+     * recovery into StoreRecovery, the settings store carries a
+     * corruption handler and the account-forgetting cleanup, the
+     * registry recovery reaches the notice through its callback,
+     * and the one-time notice itself is shown from MainActivity.
+     */
+    @Test
+    fun resilienceFixesStayWired() {
+        val root = mainSourceRoot()
+
+        val destroy = stripCommentsAndStrings(
+            File(root, "data/DataDestroy.kt").readText()
+        )
+        assertTrue(
+            "DataDestroy: the schedule persists atomically (§51 F1)",
+            destroy.contains("AtomicFiles.writeTextAtomic")
+        )
+        assertTrue(
+            "DataDestroy: a damaged schedule is preserved and reported (§51 F1/F2)",
+            destroy.contains("AtomicFiles.preserveCorrupt") &&
+                destroy.contains("StoreRecovery.record")
+        )
+
+        // Every JSON store reports its corruption recovery (§51 F2).
+        val reportingStores = listOf(
+            "data/LocalChatStore.kt" to "StoreRecovery.CHAT",
+            "data/GroupStore.kt" to "StoreRecovery.GROUP",
+            "data/FavoritesStore.kt" to "StoreRecovery.FAVORITES",
+            "data/DraftsStore.kt" to "StoreRecovery.DRAFTS",
+            "data/RemarksStore.kt" to "StoreRecovery.REMARKS",
+            "data/StickersStore.kt" to "StoreRecovery.STICKERS",
+            "data/TagsStore.kt" to "StoreRecovery.TAGS"
+        )
+        for ((path, label) in reportingStores) {
+            val text = stripCommentsAndStrings(File(root, path).readText())
+            assertTrue(
+                "$path: recovery is recorded for the notice (§51 F2)",
+                text.contains("StoreRecovery.record") && text.contains(label)
+            )
+        }
+
+        val settings = stripCommentsAndStrings(
+            File(root, "settings/SettingsStore.kt").readText()
+        )
+        assertTrue(
+            "SettingsStore: the DataStore has a corruption handler (§51 F4)",
+            settings.contains("ReplaceFileCorruptionHandler") &&
+                settings.contains("StoreRecovery.recordInMemory")
+        )
+        assertTrue(
+            "SettingsStore: account removal clears the scoped keys (§51 F3)",
+            settings.contains("fun forgetAccount(")
+        )
+
+        val auth = stripCommentsAndStrings(
+            File(root, "data/AuthRepository.kt").readText()
+        )
+        assertTrue(
+            "AuthRepository: a preserved registry fires the recovery callback (§51 F2)",
+            auth.contains("onRegistryRecovered")
+        )
+        val app = stripCommentsAndStrings(
+            File(root, "TuxunChatApp.kt").readText()
+        )
+        assertTrue(
+            "TuxunChatApp: the registry callback records into the notice (§51 F2)",
+            app.contains("StoreRecovery.record") &&
+                app.contains("StoreRecovery.ACCOUNTS")
+        )
+
+        val main = stripCommentsAndStrings(
+            File(root, "MainActivity.kt").readText()
+        )
+        assertTrue(
+            "MainActivity: the recovery notice reads and clears the pending set (§51 F2)",
+            main.contains("StoreRecovery.pending") &&
+                main.contains("StoreRecovery.clear") &&
+                main.contains("R.string.recovery_title")
+        )
+        assertTrue(
+            "MainActivity: account deletion also forgets the settings keys (§51 F3)",
+            main.contains("settings.forgetAccount")
+        )
+        val me = stripCommentsAndStrings(
+            File(root, "ui/me/MeScreens.kt").readText()
+        )
+        assertTrue(
+            "MeScreens: account removal also forgets the settings keys (§51 F3)",
+            me.contains("settings.forgetAccount")
+        )
+    }
 }

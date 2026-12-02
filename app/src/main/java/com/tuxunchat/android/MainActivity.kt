@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
@@ -108,6 +109,7 @@ import com.tuxunchat.android.ui.me.SettingsDataScreen
 import com.tuxunchat.android.ui.me.SwitchAccountScreen
 import com.tuxunchat.android.ui.theme.TuxunChatTheme
 import com.tuxunchat.android.util.CrashGuard
+import com.tuxunchat.android.util.StoreRecovery
 import com.tuxunchat.android.util.ShortcutBus
 import com.tuxunchat.android.util.UiPrefs
 import io.github.jan.supabase.auth.auth
@@ -350,6 +352,24 @@ private fun AppRoot(app: TuxunChatApp) {
                     CrashGuard.markNoticeShown(context, it)
                     crashNote = it
                 }
+            }
+        }
+    }
+
+    // ---- store-recovery notice (§51 F2): when a local store
+    // found its file damaged and recovered, say so once, in plain
+    // language, with the affected areas listed. The pending set is
+    // persisted and cleared at display time, so the same recovery
+    // is never announced twice; like the crash notice, never a mask.
+    var recoveryNote by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var recoveryShown by remember { mutableStateOf(false) }
+    LaunchedEffect(gate) {
+        if (gate == Gate.Main && !recoveryShown) {
+            recoveryShown = true
+            val pending = StoreRecovery.pending(context)
+            if (pending.isNotEmpty()) {
+                StoreRecovery.clear(context)
+                recoveryNote = pending
             }
         }
     }
@@ -1517,6 +1537,8 @@ private fun AppRoot(app: TuxunChatApp) {
                         profile = current,
                         onDeleted = {
                             app.auth.removeSavedAccount(current.id)
+                            // §51 F3: the scoped settings keys go too.
+                            app.settings.forgetAccount(current.id)
                             com.tuxunchat.android.data.AccountScope
                                 .deleteAccountFiles(app.filesDir, current.id)
                             onLogout()
@@ -1675,6 +1697,45 @@ private fun AppRoot(app: TuxunChatApp) {
             text = { Text(stringResource(R.string.crash_body)) },
             confirmButton = {
                 TextButton(onClick = { crashNote = null }) {
+                    Text(stringResource(R.string.crash_ok))
+                }
+            }
+        )
+    }
+
+    if (recoveryNote.isNotEmpty()) {
+        val itemResources = mapOf(
+            StoreRecovery.CHAT to R.string.recovery_item_chat,
+            StoreRecovery.GROUP to R.string.recovery_item_group,
+            StoreRecovery.FAVORITES to R.string.recovery_item_favorites,
+            StoreRecovery.DRAFTS to R.string.recovery_item_drafts,
+            StoreRecovery.REMARKS to R.string.recovery_item_remarks,
+            StoreRecovery.STICKERS to R.string.recovery_item_stickers,
+            StoreRecovery.TAGS to R.string.recovery_item_tags,
+            StoreRecovery.DESTROY to R.string.recovery_item_destroy,
+            StoreRecovery.ACCOUNTS to R.string.recovery_item_accounts,
+            StoreRecovery.SETTINGS to R.string.recovery_item_settings
+        )
+        AlertDialog(
+            onDismissRequest = { recoveryNote = emptySet() },
+            title = { Text(stringResource(R.string.recovery_title)) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(stringResource(R.string.recovery_body))
+                    for (label in StoreRecovery.ALL_LABELS) {
+                        if (label in recoveryNote) {
+                            itemResources[label]?.let { res ->
+                                Text("· " + stringResource(res))
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { recoveryNote = emptySet() }) {
                     Text(stringResource(R.string.crash_ok))
                 }
             }

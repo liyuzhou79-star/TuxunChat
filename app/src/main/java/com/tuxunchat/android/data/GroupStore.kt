@@ -38,6 +38,7 @@ private data class GroupStoreData(
  */
 class GroupStore(context: Context) {
 
+    private val appContext = context.applicationContext
     private val filesDir = context.applicationContext.filesDir
     private val json = Json { ignoreUnknownKeys = true }
     private val mutex = Mutex()
@@ -286,7 +287,11 @@ class GroupStore(context: Context) {
             )
         } catch (e: Exception) {
             // Audit D15: keep the undecodable file as evidence instead of silently starting empty.
-            com.tuxunchat.android.util.AtomicFiles.preserveCorrupt(file)
+            if (com.tuxunchat.android.util.AtomicFiles.preserveCorrupt(file)) {
+                com.tuxunchat.android.util.StoreRecovery.record(
+                    appContext, com.tuxunchat.android.util.StoreRecovery.GROUP
+                )
+            }
             GroupStoreData()
         }
     }

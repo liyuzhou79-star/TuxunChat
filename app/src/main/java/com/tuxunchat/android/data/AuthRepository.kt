@@ -118,6 +118,13 @@ class AuthRepository(
     private val registryFile: File? = null
 ) {
 
+    /**
+     * §51 F2: fired when the saved-accounts registry was found
+     * undecodable and preserved as evidence. This class holds no
+     * Context, so the app wires the recovery-notice record here.
+     */
+    var onRegistryRecovered: (() -> Unit)? = null
+
     suspend fun register(
         username: String,
         password: String,
@@ -737,7 +744,9 @@ class AuthRepository(
             // empty and let the next persistRegistry silently wipe
             // every saved account's session. Preserve the bad file
             // first — the accounts stay recoverable by hand.
-            com.tuxunchat.android.util.AtomicFiles.preserveCorrupt(file)
+            if (com.tuxunchat.android.util.AtomicFiles.preserveCorrupt(file)) {
+                onRegistryRecovered?.invoke()
+            }
             emptyList()
         }
         _savedAccounts.value = decoded
