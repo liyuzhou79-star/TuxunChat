@@ -1763,7 +1763,17 @@ fun ChatScreen(
                     },
                     onRefuseShare = { requestId ->
                         scope.launch { app.chat.sendShareRej(peerId, requestId) }
-                    }
+                    },
+                    transferStates = transferStates,
+                    claimingTransferIds = claimingTransferIds,
+                    claimErrorByTransfer = claimErrorByTransfer,
+                    onClaimTransfer = { transferId ->
+                        claimTransfer(transferId)
+                    },
+                    onRetryTransferStatus = { transferId ->
+                        retryTransferStatus(transferId)
+                    },
+                    onOpenWallet = onOpenWallet
                 )
             }
         }
@@ -2369,7 +2379,14 @@ private fun MessageList(
     // §79: share-card states + the card's two actions.
     shareStates: Map<String, com.tuxunchat.android.data.ShareLogic.State> = emptyMap(),
     onAgreeShare: (String) -> Unit = {},
-    onRefuseShare: (String) -> Unit = {}
+    onRefuseShare: (String) -> Unit = {},
+    // §85.3: transfer-card states by transfer id + the card's actions.
+    transferStates: Map<String, com.tuxunchat.android.data.TcpayRepository.TransferState> = emptyMap(),
+    claimingTransferIds: Set<String> = emptySet(),
+    claimErrorByTransfer: Map<String, com.tuxunchat.android.data.TcpayRepository.Failure> = emptyMap(),
+    onClaimTransfer: (String) -> Unit = {},
+    onRetryTransferStatus: (String) -> Unit = {},
+    onOpenWallet: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     // §74.7: the host collects the own-bubble colour once and

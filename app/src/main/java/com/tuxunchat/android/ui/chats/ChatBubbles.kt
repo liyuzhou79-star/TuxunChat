@@ -849,7 +849,9 @@ fun MessageBubble(
             state = transferId?.let { transferStates[it] },
             claiming = transferId in claimingTransferIds,
             claimError = transferId?.let { claimErrorByTransfer[it] }?.let {
-                stringResource(com.tuxunchat.android.ui.tcpay.tcpayFailureText(it))
+                androidx.compose.ui.res.stringResource(
+                    com.tuxunchat.android.ui.tcpay.tcpayFailureText(it)
+                )
             },
             onClaim = { transferId?.let { onClaimTransfer(it) } },
             onRetryStatus = { transferId?.let { onRetryTransferStatus(it) } },
