@@ -62,6 +62,21 @@ import kotlinx.coroutines.withContext
  * file the user saves wherever they like; importing merges it into
  * this device's stores and never talks to the server.
  */
+/**
+ * Drops one account's cloud-backup bookkeeping (§63 F4): the
+ * last-backup time and the reminder switch are keyed by uid
+ * (audit U15) but nothing removed them when the account left the
+ * device, so a removed account's backup state lingered as an
+ * orphan in this prefs file.
+ */
+fun clearCloudBackupPrefs(context: android.content.Context, uid: String) {
+    context.getSharedPreferences("cloud_backup", android.content.Context.MODE_PRIVATE)
+        .edit()
+        .remove("last_ms_$uid")
+        .remove("remind_$uid")
+        .apply()
+}
+
 /** Outcome of the capped import read (audit U6). */
 private sealed interface ImportRead {
     data class Ok(val text: String) : ImportRead

@@ -38,11 +38,12 @@ object StoreRecovery {
     const val ACCOUNTS = "accounts"
     const val SETTINGS = "settings"
     const val VIDEO_SUBS = "video_subs"
+    const val REMINDERS = "reminders"
 
     /** Display order for the notice (roughly: most important first). */
     val ALL_LABELS = listOf(
         CHAT, GROUP, FAVORITES, DRAFTS, REMARKS, STICKERS, TAGS,
-        DESTROY, ACCOUNTS, SETTINGS, VIDEO_SUBS
+        DESTROY, ACCOUNTS, SETTINGS, VIDEO_SUBS, REMINDERS
     )
 
     private const val FILE = "store_recovery"

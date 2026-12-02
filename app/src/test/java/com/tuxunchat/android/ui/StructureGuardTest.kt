@@ -3136,4 +3136,63 @@ class StructureGuardTest {
                 groupRepo.contains("SendFailureLogic.classify")
         )
     }
+
+    @Test
+    fun v236_backupAndStoreIntegrityFixesStayWired() {
+        val root = mainSourceRoot()
+        // F1: the reminders store follows the same storage spec
+        // as every other store — atomic writes, corrupt evidence
+        // preserved, recovery announced under its own label.
+        val reminders = File(root, "data/Reminders.kt").readText()
+        assertTrue(
+            "Reminders store: atomic write + corrupt recovery (§63 F1)",
+            reminders.contains("AtomicFiles.writeTextAtomic(") &&
+                reminders.contains("AtomicFiles.preserveCorrupt(file)") &&
+                reminders.contains("StoreRecovery.REMINDERS") &&
+                File(root, "util/StoreRecovery.kt").readText()
+                    .contains("const val REMINDERS = \"reminders\"") &&
+                File(root, "MainActivity.kt").readText()
+                    .contains("StoreRecovery.REMINDERS to R.string.recovery_item_reminders")
+        )
+        // F2: temp-room rows stay out of both exports.
+        assertTrue(
+            "Temp rows out of both exports (§63 F2)",
+            File(root, "data/DataDestroy.kt").readText()
+                .contains("message.tempId == null") &&
+                File(root, "data/ChatExporter.kt").readText()
+                    .contains("filter { it.tempId == null }")
+        )
+        // F3: status local copies live per account and are
+        // removed with the account.
+        assertTrue(
+            "Status local copies per account (§63 F3)",
+            File(root, "data/StatusRepository.kt").readText()
+                .contains("\"status_local_\$uid\"") &&
+                File(root, "data/AccountScope.kt").readText()
+                    .contains("\"status_local_\$uid\"")
+        )
+        // F4: account removal takes the corrupt/temp siblings
+        // and the cloud-backup bookkeeping with it.
+        val scope = File(root, "data/AccountScope.kt").readText()
+        assertTrue(
+            "Removal clears siblings + cloud-backup prefs (§63 F4)",
+            scope.contains("\"\$name.corrupt\"") &&
+                scope.contains("\"\$name.tmp\"") &&
+                File(root, "ui/me/DataTransfer.kt").readText()
+                    .contains("fun clearCloudBackupPrefs") &&
+                File(root, "ui/me/MeScreens.kt").readText()
+                    .contains("clearCloudBackupPrefs(app, target.uid)") &&
+                File(root, "MainActivity.kt").readText()
+                    .contains("clearCloudBackupPrefs(")
+        )
+        // F5: the storage row counts favorites and stickers.
+        val sizesRegion = File(root, "ui/me/MeScreens.kt").readText()
+            .substringAfter("private fun storageSizes")
+            .substringBefore("private fun clearCache")
+        assertTrue(
+            "Storage sizes include favorites + stickers (§63 F5)",
+            sizesRegion.contains("favorites_\$uid") &&
+                sizesRegion.contains("stickers_\$uid")
+        )
+    }
 }

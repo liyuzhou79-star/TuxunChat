@@ -26,7 +26,19 @@ import java.io.File
 class StatusRepository(context: Context) {
 
     private val appContext = context.applicationContext
-    private val localDir = File(appContext.filesDir, "status_local").apply { mkdirs() }
+
+    /**
+     * §63 F3: the local copies live in a per-account directory
+     * (`status_local_<uid>`, removed with the account by
+     * [AccountScope.deleteAccountFiles]) — they used to share one
+     * global directory that account removal never cleaned. Copies
+     * saved before the move stay readable through the legacy-dir
+     * fallback in [downloadImage].
+     */
+    private fun localDirFor(uid: String) =
+        File(appContext.filesDir, "status_local_$uid").apply { mkdirs() }
+
+    private val legacyLocalDir = File(appContext.filesDir, "status_local")
 
     fun myId(): String? = Backend.client?.auth?.currentUserOrNull()?.id
 
@@ -96,7 +108,7 @@ class StatusRepository(context: Context) {
             if (!uploaded) return StatusOutcome.Failed("upload")
             // The local copy is what survives the 3-month server
             // deletion (§59.13): saved under the same file name.
-            runCatching { File(localDir, name).writeBytes(imageJpeg) }
+            runCatching { File(localDirFor(me), name).writeBytes(imageJpeg) }
         }
         val expiresAt = ChatLogic.isoOf(System.currentTimeMillis() + hours * 3600_000L)
         return try {
@@ -200,8 +212,15 @@ class StatusRepository(context: Context) {
         val fileName = path.substringAfterLast('/')
         // My own status images come from the local copy first —
         // it is the copy that outlives the server (§59.13).
-        if (path.startsWith("${myId()}/")) {
-            runCatching { File(localDir, fileName).readBytes() }.getOrNull()
+        val me = myId()
+        if (me != null && path.startsWith("$me/")) {
+            runCatching { File(localDirFor(me), fileName).readBytes() }.getOrNull()
+                ?.let { return it }
+            // §63 F3: copies saved before the per-account move live
+            // in the legacy shared directory. The file name is a
+            // random UUID only the owner's own status rows ever
+            // reference, so this fallback cannot cross accounts.
+            runCatching { File(legacyLocalDir, fileName).readBytes() }.getOrNull()
                 ?.let { return it }
         }
         return runCatching {

@@ -60,6 +60,7 @@ private data class ReminderData(
 /** Per-account JSON store for message reminders. */
 class RemindersStore(context: Context) {
 
+    private val appContext = context.applicationContext
     private val filesDir = context.applicationContext.filesDir
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -76,10 +77,24 @@ class RemindersStore(context: Context) {
         activeFile = uid?.let {
             AccountScope.scopedFile(filesDir, "reminders.json", "reminders_$it.json")
         }
-        data = activeFile?.let { file ->
-            runCatching { json.decodeFromString<ReminderData>(file.readText()) }
-                .getOrDefault(ReminderData())
-        } ?: ReminderData()
+        data = activeFile?.let { readFromDisk(it) } ?: ReminderData()
+    }
+
+    private fun readFromDisk(file: File): ReminderData {
+        if (!file.exists()) return ReminderData()
+        return try {
+            json.decodeFromString<ReminderData>(file.readText())
+        } catch (e: Exception) {
+            // §63 F1: keep the undecodable file as evidence and
+            // announce the recovery, like every other store (audit
+            // D15) — reminders used to vanish silently here.
+            if (com.tuxunchat.android.util.AtomicFiles.preserveCorrupt(file)) {
+                com.tuxunchat.android.util.StoreRecovery.record(
+                    appContext, com.tuxunchat.android.util.StoreRecovery.REMINDERS
+                )
+            }
+            ReminderData()
+        }
     }
 
     @Synchronized
@@ -99,7 +114,14 @@ class RemindersStore(context: Context) {
 
     private fun persist() {
         val file = activeFile ?: return
-        runCatching { file.writeText(json.encodeToString(data)) }
+        // §63 F1: temp file + rename like every other store — a
+        // plain writeText could leave a torn half-file behind for
+        // the next launch to "decode" into an empty store.
+        runCatching {
+            com.tuxunchat.android.util.AtomicFiles.writeTextAtomic(
+                file, json.encodeToString(data)
+            )
+        }
     }
 }
 

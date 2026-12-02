@@ -38,7 +38,11 @@ class ChatExporter(
             version = ChatExportPayload.CURRENT_VERSION,
             exportedAtMs = nowMs,
             owner = ownerId().orEmpty(),
-            chatMessages = chatStore.messages.value,
+            // §63 F2: temp-room rows stay out of the export — they
+            // are room-scoped ephemera with their own 31-day local
+            // expiry (§59.17/§60 F4), not chat history, and an
+            // export file can be kept far longer than the room.
+            chatMessages = chatStore.messages.value.filter { it.tempId == null },
             chatConvStates = chatStore.convStates.value,
             chatDeletedIds = chatStore.deletedIdsSnapshot(),
             chatPlayedVoiceIds = chatStore.playedVoiceIds.value,

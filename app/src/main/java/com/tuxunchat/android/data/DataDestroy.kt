@@ -23,7 +23,8 @@ import java.io.File
  * rows and files that are mine, on the server too.
  *
  * Scope is one-to-one conversations only. Groups are not part of
- * this feature, and the page copy says so.
+ * this feature, and neither are temp rooms (§63 F2) — the page
+ * copy says so for both.
  */
 
 /** What an export covers: every one-to-one conversation, or one peer's. */
@@ -77,6 +78,12 @@ object DataDestroyLogic {
      * The rows an export covers, oldest first. Every one-to-one row
      * belongs to exactly one peer (the self-chat's peer is myself);
      * group rows live in a different store and can never appear here.
+     * Temp-room rows never appear either (§63 F2): this export is a
+     * READABLE zip — decrypted text and original media files — and
+     * room content is promised non-exportable (§59.17: the sender's
+     * images are not even savable by default). The same filter keeps
+     * room rows out of the destruction snapshot and the page counts,
+     * which share this one selection.
      */
     fun selectMessages(
         messages: List<LocalMessage>,
@@ -84,7 +91,7 @@ object DataDestroyLogic {
         scope: DestroyScope
     ): List<LocalMessage> = messages
         .filter { message ->
-            when (scope) {
+            message.tempId == null && when (scope) {
                 DestroyScope.All -> true
                 is DestroyScope.Peer -> message.peerId(myId) == scope.peerId
             }

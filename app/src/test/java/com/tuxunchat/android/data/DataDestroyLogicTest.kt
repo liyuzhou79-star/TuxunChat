@@ -17,15 +17,37 @@ class DataDestroyLogicTest {
         id: String,
         sender: String = "peer-a",
         recipient: String = "me",
-        createdMs: Long = 1_000L
+        createdMs: Long = 1_000L,
+        tempId: String? = null
     ) = LocalMessage(
         id = id,
         senderId = sender,
         recipientId = recipient,
         ciphertext = "cipher",
         createdAt = "2026-12-01T00:00:00Z",
-        createdMs = createdMs
+        createdMs = createdMs,
+        tempId = tempId
     )
+
+    @Test
+    fun tempRoomRowsNeverEnterTheExport() {
+        // §63 F2: the readable zip must never carry room content,
+        // in either scope — same peer, both directions.
+        val rows = listOf(
+            message("1", createdMs = 1_000L),
+            message("2", createdMs = 2_000L, tempId = "room-1"),
+            message("3", sender = "me", recipient = "peer-a", createdMs = 3_000L),
+            message("4", sender = "me", recipient = "peer-a", createdMs = 4_000L, tempId = "room-1")
+        )
+        assertEquals(
+            listOf("1", "3"),
+            DataDestroyLogic.selectMessages(rows, "me", DestroyScope.All).map { it.id }
+        )
+        assertEquals(
+            listOf("1", "3"),
+            DataDestroyLogic.selectMessages(rows, "me", DestroyScope.Peer("peer-a")).map { it.id }
+        )
+    }
 
     private fun record(
         scopeKey: String = "all",

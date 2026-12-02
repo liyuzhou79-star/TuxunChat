@@ -72,8 +72,19 @@ object AccountScope {
         )
         for (name in fileNames) {
             runCatching { File(filesDir, name).delete() }
+            // §63 F4: the corrupt-evidence sibling a store may have
+            // preserved (audit D15) and the atomic-write temp file
+            // belong to the account too — they used to survive
+            // removal as orphaned ciphertext.
+            runCatching { File(filesDir, "$name.corrupt").delete() }
+            runCatching { File(filesDir, "$name.tmp").delete() }
         }
-        for (name in listOf("favorites_$uid", "stickers_$uid")) {
+        for (name in listOf(
+            "favorites_$uid",
+            "stickers_$uid",
+            // §63 F3: my status background local copies.
+            "status_local_$uid"
+        )) {
             runCatching { File(filesDir, name).deleteRecursively() }
         }
     }

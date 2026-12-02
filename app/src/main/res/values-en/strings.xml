@@ -272,7 +272,7 @@
     <string name="settings_chat_background_sub">A background photo for chats, stored only on this phone</string>
     <string name="settings_privacy_favorites_desc">Favorites are stored unencrypted, only on this phone, never uploaded</string>
     <string name="settings_privacy_encryption_desc">How messages are encrypted, and what that does and doesn\'t protect</string>
-    <string name="settings_storage_detail">Message store %1$s · Image cache %2$s · Temp cache %3$s</string>
+    <string name="settings_storage_detail">Messages &amp; favorites %1$s · Image cache %2$s · Temp cache %3$s</string>
     <string name="settings_clear_cache">Clear cache</string>
     <!-- Data management + quiet hours + privacy switches (v2.2.0, §31) -->
     <string name="settings_data">Data</string>
@@ -417,7 +417,7 @@
     <string name="wipe_scope_title">Export scope</string>
     <string name="wipe_scope_all">All one-to-one chats</string>
     <string name="wipe_scope_peer">One friend</string>
-    <string name="wipe_scope_note">One-to-one chats only. Group chats are not part of this export.</string>
+    <string name="wipe_scope_note">One-to-one chats only. Group chats and screenshot-blocked rooms are not part of this export.</string>
     <string name="wipe_no_friends">No friends yet. Add a friend first.</string>
     <string name="wipe_contacts_failed">Could not load your friends. Check the connection and retry.</string>
     <string name="wipe_start">Start export</string>

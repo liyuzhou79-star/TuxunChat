@@ -2310,6 +2310,8 @@ fun SwitchAccountScreen(
                         app.auth.removeSavedAccount(target.uid)
                         // §51 F3: the scoped settings keys go too.
                         app.settings.forgetAccount(target.uid)
+                        // §63 F4: and its cloud-backup bookkeeping.
+                        com.tuxunchat.android.ui.me.clearCloudBackupPrefs(app, target.uid)
                         app.haptics.perform(HapticLevel.L2)
                         if (target.uid == currentProfile.id) {
                             onLogout()
@@ -2505,7 +2507,8 @@ private fun ChangelogEntry(
 @Composable
 fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
     val entries = listOf(
-        Triple("v2.3.5", true, R.string.about_log_235),
+        Triple("v2.3.6", true, R.string.about_log_236),
+        Triple("v2.3.5", false, R.string.about_log_235),
         Triple("v2.3.4", false, R.string.about_log_234),
         Triple("v2.3.3", false, R.string.about_log_233),
         Triple("v2.3.2", false, R.string.about_log_232),
@@ -2831,10 +2834,12 @@ private fun sizeLabel(bytes: Long): String = ByteSize.label(bytes)
 
 /**
  * Real on-device storage sizes, itemised: the local (ciphertext)
- * message store, the sealed-image cache and the plain temp cache.
+ * message store plus the favorites/sticker data (§63 F5), the
+ * sealed-image cache and the plain temp cache.
  * The message store is history, not cache — clearing never touches
- * it. Returns (message store, image cache, temp cache) byte counts;
- * the caller formats them with R.string.settings_storage_detail.
+ * it. Returns (messages & favorites, image cache, temp cache) byte
+ * counts; the caller formats them with
+ * R.string.settings_storage_detail.
  */
 private fun storageSizes(context: Context): Triple<Long, Long, Long> {
     // Audit U14: the chat stores are per-account files since 1.9.2;
@@ -2845,9 +2850,17 @@ private fun storageSizes(context: Context): Triple<Long, Long, Long> {
     val uid = com.tuxunchat.android.data.AccountScope.currentUid
     val storeBytes = if (uid != null) {
         dirSize(File(context.filesDir, "chat_store_$uid.json")) +
-            dirSize(File(context.filesDir, "group_store_$uid.json"))
+            dirSize(File(context.filesDir, "group_store_$uid.json")) +
+            // §63 F5: favorite attachment copies and the sticker
+            // pack are user data living in filesDir too — leaving
+            // them out made this row's numbers read as the app's
+            // whole footprint while missing the largest user files.
+            dirSize(File(context.filesDir, "favorites_$uid")) +
+            dirSize(File(context.filesDir, "stickers_$uid"))
     } else {
-        dirSize(File(context.filesDir, "chat_store.json"))
+        dirSize(File(context.filesDir, "chat_store.json")) +
+            dirSize(File(context.filesDir, "favorites")) +
+            dirSize(File(context.filesDir, "stickers"))
     }
     val imageBytes = dirSize(File(context.filesDir, "imgcache")) +
         dirSize(File(context.filesDir, "mediacache"))

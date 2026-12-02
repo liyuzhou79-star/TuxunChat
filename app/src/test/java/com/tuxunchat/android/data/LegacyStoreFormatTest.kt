@@ -40,6 +40,10 @@ class LegacyStoreFormatTest {
         assertNull(message.deliveredAt)
         assertNull(message.readAt)
         assertNull(message.recalledAt)
+        // §63: the v2.3.x additions must default in, not throw.
+        assertNull(message.recallNote)
+        assertNull(message.burnSeconds)
+        assertNull(message.tempId)
         assertFalse(message.pending)
         assertFalse(message.failed)
     }
@@ -52,6 +56,10 @@ class LegacyStoreFormatTest {
         assertFalse(empty.muted)
         assertEquals(0L, empty.friendNoticeMs)
         assertFalse(empty.mentionAlert)
+        // §63: the v2.3.0 wipe-barrier fields default in too.
+        assertEquals(0L, empty.wipedBeforeMs)
+        assertEquals(0L, empty.wipeNoticeMs)
+        assertFalse(empty.wipeNoticeByMe)
 
         val pinnedOnly = json.decodeFromString<ConvState>(
             """{"pinned": true, "removedLegacyField": 1}"""
@@ -77,6 +85,10 @@ class LegacyStoreFormatTest {
         )
         assertEquals("text", message.msgType)
         assertNull(message.recalledAt)
+        // §63: the v2.3.x additions must default in, not throw.
+        assertNull(message.recallNote)
+        assertNull(message.burnSeconds)
+        assertNull(message.burnSeenMs)
         assertFalse(message.pending)
         assertFalse(message.failed)
     }

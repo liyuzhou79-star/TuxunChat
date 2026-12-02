@@ -1766,6 +1766,10 @@ private fun AppRoot(app: TuxunChatApp) {
                             app.auth.removeSavedAccount(current.id)
                             // §51 F3: the scoped settings keys go too.
                             app.settings.forgetAccount(current.id)
+                            // §63 F4: and its cloud-backup bookkeeping.
+                            com.tuxunchat.android.ui.me.clearCloudBackupPrefs(
+                                app, current.id
+                            )
                             com.tuxunchat.android.data.AccountScope
                                 .deleteAccountFiles(app.filesDir, current.id)
                             onLogout()
@@ -1942,7 +1946,8 @@ private fun AppRoot(app: TuxunChatApp) {
             StoreRecovery.DESTROY to R.string.recovery_item_destroy,
             StoreRecovery.ACCOUNTS to R.string.recovery_item_accounts,
             StoreRecovery.SETTINGS to R.string.recovery_item_settings,
-            StoreRecovery.VIDEO_SUBS to R.string.recovery_item_video_subs
+            StoreRecovery.VIDEO_SUBS to R.string.recovery_item_video_subs,
+            StoreRecovery.REMINDERS to R.string.recovery_item_reminders
         )
         AlertDialog(
             onDismissRequest = { recoveryNote = emptySet() },
