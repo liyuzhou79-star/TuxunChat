@@ -1407,8 +1407,8 @@ class StructureGuardTest {
      * outlier), and the conversation long-press menu items vibrate
      * at the same level as the same action's other entry points
      * (pin L2 like the chat-info switch, mark-read / delete L1
-     * like the swipe confirmations), in both the peer-row and the
-     * group-row menu.
+     * like the swipe confirmations), in the peer-row and group-row
+     * menus and in the self-chat row's pin-only menu.
      */
     @Test
     fun motionFeedbackRulerStaysConverged() {
@@ -1441,7 +1441,7 @@ class StructureGuardTest {
         // (peer row and group row) must carry the converged haptic
         // in the item's onClick block.
         val expectations = listOf(
-            Triple("R.string.main_unpin", "perform(HapticLevel.L2)", 2),
+            Triple("R.string.main_unpin", "perform(HapticLevel.L2)", 3),
             Triple("R.string.main_mark_read", "perform(HapticLevel.L1)", 2),
             Triple("R.string.main_delete_conv", "perform(HapticLevel.L1)", 2)
         )

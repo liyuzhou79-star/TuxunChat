@@ -814,6 +814,7 @@ private fun SelfConversationRow(
                     },
                     onClick = {
                         menuOpen = false
+                        app.haptics.perform(HapticLevel.L2)
                         scope.launch {
                             app.chatStore.updateConvState(profile.id) {
                                 it.copy(pinned = summary?.pinned != true)
