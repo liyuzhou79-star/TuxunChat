@@ -41,5 +41,10 @@ class LoginIdRulesTest {
     fun emptyStaysEmpty() {
         assertEquals("", LoginIdRules.normalize(""))
         assertEquals("", LoginIdRules.normalize("   "))
+        // §59.23: IME/autofill zero-width contamination is
+        // stripped — it can never be part of a legal ID.
+        assertEquals("zjz", LoginIdRules.normalize("zjz\u200B"))
+        assertEquals("zjz", LoginIdRules.normalize("\uFEFFZJZ\u200C"))
+        assertEquals("_0001", LoginIdRules.normalize("\u200D_0001"))
     }
 }

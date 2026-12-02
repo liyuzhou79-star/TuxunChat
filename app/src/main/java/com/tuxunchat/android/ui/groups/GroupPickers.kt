@@ -194,7 +194,7 @@ fun FriendMultiPicker(
                                             if (inGroup) {
                                                 stringResource(R.string.picker_in_group)
                                             } else {
-                                                stringResource(R.string.me_username_line, friend.username)
+                                                stringResource(R.string.me_username_line, friend.shownTChatId)
                                             }
                                         )
                                     },

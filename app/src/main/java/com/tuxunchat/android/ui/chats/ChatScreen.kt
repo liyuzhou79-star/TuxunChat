@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -122,7 +124,9 @@ fun ChatScreen(
     onOpenImage: () -> Unit,
     onOpenVideo: () -> Unit,
     onOpenForward: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    // §59.17: opens the screenshot-blocked temp room by id.
+    onOpenTempRoom: (String) -> Unit = {}
 ) {
     // Self-chat (§17.6): the peer is myself — the conversation runs
     // through the same encrypted pipeline with my own key.
@@ -147,22 +151,35 @@ fun ChatScreen(
     // aimed at this conversation.
     val jumpTarget by com.tuxunchat.android.data.ChatJumpBus.pending.collectAsState()
     val messages = remember(allMessages, peerId, convStates) {
-        val stored = allMessages.filter { it.peerId(myProfile.id) == peerId }
+        // §59.17: temp-room messages never leak into the ordinary
+        // conversation — they render only inside the temp screen.
+        val stored = allMessages.filter {
+            it.peerId(myProfile.id) == peerId && it.tempId == null
+        }
             .sortedWith(compareBy<LocalMessage> { it.createdMs }.thenBy { it.id })
         // §28.8: the local friend-establishment notice rides the
         // timeline as a synthetic row at its establishment moment —
         // unless the conversation was deleted after it (the hide
         // stamp wins) or this is the self-chat.
         val state = convStates[peerId]
+        var rows = stored
         if (state != null && peerId != myProfile.id &&
             state.friendNoticeMs > state.hiddenUntilMs
         ) {
-            (stored + ChatLogic.friendNoticeMessage(
+            rows = rows + ChatLogic.friendNoticeMessage(
                 peerId, myProfile.id, state.friendNoticeMs
-            )).sortedWith(compareBy<LocalMessage> { it.createdMs }.thenBy { it.id })
-        } else {
-            stored
+            )
         }
+        // §59.14: the two-way-delete notice, same synthetic-row
+        // pattern — one line at the wipe moment, nothing before it.
+        if (state != null && peerId != myProfile.id &&
+            state.wipeNoticeMs > state.hiddenUntilMs && state.wipeNoticeMs > 0
+        ) {
+            rows = rows + ChatLogic.wipeNoticeMessage(
+                peerId, myProfile.id, state.wipeNoticeMs, state.wipeNoticeByMe
+            )
+        }
+        rows.sortedWith(compareBy<LocalMessage> { it.createdMs }.thenBy { it.id })
     }
 
     LaunchedEffect(peerId) {
@@ -227,6 +244,101 @@ fun ChatScreen(
     var input by remember { mutableStateOf(TextFieldValue("")) }
     var attachOpen by remember { mutableStateOf(false) }
     var emojiOpen by remember { mutableStateOf(false) }
+
+    // ---- §59.18 spoiler typing: closed segments + the open one ----
+    var spoilerOn by remember { mutableStateOf(false) }
+    var spoilerSegs by remember { mutableStateOf<List<IntRange>>(emptyList()) }
+    var spoilerFrom by remember { mutableStateOf<Int?>(null) }
+
+    fun toggleSpoiler() {
+        app.haptics.perform(HapticLevel.L1)
+        if (spoilerOn) {
+            val from = spoilerFrom
+            if (from != null && input.text.length > from) {
+                spoilerSegs = spoilerSegs + (from until input.text.length)
+            }
+            spoilerFrom = null
+            spoilerOn = false
+        } else {
+            spoilerFrom = input.text.length
+            spoilerOn = true
+        }
+    }
+
+    /** Final spoiler ranges for the current input, clamped to its length. */
+    fun currentSpoilerRanges(): List<IntRange> {
+        val len = input.text.length
+        val open = if (spoilerOn) {
+            spoilerFrom?.let { from ->
+                if (len > from) listOf(from until len) else emptyList()
+            } ?: emptyList()
+        } else {
+            emptyList()
+        }
+        return (spoilerSegs + open)
+            .map { it.first.coerceAtLeast(0)..it.last.coerceAtMost(len - 1) }
+            .filter { it.first <= it.last && len > 0 }
+    }
+
+    /** The input value with spoiler segments shown in the accent style (§59.18). */
+    @Composable
+    fun styledInput(): TextFieldValue {
+        val ranges = currentSpoilerRanges()
+        if (ranges.isEmpty()) return input
+        val styled = androidx.compose.ui.text.buildAnnotatedString {
+            append(input.text)
+            for (range in ranges) {
+                addStyle(
+                    androidx.compose.ui.text.SpanStyle(
+                        color = androidx.compose.material3.MaterialTheme.colorScheme.primary,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                    ),
+                    range.first, (range.last + 1).coerceAtMost(input.text.length)
+                )
+            }
+        }
+        return input.copy(annotatedString = styled)
+    }
+
+    // ---- §59.16 burn timer ----
+    var burnKnown by remember { mutableStateOf(false) }
+    var burnSecs by remember { mutableStateOf(0) }
+    var burnSheetOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(peerId) {
+        app.chat.refreshConvBurn(peerId)
+        burnSecs = app.chat.cachedConvBurn(peerId)
+        burnKnown = app.chat.burnCapable
+        app.tempConvs.refresh()
+    }
+
+    // ---- §59.10 reminders ----
+    var remindTarget by remember { mutableStateOf<LocalMessage?>(null) }
+
+    // ---- §59.19 media gates ----
+    var pendingBigSend by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var pendingBigSize by remember { mutableStateOf(0) }
+    val mediaBlockedText =
+        androidx.compose.ui.res.stringResource(
+            com.tuxunchat.android.R.string.media_blocked_notice
+        )
+
+    /** Quota block first, then the >10 MB warning (§59.19). True = proceed now. */
+    fun mediaGate(sizeBytes: Int, proceed: () -> Unit): Boolean {
+        if (!app.mediaPolicy.mediaSendAllowed()) {
+            app.haptics.perform(HapticLevel.L4)
+            scope.launch { snackbar.showSnackbar(mediaBlockedText) }
+            return false
+        }
+        if (sizeBytes > com.tuxunchat.android.data.MediaPolicyRepository.BIG_FILE_BYTES) {
+            pendingBigSize = sizeBytes
+            pendingBigSend = proceed
+            return false
+        }
+        return true
+    }
+
+    // ---- §59.3 original image ----
+    var originalImage by remember { mutableStateOf(false) }
     var quoteTarget by remember {
         mutableStateOf<com.tuxunchat.android.data.QuoteData?>(null)
     }
@@ -336,7 +448,14 @@ fun ChatScreen(
             scope.launch { snackbar.showSnackbar(tooLongSnackText) }
             return
         }
+        // §59.18: snapshot the spoiler ranges before the box
+        // clears, re-based onto the trimmed text being sent.
+        val spoilerRanges = com.tuxunchat.android.util.SpoilerRanges
+            .shiftForTrimmedText(input.text, currentSpoilerRanges())
         input = TextFieldValue("")
+        spoilerSegs = emptyList()
+        spoilerFrom = null
+        spoilerOn = false
         app.drafts.setDraft(draftKey, "")
         attachOpen = false
         emojiOpen = false
@@ -351,7 +470,12 @@ fun ChatScreen(
         quoteTarget = null
         app.haptics.perform(HapticLevel.L2)
         scope.launch {
-            if (!app.chat.sendText(peerId, text, quote = quote)) reportSendFailure()
+            if (!app.chat.sendText(
+                    peerId, text, quote = quote, spoilerRanges = spoilerRanges
+                )
+            ) {
+                reportSendFailure()
+            }
         }
     }
 
@@ -469,6 +593,12 @@ fun ChatScreen(
     }
 
     fun sendImageBytes(bytes: ByteArray) {
+        // §59.19: quota block + the >10 MB warning gate every send.
+        if (!mediaGate(bytes.size) { sendImageBytesDirect(bytes) }) return
+        sendImageBytesDirect(bytes)
+    }
+
+    fun sendImageBytesDirect(bytes: ByteArray) {
         app.haptics.perform(HapticLevel.L2)
         scope.launch {
             if (!app.chat.sendImage(peerId, bytes)) reportSendFailure()
@@ -606,11 +736,38 @@ fun ChatScreen(
         attachOpen = false
         if (uri != null) {
             scope.launch {
-                val bytes = ImageShrink.readAndShrink(context, uri)
-                if (bytes != null) {
-                    sendImageBytes(bytes)
+                if (originalImage) {
+                    // §59.3: original path — the pixels travel
+                    // untouched; only the metadata block is cleaned
+                    // (ExifStrip removes the GPS-bearing segments
+                    // byte-wise; formats it does not know fall back
+                    // to the decode-re-encode pipeline).
+                    val raw = kotlinx.coroutines.withContext(
+                        kotlinx.coroutines.Dispatchers.IO
+                    ) {
+                        runCatching {
+                            context.contentResolver.openInputStream(uri)
+                                ?.use { it.readBytes() }
+                        }.getOrNull()
+                    }
+                    val bytes = when {
+                        raw == null -> null
+                        com.tuxunchat.android.util.ExifStrip.supported(raw) ->
+                            com.tuxunchat.android.util.ExifStrip.strip(raw)
+                        else -> ImageShrink.shrinkToJpeg(raw)
+                    }
+                    if (bytes != null) {
+                        sendImageBytes(bytes)
+                    } else {
+                        reportSendFailure()
+                    }
                 } else {
-                    reportSendFailure()
+                    val bytes = ImageShrink.readAndShrink(context, uri)
+                    if (bytes != null) {
+                        sendImageBytes(bytes)
+                    } else {
+                        reportSendFailure()
+                    }
                 }
             }
         }
@@ -696,6 +853,19 @@ fun ChatScreen(
     // ---- video (§13.1): pick from album or record with the system camera ----
 
     fun sendVideoBytes(bytes: ByteArray, thumbBytes: ByteArray, durationSec: Int) {
+        // §59.19: the same media gates as images.
+        if (!mediaGate(bytes.size) {
+                sendVideoBytesDirect(bytes, thumbBytes, durationSec)
+            }
+        ) {
+            return
+        }
+        sendVideoBytesDirect(bytes, thumbBytes, durationSec)
+    }
+
+    fun sendVideoBytesDirect(
+        bytes: ByteArray, thumbBytes: ByteArray, durationSec: Int
+    ) {
         app.haptics.perform(HapticLevel.L2)
         scope.launch {
             if (!app.chat.sendVideo(peerId, bytes, thumbBytes, durationSec)) {
@@ -797,7 +967,8 @@ fun ChatScreen(
                 }
                 .filter { message ->
                     val decoded = key?.let { app.chat.decryptEnvelope(message, it) }
-                    decoded == null || decoded.isPat || decoded.isCallLog
+                    decoded == null || decoded.isPat || decoded.isCallLog ||
+                        decoded.isBurnSet || decoded.isTempInvite
                 }
                 .map { it.id }
                 .toSet()
@@ -806,6 +977,7 @@ fun ChatScreen(
     val selectableIds = remember(messages, systemTextIds) {
         messages.filter { message ->
             !message.isRecalled && !message.isFriendNotice() &&
+                !message.isWipeNotice() &&
                 !message.pending && !message.failed &&
                 message.id !in systemTextIds
         }.map { it.id }.toSet()
@@ -1089,7 +1261,7 @@ fun ChatScreen(
                 )
             } else {
             ChatInputBar(
-                input = input,
+                input = styledInput(),
                 onInputChange = { input = it },
                 blockedReason = if (Backend.isReady) inputBlockedReason else androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_server_not_ready),
                 attachOpen = attachOpen,
@@ -1156,7 +1328,26 @@ fun ChatScreen(
                 onClearQuote = {
                     quoteTarget = null
                     app.haptics.perform(HapticLevel.L1)
-                }
+                },
+                burnSeconds = if (burnKnown) burnSecs else null,
+                onPickBurn = { burnSheetOpen = true },
+                spoilerOn = spoilerOn,
+                onToggleSpoiler = { toggleSpoiler() },
+                tempCapable = !isSelfChat,
+                onPickTempSession = {
+                    attachOpen = false
+                    scope.launch {
+                        val room = app.tempConvs.openRoom(peerId)
+                        if (room != null) {
+                            app.chat.sendTempInvite(peerId, room.id)
+                            onOpenTempRoom(room.id)
+                        } else {
+                            snackbar.showSnackbar(operationFailedSnackText)
+                        }
+                    }
+                },
+                originalImage = originalImage,
+                onToggleOriginal = { originalImage = it }
             )
             }
         }
@@ -1291,6 +1482,8 @@ fun ChatScreen(
                         }
                     },
                     onOpenCardProfile = onOpenCardProfile,
+                    onRemind = { message -> remindTarget = message },
+                    onOpenTemp = { roomId -> onOpenTempRoom(roomId) },
                     selfProfile = myProfile,
                     onQuoteMissing = {
                         app.haptics.perform(HapticLevel.L4)
@@ -1311,6 +1504,20 @@ fun ChatScreen(
 
     if (cardPickerOpen) {
         // Contact-card picker (§17.6): tap a friend to send their card.
+        // §59.9: searchable, pinyin-aware like every other picker.
+        var cardQuery by remember { mutableStateOf("") }
+        val shownCardFriends = remember(cardFriends, cardQuery) {
+            if (cardQuery.isBlank()) {
+                cardFriends
+            } else {
+                cardFriends.filter { friend ->
+                    com.tuxunchat.android.util.Pinyin.matches(
+                        cardQuery, app.displayProfile(friend).shownName
+                    ) || friend.username.contains(cardQuery.trim(), ignoreCase = true) ||
+                        friend.shownTChatId.contains(cardQuery.trim(), ignoreCase = true)
+                }
+            }
+        }
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { cardPickerOpen = false },
             title = {
@@ -1321,6 +1528,22 @@ fun ChatScreen(
                 )
             },
             text = {
+                Column {
+                androidx.compose.material3.OutlinedTextField(
+                    value = cardQuery,
+                    onValueChange = { cardQuery = it },
+                    label = {
+                        Text(
+                            androidx.compose.ui.res.stringResource(
+                                com.tuxunchat.android.R.string.picker_search_hint
+                            )
+                        )
+                    },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp)
+                )
                 androidx.compose.foundation.lazy.LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1328,7 +1551,7 @@ fun ChatScreen(
                 ) {
                     // Audit U9: an empty friend list showed a blank
                     // dialog; say so in words.
-                    if (cardFriends.isEmpty()) {
+                    if (shownCardFriends.isEmpty()) {
                         item {
                             Text(
                                 androidx.compose.ui.res.stringResource(
@@ -1340,7 +1563,7 @@ fun ChatScreen(
                             )
                         }
                     }
-                    items(cardFriends, key = { it.id }) { friend ->
+                    items(shownCardFriends, key = { it.id }) { friend ->
                         androidx.compose.material3.ListItem(
                             headlineContent = {
                                 Text(app.displayProfile(friend).shownName)
@@ -1363,6 +1586,7 @@ fun ChatScreen(
                         )
                     }
                 }
+                }
             },
             confirmButton = {},
             dismissButton = {
@@ -1377,6 +1601,291 @@ fun ChatScreen(
                 }
             }
         )
+    }
+
+    if (pendingBigSend != null) {
+        // §59.19②: the >10 MB warning — size + the 7-day rule,
+        // continue or cancel, nothing sent yet.
+        val sizeLabel = com.tuxunchat.android.util.ByteSize.label(pendingBigSize.toLong())
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pendingBigSend = null },
+            title = {
+                Text(
+                    androidx.compose.ui.res.stringResource(
+                        com.tuxunchat.android.R.string.media_big_title
+                    )
+                )
+            },
+            text = {
+                Text(
+                    androidx.compose.ui.res.stringResource(
+                        com.tuxunchat.android.R.string.media_big_body, sizeLabel
+                    )
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        val action = pendingBigSend
+                        pendingBigSend = null
+                        action?.invoke()
+                    }
+                ) {
+                    Text(
+                        androidx.compose.ui.res.stringResource(
+                            com.tuxunchat.android.R.string.media_big_send
+                        )
+                    )
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { pendingBigSend = null }
+                ) {
+                    Text(
+                        androidx.compose.ui.res.stringResource(
+                            com.tuxunchat.android.R.string.common_cancel
+                        )
+                    )
+                }
+            }
+        )
+    }
+
+    if (burnSheetOpen) {
+        // §59.16: the burn-timer presets (off … 30 days).
+        val presets = listOf(0, 5, 10, 30, 60, 3600, 86400, 604800, 2592000)
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { burnSheetOpen = false },
+            title = {
+                Text(
+                    androidx.compose.ui.res.stringResource(
+                        com.tuxunchat.android.R.string.burn_title
+                    )
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                ) {
+                    Text(
+                        androidx.compose.ui.res.stringResource(
+                            com.tuxunchat.android.R.string.burn_explain
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                    for (seconds in presets) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .combinedClickable(
+                                    onClick = {
+                                        burnSheetOpen = false
+                                        burnSecs = seconds
+                                        scope.launch {
+                                            app.chat.setConvBurn(
+                                                peerId, seconds, myProfile.shownName
+                                            )
+                                        }
+                                    }
+                                )
+                                .padding(vertical = 10.dp)
+                        ) {
+                            Text(
+                                if (seconds == 0) {
+                                    androidx.compose.ui.res.stringResource(
+                                        com.tuxunchat.android.R.string.burn_off
+                                    )
+                                } else {
+                                    burnDurationLabel(seconds)
+                                },
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (burnSecs == seconds) {
+                                Icon(
+                                    Icons.Filled.Check,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { burnSheetOpen = false }
+                ) {
+                    Text(
+                        androidx.compose.ui.res.stringResource(
+                            com.tuxunchat.android.R.string.common_cancel
+                        )
+                    )
+                }
+            }
+        )
+    }
+
+    if (remindTarget != null) {
+        // §59.10: when should this message call me back?
+        val target = remindTarget!!
+        var customOpen by remember { mutableStateOf(false) }
+        fun scheduleReminder(dueMs: Long) {
+            val reminder = com.tuxunchat.android.data.MessageReminder(
+                id = java.util.UUID.randomUUID().toString(),
+                peerId = peerId,
+                groupId = null,
+                messageId = target.id,
+                senderName = if (target.isMine(myProfile.id)) {
+                    myProfile.shownName
+                } else {
+                    peerDisplay?.shownName
+                        ?: com.tuxunchat.android.data.DisplayNames.UNKNOWN
+                },
+                fireAtMs = dueMs,
+                createdMs = System.currentTimeMillis()
+            )
+            app.reminders.add(reminder)
+            com.tuxunchat.android.data.ReminderScheduler.schedule(context, reminder)
+            remindTarget = null
+            app.haptics.perform(HapticLevel.L2)
+            scope.launch {
+                snackbar.showSnackbar(
+                    context.getString(
+                        com.tuxunchat.android.R.string.reminder_set
+                    )
+                )
+            }
+        }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { remindTarget = null },
+            title = {
+                Text(
+                    androidx.compose.ui.res.stringResource(
+                        com.tuxunchat.android.R.string.reminder_title
+                    )
+                )
+            },
+            text = {
+                Column {
+                    Text(
+                        androidx.compose.ui.res.stringResource(
+                            com.tuxunchat.android.R.string.reminder_about_time
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                    for ((label, due) in listOf(
+                        androidx.compose.ui.res.stringResource(
+                            com.tuxunchat.android.R.string.reminder_in_hour
+                        ) to System.currentTimeMillis() +
+                            com.tuxunchat.android.data.ReminderLogic.ONE_HOUR_MS,
+                        androidx.compose.ui.res.stringResource(
+                            com.tuxunchat.android.R.string.reminder_tomorrow
+                        ) to com.tuxunchat.android.data.ReminderLogic.tomorrowMs(
+                            System.currentTimeMillis()
+                        )
+                    )) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .combinedClickable(
+                                    onClick = { scheduleReminder(due) }
+                                )
+                                .padding(vertical = 12.dp)
+                        ) {
+                            Text(label, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .combinedClickable(onClick = { customOpen = true })
+                            .padding(vertical = 12.dp)
+                    ) {
+                        Text(
+                            androidx.compose.ui.res.stringResource(
+                                com.tuxunchat.android.R.string.reminder_custom
+                            ),
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { remindTarget = null }
+                ) {
+                    Text(
+                        androidx.compose.ui.res.stringResource(
+                            com.tuxunchat.android.R.string.common_cancel
+                        )
+                    )
+                }
+            }
+        )
+        if (customOpen) {
+            val dateState = androidx.compose.material3.rememberDatePickerState(
+                initialSelectedDateMillis = System.currentTimeMillis() +
+                    com.tuxunchat.android.data.ReminderLogic.ONE_HOUR_MS
+            )
+            androidx.compose.material3.DatePickerDialog(
+                onDismissRequest = { customOpen = false },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(
+                        onClick = {
+                            val dayMs = dateState.selectedDateMillis
+                            customOpen = false
+                            if (dayMs != null) {
+                                // Custom = that day at the current
+                                // time of day (kept simple, stated
+                                // in the picker copy).
+                                val now = System.currentTimeMillis()
+                                val timeOfDay = now % 86_400_000L
+                                val due = dayMs + timeOfDay
+                                scheduleReminder(
+                                    if (due <= now) {
+                                        now +
+                                            com.tuxunchat.android.data.ReminderLogic
+                                                .ONE_HOUR_MS
+                                    } else {
+                                        due
+                                    }
+                                )
+                            }
+                        }
+                    ) {
+                        Text(
+                            androidx.compose.ui.res.stringResource(
+                                com.tuxunchat.android.R.string.common_confirm
+                            )
+                        )
+                    }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(
+                        onClick = { customOpen = false }
+                    ) {
+                        Text(
+                            androidx.compose.ui.res.stringResource(
+                                com.tuxunchat.android.R.string.common_cancel
+                            )
+                        )
+                    }
+                }
+            ) {
+                androidx.compose.material3.DatePicker(state = dateState)
+            }
+        }
     }
 
     if (confirmMultiDelete) {
@@ -1445,6 +1954,8 @@ private fun MessageList(
     onPatAvatar: (targetId: String, targetName: String) -> Unit,
     onAddSticker: (LocalMessage) -> Unit,
     onOpenCardProfile: (String) -> Unit,
+    onRemind: (LocalMessage) -> Unit = {},
+    onOpenTemp: (String) -> Unit = {},
     selfProfile: Profile? = null,
     onQuoteMissing: () -> Unit,
     jumpMessageId: String? = null,
@@ -1593,6 +2104,8 @@ private fun MessageList(
                         onRecall = onRecall,
                         onPatAvatar = onPatAvatar,
                         onAddSticker = onAddSticker,
+                        onRemind = onRemind,
+                        onOpenTemp = onOpenTemp,
                         onOpenCard = { card ->
                             onOpenCardProfile(card.userId)
                         },

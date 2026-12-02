@@ -56,8 +56,32 @@ data class Profile(
      * exactly the pre-v11 behaviour. Must keep its default for the
      * same reason as [activated].
      */
-    val deactivated: Boolean = false
+    val deactivated: Boolean = false,
+    /**
+     * Gender (schema-v15, §59.8): 'male' / 'female' / null = not
+     * shown. Absent on pre-v15 servers — nullable for the same
+     * reason as [tchatId].
+     */
+    val gender: String? = null,
+    /** Region (schema-v15, §59.8): free text, nullable like [gender]. */
+    val region: String? = null,
+    /**
+     * Moments visibility time range (schema-v15, §59.7): 'all' /
+     * '3d' / '1m' / '6m'. Defaults to 'all' when the key is absent
+     * (pre-v15 server), which is exactly the historic behaviour.
+     */
+    @SerialName("moments_range") val momentsRange: String = RANGE_ALL,
+    /** When my server-media usage first crossed the red line (schema-v15, §59.19). */
+    @SerialName("media_over_since") val mediaOverSince: String? = null
 ) {
+    companion object {
+        const val RANGE_ALL = "all"
+        const val RANGE_3D = "3d"
+        const val RANGE_1M = "1m"
+        const val RANGE_6M = "6m"
+        const val GENDER_MALE = "male"
+        const val GENDER_FEMALE = "female"
+    }
     val shownName: String
         get() = displayName.ifBlank { username }
 
@@ -138,7 +162,17 @@ data class MessageRow(
     @SerialName("delivered_at") val deliveredAt: String? = null,
     @SerialName("read_at") val readAt: String? = null,
     /** Recall stamp (schema-v6); null while the message stands. */
-    @SerialName("recalled_at") val recalledAt: String? = null
+    @SerialName("recalled_at") val recalledAt: String? = null,
+    /**
+     * The recaller's rendered recall notice (schema-v15, §59.15),
+     * snapshotted at recall time. Null for pre-v15 recalls — the
+     * placeholder then renders from local default strings.
+     */
+    @SerialName("recall_note") val recallNote: String? = null,
+    /** Burn-after-reading seconds snapshot (schema-v15, §59.16); null = no burn. */
+    @SerialName("burn_seconds") val burnSeconds: Int? = null,
+    /** Temp (screenshot-blocked) conversation id (schema-v15, §59.17); null = ordinary. */
+    @SerialName("temp_id") val tempId: String? = null
 ) {
     companion object {
         const val TYPE_TEXT = "text"
@@ -157,6 +191,22 @@ data class MessageInsert(
     @SerialName("recipient_id") val recipientId: String,
     val ciphertext: String,
     @SerialName("msg_type") val msgType: String = MessageRow.TYPE_TEXT
+)
+
+/**
+ * Insert body used only when the schema-v15 capability is live
+ * (§59.16/§59.17): mentioning burn_seconds / temp_id against a
+ * pre-v15 server would make PostgREST reject the whole insert,
+ * so the plain [MessageInsert] stays the default path.
+ */
+@Serializable
+data class MessageInsertV15(
+    @SerialName("sender_id") val senderId: String,
+    @SerialName("recipient_id") val recipientId: String,
+    val ciphertext: String,
+    @SerialName("msg_type") val msgType: String = MessageRow.TYPE_TEXT,
+    @SerialName("burn_seconds") val burnSeconds: Int? = null,
+    @SerialName("temp_id") val tempId: String? = null
 )
 
 /** Row of the `friendships` table (see schema.sql). */
@@ -223,7 +273,9 @@ data class Moment(
      */
     @SerialName("video_duration_sec") val videoDurationSec: Int? = null,
     /** Friends reminded to look at this post (§18.8); they can read it too. */
-    @SerialName("remind_user_ids") val remindUserIds: List<String> = emptyList()
+    @SerialName("remind_user_ids") val remindUserIds: List<String> = emptyList(),
+    /** Whole-body spoiler flag (schema-v15 addendum, §59.18). */
+    val spoiler: Boolean = false
 ) {
     companion object {
         const val VISIBILITY_PUBLIC = "public"
@@ -242,7 +294,9 @@ data class MomentInsert(
     val visibility: String = Moment.VISIBILITY_PUBLIC,
     @SerialName("video_path") val videoPath: String? = null,
     @SerialName("video_duration_sec") val videoDurationSec: Int = 0,
-    @SerialName("remind_user_ids") val remindUserIds: List<String> = emptyList()
+    @SerialName("remind_user_ids") val remindUserIds: List<String> = emptyList(),
+    /** Whole-body spoiler flag (schema-v15 addendum, §59.18). */
+    val spoiler: Boolean = false
 )
 
 /** Row of the `moment_likes` table (see schema-v2.sql). */
@@ -287,7 +341,11 @@ data class GroupRow(
     val announcement: String = "",
     @SerialName("announcement_at") val announcementAt: String? = null,
     /** All-member mute (schema-v6 §18.7): plain members cannot post while on. */
-    @SerialName("all_muted") val allMuted: Boolean = false
+    @SerialName("all_muted") val allMuted: Boolean = false,
+    /** Burn-after-reading seconds for the whole group (schema-v15, §59.16); null = off. */
+    @SerialName("burn_seconds") val burnSeconds: Int? = null,
+    /** Who last set the group burn timer (schema-v15, §59.16). */
+    @SerialName("burn_updated_by") val burnUpdatedBy: String? = null
 )
 
 /** Insert body for a new group; identical shape to the row (client id). */
@@ -348,7 +406,11 @@ data class GroupMessageRow(
     @SerialName("msg_type") val msgType: String = MessageRow.TYPE_TEXT,
     @SerialName("created_at") val createdAt: String? = null,
     /** Recall stamp (schema-v6); null while the message stands. */
-    @SerialName("recalled_at") val recalledAt: String? = null
+    @SerialName("recalled_at") val recalledAt: String? = null,
+    /** Recaller's rendered recall notice (schema-v15, §59.15); see MessageRow. */
+    @SerialName("recall_note") val recallNote: String? = null,
+    /** Burn-after-reading seconds snapshot (schema-v15, §59.16); null = no burn. */
+    @SerialName("burn_seconds") val burnSeconds: Int? = null
 )
 
 /** Insert body for a group message; identical shape to the row (client id). */
@@ -359,4 +421,125 @@ data class GroupMessageInsert(
     @SerialName("sender_id") val senderId: String,
     val ciphertext: String,
     @SerialName("msg_type") val msgType: String = MessageRow.TYPE_TEXT
+)
+
+/** Group insert body with the v15 burn snapshot (§59.16); see MessageInsertV15. */
+@Serializable
+data class GroupMessageInsertV15(
+    val id: String,
+    @SerialName("group_id") val groupId: String,
+    @SerialName("sender_id") val senderId: String,
+    val ciphertext: String,
+    @SerialName("msg_type") val msgType: String = MessageRow.TYPE_TEXT,
+    @SerialName("burn_seconds") val burnSeconds: Int? = null
+)
+
+/** Row of the `statuses` table (schema-v15, §59.13). */
+@Serializable
+data class StatusRow(
+    val id: String,
+    @SerialName("author_id") val authorId: String,
+    val emoji: String = "",
+    val body: String = "",
+    @SerialName("image_path") val imagePath: String? = null,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("expires_at") val expiresAt: String? = null,
+    /** Whole-body spoiler flag (schema-v15 addendum, §59.18). */
+    val spoiler: Boolean = false
+)
+
+/** Insert body for a new status; id and created_at are server-assigned. */
+@Serializable
+data class StatusInsert(
+    @SerialName("author_id") val authorId: String,
+    val emoji: String,
+    val body: String,
+    @SerialName("image_path") val imagePath: String? = null,
+    @SerialName("expires_at") val expiresAt: String,
+    /** Whole-body spoiler flag (schema-v15 addendum, §59.18). */
+    val spoiler: Boolean = false
+)
+
+/** Row of the `status_likes` table (schema-v15, §59.13). */
+@Serializable
+data class StatusLike(
+    @SerialName("status_id") val statusId: String,
+    @SerialName("user_id") val userId: String,
+    @SerialName("created_at") val createdAt: String? = null
+)
+
+/** Row of the `status_comments` table (schema-v15, §59.13). */
+@Serializable
+data class StatusComment(
+    val id: String,
+    @SerialName("status_id") val statusId: String,
+    @SerialName("author_id") val authorId: String,
+    val body: String,
+    @SerialName("created_at") val createdAt: String? = null
+)
+
+/** Insert body for a status comment. */
+@Serializable
+data class StatusCommentInsert(
+    @SerialName("status_id") val statusId: String,
+    @SerialName("author_id") val authorId: String,
+    val body: String
+)
+
+/** Row of the `temp_convs` table (schema-v15, §59.17). */
+@Serializable
+data class TempConvRow(
+    val id: String,
+    @SerialName("user_a") val userA: String,
+    @SerialName("user_b") val userB: String,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("expires_at") val expiresAt: String? = null,
+    @SerialName("allow_save_a") val allowSaveA: Boolean = false,
+    @SerialName("allow_save_b") val allowSaveB: Boolean = false
+) {
+    fun peerId(myId: String): String = if (userA == myId) userB else userA
+
+    /** Whether the OTHER party allows me to save their images. */
+    fun peerAllowsSave(myId: String): Boolean =
+        if (userA == myId) allowSaveB else allowSaveA
+
+    /** Whether I allow the other party to save my images. */
+    fun myAllowSave(myId: String): Boolean =
+        if (userA == myId) allowSaveA else allowSaveB
+}
+
+/** Insert body for a temp conversation. */
+@Serializable
+data class TempConvInsert(
+    @SerialName("user_a") val userA: String,
+    @SerialName("user_b") val userB: String,
+    @SerialName("expires_at") val expiresAt: String
+)
+
+/** Row of the `conv_burn` table (schema-v15, §59.16): the pair's current burn timer. */
+@Serializable
+data class ConvBurnRow(
+    @SerialName("low_id") val lowId: String,
+    @SerialName("high_id") val highId: String,
+    val seconds: Int = 0,
+    @SerialName("updated_by") val updatedBy: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null
+)
+
+/** Upsert body for `conv_burn` (updated_at is server-stamped). */
+@Serializable
+data class ConvBurnUpsert(
+    @SerialName("low_id") val lowId: String,
+    @SerialName("high_id") val highId: String,
+    val seconds: Int,
+    @SerialName("updated_by") val updatedBy: String
+)
+
+/** Row of the `conv_wipes` table (schema-v15, §59.14). */
+@Serializable
+data class ConvWipeRow(
+    @SerialName("low_id") val lowId: String,
+    @SerialName("high_id") val highId: String,
+    @SerialName("wiped_by") val wipedBy: String,
+    @SerialName("wiped_at") val wipedAt: String? = null
 )

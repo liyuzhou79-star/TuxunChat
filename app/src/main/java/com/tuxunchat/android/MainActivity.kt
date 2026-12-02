@@ -142,6 +142,15 @@ class MainActivity : ComponentActivity() {
 
         /** Intent extra from launcher shortcuts (§18.13). */
         const val EXTRA_SHORTCUT = "tuxunchat_shortcut"
+
+        /** Intent extra: jump to this message inside the opened conversation (§59.10). */
+        const val EXTRA_JUMP_MESSAGE = "jump_message_id"
+
+        /** Intent extra: open the moments page (interaction notifications, §59.5). */
+        const val EXTRA_OPEN_MOMENTS = "open_moments"
+
+        /** Intent extra: open this friend's profile (status interactions, §59.5). */
+        const val EXTRA_OPEN_PROFILE = "open_profile_id"
     }
 
     /** Appearance choice, refreshed on resume (§18.1). */
@@ -269,6 +278,53 @@ class MainActivity : ComponentActivity() {
         }
         intent?.getStringExtra(EXTRA_SHORTCUT)?.let {
             ShortcutBus.pending.value = it
+        }
+        // §59.10: a fired reminder carries both the conversation
+        // (handled above) and the message to land on.
+        val jumpMessage = intent?.getStringExtra(EXTRA_JUMP_MESSAGE)
+        if (jumpMessage != null &&
+            com.tuxunchat.android.util.IntentIds.isPlausibleId(jumpMessage)
+        ) {
+            val group = intent.getStringExtra(EXTRA_OPEN_GROUP)
+            val peer = intent.getStringExtra(EXTRA_OPEN_PEER)
+            when {
+                group != null &&
+                    com.tuxunchat.android.util.IntentIds.isPlausibleId(group) ->
+                    com.tuxunchat.android.data.ChatJumpBus.request(true, group, jumpMessage)
+                peer != null &&
+                    com.tuxunchat.android.util.IntentIds.isPlausibleId(peer) ->
+                    com.tuxunchat.android.data.ChatJumpBus.request(false, peer, jumpMessage)
+            }
+        }
+        // §59.5: interaction notifications land on moments or on
+        // the interacting friend's profile.
+        if (intent?.getBooleanExtra(EXTRA_OPEN_MOMENTS, false) == true) {
+            com.tuxunchat.android.util.OpenMomentsBus.pending.value = true
+        }
+        if (intent?.getBooleanExtra(
+                com.tuxunchat.android.util.InteractionNotifier.EXTRA_OPEN_REQUESTS, false
+            ) == true
+        ) {
+            com.tuxunchat.android.util.OpenRequestsBus.pending.value = true
+        }
+        if (intent?.getBooleanExtra(
+                com.tuxunchat.android.util.InteractionNotifier.EXTRA_OPEN_STATUS, false
+            ) == true
+        ) {
+            com.tuxunchat.android.util.OpenStatusBus.pending.value = true
+        }
+        intent?.getStringExtra(EXTRA_OPEN_PROFILE)?.let {
+            if (com.tuxunchat.android.util.IntentIds.isPlausibleId(it)) {
+                com.tuxunchat.android.util.OpenProfileBus.pending.value = it
+            }
+        }
+        // §59.11 addendum: a friend-code VIEW link from a scanner
+        // app. The URI is external input — QrContent's dual-shape
+        // parse is the gate; anything else is dropped silently.
+        intent?.data?.toString()?.let { uri ->
+            com.tuxunchat.android.util.QrContent.parseIdentifier(uri)?.let {
+                com.tuxunchat.android.util.OpenFriendCodeBus.pending.value = it
+            }
         }
     }
 }
@@ -403,6 +459,17 @@ private fun AppRoot(app: TuxunChatApp) {
     val sessionStatusState = Backend.client?.auth?.sessionStatus?.collectAsState()
     val sessionStatus = sessionStatusState?.value
 
+    // §59.21: while the main UI is up on a cached profile with
+    // no live session (offline grace), keep retrying the gate in
+    // the background — when the network returns, the normal pass
+    // refreshes the profile and the snapshot by itself.
+    LaunchedEffect(gate) {
+        while (gate == Gate.Main && !app.auth.hasSession()) {
+            kotlinx.coroutines.delay(20_000)
+            if (gate == Gate.Main && !app.auth.hasSession()) gateAttempt++
+        }
+    }
+
     LaunchedEffect(sessionStatus, gateAttempt) {
         if (Backend.client == null) {
             gate = Gate.Auth
@@ -410,8 +477,56 @@ private fun AppRoot(app: TuxunChatApp) {
         }
         if (sessionStatus is SessionStatus.Initializing) return@LaunchedEffect
         if (!app.auth.hasSession()) {
-            gate = Gate.Auth
-            return@LaunchedEffect
+            // §59.21 fix 4: the SDK's own restore came up empty —
+            // that is NOT yet "signed out". Try the most recent
+            // saved account's snapshot once; only a server
+            // rejection may conclude "expired" here.
+            val entry = app.auth.savedAccountsSnapshot().firstOrNull()
+            if (entry == null || entry.expired) {
+                gate = Gate.Auth
+                return@LaunchedEffect
+            }
+            when (app.auth.tryImportSavedSession(entry)) {
+                com.tuxunchat.android.data.AuthRepository.SnapshotImportOutcome.OK ->
+                    Unit // fall through to the profile lookup below
+                com.tuxunchat.android.data.AuthRepository.SnapshotImportOutcome.REJECTED -> {
+                    gate = Gate.Auth
+                    return@LaunchedEffect
+                }
+                com.tuxunchat.android.data.AuthRepository.SnapshotImportOutcome.NO_SESSION -> {
+                    gate = Gate.Auth
+                    return@LaunchedEffect
+                }
+                com.tuxunchat.android.data.AuthRepository.SnapshotImportOutcome.NETWORK,
+                com.tuxunchat.android.data.AuthRepository.SnapshotImportOutcome.UNKNOWN -> {
+                    // Offline grace (§59.21/§59.20): a cached
+                    // profile enters the main UI right away and
+                    // the retry loop above keeps working on the
+                    // session; without a cache, the gate failure
+                    // screen (account list + retry) is the landing.
+                    val cached = app.auth.cachedProfile(entry.uid)
+                    if (cached != null) {
+                        app.bindAccount(cached.id)
+                        profile = cached
+                        gateError = null
+                        gate = when {
+                            app.auth.recoveryNeeded(cached) ||
+                                app.auth.identityMismatch(cached) -> Gate.Recovery
+                            cached.activated -> Gate.Main
+                            else -> Gate.Activation
+                        }
+                    } else {
+                        gateError = context.getString(
+                            com.tuxunchat.android.R.string.auth_switch_network_failed
+                        )
+                    }
+                    return@LaunchedEffect
+                }
+            }
+            if (!app.auth.hasSession()) {
+                gate = Gate.Auth
+                return@LaunchedEffect
+            }
         }
         when (val lookup = app.auth.currentProfileOutcome()) {
             is ProfileLookup.Found -> {
@@ -435,8 +550,27 @@ private fun AppRoot(app: TuxunChatApp) {
             }
             // B5: a failed lookup is NOT "signed out" — stay on the
             // loading gate and offer a retry instead of dropping to
-            // the login page with a misleading message.
-            is ProfileLookup.Failed -> gateError = lookup.message
+            // the login page with a misleading message. §59.21: if
+            // this device holds a cached profile for the session's
+            // account, the main UI opens on it right away and the
+            // background retry keeps refreshing.
+            is ProfileLookup.Failed -> {
+                val uid = Backend.client?.auth?.currentUserOrNull()?.id
+                val cached = uid?.let { app.auth.cachedProfile(it) }
+                if (cached != null && gate != Gate.Main) {
+                    app.bindAccount(cached.id)
+                    profile = cached
+                    gateError = null
+                    gate = when {
+                        app.auth.recoveryNeeded(cached) ||
+                            app.auth.identityMismatch(cached) -> Gate.Recovery
+                        cached.activated -> Gate.Main
+                        else -> Gate.Activation
+                    }
+                } else if (gate != Gate.Main) {
+                    gateError = lookup.message
+                }
+            }
             ProfileLookup.NotFound -> gate = Gate.Auth
         }
     }
@@ -798,7 +932,8 @@ private fun AppRoot(app: TuxunChatApp) {
                         onOpenGroups = { navController.navigate("groups") },
                         onOpenGroupChat = { navController.navigate("group_chat/$it") },
                         onOpenTags = { navController.navigate("tags") },
-                        onOpenBroadcast = { navController.navigate("broadcast") }
+                        onOpenBroadcast = { navController.navigate("broadcast") },
+                        onOpenTempRoom = { navController.navigate("temp_chat/$it") }
                     )
                 }
             }
@@ -1049,6 +1184,26 @@ private fun AppRoot(app: TuxunChatApp) {
                                 )
                             }
                         },
+                        onBack = { navController.popBackStack() },
+                        onOpenTempRoom = { roomId ->
+                            navController.navigate("temp_chat/$roomId")
+                        }
+                    )
+                }
+            }
+            composable(
+                // §59.17: the screenshot-blocked temp room.
+                route = "temp_chat/{roomId}",
+                arguments = listOf(navArgument("roomId") { type = NavType.StringType })
+            ) { entry ->
+                val current = profile
+                val roomId = entry.arguments?.getString("roomId")
+                if (current != null && roomId != null) {
+                    com.tuxunchat.android.ui.chats.TempChatScreen(
+                        app = app,
+                        myProfile = current,
+                        roomId = roomId,
+                        onOpenImage = { navController.navigate("image_viewer") },
                         onBack = { navController.popBackStack() }
                     )
                 }

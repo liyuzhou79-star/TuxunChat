@@ -834,13 +834,27 @@ internal fun MomentCard(
                         color = MaterialTheme.colorScheme.primary
                     )
                     if (moment.body.isNotBlank()) {
-                        Text(
-                            text = moment.body,
-                            style = MaterialTheme.typography.bodyLarge,
-                            maxLines = if (expanded) Int.MAX_VALUE else 6,
-                            modifier = Modifier.padding(top = 4.dp)
-                        )
-                        if (needsExpand) {
+                        if (moment.spoiler) {
+                            // Whole-body spoiler (§59.18): the
+                            // noise cover until tapped; expansion
+                            // does not apply under the cover.
+                            com.tuxunchat.android.util.SpoilerText(
+                                text = moment.body,
+                                ranges = listOf(
+                                    0..moment.body.length - 1
+                                ),
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        } else {
+                            Text(
+                                text = moment.body,
+                                style = MaterialTheme.typography.bodyLarge,
+                                maxLines = if (expanded) Int.MAX_VALUE else 6,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
+                        if (needsExpand && !moment.spoiler) {
                             TextButton(onClick = { expanded = !expanded }) {
                                 Text(if (expanded) stringResource(com.tuxunchat.android.R.string.moments_collapse) else stringResource(com.tuxunchat.android.R.string.moments_expand))
                             }

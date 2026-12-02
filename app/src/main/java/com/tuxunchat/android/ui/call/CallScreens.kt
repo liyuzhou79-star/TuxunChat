@@ -22,6 +22,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.Cameraswitch
+import androidx.compose.material.icons.filled.ScreenShare
+import androidx.compose.material.icons.filled.StopScreenShare
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Videocam
@@ -319,6 +321,20 @@ private fun InCallPage(app: TuxunChatApp, state: CallState.InCall, peer: Profile
     val muted by controller.muted.collectAsState()
     val speaker by controller.speakerOn.collectAsState()
     val cameraOn by controller.cameraOn.collectAsState()
+    // Screen share (§59.12): truth lives in the controller like
+    // the other toggles; consent is asked EVERY time through the
+    // system MediaProjection flow.
+    val sharing by controller.screenSharing.collectAsState()
+    val sharePaused by controller.screenSharePaused.collectAsState()
+    val shareConsentLauncher =
+        androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts
+                .StartActivityForResult()
+        ) { result ->
+            if (result.resultCode == android.app.Activity.RESULT_OK) {
+                controller.startScreenShare(result.resultCode, result.data)
+            }
+        }
 
     // §57: keep the screen awake while the call page is up. With no
     // wake lock and no foreground service, a screen timeout is the
@@ -398,6 +414,42 @@ private fun InCallPage(app: TuxunChatApp, state: CallState.InCall, peer: Profile
                 .align(Alignment.TopCenter)
                 .padding(top = 32.dp)
         )
+
+        // Sharing indicator (§59.12): while I share, a chip at the
+        // top says so — and says when a payment app auto-paused
+        // it — with a stop action right there (the notification
+        // and the floating bar are the other two stop doors).
+        if (sharing) {
+            androidx.compose.material3.Surface(
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = RoundedCornerShape(999.dp),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 16.dp, top = 76.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(start = 12.dp, end = 4.dp)
+                ) {
+                    Text(
+                        stringResource(
+                            if (sharePaused) {
+                                R.string.share_paused_chip
+                            } else {
+                                R.string.share_active_chip
+                            }
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    androidx.compose.material3.TextButton(
+                        onClick = { controller.stopScreenShare() }
+                    ) {
+                        Text(stringResource(R.string.share_stop))
+                    }
+                }
+            }
+        }
 
         Row(
             modifier = Modifier
@@ -485,6 +537,51 @@ private fun InCallPage(app: TuxunChatApp, state: CallState.InCall, peer: Profile
                         modifier = Modifier.size(buttonSizes.smallIconDp.dp)
                     )
                 }
+            }
+
+            // Share screen (§59.12): in audio calls too (the
+            // controller adds a track + renegotiates there).
+            FilledIconButton(
+                onClick = {
+                    if (sharing) {
+                        controller.stopScreenShare()
+                    } else {
+                        val manager = context.getSystemService(
+                            Context.MEDIA_PROJECTION_SERVICE
+                        ) as? android.media.projection.MediaProjectionManager
+                        val intent = manager?.createScreenCaptureIntent()
+                        if (intent != null) {
+                            com.tuxunchat.android.util.SafeLaunch.launch(
+                                shareConsentLauncher, intent
+                            )
+                        }
+                    }
+                },
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = if (sharing) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant
+                    },
+                    contentColor = if (sharing) {
+                        MaterialTheme.colorScheme.onPrimary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                ),
+                modifier = Modifier.size(buttonSizes.smallButtonDp.dp)
+            ) {
+                Icon(
+                    if (sharing) {
+                        Icons.Filled.StopScreenShare
+                    } else {
+                        Icons.Filled.ScreenShare
+                    },
+                    contentDescription = stringResource(
+                        if (sharing) R.string.share_stop else R.string.share_start
+                    ),
+                    modifier = Modifier.size(buttonSizes.smallIconDp.dp)
+                )
             }
         }
     }

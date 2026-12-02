@@ -20,14 +20,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Contacts
+import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Label
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
@@ -142,7 +145,8 @@ fun MainScreen(
     onOpenGroups: () -> Unit,
     onOpenGroupChat: (String) -> Unit,
     onOpenTags: () -> Unit,
-    onOpenBroadcast: () -> Unit
+    onOpenBroadcast: () -> Unit,
+    onOpenTempRoom: (String) -> Unit = {}
 ) {
     var tab by remember { mutableIntStateOf(0) }
     var pendingCount by remember { mutableIntStateOf(0) }
@@ -158,6 +162,100 @@ fun MainScreen(
         app.siteConfig.refresh()
         app.chat.startSync()
         app.groups.startSync()
+    }
+
+    // v2.3.0 services (§59.5/13/17/19): interaction notifications,
+    // temp-room list, the status-image sweep and one media-policy
+    // pass all start with the main UI and stay fail-soft.
+    val quota by app.mediaPolicy.quota.collectAsState()
+    var quotaNoticeDismissed by remember { mutableStateOf(false) }
+    var statusWarnRows by remember {
+        mutableStateOf<List<com.tuxunchat.android.data.StatusRow>>(emptyList())
+    }
+    var statusWarnHandled by remember { mutableStateOf(false) }
+    val mainScope = rememberCoroutineScope()
+    val mainContext = androidx.compose.ui.platform.LocalContext.current
+    val friendCodeFailedText = stringResource(R.string.scan_friend_not_found)
+    LaunchedEffect(Unit) {
+        app.interactionWatcher.start(profile.id)
+        app.tempConvs.refresh()
+        runCatching { app.statuses.sweepExpiredStatusImages() }
+        val cfg = app.siteConfig.state.value
+        app.mediaPolicy.runPolicyPass(
+            profile.id,
+            profile,
+            cfg.mediaWarnBytes
+                ?: com.tuxunchat.android.data.MediaQuotaLogic.Defaults.WARN_BYTES,
+            cfg.mediaLimitBytes
+                ?: com.tuxunchat.android.data.MediaQuotaLogic.Defaults.LIMIT_BYTES
+        )
+        // §59.13: my status images inside their last-3-days window
+        // get one full-screen reminder per image (unless muted).
+        if (!app.settings.statusImageWarnMuted.first()) {
+            val warned = app.settings.statusImageWarnedIds.first()
+            statusWarnRows = app.statuses.myStatusesNearingImageDeletion()
+                .filter { it.id !in warned }
+        }
+    }
+
+    // Interaction-notification landings (§59.5): the notifier
+    // posts to these buses from MainActivity's intent handling;
+    // here they turn into tab switches and page opens.
+    val openMoments by com.tuxunchat.android.util.OpenMomentsBus.pending.collectAsState()
+    LaunchedEffect(openMoments) {
+        if (openMoments) {
+            com.tuxunchat.android.util.OpenMomentsBus.pending.value = false
+            momentsUnseen = false
+            onOpenMoments()
+        }
+    }
+    val openProfileUid by com.tuxunchat.android.util.OpenProfileBus.pending.collectAsState()
+    LaunchedEffect(openProfileUid) {
+        val uid = openProfileUid ?: return@LaunchedEffect
+        com.tuxunchat.android.util.OpenProfileBus.pending.value = null
+        onOpenFriendProfile(uid)
+    }
+    val openRequests by com.tuxunchat.android.util.OpenRequestsBus.pending.collectAsState()
+    LaunchedEffect(openRequests) {
+        if (openRequests) {
+            com.tuxunchat.android.util.OpenRequestsBus.pending.value = false
+            onOpenNewFriends()
+        }
+    }
+    val openStatus by com.tuxunchat.android.util.OpenStatusBus.pending.collectAsState()
+    LaunchedEffect(openStatus) {
+        if (openStatus) {
+            com.tuxunchat.android.util.OpenStatusBus.pending.value = false
+            tab = 3
+        }
+    }
+    // Friend-code deep link (§59.11 addendum): a tuxunchat://user
+    // link (e.g. scanned by TuxunQR) resolves the identifier —
+    // username door first, then the TChatID resolver, exactly
+    // like the in-app scanner — and lands on the profile.
+    val friendCodeId by com.tuxunchat.android.util.OpenFriendCodeBus.pending.collectAsState()
+    LaunchedEffect(friendCodeId) {
+        val identifier = friendCodeId ?: return@LaunchedEffect
+        com.tuxunchat.android.util.OpenFriendCodeBus.pending.value = null
+        mainScope.launch {
+            var target = app.friends.profileByUsername(identifier)
+            if (target == null) {
+                val resolved = app.auth.resolveLoginId(
+                    com.tuxunchat.android.util.LoginIdRules.normalize(identifier)
+                )
+                if (resolved is com.tuxunchat.android.data.LoginResolution.Found) {
+                    target = app.friends.profileByUsername(resolved.username)
+                }
+            }
+            if (target != null) {
+                onOpenFriendProfile(target.id)
+            } else {
+                android.widget.Toast.makeText(
+                    mainContext, friendCodeFailedText,
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
     }
 
     // Notification permission (Android 13+): asked exactly once —
@@ -305,7 +403,8 @@ fun MainScreen(
                     onGoContacts = { tab = 1 },
                     onOpenChat = onOpenChat,
                     onOpenCreateGroup = onOpenCreateGroup,
-                    onOpenGroupChat = onOpenGroupChat
+                    onOpenGroupChat = onOpenGroupChat,
+                    onOpenTempRoom = onOpenTempRoom
                 )
                 1 -> ContactsTab(
                     app = app,
@@ -341,6 +440,89 @@ fun MainScreen(
             }
         }
     }
+
+    // §59.19: over the red line — a full-screen notice on entry
+    // (dismissible for this session; it returns next launch while
+    // the state lasts). BLOCKED says media sending is off until
+    // the usage is cleaned back under the line.
+    val quotaState = quota.state
+    if (!quotaNoticeDismissed &&
+        (quotaState == com.tuxunchat.android.data.MediaQuotaLogic.State.OVER_GRACE ||
+            quotaState == com.tuxunchat.android.data.MediaQuotaLogic.State.AUTO_CLEAN_DUE ||
+            quotaState == com.tuxunchat.android.data.MediaQuotaLogic.State.BLOCKED)
+    ) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { quotaNoticeDismissed = true },
+            title = { Text(stringResource(R.string.media_over_title)) },
+            text = {
+                Text(
+                    if (quotaState ==
+                        com.tuxunchat.android.data.MediaQuotaLogic.State.BLOCKED
+                    ) {
+                        stringResource(R.string.media_blocked_notice)
+                    } else {
+                        stringResource(
+                            R.string.media_over_body,
+                            com.tuxunchat.android.util.ByteSize.label(quota.usageBytes),
+                            com.tuxunchat.android.util.ByteSize.label(quota.limitBytes)
+                        )
+                    }
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { quotaNoticeDismissed = true }
+                ) { Text(stringResource(R.string.common_later)) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        quotaNoticeDismissed = true
+                        onOpenSettings()
+                    }
+                ) { Text(stringResource(R.string.media_go_cleanup)) }
+            }
+        )
+    }
+
+    // §59.13: status images about to be deleted from the server
+    // (last 3 days of the 3-month window) — one full-screen
+    // reminder, with a "never remind me again" way out.
+    if (!statusWarnHandled && statusWarnRows.isNotEmpty()) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { statusWarnHandled = true },
+            title = { Text(stringResource(R.string.status_image_warn_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.status_image_warn_body, statusWarnRows.size
+                    )
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        mainScope.launch {
+                            statusWarnRows.forEach {
+                                app.settings.markStatusImageWarned(it.id)
+                            }
+                        }
+                        statusWarnHandled = true
+                    }
+                ) { Text(stringResource(R.string.common_got_it)) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        mainScope.launch {
+                            app.settings.setStatusImageWarnMuted(true)
+                        }
+                        statusWarnHandled = true
+                    }
+                ) { Text(stringResource(R.string.status_image_warn_never)) }
+            }
+        )
+    }
 }
 
 /** One row of the merged conversation list: a peer chat or a group chat. */
@@ -373,7 +555,8 @@ private fun ChatsTab(
     onGoContacts: () -> Unit,
     onOpenChat: (String) -> Unit,
     onOpenCreateGroup: () -> Unit,
-    onOpenGroupChat: (String) -> Unit
+    onOpenGroupChat: (String) -> Unit,
+    onOpenTempRoom: (String) -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     var menuOpen by remember { mutableStateOf(false) }
@@ -386,6 +569,8 @@ private fun ChatsTab(
 
     // Drafts (§13.4) and remarks (§13.2) drive the row rendering.
     val drafts by app.drafts.drafts.collectAsState()
+    // Temp rooms (§59.17) for the standing rows in the list.
+    val tempRooms by app.tempConvs.rooms.collectAsState()
     val remarksMap by app.remarks.remarks.collectAsState()
 
     // Site config (§30.6): the announcement bar and the
@@ -525,6 +710,29 @@ private fun ChatsTab(
                 text = siteConfig.announcementText
             )
         }
+        // §59.19: the media-quota warning banner — steady while
+        // usage sits over the warning line (the over-the-red-line
+        // states get the full-screen notice in MainScreen).
+        val quotaSnap by app.mediaPolicy.quota.collectAsState()
+        if (quotaSnap.state ==
+            com.tuxunchat.android.data.MediaQuotaLogic.State.WARN
+        ) {
+            Surface(
+                color = MaterialTheme.colorScheme.errorContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    stringResource(
+                        R.string.media_warn_banner,
+                        com.tuxunchat.android.util.ByteSize.label(quotaSnap.usageBytes),
+                        com.tuxunchat.android.util.ByteSize.label(quotaSnap.limitBytes)
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                )
+            }
+        }
         when {
             !storeLoaded -> Box(
                 modifier = Modifier.fillMaxSize(),
@@ -565,6 +773,63 @@ private fun ChatsTab(
                 modifier = Modifier.fillMaxSize()
             ) {
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    // Temp rooms (§59.17): standing rows above the
+                    // merged list while a room is alive; the avatar
+                    // carries the green lock badge from the design.
+                    items(tempRooms, key = { "temp-${it.id}" }) { room ->
+                        val peerId = room.peerId(profile.id)
+                        val peerProfile = profiles[peerId]
+                        Column {
+                            ListItem(
+                                headlineContent = {
+                                    Text(
+                                        peerProfile?.let {
+                                            app.displayProfile(it).shownName
+                                        } ?: stringResource(R.string.temp_title)
+                                    )
+                                },
+                                supportingContent = {
+                                    Text(stringResource(R.string.temp_list_sub))
+                                },
+                                leadingContent = {
+                                    Box {
+                                        AvatarBlock(
+                                            displayName = peerProfile?.shownName ?: "?",
+                                            username = peerProfile?.username ?: "",
+                                            size = 48,
+                                            avatarPath = peerProfile?.avatarPath
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .size(18.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    androidx.compose.ui.graphics.Color(
+                                                        0xFF2E7D32
+                                                    )
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                Icons.Filled.Lock,
+                                                contentDescription =
+                                                    stringResource(R.string.temp_title),
+                                                tint = androidx.compose.ui.graphics.Color.White,
+                                                modifier = Modifier.size(11.dp)
+                                            )
+                                        }
+                                    }
+                                },
+                                colors = CardRowColors(),
+                                modifier = Modifier.clickableRow {
+                                    app.haptics.perform(HapticLevel.L1)
+                                    onOpenTempRoom(room.id)
+                                }
+                            )
+                            GroupDivider(72.dp)
+                        }
+                    }
                     // Self-chat (§17.6): a real conversation row when
                     // self messages exist, a standing entry row when
                     // they do not — either way it is always here.
@@ -1663,7 +1928,7 @@ private fun ContactsTab(
                                     Column(modifier = Modifier.animateItem()) {
                                         ListItem(
                                             headlineContent = { Text(friend.shownName) },
-                                            supportingContent = { Text(stringResource(R.string.me_username_line, friend.username)) },
+                                            supportingContent = { Text(stringResource(R.string.me_username_line, friend.shownTChatId)) },
                                             leadingContent = {
                                                 AvatarBlock(
                                                     displayName = friend.shownName,
@@ -1932,11 +2197,78 @@ private fun MeTab(
                     }
                 )
             }
+            // Status row (§59.13): my current status (or the set
+            // prompt); tapping opens the viewer when one is live,
+            // the editor when there is none. The editor is also
+            // reachable from the viewer's owner actions via the
+            // profile page — here a long row keeps it one tap away.
+            var myStatus by remember {
+                mutableStateOf<com.tuxunchat.android.data.StatusRow?>(null)
+            }
+            var statusTick by remember { mutableIntStateOf(0) }
+            var statusEditorOpen by remember { mutableStateOf(false) }
+            var statusViewOpen by remember { mutableStateOf(false) }
+            LaunchedEffect(statusTick) {
+                myStatus = app.statuses.myStatus()
+            }
+            Card {
+                ListItem(
+                    headlineContent = {
+                        Text(stringResource(R.string.status_row_title))
+                    },
+                    supportingContent = {
+                        val current = myStatus
+                        if (current != null) {
+                            com.tuxunchat.android.ui.me.StatusLineText(current)
+                        } else {
+                            Text(stringResource(R.string.status_row_empty))
+                        }
+                    },
+                    leadingContent = {
+                        Icon(Icons.Filled.EmojiEmotions, contentDescription = null)
+                    },
+                    trailingContent = {
+                        IconButton(onClick = {
+                            app.haptics.perform(HapticLevel.L1)
+                            statusEditorOpen = true
+                        }) {
+                            Icon(
+                                Icons.Filled.AddCircleOutline,
+                                contentDescription =
+                                    stringResource(R.string.status_set_title)
+                            )
+                        }
+                    },
+                    colors = CardRowColors(),
+                    modifier = Modifier.clickableRow {
+                        app.haptics.perform(HapticLevel.L1)
+                        if (myStatus != null) {
+                            statusViewOpen = true
+                        } else {
+                            statusEditorOpen = true
+                        }
+                    }
+                )
+            }
+            if (statusEditorOpen) {
+                com.tuxunchat.android.ui.me.StatusEditorSheet(
+                    app = app,
+                    current = myStatus,
+                    onDismiss = { statusEditorOpen = false },
+                    onChanged = { statusTick++ }
+                )
+            }
+            if (statusViewOpen && myStatus != null) {
+                com.tuxunchat.android.ui.me.StatusViewSheet(
+                    app = app,
+                    status = myStatus!!,
+                    author = profile,
+                    myId = profile.id,
+                    onDismiss = { statusViewOpen = false }
+                )
+            }
             // Favorites stands alone as its own group, Settings as
-            // another (§17.7). WeChat's status row and its service /
-            // album / shop entries have no counterpart here and are
-            // deliberately not faked — see the checkpoint's
-            // screenshot-confirmation list.
+            // another (§17.7).
             Card {
                 ListItem(
                     headlineContent = { Text(stringResource(R.string.main_favorites)) },

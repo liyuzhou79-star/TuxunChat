@@ -156,6 +156,7 @@ private fun TagMembersEditDialog(
             friends.filter { it.id in TagsLogic.friendsWithTag(tagsData, tag) }.map { it.id }.toSet()
         )
     }
+    var memberQuery by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.tags_edit_members)) },
@@ -163,8 +164,30 @@ private fun TagMembersEditDialog(
             if (friends.isEmpty()) {
                 Text(stringResource(R.string.tags_no_friends))
             } else {
-                LazyColumn(modifier = Modifier.heightIn(max = 400.dp)) {
-                    itemsIndexed(friends, key = { _, item -> item.id }) { index, friend ->
+                // §59.9: member search (pinyin-aware); the checked
+                // set is id-based and survives filtering.
+                val shownFriends = friends.filter { friend ->
+                    memberQuery.isBlank() ||
+                        com.tuxunchat.android.util.Pinyin.matches(
+                            memberQuery, app.displayProfile(friend).shownName
+                        ) ||
+                        friend.username.contains(memberQuery.trim(), ignoreCase = true) ||
+                        friend.shownTChatId.contains(memberQuery.trim(), ignoreCase = true)
+                }
+                Column {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = memberQuery,
+                        onValueChange = { memberQuery = it },
+                        placeholder = {
+                            Text(stringResource(R.string.picker_search_hint))
+                        },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp)
+                    )
+                    LazyColumn(modifier = Modifier.heightIn(max = 400.dp)) {
+                    itemsIndexed(shownFriends, key = { _, item -> item.id }) { index, friend ->
                         val display = app.displayProfile(friend)
                         Column {
                                                     ListItem(
@@ -191,10 +214,11 @@ private fun TagMembersEditDialog(
                                 }
                             }
                         )
-                            if (index < friends.lastIndex) {
+                            if (index < shownFriends.lastIndex) {
                                 GroupDivider(72.dp)
                             }
                         }
+                    }
                     }
                 }
             }
@@ -340,7 +364,7 @@ fun TagManageScreen(
                                     supportingContent = {
                                         Text(
                                             stringResource(
-                                                R.string.me_username_line, member.username
+                                                R.string.me_username_line, member.shownTChatId
                                             )
                                         )
                                     },

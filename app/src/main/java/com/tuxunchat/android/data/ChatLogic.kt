@@ -25,6 +25,12 @@ data class LocalMessage(
     val readAt: String? = null,
     /** Recall stamp (schema-v6); when set the row renders as a recall system line. */
     val recalledAt: String? = null,
+    /** Recaller's notice parts (schema-v15, §59.15); see RecallNoteLogic. */
+    val recallNote: String? = null,
+    /** Burn-after-reading seconds snapshot (schema-v15, §59.16); null = no burn. */
+    val burnSeconds: Int? = null,
+    /** Temp conversation id (schema-v15, §59.17); null = ordinary conversation. */
+    val tempId: String? = null,
     /** True while the insert has not been confirmed by the server yet. */
     val pending: Boolean = false,
     /** True when the last send attempt failed; the bubble offers a retry. */
@@ -66,6 +72,8 @@ data class LocalMessage(
      * decrypted. Recognised purely by its id prefix.
      */
     fun isFriendNotice(): Boolean = id.startsWith(ChatLogic.FRIEND_NOTICE_ID_PREFIX)
+
+    fun isWipeNotice(): Boolean = id.startsWith(ChatLogic.WIPE_NOTICE_ID_PREFIX)
 }
 
 /** Per-conversation local preferences. */
@@ -84,7 +92,18 @@ data class ConvState(
      */
     val friendNoticeMs: Long = 0L,
     /** An unread group message @-mentions me (design card §17.6): the conversation row shows the red "[有人@我]" tag until the group is opened. */
-    val mentionAlert: Boolean = false
+    val mentionAlert: Boolean = false,
+    /**
+     * Two-way-delete barrier (schema-v15, §59.14): server rows of
+     * this pair created at or before this moment were wiped on
+     * both sides and must never be merged back in, however late
+     * they arrive locally. 0 = no wipe observed.
+     */
+    val wipedBeforeMs: Long = 0L,
+    /** When the last wipe happened (the synthetic notice line renders at this time). */
+    val wipeNoticeMs: Long = 0L,
+    /** True when I initiated the last wipe (notice wording differs per side). */
+    val wipeNoticeByMe: Boolean = false
 )
 
 /** Send-state of one of my bubbles (design card §3). */
@@ -112,6 +131,27 @@ object ChatLogic {
             id = FRIEND_NOTICE_ID_PREFIX + peerId,
             senderId = peerId,
             recipientId = myId,
+            msgType = MessageRow.TYPE_TEXT,
+            ciphertext = "",
+            createdAt = isoOf(atMs),
+            createdMs = atMs,
+            readAt = isoOf(atMs)
+        )
+
+    const val WIPE_NOTICE_ID_PREFIX = "wipe-notice-"
+
+    /**
+     * The two-way-delete notice (§59.14): a synthetic local row at
+     * the wipe moment. The sender is whoever wiped, so each side
+     * renders its own wording ("你已…" vs the mandated
+     * "对方已将您双向删除"). Id carries the stamp — a second wipe
+     * gets its own line.
+     */
+    fun wipeNoticeMessage(peerId: String, myId: String, atMs: Long, byMe: Boolean): LocalMessage =
+        LocalMessage(
+            id = WIPE_NOTICE_ID_PREFIX + peerId + "-" + atMs,
+            senderId = if (byMe) myId else peerId,
+            recipientId = if (byMe) peerId else myId,
             msgType = MessageRow.TYPE_TEXT,
             ciphertext = "",
             createdAt = isoOf(atMs),
@@ -152,7 +192,10 @@ object ChatLogic {
         createdMs = parseIsoMs(row.createdAt),
         deliveredAt = row.deliveredAt,
         readAt = row.readAt,
-        recalledAt = row.recalledAt
+        recalledAt = row.recalledAt,
+        recallNote = row.recallNote,
+        burnSeconds = row.burnSeconds,
+        tempId = row.tempId
     )
 
     /**
@@ -170,6 +213,9 @@ object ChatLogic {
             deliveredAt = local.deliveredAt ?: server.deliveredAt,
             readAt = local.readAt ?: server.readAt,
             recalledAt = local.recalledAt ?: server.recalledAt,
+            recallNote = local.recallNote ?: server.recallNote,
+            burnSeconds = local.burnSeconds ?: server.burnSeconds,
+            tempId = local.tempId ?: server.tempId,
             pending = false,
             failed = false
         )

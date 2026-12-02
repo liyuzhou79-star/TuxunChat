@@ -17,6 +17,21 @@ object Validation {
     /** Synthetic mailbox domain used to map usernames onto Supabase Auth. */
     const val AUTH_EMAIL_DOMAIN = "tuxunboke.cc.cd"
 
+    /**
+     * The mailbox domain accounts registered BEFORE v1.9.1 carry:
+     * the domain was switched to [AUTH_EMAIL_DOMAIN] on 2026-12-01,
+     * but an auth account's email never changes afterwards — a
+     * pre-switch account (e.g. one registered on 2026-12-01 with
+     * an older build) still lives under this domain, and signing
+     * in with the new domain knocks on a door that does not exist
+     * ("invalid credentials" forever, however correct the
+     * password is). Login therefore retries once under this
+     * domain when — and only when — the first attempt is refused
+     * as a credentials error (§59.23). Registration NEVER uses
+     * it: new accounts are born under the current domain.
+     */
+    const val LEGACY_AUTH_EMAIL_DOMAIN = "tuxunchat.app"
+
     /** Returns a plain-language error, or null when the username is fine. */
     fun usernameError(username: String): String? = when {
         username.isEmpty() ->
@@ -59,6 +74,10 @@ object Validation {
     /** Usernames map onto Auth mailboxes: `name` -> `name@tuxunboke.cc.cd`. */
     fun authEmail(username: String): String =
         "${username.trim().lowercase()}@$AUTH_EMAIL_DOMAIN"
+
+    /** The same mapping under an explicit domain (the legacy-door retry, §59.23). */
+    fun authEmail(username: String, domain: String): String =
+        "${username.trim().lowercase()}@$domain"
 
     fun normalizeInviteCode(raw: String): String = raw.trim().uppercase()
 

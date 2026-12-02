@@ -7,6 +7,7 @@ import com.tuxunchat.android.crypto.MessageCrypto
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.exceptions.RestException
 import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.postgrest.query.filter.FilterOperator
 import io.github.jan.supabase.realtime.PostgresAction
@@ -377,6 +378,10 @@ class ChatRepository(
             SyncOwnership.ownsDirectRow(me, AccountScope.currentUid, it.senderId, it.recipientId)
         }
         store.mergeServerRows(ownedRows)
+        // §59.14/§59.16 housekeeping rides the same pull: apply
+        // any two-way wipe a peer started, then burn what expired.
+        runCatching { applyWipes(client, me) }
+        runCatching { sweepBurns() }
         // Anything that reached this device gets its delivered stamp.
         markDeliveredBatch(
             ownedRows.filter { it.recipientId == me && it.deliveredAt == null }
@@ -814,10 +819,13 @@ class ChatRepository(
         text: String,
         quote: QuoteData? = null,
         forwarded: Boolean = false,
-        mentions: List<String> = emptyList()
+        mentions: List<String> = emptyList(),
+        spoilerRanges: List<IntRange> = emptyList(),
+        tempId: String? = null
     ): Boolean = sendEnvelopePlaintext(
         peerId,
-        TextEnvelope.encode(text, quote, forwarded, mentions)
+        TextEnvelope.encode(text, quote, forwarded, mentions, spoilerRanges = spoilerRanges),
+        tempId = tempId
     )
 
     /**
@@ -840,6 +848,10 @@ class ChatRepository(
     suspend fun sendContactCard(peerId: String, card: ContactCard): Boolean =
         sendEnvelopePlaintext(peerId, TextEnvelope.encodeCard(card))
 
+    /** Sends the temp-session invite line (§59.17) into the ordinary conversation. */
+    suspend fun sendTempInvite(peerId: String, roomId: String): Boolean =
+        sendEnvelopePlaintext(peerId, TextEnvelope.encodeTempInvite(roomId))
+
     /** Sends a location message (§18.11): coordinates + address snapshot in the envelope. */
     suspend fun sendLocation(peerId: String, location: LocationData): Boolean =
         sendEnvelopePlaintext(peerId, TextEnvelope.encodeLocation(location))
@@ -849,7 +861,11 @@ class ChatRepository(
         sendEnvelopePlaintext(peerId, TextEnvelope.encodeCallLog(subKind, durationSec))
 
     /** Shared body of every text-row send: seal [plaintext] (already enveloped) and insert. */
-    private suspend fun sendEnvelopePlaintext(peerId: String, plaintext: String): Boolean {
+    private suspend fun sendEnvelopePlaintext(
+        peerId: String,
+        plaintext: String,
+        tempId: String? = null
+    ): Boolean {
         lastSendFailure = null
         val client = Backend.client ?: return false
         val me = myId() ?: return false
@@ -869,6 +885,12 @@ class ChatRepository(
             ciphertext = payload,
             createdAt = ChatLogic.isoOf(now),
             createdMs = now,
+            // Burn snapshot (§59.16): the pair's current timer
+            // stamps onto the row at send time. Temp rows (§59.17)
+            // live under the temp conversation's own 30-day rule
+            // and never burn individually.
+            burnSeconds = if (tempId == null) convBurnCache[peerId]?.takeIf { it > 0 } else null,
+            tempId = tempId,
             pending = true
         )
         store.addLocal(local)
@@ -876,10 +898,14 @@ class ChatRepository(
     }
 
     /**
-     * Recalls one of my messages (§17.6): stamps recalled_at on the
-     * server row (the schema-v6 guard only allows this inside the
-     * 2-minute window) and mirrors it locally at once. The peer's
-     * client picks the same stamp up through its update channel.
+     * Recalls one of my messages (§17.6, reworked §59.15): stamps
+     * recalled_at on the server row — no time window since
+     * schema-v15 — together with my recall-note decoration parts,
+     * and mirrors both locally at once. The peer's client picks
+     * the same stamp up through its update channel. Against a
+     * pre-v15 server the note column does not exist, so the
+     * update falls back to the bare stamp (the note then renders
+     * only on my own device, from my local copy).
      */
     suspend fun recall(message: LocalMessage): Boolean {
         val client = Backend.client ?: return false
@@ -887,7 +913,19 @@ class ChatRepository(
         if (message.senderId != me || message.recalledAt != null) return false
         if (message.id.startsWith(LocalChatStore.LOCAL_ID_PREFIX)) return false
         val stamp = ChatLogic.nowIso()
-        val ok = runCatching {
+        val note = settings?.let {
+            RecallNoteLogic.composeStored(it.recallPrefix.first(), it.recallSuffix.first())
+        }
+        val withNote = note != null && runCatching {
+            client.from("messages").update({
+                set("recalled_at", stamp)
+                set("recall_note", note)
+            }) {
+                filter { eq("id", message.id) }
+            }
+            true
+        }.getOrDefault(false)
+        val ok = withNote || runCatching {
             client.from("messages").update({
                 set("recalled_at", stamp)
             }) {
@@ -896,9 +934,157 @@ class ChatRepository(
             true
         }.getOrDefault(false)
         if (ok) {
-            store.updateLocal(message.id) { it.copy(recalledAt = stamp) }
+            store.updateLocal(message.id) {
+                it.copy(recalledAt = stamp, recallNote = note ?: it.recallNote)
+            }
         }
         return ok
+    }
+
+    // ---- burn-after-reading (§59.16) ----
+
+    /** The pair's current burn timer in seconds, per peer (0/absent = off). */
+    private val convBurnCache = ConcurrentHashMap<String, Int>()
+
+    /** True once a conv_burn read has succeeded this session (schema-v15 live). */
+    @Volatile
+    var burnCapable: Boolean = false
+        private set
+
+    /**
+     * Reads the pair's current burn timer from conv_burn and
+     * caches it for send-time stamping. Fail-soft: any error
+     * (pre-v15 server included) reads as "off" and never throws.
+     */
+    suspend fun refreshConvBurn(peerId: String): Int {
+        val client = Backend.client ?: return convBurnCache[peerId] ?: 0
+        val me = myId() ?: return convBurnCache[peerId] ?: 0
+        val low = minOf(me, peerId)
+        val high = maxOf(me, peerId)
+        val seconds = runCatching {
+            val rows = client.from("conv_burn").select {
+                filter {
+                    eq("low_id", low)
+                    eq("high_id", high)
+                }
+            }.decodeList<ConvBurnRow>()
+            burnCapable = true
+            rows.firstOrNull()?.seconds ?: 0
+        }.getOrDefault(convBurnCache[peerId] ?: 0)
+        convBurnCache[peerId] = seconds
+        return seconds
+    }
+
+    fun cachedConvBurn(peerId: String): Int = convBurnCache[peerId] ?: 0
+
+    /**
+     * Sets the pair's burn timer: upserts conv_burn and posts the
+     * burnset system line so both timelines show who changed it.
+     * Returns false when the backend does not have v15 yet.
+     */
+    suspend fun setConvBurn(peerId: String, seconds: Int, myName: String): Boolean {
+        val client = Backend.client ?: return false
+        val me = myId() ?: return false
+        val low = minOf(me, peerId)
+        val high = maxOf(me, peerId)
+        val ok = runCatching {
+            client.from("conv_burn").upsert(
+                ConvBurnUpsert(lowId = low, highId = high, seconds = seconds, updatedBy = me)
+            ) {
+                onConflict = "low_id,high_id"
+            }
+            true
+        }.getOrDefault(false)
+        if (!ok) return false
+        burnCapable = true
+        convBurnCache[peerId] = seconds
+        sendEnvelopePlaintext(peerId, TextEnvelope.encodeBurnSet(myName, seconds))
+        return true
+    }
+
+    /**
+     * Deletes every locally-held message whose burn timer has run
+     * out (read stamp + seconds in the past) and asks the server
+     * to drop the row too. Runs on sync and on entering a chat;
+     * cheap and idempotent.
+     */
+    suspend fun sweepBurns() {
+        val me = myId() ?: return
+        val now = System.currentTimeMillis()
+        val doomed = store.messages.value.filter { message ->
+            val burn = message.burnSeconds ?: return@filter false
+            val readMs = ChatLogic.parseIsoMs(message.readAt)
+            readMs > 0L && readMs + burn * 1000L <= now
+        }
+        if (doomed.isEmpty()) return
+        val client = Backend.client
+        for (message in doomed) {
+            store.deleteLocal(message.id)
+            plainCache.remove(message.id)
+            if (client != null && !message.id.startsWith(LocalChatStore.LOCAL_ID_PREFIX)) {
+                runCatching {
+                    client.postgrest.rpc(
+                        "burn_expire_message",
+                        kotlinx.serialization.json.buildJsonObject {
+                            put("p_id", message.id)
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    // ---- two-way delete (§59.14) ----
+
+    /** True once a conv_wipes read has succeeded this session (schema-v15 live). */
+    @Volatile
+    var wipeCapable: Boolean = false
+        private set
+
+    /**
+     * Wipes the whole conversation with [peerId] on BOTH sides:
+     * the security-definer RPC deletes the server rows and media,
+     * then the wipe is applied locally at once (the peer's client
+     * applies it on its next sync). False when v15 is not live.
+     */
+    suspend fun wipeConversation(peerId: String): Boolean {
+        val client = Backend.client ?: return false
+        val me = myId() ?: return false
+        val ok = runCatching {
+            client.postgrest.rpc(
+                "wipe_conversation",
+                kotlinx.serialization.json.buildJsonObject {
+                    put("p_peer", peerId)
+                }
+            )
+            true
+        }.getOrDefault(false)
+        if (!ok) return false
+        wipeCapable = true
+        convBurnCache.remove(peerId)
+        store.applyWipe(peerId, me, System.currentTimeMillis(), byMe = true)
+        return true
+    }
+
+    /** Pulls conv_wipes for my pairs and applies any new wipe locally. */
+    private suspend fun applyWipes(client: io.github.jan.supabase.SupabaseClient, me: String) {
+        val rows = runCatching {
+            val mine = mutableListOf<ConvWipeRow>()
+            mine += client.from("conv_wipes").select {
+                filter { eq("low_id", me) }
+            }.decodeList<ConvWipeRow>()
+            mine += client.from("conv_wipes").select {
+                filter { eq("high_id", me) }
+            }.decodeList<ConvWipeRow>()
+            mine
+        }.getOrNull() ?: return
+        wipeCapable = true
+        for (row in rows) {
+            val peer = if (row.lowId == me) row.highId else row.lowId
+            val atMs = ChatLogic.parseIsoMs(row.wipedAt)
+            if (atMs <= 0L) continue
+            store.applyWipe(peer, me, atMs, byMe = row.wipedBy == me)
+        }
     }
 
     /**
@@ -930,6 +1116,7 @@ class ChatRepository(
             ciphertext = sealed.payload,
             createdAt = ChatLogic.isoOf(now),
             createdMs = now,
+            burnSeconds = convBurnCache[peerId]?.takeIf { it > 0 },
             pending = true
         )
         pendingImageBytes[tempId] = imageBytes
@@ -957,7 +1144,9 @@ class ChatRepository(
     suspend fun sendImage(
         peerId: String,
         jpegBytes: ByteArray,
-        forwarded: Boolean = false
+        forwarded: Boolean = false,
+        // §59.17: set when the image belongs to a temp room.
+        roomTempId: String? = null
     ): Boolean {
         lastSendFailure = null
         val client = Backend.client ?: return false
@@ -983,6 +1172,12 @@ class ChatRepository(
             ciphertext = sealed.payload,
             createdAt = ChatLogic.isoOf(now),
             createdMs = now,
+            burnSeconds = if (roomTempId == null) {
+                convBurnCache[peerId]?.takeIf { it > 0 }
+            } else {
+                null
+            },
+            tempId = roomTempId,
             pending = true
         )
         pendingImageBytes[tempId] = jpegBytes
@@ -1032,6 +1227,7 @@ class ChatRepository(
             ciphertext = sealed.payload,
             createdAt = ChatLogic.isoOf(now),
             createdMs = now,
+            burnSeconds = convBurnCache[peerId]?.takeIf { it > 0 },
             pending = true
         )
         pendingVoiceBytes[tempId] = audioBytes
@@ -1101,6 +1297,7 @@ class ChatRepository(
             ciphertext = sealed.payload,
             createdAt = ChatLogic.isoOf(now),
             createdMs = now,
+            burnSeconds = convBurnCache[peerId]?.takeIf { it > 0 },
             pending = true
         )
         pendingVideoBytes[tempId] = videoBytes
@@ -1221,14 +1418,31 @@ class ChatRepository(
         local: LocalMessage
     ): Boolean {
         val insertError = runCatching {
-            client.from("messages").insert(
-                MessageInsert(
-                    senderId = local.senderId,
-                    recipientId = local.recipientId,
-                    ciphertext = local.ciphertext,
-                    msgType = local.msgType
+            if (local.burnSeconds != null || local.tempId != null) {
+                // v15 columns ride only on rows that need them
+                // (§59.16/§59.17); a pre-v15 server rejects the
+                // whole insert otherwise, which is exactly the
+                // fail-soft signal the capability probes rely on.
+                client.from("messages").insert(
+                    MessageInsertV15(
+                        senderId = local.senderId,
+                        recipientId = local.recipientId,
+                        ciphertext = local.ciphertext,
+                        msgType = local.msgType,
+                        burnSeconds = local.burnSeconds,
+                        tempId = local.tempId
+                    )
                 )
-            )
+            } else {
+                client.from("messages").insert(
+                    MessageInsert(
+                        senderId = local.senderId,
+                        recipientId = local.recipientId,
+                        ciphertext = local.ciphertext,
+                        msgType = local.msgType
+                    )
+                )
+            }
         }.exceptionOrNull()
         // §49 F2: an insert can land on the server while its
         // response is lost on a weak network. Before calling the

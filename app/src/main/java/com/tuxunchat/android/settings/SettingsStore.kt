@@ -337,6 +337,57 @@ class SettingsStore(context: Context) {
         store.edit { it[KEY_ANNOUNCEMENT_DISMISSED] = next.joinToString("\n") }
     }
 
+    // ---- recall note decoration (§59.15) ----
+
+    /**
+     * My recall-note prefix/suffix (§59.15): the two editable
+     * decoration segments around the fixed "recalled a message"
+     * fact segment. Global (not per-account): it is a writing
+     * style, and the store's other style settings are global too.
+     */
+    val recallPrefix: Flow<String> =
+        store.data.map { it[KEY_RECALL_PREFIX] ?: "" }
+
+    val recallSuffix: Flow<String> =
+        store.data.map { it[KEY_RECALL_SUFFIX] ?: "" }
+
+    suspend fun setRecallNote(prefix: String, suffix: String) {
+        store.edit {
+            it[KEY_RECALL_PREFIX] =
+                prefix.trim().take(com.tuxunchat.android.data.RecallNoteLogic.SEGMENT_MAX)
+            it[KEY_RECALL_SUFFIX] =
+                suffix.trim().take(com.tuxunchat.android.data.RecallNoteLogic.SEGMENT_MAX)
+        }
+    }
+
+    // ---- status image expiry reminder (§59.13) ----
+
+    /** "Never remind me again" for the status-image expiry full-screen reminder. */
+    val statusImageWarnMuted: Flow<Boolean> =
+        store.data.map { it[KEY_STATUS_WARN_MUTED] ?: false }
+
+    suspend fun setStatusImageWarnMuted(value: Boolean) {
+        store.edit { it[KEY_STATUS_WARN_MUTED] = value }
+    }
+
+    /** Status ids already reminded about on this device (fire once per image). */
+    val statusImageWarnedIds: Flow<Set<String>> =
+        store.data.map { prefs ->
+            prefs[KEY_STATUS_WARNED_IDS]
+                ?.split("\n")
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                ?.toSet()
+                ?: emptySet()
+        }
+
+    suspend fun markStatusImageWarned(id: String) {
+        val current = statusImageWarnedIds.first()
+        if (id in current) return
+        val next = (current + id).toList().takeLast(64)
+        store.edit { it[KEY_STATUS_WARNED_IDS] = next.joinToString("\n") }
+    }
+
     private companion object {
         val KEY_VIBRATION = booleanPreferencesKey("vibration_enabled")
         val KEY_DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
@@ -349,6 +400,10 @@ class SettingsStore(context: Context) {
         val KEY_RECENT_SEARCHES = stringPreferencesKey("recent_searches")
         val KEY_CALL_RINGTONE = stringPreferencesKey("call_ringtone_uri")
         val KEY_ANNOUNCEMENT_DISMISSED = stringPreferencesKey("announcement_dismissed")
+        val KEY_RECALL_PREFIX = stringPreferencesKey("recall_note_prefix")
+        val KEY_RECALL_SUFFIX = stringPreferencesKey("recall_note_suffix")
+        val KEY_STATUS_WARN_MUTED = booleanPreferencesKey("status_image_warn_muted")
+        val KEY_STATUS_WARNED_IDS = stringPreferencesKey("status_image_warned_ids")
         val KEY_QUIET_ENABLED = booleanPreferencesKey("quiet_hours_enabled")
         val KEY_QUIET_START = androidx.datastore.preferences.core.intPreferencesKey("quiet_hours_start")
         val KEY_QUIET_END = androidx.datastore.preferences.core.intPreferencesKey("quiet_hours_end")

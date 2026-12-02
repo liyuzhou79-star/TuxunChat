@@ -31,6 +31,10 @@ data class SiteConfig(
     val maintenance: Boolean = false,
     @SerialName("maintenance_message") val maintenanceMessage: String = "",
     @SerialName("min_version") val minVersion: String = "",
+    /** Media quota warning line in bytes (schema-v15, §59.19); null/absent = built-in default. */
+    @SerialName("media_warn_bytes") val mediaWarnBytes: Long? = null,
+    /** Media quota red line in bytes (schema-v15, §59.19); null/absent = built-in default. */
+    @SerialName("media_limit_bytes") val mediaLimitBytes: Long? = null,
     @SerialName("updated_at") val updatedAt: String? = null
 ) {
     companion object {

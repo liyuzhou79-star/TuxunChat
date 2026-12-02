@@ -16,8 +16,8 @@ android {
         applicationId = "com.tuxunchat.android"
         minSdk = 29
         targetSdk = 36
-        versionCode = 51
-        versionName = "2.2.27"
+        versionCode = 52
+        versionName = "2.3.0"
     }
 
     // Pinned signing for every build: the keystore committed at
@@ -118,6 +118,15 @@ dependencies {
 
     // QR codes: ZXing core encodes and decodes; CameraX feeds it frames.
     implementation("com.google.zxing:core:3.5.3")
+
+    // zxing-cpp 3.0.2 (§59.11): the native reader is the scan
+    // page's primary engine from 2.3.0, the Java chain above is
+    // its fallback. Its POM asks for a newer CameraX than the
+    // pinned 1.4.2; the wrapper only touches bitmaps here, so
+    // the camera group is excluded (same call TuxunQR made).
+    implementation("io.github.zxing-cpp:android:3.0.2") {
+        exclude(group = "androidx.camera")
+    }
     val camerax = "1.4.2"
     implementation("androidx.camera:camera-core:$camerax")
     implementation("androidx.camera:camera-camera2:$camerax")

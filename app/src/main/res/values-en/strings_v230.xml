@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.0 new strings (§59), English pair of values/strings_v230.xml. -->
+<resources>
+    <!-- Burn after reading (§59.16) -->
+    <string name="burn_title">Burn after reading</string>
+    <string name="burn_explain">Once a timer is set, new messages start counting down after the other side has seen them, and are deleted on both sides when time runs out. Either side can change the timer at any time; every change leaves a line in the chat.</string>
+    <string name="burn_off">Off</string>
+    <string name="burn_label_seconds">%1$d seconds</string>
+    <string name="burn_label_minutes">%1$d minutes</string>
+    <string name="burn_label_hours">%1$d hours</string>
+    <string name="burn_label_days">%1$d days</string>
+    <string name="chat_burn_set_by">%1$s set burn after reading to %2$s</string>
+    <string name="chat_burn_off_by">%1$s turned off burn after reading</string>
+    <!-- Recall note (§59.15) -->
+    <string name="chat_recall_you">You recalled a message</string>
+    <string name="chat_recall_fact">recalled a message</string>
+    <string name="recall_template_title">How your recall notice reads</string>
+    <string name="recall_template_desc">When you recall a message, the notice the other side sees can carry your own words. The middle part, “recalled a message”, is fixed and cannot change; you can add a line before and after it. The notice follows whoever recalls: your recalls use your wording.</string>
+    <string name="recall_prefix_label">Words before (optional)</string>
+    <string name="recall_suffix_label">Words after (optional)</string>
+    <string name="recall_template_preview">Preview: %1$s</string>
+    <string name="recall_template_saved">Saved</string>
+    <string name="recall_preset_plain">Plain</string>
+    <string name="recall_preset_plain_prefix"></string>
+    <string name="recall_preset_plain_suffix"></string>
+    <string name="recall_preset_whoosh">Whoosh</string>
+    <string name="recall_preset_whoosh_prefix">Whoosh —</string>
+    <string name="recall_preset_whoosh_suffix"></string>
+    <string name="recall_preset_nothing">Never happened</string>
+    <string name="recall_preset_nothing_prefix"></string>
+    <string name="recall_preset_nothing_suffix">— pretend that never happened</string>
+    <string name="recall_preset_magic">Magic moment</string>
+    <string name="recall_preset_magic_prefix">Magic moment:</string>
+    <string name="recall_preset_magic_suffix">✨</string>
+    <!-- Original image / spoiler / temp session attach (§59.3/17/18) -->
+    <string name="chat_original_image">Original</string>
+    <string name="chat_original_image_hint">Send at full size (location info is stripped from the photo)</string>
+    <string name="chat_attach_spoiler">Spoiler text</string>
+    <string name="chat_attach_temp">Block screenshots</string>
+    <string name="chat_temp_invite_line">%1$s started a screenshot-blocked temporary chat</string>
+    <string name="chat_temp_enter">Open temporary chat</string>
+    <!-- Two-way wipe (§59.14) -->
+    <string name="chat_wiped_by_me">You deleted this conversation both ways</string>
+    <string name="chat_wiped_by_peer">The other side has deleted this conversation both ways</string>
+    <string name="wipe_title">Delete both ways</string>
+    <string name="wipe_entry_sub">Erase the whole chat history for both of you</string>
+    <string name="wipe_body_1">Deleting both ways erases this entire conversation: your side is cleared, their side is cleared, and the server copies are deleted too. When they open this chat again, all they will see is one line saying the conversation was deleted both ways.</string>
+    <string name="wipe_body_2">This cannot be undone. You can keep chatting afterwards — only the old history is gone. Delete everything?</string>
+    <string name="wipe_continue">Continue</string>
+    <string name="wipe_confirm">Delete everything</string>
+    <string name="wipe_done">Deleted both ways</string>
+    <string name="wipe_failed">Could not delete — try again later</string>
+    <!-- Translation (§59.6) -->
+    <string name="chat_translate">Translate</string>
+    <string name="chat_translate_hide">Hide translation</string>
+    <string name="chat_translating">Translating…</string>
+    <string name="chat_translation_label">Translation</string>
+    <string name="chat_translate_failed">That one did not translate — try again later</string>
+    <string name="chat_translate_unavailable">This phone has no on-device translation available right now, so this cannot be translated. Message content is never sent to any server.</string>
+    <!-- Reminder (§59.10) -->
+    <string name="chat_remind">Remind me</string>
+    <string name="reminder_title">When should we remind you?</string>
+    <string name="reminder_about_time">Reminder times are approximate and may land a few minutes late</string>
+    <string name="reminder_in_hour">In 1 hour</string>
+    <string name="reminder_tomorrow">Tomorrow at this time</string>
+    <string name="reminder_custom">Pick a day…</string>
+    <string name="reminder_set">Reminder set</string>
+    <string name="reminder_notif_title">You saved a message to look at again</string>
+    <string name="reminder_notif_body">Tap to jump back to that message</string>
+    <!-- Media policy (§59.19) -->
+    <string name="media_big_title">This file is quite big</string>
+    <string name="media_big_body">This file is %1$s. Files you send stay on the server for 7 days only, then they are deleted automatically; after that they only exist on the two phones. Send it anyway?</string>
+    <string name="media_big_send">Send anyway</string>
+    <string name="media_blocked_notice">You have too many files stored on the server, so pictures, videos and files cannot be sent for now (text still works). Clean up old files to get back under the limit and sending opens up again.</string>
+    <string name="media_warn_banner">Your files on the server already take %1$s, close to the %2$s limit. Old files get deleted automatically — cleaning up early is safer.</string>
+    <string name="media_over_title">Server files over the limit</string>
+    <string name="media_over_body">Your files on the server take %1$s, over the %2$s limit. You have 1 month to clean up; if they are still over after that, the oldest files are deleted automatically until you are back under the limit.</string>
+    <string name="media_go_cleanup">Clean up</string>
+    <!-- Interaction notifications (§59.5) -->
+    <string name="notif_interact_channel_name">Interactions</string>
+    <string name="notif_interact_channel_desc">Friend requests, likes and comments (never carries message content)</string>
+    <string name="notif_interact_friend_request">Someone sent you a friend request</string>
+    <string name="notif_interact_moment_like">Someone liked your moment</string>
+    <string name="notif_interact_moment_comment">Someone commented on your moment</string>
+    <string name="notif_interact_status_like">Someone liked your status</string>
+    <string name="notif_interact_status_comment">Someone commented on your status</string>
+    <!-- Gender / region / moments range (§59.7/8) -->
+    <string name="profile_gender_region_title">Gender and region</string>
+    <string name="profile_gender_unset">Not set</string>
+    <string name="profile_gender_male">Male</string>
+    <string name="profile_gender_female">Female</string>
+    <string name="profile_gender_line">Gender: %1$s</string>
+    <string name="profile_region">Region</string>
+    <string name="profile_region_count">%1$d / 30</string>
+    <string name="profile_region_line">Region: %1$s</string>
+    <string name="profile_gender_region_saved">Saved</string>
+    <string name="profile_gender_region_failed">This feature is not open yet — try again later</string>
+    <string name="profile_range_title">How far back friends can see your moments</string>
+    <string name="profile_range_desc">After you set this, friends only see moments inside that window; older ones stay hidden from them.</string>
+    <string name="profile_range_all">Everything</string>
+    <string name="profile_range_3d">Last 3 days</string>
+    <string name="profile_range_1m">Last month</string>
+    <string name="profile_range_6m">Last 6 months</string>
+    <string name="profile_range_failed">Could not save — try again later</string>
+    <!-- Picker search (§59.9) -->
+    <string name="picker_search_hint">Search (pinyin works too)</string>
+    <!-- Group mention all (§59.4) -->
+    <string name="group_mention_all">Everyone</string>
+    <string name="group_mention_all_sub">Notify everyone in the group (owner and admins only)</string>
+    <!-- Scan / make QR (§59.11) -->
+    <string name="scan_tab_scan">Scan</string>
+    <string name="scan_tab_make">Make</string>
+    <string name="scan_album_pick_hint">There are %1$d codes in this picture — tap one</string>
+    <string name="scan_friend_not_found">No such person — the code may be wrong, or they no longer use that ID</string>
+    <string name="qr_make_input">Type text or a link</string>
+    <string name="qr_make_empty">Type something above and the code appears here</string>
+    <string name="qr_make_save">Save to gallery</string>
+    <string name="qr_make_share">Share</string>
+    <string name="qr_make_saved">Saved to gallery</string>
+    <!-- Screen share (§59.12) -->
+    <string name="share_channel_name">Screen sharing</string>
+    <string name="share_notif_title">Sharing your screen</string>
+    <string name="share_notif_body">The other side can see your screen — tap to stop</string>
+    <string name="share_start">Share screen</string>
+    <string name="share_stop">Stop sharing</string>
+    <string name="share_active_chip">Sharing your screen</string>
+    <string name="share_paused_chip">Sharing paused (payment app)</string>
+    <!-- Status (§59.13) -->
+    <string name="status_row_title">Status</string>
+    <string name="status_row_empty">Set a status so friends know how you are</string>
+    <string name="status_set_title">Set status</string>
+    <string name="status_text_label">A few words (12 at most)</string>
+    <string name="status_text_count">%1$d / 12</string>
+    <string name="status_duration_label">Show it for</string>
+    <string name="status_duration_hours">%1$d hours</string>
+    <string name="status_image_label">Background picture</string>
+    <string name="status_image_pick">Pick one</string>
+    <string name="status_image_change">Change it</string>
+    <string name="status_image_note">The background picture stays on the server for 3 months, then it is deleted automatically; your own phone keeps its copy.</string>
+    <string name="status_publish">Set it</string>
+    <string name="status_published">Status updated</string>
+    <string name="status_publish_failed">Could not set it — try again later</string>
+    <string name="status_clear">Clear status</string>
+    <string name="status_like">Like</string>
+    <string name="status_comment_label">Say something</string>
+    <string name="status_expires_at">Ends at %1$s</string>
+    <string name="status_image_warn_title">Status pictures are about to be deleted</string>
+    <string name="status_image_warn_body">%1$d of your status background pictures are nearing 3 months on the server and will be deleted in the next few days. Your own phone keeps its copies — nothing is lost there.</string>
+    <string name="status_image_warn_never">Never remind me again</string>
+    <!-- Temp conversations (§59.17) -->
+    <string name="temp_title">Temporary chat</string>
+    <string name="temp_list_sub">Screenshots blocked · kept for 1 month</string>
+    <string name="temp_allow_save">Let the other side save pictures I send</string>
+    <string name="temp_rules">Screenshots are blocked in this chat; it is kept for 1 month and then deleted entirely; pictures from the other side cannot be saved to the gallery unless the sender turns on “allow saving” here.</string>
+    <string name="temp_expired">This temporary chat has expired or no longer exists</string>
+    <!-- Image viewer save (§59.17) -->
+    <string name="viewer_save">Save to gallery</string>
+    <string name="viewer_saved">Saved to gallery</string>
+    <string name="viewer_save_failed">Could not save it</string>
+    <!-- Common additions -->
+    <string name="common_got_it">Got it</string>
+    <string name="common_later">Later</string>
+    <string name="common_send">Send</string>
+    <!-- Moments spoiler (§59.18) -->
+    <string name="moments_spoiler_on_hint">This post’s text is covered until tapped</string>
+</resources>

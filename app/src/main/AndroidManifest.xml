@@ -8,6 +8,11 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- Screen sharing (§59.12, approved by the owner): the media
+         projection foreground service. The projection itself is
+         granted by the system consent dialog on every share. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
 
     <!-- Scanning is an add-on: devices without a camera can still chat. -->
     <uses-feature
@@ -43,9 +48,32 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Friend-code deep link (§59.11 addendum): scanners
+                 (TuxunQR) jump straight here with the code's URI;
+                 the identifier is validated by QrContent before
+                 anything navigates. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="tuxunchat"
+                    android:host="user" />
+            </intent-filter>
             <meta-data
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
         </activity>
+
+        <!-- Screen sharing's foreground service (§59.12). -->
+        <service
+            android:name=".data.ScreenShareService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+
+        <!-- Message reminders (§59.10): fired by AlarmManager. -->
+        <receiver
+            android:name=".data.ReminderReceiver"
+            android:exported="false" />
     </application>
 </manifest>

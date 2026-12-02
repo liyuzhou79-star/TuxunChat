@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.0 new strings (§59). Kept in their own file so the
+     feature set reads as one block; Android merges all files. -->
+<resources>
+    <!-- Burn after reading (§59.16) -->
+    <string name="burn_title">阅后即焚</string>
+    <string name="burn_explain">设了时效以后，新消息在对方看过之后开始倒计时，到点自动删除，双方都删。改时效不用对方同意，每次改动都会在聊天里留一行提示。</string>
+    <string name="burn_off">关闭</string>
+    <string name="burn_label_seconds">%1$d 秒</string>
+    <string name="burn_label_minutes">%1$d 分钟</string>
+    <string name="burn_label_hours">%1$d 小时</string>
+    <string name="burn_label_days">%1$d 天</string>
+    <string name="chat_burn_set_by">%1$s 把阅后即焚设成了 %2$s</string>
+    <string name="chat_burn_off_by">%1$s 关掉了阅后即焚</string>
+    <!-- Recall note (§59.15) -->
+    <string name="chat_recall_you">你撤回了一条消息</string>
+    <string name="chat_recall_fact">撤回了一条消息</string>
+    <string name="recall_template_title">撤回提醒的说法</string>
+    <string name="recall_template_desc">撤回消息时，对方看到的提醒会带上你的说法。中间的「撤回了一条消息」是固定部分，改不了；前后可以各加一句自己的话。提醒跟随撤回的人：你撤回时，用的是你的说法。</string>
+    <string name="recall_prefix_label">前面的话（可空）</string>
+    <string name="recall_suffix_label">后面的话（可空）</string>
+    <string name="recall_template_preview">预览：%1$s</string>
+    <string name="recall_template_saved">已保存</string>
+    <string name="recall_preset_plain">普通</string>
+    <string name="recall_preset_plain_prefix"></string>
+    <string name="recall_preset_plain_suffix"></string>
+    <string name="recall_preset_whoosh">嗖的一下</string>
+    <string name="recall_preset_whoosh_prefix">嗖——</string>
+    <string name="recall_preset_whoosh_suffix"></string>
+    <string name="recall_preset_nothing">当无事发生</string>
+    <string name="recall_preset_nothing_prefix"></string>
+    <string name="recall_preset_nothing_suffix">，就当无事发生</string>
+    <string name="recall_preset_magic">魔法时刻</string>
+    <string name="recall_preset_magic_prefix">魔法时刻：</string>
+    <string name="recall_preset_magic_suffix">✨</string>
+    <!-- Original image / spoiler / temp session attach (§59.3/17/18) -->
+    <string name="chat_original_image">原图</string>
+    <string name="chat_original_image_hint">按原始大小发送（会去掉照片里的定位信息）</string>
+    <string name="chat_attach_spoiler">剧透文字</string>
+    <string name="chat_attach_temp">阻止截屏</string>
+    <string name="chat_temp_invite_line">%1$s 发起了一个阻止截屏的临时会话</string>
+    <string name="chat_temp_enter">进入临时会话</string>
+    <!-- Two-way wipe (§59.14) -->
+    <string name="chat_wiped_by_me">你已双向删除这段对话</string>
+    <string name="chat_wiped_by_peer">对方已将您双向删除</string>
+    <string name="wipe_title">双向删除</string>
+    <string name="wipe_entry_sub">把两个人的聊天记录全部删掉，对方那边也一样</string>
+    <string name="wipe_body_1">双向删除会把这段对话的全部记录都删掉：你这边清空，对方那边也清空，服务器上的也删。对方再打开这个对话，只会看到一句「对方已将您双向删除」。</string>
+    <string name="wipe_body_2">删掉就再也找不回来了。删完之后你们还能继续聊天，只是以前的记录全没了。确定要删吗？</string>
+    <string name="wipe_continue">继续</string>
+    <string name="wipe_confirm">全部删除</string>
+    <string name="wipe_done">已双向删除</string>
+    <string name="wipe_failed">没删成，稍后再试</string>
+    <!-- Translation (§59.6) -->
+    <string name="chat_translate">翻译</string>
+    <string name="chat_translate_hide">收起翻译</string>
+    <string name="chat_translating">正在翻译…</string>
+    <string name="chat_translation_label">翻译</string>
+    <string name="chat_translate_failed">这条没翻译成，稍后再试</string>
+    <string name="chat_translate_unavailable">这台手机暂时没有可用的本地翻译能力，所以翻译不了。消息内容不会发给任何服务器。</string>
+    <!-- Reminder (§59.10) -->
+    <string name="chat_remind">提醒我看</string>
+    <string name="reminder_title">什么时候提醒你？</string>
+    <string name="reminder_about_time">提醒时间是大概的，可能会晚几分钟</string>
+    <string name="reminder_in_hour">1 小时后</string>
+    <string name="reminder_tomorrow">明天这个时候</string>
+    <string name="reminder_custom">自己选一天…</string>
+    <string name="reminder_set">已设好提醒</string>
+    <string name="reminder_notif_title">你留了一条消息要回看</string>
+    <string name="reminder_notif_body">点开回到那条消息</string>
+    <!-- Media policy (§59.19) -->
+    <string name="media_big_title">这个文件有点大</string>
+    <string name="media_big_body">这个文件有 %1$s。发出去的文件在服务器上只留 7 天，到期自动删除，之后就只有双方手机本地能看。还要发吗？</string>
+    <string name="media_big_send">照样发送</string>
+    <string name="media_blocked_notice">你在服务器上存的文件太多了，图片、视频和文件暂时发不了（文字照常）。把旧文件清一清、降到限额以下，就能继续发。</string>
+    <string name="media_warn_banner">你在服务器上存的文件已经有 %1$s，快到 %2$s 的上限了。太旧的文件会被自动删，先清一清比较稳妥。</string>
+    <string name="media_over_title">服务器文件超上限了</string>
+    <string name="media_over_body">你在服务器上存的文件已经有 %1$s，超过了 %2$s 的上限。给你 1 个月时间清理；到期还没降下来，系统会自动删最旧的文件，删到上限以下为止。</string>
+    <string name="media_go_cleanup">去清理</string>
+    <!-- Interaction notifications (§59.5) -->
+    <string name="notif_interact_channel_name">互动提醒</string>
+    <string name="notif_interact_channel_desc">好友申请、点赞和评论这类互动的提醒（不带消息内容）</string>
+    <string name="notif_interact_friend_request">有人向你发了好友申请</string>
+    <string name="notif_interact_moment_like">有人给你的朋友圈点了赞</string>
+    <string name="notif_interact_moment_comment">有人评论了你的朋友圈</string>
+    <string name="notif_interact_status_like">有人给你的状态点了赞</string>
+    <string name="notif_interact_status_comment">有人评论了你的状态</string>
+    <!-- Gender / region / moments range (§59.7/8) -->
+    <string name="profile_gender_region_title">性别和地区</string>
+    <string name="profile_gender_unset">不填</string>
+    <string name="profile_gender_male">男</string>
+    <string name="profile_gender_female">女</string>
+    <string name="profile_gender_line">性别：%1$s</string>
+    <string name="profile_region">地区</string>
+    <string name="profile_region_count">%1$d / 30</string>
+    <string name="profile_region_line">地区：%1$s</string>
+    <string name="profile_gender_region_saved">已保存</string>
+    <string name="profile_gender_region_failed">这个功能还没开通，稍后再试</string>
+    <string name="profile_range_title">朋友能看到多久的朋友圈</string>
+    <string name="profile_range_desc">设了以后，朋友只能看到这个时间范围内的朋友圈，更早的看不到。</string>
+    <string name="profile_range_all">全部</string>
+    <string name="profile_range_3d">最近三天</string>
+    <string name="profile_range_1m">最近一个月</string>
+    <string name="profile_range_6m">最近半年</string>
+    <string name="profile_range_failed">没改成，稍后再试</string>
+    <!-- Picker search (§59.9) -->
+    <string name="picker_search_hint">搜索（支持拼音）</string>
+    <!-- Group mention all (§59.4) -->
+    <string name="group_mention_all">所有人</string>
+    <string name="group_mention_all_sub">提醒群里每一个人（只有群主和管理员能用）</string>
+    <!-- Scan / make QR (§59.11) -->
+    <string name="scan_tab_scan">扫一扫</string>
+    <string name="scan_tab_make">制作</string>
+    <string name="scan_album_pick_hint">这张图里有 %1$d 个码，点一个看看</string>
+    <string name="scan_friend_not_found">没找到这个人，可能链接不对，或者对方已经不用这个 ID 了</string>
+    <string name="qr_make_input">输入文字或网址</string>
+    <string name="qr_make_empty">在上面输入内容，这里就会出现二维码</string>
+    <string name="qr_make_save">保存到相册</string>
+    <string name="qr_make_share">分享</string>
+    <string name="qr_make_saved">已存到相册</string>
+    <!-- Screen share (§59.12) -->
+    <string name="share_channel_name">屏幕共享</string>
+    <string name="share_notif_title">正在共享屏幕</string>
+    <string name="share_notif_body">对方能看到你屏幕上的内容，点这里可以停止</string>
+    <string name="share_start">共享屏幕</string>
+    <string name="share_stop">停止共享</string>
+    <string name="share_active_chip">正在共享屏幕</string>
+    <string name="share_paused_chip">共享已暂停（支付应用）</string>
+    <!-- Status (§59.13) -->
+    <string name="status_row_title">状态</string>
+    <string name="status_row_empty">设个状态，让朋友知道你现在怎么样</string>
+    <string name="status_set_title">设置状态</string>
+    <string name="status_text_label">写几个字（最多 12 个）</string>
+    <string name="status_text_count">%1$d / 12</string>
+    <string name="status_duration_label">显示多久</string>
+    <string name="status_duration_hours">%1$d 小时</string>
+    <string name="status_image_label">背景图</string>
+    <string name="status_image_pick">选一张</string>
+    <string name="status_image_change">换一张</string>
+    <string name="status_image_note">背景图在服务器上只留 3 个月，到期自动删；你自己的手机上会一直留着。</string>
+    <string name="status_publish">就这样</string>
+    <string name="status_published">状态已更新</string>
+    <string name="status_publish_failed">没设成，稍后再试</string>
+    <string name="status_clear">清除状态</string>
+    <string name="status_like">点赞</string>
+    <string name="status_comment_label">说点什么</string>
+    <string name="status_expires_at">到 %1$s 结束</string>
+    <string name="status_image_warn_title">状态背景图快要删了</string>
+    <string name="status_image_warn_body">你有 %1$d 个状态的背景图在服务器上快满 3 个月了，这几天就会被删掉。图在你自己的手机上还有一份，不受影响。</string>
+    <string name="status_image_warn_never">以后不再提醒</string>
+    <!-- Temp conversations (§59.17) -->
+    <string name="temp_title">临时会话</string>
+    <string name="temp_list_sub">阻止截屏 · 只留 1 个月</string>
+    <string name="temp_allow_save">允许对方保存我发的图片</string>
+    <string name="temp_rules">这个会话里不能截屏；只保留 1 个月，到期自动删掉整个会话；对方发的图片默认存不到相册，除非发图的人在这里打开「允许保存」。</string>
+    <string name="temp_expired">这个临时会话已经到期或不存在了</string>
+    <!-- Image viewer save (§59.17) -->
+    <string name="viewer_save">保存到相册</string>
+    <string name="viewer_saved">已存到相册</string>
+    <string name="viewer_save_failed">没存成</string>
+    <!-- Common additions -->
+    <string name="common_got_it">知道了</string>
+    <string name="common_later">稍后再说</string>
+    <string name="common_send">发送</string>
+    <!-- Moments spoiler (§59.18) -->
+    <string name="moments_spoiler_on_hint">这条的文字会被打码，点开才能看</string>
+</resources>

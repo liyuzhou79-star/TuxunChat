@@ -40,11 +40,19 @@ object QrBitmap {
 
     /**
      * The saveable card image: app name on top, the QR in the middle,
-     * the username under it — drawn on a plain bitmap so saving never
-     * depends on Compose capture.
+     * the handle under it — drawn on a plain bitmap so saving never
+     * depends on Compose capture. §59.11 addendum: the QR payload
+     * carries [payloadId] — the account's TChatID for new codes
+     * (see QrContent.friendCodeId) — and the DRAWN line shows the
+     * same handle.
      */
-    fun cardBitmap(username: String, displayName: String, sizePx: Int = 1080): Bitmap? {
-        val qr = encode(QrContent.build(username), (sizePx * 0.78f).toInt()) ?: return null
+    fun cardBitmap(
+        payloadId: String,
+        displayName: String,
+        sizePx: Int = 1080,
+        handle: String = payloadId
+    ): Bitmap? {
+        val qr = encode(QrContent.build(payloadId), (sizePx * 0.78f).toInt()) ?: return null
         val card = Bitmap.createBitmap(sizePx, (sizePx * 1.18f).toInt(), Bitmap.Config.ARGB_8888)
         val canvas = Canvas(card)
         canvas.drawColor(Color.WHITE)
@@ -55,13 +63,13 @@ object QrBitmap {
         val centerX = sizePx / 2f
         paint.textSize = sizePx * 0.062f
         paint.isFakeBoldText = true
-        canvas.drawText(displayName.ifBlank { username }, centerX, sizePx * 0.11f, paint)
+        canvas.drawText(displayName.ifBlank { payloadId }, centerX, sizePx * 0.11f, paint)
         paint.textSize = sizePx * 0.04f
         paint.isFakeBoldText = false
         paint.color = Color.rgb(0x77, 0x77, 0x77)
         // §34.3 F3: card text follows the UI language via resources
         // (was hardcoded Chinese even in the English UI).
-        canvas.drawText(Str.get(R.string.qr_card_username, username), centerX, sizePx * 0.175f, paint)
+        canvas.drawText(Str.get(R.string.qr_card_username, handle), centerX, sizePx * 0.175f, paint)
         val qrLeft = (sizePx - qr.width) / 2f
         canvas.drawBitmap(qr, qrLeft, sizePx * 0.22f, null)
         paint.textSize = sizePx * 0.036f

@@ -288,7 +288,7 @@ private fun IncomingRow(
         headlineContent = { Text(app.displayName(row.other)) },
         supportingContent = {
             Text(
-                if (accepted) stringResource(R.string.contacts_now_friends_short) else stringResource(R.string.me_username_line, row.other.username)
+                if (accepted) stringResource(R.string.contacts_now_friends_short) else stringResource(R.string.me_username_line, row.other.shownTChatId)
             )
         },
         leadingContent = {
@@ -341,7 +341,7 @@ private fun OutgoingRow(
     ListItem(
         colors = CardRowColors(),
         headlineContent = { Text(app.displayName(row.other)) },
-        supportingContent = { Text(stringResource(R.string.me_username_line, row.other.username)) },
+        supportingContent = { Text(stringResource(R.string.me_username_line, row.other.shownTChatId)) },
         leadingContent = {
             AvatarBlock(
                 displayName = app.displayName(row.other),

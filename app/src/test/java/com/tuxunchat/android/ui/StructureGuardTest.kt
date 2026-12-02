@@ -2655,4 +2655,108 @@ class StructureGuardTest {
                 enCore.contains("name=\"chat_multi_limit\"")
         )
     }
+
+    /**
+     * v2.3.0 wiring guards (§59): the session package, the login
+     * repair package, the item-21 copy sweep and the headline
+     * feature joints must not silently fall out of the tree.
+     */
+    @Test
+    fun v230WiringStaysInPlace() {
+        val root = mainSourceRoot()
+
+        // §59.21 session package: snapshot sync + persist-before-
+        // switch + classified import, all wired from the app.
+        val authRepo = File(root, "data/AuthRepository.kt").readText()
+        assertTrue(
+            "Snapshot sync watcher exists (§59.21)",
+            authRepo.contains("startSessionSnapshotSync") &&
+                authRepo.contains("updateSessionSnapshot")
+        )
+        assertTrue(
+            "Switch persists the current session first (§59.21)",
+            authRepo.contains("persistCurrentSessionSnapshot")
+        )
+        assertTrue(
+            "Cold-start import is outcome-classified (§59.21)",
+            authRepo.contains("tryImportSavedSession") &&
+                authRepo.contains("SnapshotImportOutcome")
+        )
+        assertTrue(
+            "The app starts the snapshot sync (§59.21)",
+            File(root, "TuxunChatApp.kt").readText()
+                .contains("startSessionSnapshotSync()")
+        )
+
+        // §59.23 login repair: legacy-domain fallback constant +
+        // both classifiers on the login path.
+        assertTrue(
+            "Legacy auth domain constant exists (§59.23)",
+            File(root, "util/Validation.kt").readText()
+                .contains("LEGACY_AUTH_EMAIL_DOMAIN")
+        )
+        assertTrue(
+            "Login uses the fallback + error classifiers (§59.23)",
+            authRepo.contains("LoginFallbackLogic") &&
+                authRepo.contains("LoginErrorLogic")
+        )
+
+        // §59.22: no user-facing string VALUE may say the old word
+        // for the login name again (key names are internal).
+        val resDir = File(root, "../../../../res").canonicalFile
+        val stringTag = Regex(
+            "<string name=\"[^\"]+\"[^>]*>(.*?)</string>",
+            RegexOption.DOT_MATCHES_ALL
+        )
+        for (dirName in listOf("values", "values-en")) {
+            val dir = File(resDir, dirName)
+            val files = dir.listFiles { f -> f.name.endsWith(".xml") }
+                ?: emptyArray()
+            for (file in files) {
+                for (match in stringTag.findAll(file.readText())) {
+                    val value = match.groupValues[1]
+                    assertTrue(
+                        "No banned login-name word in values (§59.22): " +
+                            file.name,
+                        !value.contains("\u7528\u6237\u540d") &&
+                            !value.contains("\u7528\u6236\u540d")
+                    )
+                    if (dirName == "values-en") {
+                        assertTrue(
+                            "No 'username' word in en values (§59.22): " +
+                                file.name,
+                            !Regex("\\busername\\b", RegexOption.IGNORE_CASE)
+                                .containsMatchIn(value)
+                        )
+                    }
+                }
+            }
+        }
+
+        // §59 headline joints.
+        assertTrue(
+            "Spoiler ranges are trim-shifted before sending (§59.18)",
+            File(root, "ui/chats/ChatScreen.kt").readText()
+                .contains("shiftForTrimmedText")
+        )
+        val mainScreen = File(root, "ui/main/MainScreen.kt").readText()
+        assertTrue(
+            "Main screen starts the watcher and lands friend codes (§59.5/11)",
+            mainScreen.contains("interactionWatcher.start") &&
+                mainScreen.contains("OpenFriendCodeBus")
+        )
+        assertTrue(
+            "Friend codes are dual-generation (§59.11 addendum)",
+            File(root, "util/QrContent.kt").readText().let {
+                it.contains("friendCodeId") && it.contains("parseIdentifier")
+            }
+        )
+        val manifest = File(root, "../../../../AndroidManifest.xml")
+            .canonicalFile.readText()
+        assertTrue(
+            "Manifest carries the friend-code link + projection permission",
+            manifest.contains("android:scheme=\"tuxunchat\"") &&
+                manifest.contains("FOREGROUND_SERVICE_MEDIA_PROJECTION")
+        )
+    }
 }

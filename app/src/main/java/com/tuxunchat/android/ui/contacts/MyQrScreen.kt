@@ -49,13 +49,15 @@ import kotlinx.coroutines.launch
 
 /**
  * My QR page, WeChat-style since v2.0.0 (design card §17.7): one
- * centred card — avatar + nickname + TChatID on a row (§17.8; the
- * code payload still carries the username), the big
- * code in the middle (scanner-style viewfinder corners kept) — a
- * small hint line under the card, and a bottom row of icon actions
- * (save image / share username / scan) instead of stacked
- * full-width buttons. The payload is `tuxunchat://user/<username>`
- * (see QrContent); save/share reuse the existing QrSave pipeline.
+ * centred card — avatar + nickname + TChatID on a row (§17.8), the
+ * big code in the middle (scanner-style viewfinder corners kept) —
+ * a small hint line under the card, and a bottom row of icon
+ * actions (save image / share / scan) instead of stacked
+ * full-width buttons. The payload is
+ * `tuxunchat://user/<identifier>` (see QrContent); since v2.3.0
+ * the identifier is the TChatID (§59.11 addendum — codes printed
+ * by older versions carry the username and still scan fine).
+ * Save/share reuse the existing QrSave pipeline.
  */
 @Composable
 fun MyQrScreen(
@@ -68,10 +70,14 @@ fun MyQrScreen(
     val scope = rememberCoroutineScope()
     val savedText = stringResource(R.string.qr_saved)
     val saveFailedText = stringResource(R.string.qr_save_failed)
-    val shareText = stringResource(R.string.qr_share_text, profile.username)
+    // §59.22 + §59.11 addendum: the shared handle AND the code
+    // payload are the TChatID now (friendCodeId falls back to the
+    // username for accounts that never set one).
+    val shareText = stringResource(R.string.qr_share_text, profile.shownTChatId)
     val shareTitle = stringResource(R.string.qr_share)
-    val qrBitmap = remember(profile.username) {
-        QrBitmap.encode(QrContent.build(profile.username), 720)
+    val payloadId = QrContent.friendCodeId(profile.tchatId, profile.username)
+    val qrBitmap = remember(payloadId) {
+        QrBitmap.encode(QrContent.build(payloadId), 720)
     }
     DetailScaffold(title = stringResource(R.string.qr_title), onBack = onBack) { padding ->
         ScrollPage(padding) {
@@ -141,7 +147,8 @@ fun MyQrScreen(
                     app.haptics.perform(HapticLevel.L1)
                     scope.launch {
                         val ok = QrSave.saveQrCard(
-                            context, profile.username, profile.shownName
+                            context, payloadId, profile.shownName,
+                            handle = profile.shownTChatId
                         )
                         if (ok) {
                             app.haptics.perform(HapticLevel.L2)

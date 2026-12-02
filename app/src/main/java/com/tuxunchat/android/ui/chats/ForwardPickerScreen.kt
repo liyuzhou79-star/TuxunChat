@@ -94,6 +94,7 @@ fun ForwardPickerScreen(
     var groupMembers by remember { mutableStateOf<Map<String, List<Profile>>>(emptyMap()) }
     var selectedPeers by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedGroups by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var query by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     val notConfiguredText = stringResource(R.string.contacts_not_configured)
     val noneFailedText = stringResource(R.string.picker_forward_none_failed)
@@ -277,8 +278,37 @@ fun ForwardPickerScreen(
                         onButton = onBack
                     )
                 } else {
+                    // §59.9: search filters the visible rows;
+                    // selections live in id sets and survive it.
+                    val shownFriends = friends.filter { friend ->
+                        query.isBlank() ||
+                            com.tuxunchat.android.util.Pinyin.matches(
+                                query, friend.shownName
+                            ) ||
+                            friend.username.contains(query.trim(), ignoreCase = true) ||
+                            friend.shownTChatId.contains(query.trim(), ignoreCase = true)
+                    }
+                    val shownGroups = groups.filter { group ->
+                        query.isBlank() ||
+                            com.tuxunchat.android.util.Pinyin.matches(
+                                query, group.displayName
+                            )
+                    }
                     LazyColumn(modifier = Modifier.fillMaxSize()) {
-                        if (friends.isNotEmpty()) {
+                        item(key = "picker-search") {
+                            androidx.compose.material3.OutlinedTextField(
+                                value = query,
+                                onValueChange = { query = it },
+                                placeholder = {
+                                    Text(stringResource(R.string.picker_search_hint))
+                                },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                            )
+                        }
+                        if (shownFriends.isNotEmpty()) {
                             item(key = "friends-header") {
                                 Text(
                                     stringResource(R.string.picker_forward_friends),
@@ -289,11 +319,11 @@ fun ForwardPickerScreen(
                                     )
                                 )
                             }
-                            itemsIndexed(friends, key = { _, item -> "peer-${item.id}" }) { index, friend ->
+                            itemsIndexed(shownFriends, key = { _, item -> "peer-${item.id}" }) { index, friend ->
                                 Column {
                                                                     ListItem(
                                     headlineContent = { Text(friend.shownName) },
-                                    supportingContent = { Text(stringResource(R.string.me_username_line, friend.username)) },
+                                    supportingContent = { Text(stringResource(R.string.me_username_line, friend.shownTChatId)) },
                                     leadingContent = {
                                         AvatarBlock(
                                             displayName = friend.shownName,
@@ -317,13 +347,13 @@ fun ForwardPickerScreen(
                                         }
                                     }
                                 )
-                                    if (index < friends.lastIndex) {
+                                    if (index < shownFriends.lastIndex) {
                                         GroupDivider(72.dp)
                                     }
                                 }
                             }
                         }
-                        if (groups.isNotEmpty()) {
+                        if (shownGroups.isNotEmpty()) {
                             item(key = "groups-header") {
                                 Text(
                                     stringResource(R.string.picker_forward_groups),
@@ -334,7 +364,7 @@ fun ForwardPickerScreen(
                                     )
                                 )
                             }
-                            itemsIndexed(groups, key = { _, item -> "group-${item.id}" }) { index, group ->
+                            itemsIndexed(shownGroups, key = { _, item -> "group-${item.id}" }) { index, group ->
                                 Column {
                                                                     ListItem(
                                     headlineContent = { Text(group.displayName) },
@@ -364,7 +394,7 @@ fun ForwardPickerScreen(
                                         }
                                     }
                                 )
-                                    if (index < groups.lastIndex) {
+                                    if (index < shownGroups.lastIndex) {
                                         GroupDivider(72.dp)
                                     }
                                 }

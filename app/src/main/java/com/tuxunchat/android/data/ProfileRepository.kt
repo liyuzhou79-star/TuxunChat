@@ -107,6 +107,75 @@ class ProfileRepository {
     }
 
     /**
+     * Sets my gender / region (§59.8, schema-v15). Either may be
+     * null (not shown). Pre-v15 the columns do not exist, which
+     * maps to [MomentsOutcome.NeedsUpgrade] like the other
+     * late-schema fields.
+     */
+    suspend fun updateGenderRegion(gender: String?, region: String?): MomentsOutcome<Unit> {
+        val client = Backend.client ?: return MomentsOutcome.NotConfigured
+        val me = myId() ?: return MomentsOutcome.Failed(Str.get(R.string.profile_session_lost))
+        return try {
+            client.from("profiles").update({
+                set("gender", gender)
+                set("region", region)
+            }) {
+                filter { eq("id", me) }
+            }
+            MomentsOutcome.Ok(Unit)
+        } catch (e: Exception) {
+            val rest = e as? RestException
+            val text = ((rest?.description ?: e.message) ?: "").lowercase()
+            when {
+                rest?.error == "PGRST204" || rest?.error == "42703" ||
+                    text.contains("does not exist") || text.contains("schema cache") ->
+                    MomentsOutcome.NeedsUpgrade
+                else -> classify(e, Str.get(R.string.profile_gender_region_failed))
+            }
+        }
+    }
+
+    /** Sets who may see how far back into my moments (§59.7, schema-v15). */
+    suspend fun updateMomentsRange(range: String): MomentsOutcome<Unit> {
+        val client = Backend.client ?: return MomentsOutcome.NotConfigured
+        val me = myId() ?: return MomentsOutcome.Failed(Str.get(R.string.profile_session_lost))
+        return try {
+            client.from("profiles").update({
+                set("moments_range", range)
+            }) {
+                filter { eq("id", me) }
+            }
+            MomentsOutcome.Ok(Unit)
+        } catch (e: Exception) {
+            val rest = e as? RestException
+            val text = ((rest?.description ?: e.message) ?: "").lowercase()
+            when {
+                rest?.error == "PGRST204" || rest?.error == "42703" ||
+                    text.contains("does not exist") || text.contains("schema cache") ->
+                    MomentsOutcome.NeedsUpgrade
+                else -> classify(e, Str.get(R.string.profile_range_failed))
+            }
+        }
+    }
+
+    /**
+     * Stamps (or clears, with null) my media-quota red-line
+     * crossing (§59.19). Fail-soft: quota bookkeeping must never
+     * break anything else, so errors are swallowed by callers.
+     */
+    suspend fun setMediaOverSince(iso: String?) {
+        val client = Backend.client ?: return
+        val me = myId() ?: return
+        runCatching {
+            client.from("profiles").update({
+                set("media_over_since", iso)
+            }) {
+                filter { eq("id", me) }
+            }
+        }
+    }
+
+    /**
      * Sets my TChatID (§17.8). The server guard allows this exactly
      * once (while the stored value is still the username default);
      * a unique-index hit means someone else owns the handle. Both

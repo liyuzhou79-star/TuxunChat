@@ -24,7 +24,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.BrokenImage
@@ -229,6 +231,79 @@ fun GroupChatScreen(
             app.drafts.setDraft(draftKey, input.text)
         }
     }
+
+    // ---- §59.18 spoiler typing (mirror of the 1:1 page) ----
+    var spoilerOn by remember { mutableStateOf(false) }
+    var spoilerSegs by remember { mutableStateOf<List<IntRange>>(emptyList()) }
+    var spoilerFrom by remember { mutableStateOf<Int?>(null) }
+
+    fun toggleSpoiler() {
+        app.haptics.perform(HapticLevel.L1)
+        if (spoilerOn) {
+            val from = spoilerFrom
+            if (from != null && input.text.length > from) {
+                spoilerSegs = spoilerSegs + (from until input.text.length)
+            }
+            spoilerFrom = null
+            spoilerOn = false
+        } else {
+            spoilerFrom = input.text.length
+            spoilerOn = true
+        }
+    }
+
+    fun currentSpoilerRanges(): List<IntRange> {
+        val len = input.text.length
+        val open = if (spoilerOn) {
+            spoilerFrom?.let { from ->
+                if (len > from) listOf(from until len) else emptyList()
+            } ?: emptyList()
+        } else {
+            emptyList()
+        }
+        return (spoilerSegs + open)
+            .map { it.first.coerceAtLeast(0)..it.last.coerceAtMost(len - 1) }
+            .filter { it.first <= it.last && len > 0 }
+    }
+
+    @Composable
+    fun styledInput(): TextFieldValue {
+        val ranges = currentSpoilerRanges()
+        if (ranges.isEmpty()) return input
+        val styled = androidx.compose.ui.text.buildAnnotatedString {
+            append(input.text)
+            for (range in ranges) {
+                addStyle(
+                    androidx.compose.ui.text.SpanStyle(
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                    ),
+                    range.first, (range.last + 1).coerceAtMost(input.text.length)
+                )
+            }
+        }
+        return input.copy(annotatedString = styled)
+    }
+
+    // ---- §59.16 group burn timer ----
+    var burnSheetOpen by remember { mutableStateOf(false) }
+    var burnSecs by remember { mutableStateOf(0) }
+    LaunchedEffect(groupId) {
+        app.groups.sweepGroupBurns()
+    }
+    LaunchedEffect(group?.burnSeconds) {
+        burnSecs = group?.burnSeconds ?: 0
+    }
+
+    // ---- §59.4 @所有人 (owner/admins; the picker row sets both) ----
+    var mentionAllArmed by remember { mutableStateOf(false) }
+    var mentionAllLabel by remember { mutableStateOf("") }
+    val myMemberRow = members.firstOrNull { it.userId == myProfile.id }
+    val canMentionAll = myMemberRow?.isOwner == true ||
+        myMemberRow?.role == com.tuxunchat.android.data.GroupMemberRow.ROLE_ADMIN
+
+    // ---- §59.10 reminders ----
+    var remindTarget by remember { mutableStateOf<LocalGroupMessage?>(null) }
     // §55.3 F5: the mention picker's member list refreshes every
     // time it opens — someone who joined while this page stayed
     // open must be pickable, someone who left must not be listed.
@@ -304,10 +379,24 @@ fun GroupChatScreen(
             .filterValues { name -> text.contains("@$name") }
             .keys.toList()
         pendingMentions = emptyMap()
+        // §59.4: @所有人 survives only while its label text is
+        // still in the message (same delete-voids rule as @name).
+        val mentionAll = mentionAllArmed && mentionAllLabel.isNotEmpty() &&
+            text.contains(mentionAllLabel)
+        mentionAllArmed = false
+        mentionAllLabel = ""
+        // §59.18: snapshot the spoiler ranges before clearing,
+        // re-based onto the trimmed text being sent.
+        val spoilerRanges = com.tuxunchat.android.util.SpoilerRanges
+            .shiftForTrimmedText(input.text, currentSpoilerRanges())
+        spoilerSegs = emptyList()
+        spoilerFrom = null
+        spoilerOn = false
         app.haptics.perform(HapticLevel.L2)
         scope.launch {
             if (!app.groups.sendText(
-                    groupId, text, quote = quote, mentions = mentionIds
+                    groupId, text, quote = quote, mentions = mentionIds,
+                    mentionAll = mentionAll, spoilerRanges = spoilerRanges
                 )
             ) {
                 reportSendFailure()
@@ -417,8 +506,36 @@ fun GroupChatScreen(
         }
     }
 
+    // ---- §59.19 media gates (mirror of the 1:1 page) ----
+    var pendingBigSend by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var pendingBigSize by remember { mutableStateOf(0) }
+    val mediaBlockedText =
+        stringResource(com.tuxunchat.android.R.string.media_blocked_notice)
+
+    /** Quota block first, then the >10 MB warning (§59.19). True = proceed now. */
+    fun mediaGate(sizeBytes: Int, proceed: () -> Unit): Boolean {
+        if (!app.mediaPolicy.mediaSendAllowed()) {
+            app.haptics.perform(HapticLevel.L4)
+            scope.launch { snackbar.showSnackbar(mediaBlockedText) }
+            return false
+        }
+        if (sizeBytes >
+            com.tuxunchat.android.data.MediaPolicyRepository.BIG_FILE_BYTES
+        ) {
+            pendingBigSize = sizeBytes
+            pendingBigSend = proceed
+            return false
+        }
+        return true
+    }
+
     fun sendImageBytes(bytes: ByteArray) {
         app.haptics.perform(HapticLevel.L2)
+        if (!mediaGate(bytes.size) { sendImageBytesDirect(bytes) }) return
+        sendImageBytesDirect(bytes)
+    }
+
+    fun sendImageBytesDirect(bytes: ByteArray) {
         scope.launch {
             if (!app.groups.sendImage(groupId, bytes)) reportSendFailure()
         }
@@ -504,13 +621,37 @@ fun GroupChatScreen(
         }
     }
 
+    // §59.3: send-original toggle (the input bar's checkbox).
+    var originalImage by remember { mutableStateOf(false) }
+
     val pickMedia = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         attachOpen = false
         if (uri != null) {
             scope.launch {
-                val bytes = ImageShrink.readAndShrink(context, uri)
+                val bytes = if (originalImage) {
+                    // Original bytes, GPS stripped at the byte
+                    // level; formats the stripper does not know
+                    // fall back to the standard shrink.
+                    val raw = kotlinx.coroutines.withContext(
+                        kotlinx.coroutines.Dispatchers.IO
+                    ) {
+                        runCatching {
+                            context.contentResolver.openInputStream(uri)?.use {
+                                it.readBytes()
+                            }
+                        }.getOrNull()
+                    }
+                    when {
+                        raw == null -> null
+                        com.tuxunchat.android.util.ExifStrip.supported(raw) ->
+                            com.tuxunchat.android.util.ExifStrip.strip(raw)
+                        else -> ImageShrink.shrinkToJpeg(raw)
+                    }
+                } else {
+                    ImageShrink.readAndShrink(context, uri)
+                }
                 if (bytes != null) {
                     sendImageBytes(bytes)
                 } else {
@@ -597,6 +738,16 @@ fun GroupChatScreen(
 
     fun sendVideoBytes(bytes: ByteArray, thumbBytes: ByteArray, durationSec: Int) {
         app.haptics.perform(HapticLevel.L2)
+        if (!mediaGate(bytes.size) {
+                sendVideoBytesDirect(bytes, thumbBytes, durationSec)
+            }
+        ) {
+            return
+        }
+        sendVideoBytesDirect(bytes, thumbBytes, durationSec)
+    }
+
+    fun sendVideoBytesDirect(bytes: ByteArray, thumbBytes: ByteArray, durationSec: Int) {
         scope.launch {
             if (!app.groups.sendVideo(groupId, bytes, thumbBytes, durationSec)) {
                 reportSendFailure()
@@ -694,7 +845,9 @@ fun GroupChatScreen(
                 }
                 .filter { message ->
                     val decoded = app.groups.decryptEnvelope(message)
-                    decoded == null || decoded.isPat || decoded.isCallLog
+                    // §59.16: burn-set lines are system rows too.
+                    decoded == null || decoded.isPat || decoded.isCallLog ||
+                        decoded.isBurnSet
                 }
                 .map { it.id }
                 .toSet()
@@ -900,13 +1053,21 @@ fun GroupChatScreen(
                 )
             } else {
             ChatInputBar(
-                input = input,
+                // §59.18: spoiler segments show in the accent style
+                // while typing (the stored value stays plain).
+                input = styledInput(),
                 onInputChange = { newValue ->
                     val typedAt = newValue.text.length > input.text.length &&
                         newValue.text.endsWith("@")
                     input = newValue
                     if (typedAt && iAmMember == true) mentionPickerOpen = true
                 },
+                burnSeconds = burnSecs,
+                onPickBurn = { burnSheetOpen = true },
+                spoilerOn = spoilerOn,
+                onToggleSpoiler = { toggleSpoiler() },
+                originalImage = originalImage,
+                onToggleOriginal = { originalImage = it },
                 blockedReason = blockedReason,
                 attachOpen = attachOpen,
                 emojiOpen = emojiOpen,
@@ -1051,6 +1212,7 @@ fun GroupChatScreen(
                     },
                     onForward = { message -> forwardMessage(message) },
                     onFavorite = { message -> favoriteMessage(message) },
+                    onRemind = { message -> remindTarget = message },
                     myProfile = myProfile,
                     onQuoteMissing = {
                         app.haptics.perform(HapticLevel.L4)
@@ -1155,17 +1317,69 @@ fun GroupChatScreen(
     }
 
     if (mentionPickerOpen) {
+        var mentionQuery by remember { mutableStateOf("") }
+        val allLabel = stringResource(com.tuxunchat.android.R.string.group_mention_all)
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { mentionPickerOpen = false },
             title = {
                 Text(stringResource(com.tuxunchat.android.R.string.group_mention_title))
             },
             text = {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 400.dp)
-                ) {
+                Column {
+                    // §59.9: search across the member list (pinyin-aware).
+                    androidx.compose.material3.OutlinedTextField(
+                        value = mentionQuery,
+                        onValueChange = { mentionQuery = it },
+                        placeholder = {
+                            Text(stringResource(com.tuxunchat.android.R.string.picker_search_hint))
+                        },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp)
+                    )
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 400.dp)
+                    ) {
+                    // §59.4: the @所有人 row — owner/admins only. A
+                    // member never sees it; if one somehow sends the
+                    // flag anyway, receivers ignore it (role is
+                    // re-checked on their side).
+                    if (canMentionAll && mentionQuery.isBlank()) {
+                        item(key = "mention-all") {
+                            androidx.compose.material3.ListItem(
+                                headlineContent = {
+                                    Text(
+                                        allLabel,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                },
+                                supportingContent = {
+                                    Text(
+                                        stringResource(
+                                            com.tuxunchat.android.R.string.group_mention_all_sub
+                                        )
+                                    )
+                                },
+                                modifier = Modifier.combinedClickable(
+                                    onClick = {
+                                        val base = input.text.removeSuffix("@")
+                                        val newText = "$base@$allLabel "
+                                        input = TextFieldValue(
+                                            newText, TextRange(newText.length)
+                                        )
+                                        mentionAllArmed = true
+                                        mentionAllLabel = "@$allLabel"
+                                        mentionPickerOpen = false
+                                        app.haptics.perform(HapticLevel.L1)
+                                    },
+                                    onLongClick = {}
+                                )
+                            )
+                        }
+                    }
                     // Audit U9: nobody else in the group — say so
                     // instead of showing a blank dialog.
                     if (members.none { it.userId != myProfile.id }) {
@@ -1179,7 +1393,13 @@ fun GroupChatScreen(
                         }
                     }
                     items(
-                        members.filter { it.userId != myProfile.id },
+                        members.filter { member ->
+                            member.userId != myProfile.id &&
+                                (mentionQuery.isBlank() ||
+                                    com.tuxunchat.android.util.Pinyin.matches(
+                                        mentionQuery, groupDisplayName(member.userId)
+                                    ))
+                        },
                         key = { it.userId }
                     ) { member ->
                         androidx.compose.material3.ListItem(
@@ -1203,6 +1423,7 @@ fun GroupChatScreen(
                             )
                         )
                     }
+                    }
                 }
             },
             confirmButton = {
@@ -1217,6 +1438,7 @@ fun GroupChatScreen(
         var cardFriends by remember {
             mutableStateOf<List<Profile>>(emptyList())
         }
+        var cardQuery by remember { mutableStateOf("") }
         LaunchedEffect(cardPickerOpen) {
             // Audit U10: gate on open like the one-to-one picker —
             // without it the effect also fired on close.
@@ -1237,11 +1459,32 @@ fun GroupChatScreen(
                 Text(stringResource(com.tuxunchat.android.R.string.chat_attach_card))
             },
             text = {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 400.dp)
-                ) {
+                val shownCardFriends = cardFriends.filter { friend ->
+                    cardQuery.isBlank() ||
+                        com.tuxunchat.android.util.Pinyin.matches(
+                            cardQuery, friend.shownName
+                        ) ||
+                        friend.username.contains(cardQuery.trim(), ignoreCase = true) ||
+                        friend.shownTChatId.contains(cardQuery.trim(), ignoreCase = true)
+                }
+                Column {
+                    // §59.9: search box (pinyin-aware).
+                    androidx.compose.material3.OutlinedTextField(
+                        value = cardQuery,
+                        onValueChange = { cardQuery = it },
+                        placeholder = {
+                            Text(stringResource(com.tuxunchat.android.R.string.picker_search_hint))
+                        },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp)
+                    )
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 400.dp)
+                    ) {
                     // Audit U9: empty friend list gets words, not a blank dialog.
                     if (cardFriends.isEmpty()) {
                         item {
@@ -1253,14 +1496,14 @@ fun GroupChatScreen(
                             )
                         }
                     }
-                    items(cardFriends, key = { it.id }) { friend ->
+                    items(shownCardFriends, key = { it.id }) { friend ->
                         androidx.compose.material3.ListItem(
                             headlineContent = { Text(friend.shownName) },
                             supportingContent = {
                                 Text(
                                     stringResource(
                                         com.tuxunchat.android.R.string.me_username_line,
-                                        friend.username
+                                        friend.shownTChatId
                                     )
                                 )
                             },
@@ -1295,6 +1538,7 @@ fun GroupChatScreen(
                             )
                         )
                     }
+                    }
                 }
             },
             confirmButton = {
@@ -1303,6 +1547,222 @@ fun GroupChatScreen(
                 ) { Text(stringResource(com.tuxunchat.android.R.string.common_cancel)) }
             }
         )
+    }
+
+    if (pendingBigSend != null) {
+        // §59.19②: the >10 MB warning (mirror of the 1:1 dialog).
+        val sizeLabel = com.tuxunchat.android.util.ByteSize.label(pendingBigSize.toLong())
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pendingBigSend = null },
+            title = {
+                Text(stringResource(com.tuxunchat.android.R.string.media_big_title))
+            },
+            text = {
+                Text(
+                    stringResource(
+                        com.tuxunchat.android.R.string.media_big_body, sizeLabel
+                    )
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        val action = pendingBigSend
+                        pendingBigSend = null
+                        action?.invoke()
+                    }
+                ) { Text(stringResource(com.tuxunchat.android.R.string.media_big_send)) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { pendingBigSend = null }
+                ) { Text(stringResource(com.tuxunchat.android.R.string.common_cancel)) }
+            }
+        )
+    }
+
+    if (burnSheetOpen) {
+        // §59.16: the group burn-timer presets (mirror of 1:1).
+        val presets = listOf(0, 5, 10, 30, 60, 3600, 86400, 604800, 2592000)
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { burnSheetOpen = false },
+            title = {
+                Text(stringResource(com.tuxunchat.android.R.string.burn_title))
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                ) {
+                    Text(
+                        stringResource(com.tuxunchat.android.R.string.burn_explain),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                    for (seconds in presets) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .combinedClickable(
+                                    onClick = {
+                                        burnSheetOpen = false
+                                        scope.launch {
+                                            val ok = app.groups.setGroupBurn(
+                                                groupId, seconds, myProfile.shownName
+                                            )
+                                            if (ok) {
+                                                burnSecs = seconds
+                                            } else {
+                                                snackbar.showSnackbar(sendFailedText)
+                                            }
+                                        }
+                                    }
+                                )
+                                .padding(vertical = 10.dp)
+                        ) {
+                            Text(
+                                if (seconds == 0) {
+                                    stringResource(com.tuxunchat.android.R.string.burn_off)
+                                } else {
+                                    com.tuxunchat.android.ui.chats.burnDurationLabel(seconds)
+                                },
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (burnSecs == seconds) {
+                                Icon(
+                                    Icons.Filled.Check,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { burnSheetOpen = false }
+                ) { Text(stringResource(com.tuxunchat.android.R.string.common_cancel)) }
+            }
+        )
+    }
+
+    if (remindTarget != null) {
+        // §59.10: group reminder (mirror of the 1:1 sheet).
+        val target = remindTarget!!
+        var customOpen by remember { mutableStateOf(false) }
+        fun scheduleReminder(dueMs: Long) {
+            val reminder = com.tuxunchat.android.data.MessageReminder(
+                id = java.util.UUID.randomUUID().toString(),
+                peerId = groupId,
+                groupId = groupId,
+                messageId = target.id,
+                senderName = groupDisplayName(target.senderId),
+                fireAtMs = dueMs,
+                createdMs = System.currentTimeMillis()
+            )
+            app.reminders.add(reminder)
+            com.tuxunchat.android.data.ReminderScheduler.schedule(context, reminder)
+            remindTarget = null
+            app.haptics.perform(HapticLevel.L2)
+            scope.launch {
+                snackbar.showSnackbar(
+                    context.getString(com.tuxunchat.android.R.string.reminder_set)
+                )
+            }
+        }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { remindTarget = null },
+            title = {
+                Text(stringResource(com.tuxunchat.android.R.string.reminder_title))
+            },
+            text = {
+                Column {
+                    Text(
+                        stringResource(com.tuxunchat.android.R.string.reminder_about_time),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                    for ((label, due) in listOf(
+                        stringResource(com.tuxunchat.android.R.string.reminder_in_hour) to
+                            System.currentTimeMillis() +
+                            com.tuxunchat.android.data.ReminderLogic.ONE_HOUR_MS,
+                        stringResource(com.tuxunchat.android.R.string.reminder_tomorrow) to
+                            com.tuxunchat.android.data.ReminderLogic.tomorrowMs(
+                                System.currentTimeMillis()
+                            )
+                    )) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .combinedClickable(onClick = { scheduleReminder(due) })
+                                .padding(vertical = 12.dp)
+                        ) {
+                            Text(label, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .combinedClickable(onClick = { customOpen = true })
+                            .padding(vertical = 12.dp)
+                    ) {
+                        Text(
+                            stringResource(com.tuxunchat.android.R.string.reminder_custom),
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { remindTarget = null }
+                ) { Text(stringResource(com.tuxunchat.android.R.string.common_cancel)) }
+            }
+        )
+        if (customOpen) {
+            val dateState = androidx.compose.material3.rememberDatePickerState(
+                initialSelectedDateMillis = System.currentTimeMillis() +
+                    com.tuxunchat.android.data.ReminderLogic.ONE_HOUR_MS
+            )
+            androidx.compose.material3.DatePickerDialog(
+                onDismissRequest = { customOpen = false },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(
+                        onClick = {
+                            val dayMs = dateState.selectedDateMillis
+                            customOpen = false
+                            if (dayMs != null) {
+                                val now = System.currentTimeMillis()
+                                val timeOfDay = now % 86_400_000L
+                                val due = dayMs + timeOfDay
+                                scheduleReminder(
+                                    if (due <= now) {
+                                        now + com.tuxunchat.android.data.ReminderLogic.ONE_HOUR_MS
+                                    } else {
+                                        due
+                                    }
+                                )
+                            }
+                        }
+                    ) { Text(stringResource(com.tuxunchat.android.R.string.common_confirm)) }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(
+                        onClick = { customOpen = false }
+                    ) { Text(stringResource(com.tuxunchat.android.R.string.common_cancel)) }
+                }
+            ) {
+                androidx.compose.material3.DatePicker(state = dateState)
+            }
+        }
     }
 
     if (confirmMultiDelete) {
@@ -1358,6 +1818,7 @@ private fun GroupMessageList(
     onPatSelf: () -> Unit = {},
     onAddSticker: (LocalGroupMessage) -> Unit = {},
     onOpenCardProfile: (String) -> Unit = {},
+    onRemind: (LocalGroupMessage) -> Unit = {},
     groupNicknames: Map<String, String> = emptyMap(),
     mentionNames: Map<String, String> = emptyMap(),
     myProfile: Profile? = null,
@@ -1503,6 +1964,7 @@ private fun GroupMessageList(
                             onPatSelf = onPatSelf,
                             onAddSticker = { onAddSticker(item.message) },
                             onOpenCardProfile = onOpenCardProfile,
+                            onRemind = onRemind,
                             groupNicknames = groupNicknames,
                             mentionNames = mentionNames,
                             myProfile = myProfile
@@ -1558,6 +2020,7 @@ private fun GroupMessageBubble(
     onPatSelf: () -> Unit = {},
     onAddSticker: () -> Unit = {},
     onOpenCardProfile: (String) -> Unit = {},
+    onRemind: (LocalGroupMessage) -> Unit = {},
     groupNicknames: Map<String, String> = emptyMap(),
     mentionNames: Map<String, String> = emptyMap(),
     myProfile: Profile? = null
@@ -1568,6 +2031,10 @@ private fun GroupMessageBubble(
     var menuOpen by remember { mutableStateOf(false) }
     var transcribing by remember(message.id) { mutableStateOf(false) }
     var transcript by remember(message.id) { mutableStateOf<String?>(null) }
+    // Translation (§59.6): in-memory only, same as the 1:1 bubble.
+    var translation by remember(message.id) { mutableStateOf<String?>(null) }
+    var translating by remember(message.id) { mutableStateOf(false) }
+    var translationShown by remember(message.id) { mutableStateOf(true) }
     val decoded: com.tuxunchat.android.data.TextEnvelope.Decoded? =
         if (!message.isImage() && !message.isVoice() && !message.isVideo()) {
             remember(message.id, message.ciphertext, hasKey) {
@@ -1611,20 +2078,59 @@ private fun GroupMessageBubble(
 
     // System lines first (§17.6): recalls and pats are not bubbles.
     if (message.isRecalled) {
+        // §59.15: same note-aware rendering as the 1:1 bubble —
+        // the recaller's decoration wraps the fact segment, which
+        // renders in the viewer's language.
+        val senderLabel = groupNicknames[message.senderId] ?: sender?.shownName
+            ?: stringResource(com.tuxunchat.android.R.string.group_member_fallback)
+        val noteParts = message.recallNote?.let {
+            com.tuxunchat.android.data.RecallNoteLogic.splitStored(it)
+        }
         Box(
             modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
             contentAlignment = Alignment.Center
         ) {
             com.tuxunchat.android.ui.chats.SystemLine(
-                text = if (mine) {
-                    stringResource(com.tuxunchat.android.R.string.chat_recalled_self)
+                text = when {
+                    noteParts != null ->
+                        (if (mine) {
+                            stringResource(com.tuxunchat.android.R.string.chat_recall_you)
+                        } else {
+                            senderLabel
+                        }) + " " + com.tuxunchat.android.data.RecallNoteLogic.render(
+                            noteParts.first,
+                            stringResource(com.tuxunchat.android.R.string.chat_recall_fact),
+                            noteParts.second
+                        )
+                    message.recallNote != null -> message.recallNote
+                    mine -> stringResource(com.tuxunchat.android.R.string.chat_recalled_self)
+                    else -> stringResource(
+                        com.tuxunchat.android.R.string.chat_recalled_other,
+                        senderLabel
+                    )
+                }
+            )
+        }
+        return
+    }
+    if (decoded?.isBurnSet == true) {
+        // §59.16: the burn-timer change line, same wording as 1:1.
+        val seconds = decoded.burnSeconds ?: 0
+        Box(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            com.tuxunchat.android.ui.chats.SystemLine(
+                text = if (seconds > 0) {
+                    stringResource(
+                        com.tuxunchat.android.R.string.chat_burn_set_by,
+                        decoded.burnFrom ?: "",
+                        com.tuxunchat.android.ui.chats.burnDurationLabel(seconds)
+                    )
                 } else {
                     stringResource(
-                        com.tuxunchat.android.R.string.chat_recalled_other,
-                        groupNicknames[message.senderId] ?: sender?.shownName
-                            ?: stringResource(
-                                com.tuxunchat.android.R.string.group_member_fallback
-                            )
+                        com.tuxunchat.android.R.string.chat_burn_off_by,
+                        decoded.burnFrom ?: ""
                     )
                 }
             )
@@ -1823,12 +2329,23 @@ private fun GroupMessageBubble(
                                         )
                                     }
                                     if (plain != null) {
-                                        com.tuxunchat.android.ui.chats.MentionText(
-                                            body = plain,
-                                            mentionNames =
-                                                (decoded?.mentions ?: emptyList())
-                                                    .mapNotNull { mentionNames[it] }
-                                        )
+                                        if (decoded?.hasSpoiler == true) {
+                                            // §59.18: spoiler segments
+                                            // render under the particle
+                                            // layer until tapped.
+                                            com.tuxunchat.android.util.SpoilerText(
+                                                text = plain,
+                                                ranges = decoded.spoilerRanges,
+                                                style = MaterialTheme.typography.bodyLarge
+                                            )
+                                        } else {
+                                            com.tuxunchat.android.ui.chats.MentionText(
+                                                body = plain,
+                                                mentionNames =
+                                                    (decoded?.mentions ?: emptyList())
+                                                        .mapNotNull { mentionNames[it] }
+                                            )
+                                        }
                                     } else {
                                         Text(
                                             text = if (!hasKey) {
@@ -1873,6 +2390,32 @@ private fun GroupMessageBubble(
                                             style = MaterialTheme.typography.bodyMedium
                                         )
                                     }
+                                }
+                            }
+                            if (translating || (translation != null && translationShown)) {
+                                Column(
+                                    modifier = Modifier.padding(
+                                        start = 14.dp, end = 14.dp, bottom = 8.dp
+                                    )
+                                ) {
+                                    Text(
+                                        stringResource(
+                                            com.tuxunchat.android.R.string.chat_translation_label
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = if (translating) {
+                                            stringResource(
+                                                com.tuxunchat.android.R.string.chat_translating
+                                            )
+                                        } else {
+                                            translation!!
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
                             if (forwarded) {
@@ -1966,6 +2509,59 @@ private fun GroupMessageBubble(
                                             )
                                         }
                                     }
+                                }
+                            )
+                        }
+                        if (actionable && plain != null && decoded?.isPat != true &&
+                            decoded?.isBurnSet != true
+                        ) {
+                            // §59.6: translation, on-device only —
+                            // same honest degradation as the 1:1 menu.
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        stringResource(
+                                            if (translation != null) {
+                                                com.tuxunchat.android.R.string.chat_translate_hide
+                                            } else {
+                                                com.tuxunchat.android.R.string.chat_translate
+                                            }
+                                        )
+                                    )
+                                },
+                                onClick = {
+                                    menuOpen = false
+                                    if (translation != null) {
+                                        translationShown = !translationShown
+                                    } else if (!translating) {
+                                        translating = true
+                                        bubbleScope.launch {
+                                            val target =
+                                                java.util.Locale.getDefault().toLanguageTag()
+                                            translation = if (app.translator.available()) {
+                                                app.translator.translate(plain, target)
+                                                    ?: bubbleContext.getString(
+                                                        com.tuxunchat.android.R.string.chat_translate_failed
+                                                    )
+                                            } else {
+                                                bubbleContext.getString(
+                                                    com.tuxunchat.android.R.string.chat_translate_unavailable
+                                                )
+                                            }
+                                            translationShown = true
+                                            translating = false
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                        if (actionable) {
+                            // §59.10: remind me to come back to this one.
+                            DropdownMenuItem(
+                                text = { Text(stringResource(com.tuxunchat.android.R.string.chat_remind)) },
+                                onClick = {
+                                    menuOpen = false
+                                    onRemind(message)
                                 }
                             )
                         }
@@ -2254,6 +2850,9 @@ private fun GroupImageBubbleContent(
                             }.getOrNull()
                         }
                         ImageViewerState.bitmap = full ?: bitmap
+                        // §59.2: the viewer animates from raw bytes.
+                        ImageViewerState.bytes = bytes
+                        ImageViewerState.saveAllowed = true
                         ImageViewerState.title = imageDescText
                         onOpenImage()
                     } else if (failed) {
@@ -2265,6 +2864,15 @@ private fun GroupImageBubbleContent(
         contentAlignment = Alignment.Center
     ) {
         when {
+            // §59.2: animated images move in group bubbles too.
+            bytes != null && com.tuxunchat.android.util.AnimDetect.isAnimated(bytes!!) ->
+                com.tuxunchat.android.util.AnimatableImage(
+                    bytes = bytes!!,
+                    bound = 512,
+                    contentDescription = stringResource(com.tuxunchat.android.R.string.chat_image_desc),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxWidth().height(180.dp)
+                )
             bitmap != null -> Image(
                 bitmap = bitmap,
                 contentDescription = stringResource(com.tuxunchat.android.R.string.chat_image_desc),

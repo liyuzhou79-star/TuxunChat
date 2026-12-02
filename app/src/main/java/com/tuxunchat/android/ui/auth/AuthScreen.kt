@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
@@ -32,10 +33,15 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -86,22 +92,212 @@ fun AuthScreen(
     val viewModel: AuthViewModel = viewModel()
     val state by viewModel.state.collectAsState()
 
-    Crossfade(targetState = state.phase, label = "authPhase") { phase ->
-        when (phase) {
-            AuthPhase.Form -> AuthForm(
-                app = app,
-                state = state,
-                viewModel = viewModel,
-                onLoggedIn = onLoggedIn,
-                onNeedsRecovery = onNeedsRecovery,
-                prefillUsername = prefillUsername,
-                expiredNotice = expiredNotice
+    // §59.21 (task B): the login page is no longer a dead end.
+    // It carries its own saved-accounts view with three exits —
+    // one-tap switch for healthy accounts, re-prefill for an
+    // expired one, and a blank form for a different account —
+    // and the system back key walks FORM ⇄ ACCOUNTS instead of
+    // dropping out of the app (AuthLandingLogic decides).
+    val accounts by app.auth.savedAccounts.collectAsState()
+    var landingView by remember {
+        mutableStateOf(com.tuxunchat.android.data.AuthLandingLogic.View.FORM)
+    }
+    var localPrefill by remember { mutableStateOf(prefillUsername) }
+    var localExpired by remember { mutableStateOf(expiredNotice) }
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { app.auth.savedAccountsSnapshot() }
+    androidx.activity.compose.BackHandler(
+        enabled = com.tuxunchat.android.data.AuthLandingLogic.onBack(
+            landingView, localPrefill.isNotBlank(), accounts.size
+        ) != com.tuxunchat.android.data.AuthLandingLogic.BackAction.SYSTEM
+    ) {
+        when (
+            com.tuxunchat.android.data.AuthLandingLogic.onBack(
+                landingView, localPrefill.isNotBlank(), accounts.size
             )
-            AuthPhase.Backup -> BackupStep(
-                app = app,
-                notice = state.notice,
-                onDone = { viewModel.backupDone(onRegistered) }
+        ) {
+            com.tuxunchat.android.data.AuthLandingLogic.BackAction.SHOW_ACCOUNTS ->
+                landingView = com.tuxunchat.android.data.AuthLandingLogic.View.ACCOUNTS
+            com.tuxunchat.android.data.AuthLandingLogic.BackAction.SHOW_FORM ->
+                landingView = com.tuxunchat.android.data.AuthLandingLogic.View.FORM
+            com.tuxunchat.android.data.AuthLandingLogic.BackAction.SYSTEM -> Unit
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        when (landingView) {
+            com.tuxunchat.android.data.AuthLandingLogic.View.ACCOUNTS ->
+                SavedAccountsView(
+                    app = app,
+                    accounts = accounts,
+                    onBack = {
+                        landingView =
+                            com.tuxunchat.android.data.AuthLandingLogic.View.FORM
+                    },
+                    onPickExpired = { username ->
+                        localPrefill = username
+                        localExpired = true
+                        landingView =
+                            com.tuxunchat.android.data.AuthLandingLogic.View.FORM
+                    },
+                    onUseOtherAccount = {
+                        localPrefill = ""
+                        localExpired = false
+                        viewModel.setUsername("")
+                        viewModel.setPassword("")
+                        landingView =
+                            com.tuxunchat.android.data.AuthLandingLogic.View.FORM
+                    },
+                    onSwitched = onLoggedIn,
+                    onSwitchFailed = { message ->
+                        scope.launch { snackbar.showSnackbar(message) }
+                    }
+                )
+            com.tuxunchat.android.data.AuthLandingLogic.View.FORM ->
+                Crossfade(targetState = state.phase, label = "authPhase") { phase ->
+                    when (phase) {
+                        AuthPhase.Form -> AuthForm(
+                            app = app,
+                            state = state,
+                            viewModel = viewModel,
+                            onLoggedIn = onLoggedIn,
+                            onNeedsRecovery = onNeedsRecovery,
+                            prefillUsername = localPrefill,
+                            expiredNotice = localExpired,
+                            accountsAvailable = com.tuxunchat.android.data
+                                .AuthLandingLogic.accountsEntryVisible(accounts.size),
+                            onShowAccounts = {
+                                landingView =
+                                    com.tuxunchat.android.data.AuthLandingLogic.View.ACCOUNTS
+                            },
+                            onClearPrefill = {
+                                localPrefill = ""
+                                localExpired = false
+                                viewModel.setUsername("")
+                                viewModel.setPassword("")
+                            }
+                        )
+                        AuthPhase.Backup -> BackupStep(
+                            app = app,
+                            notice = state.notice,
+                            onDone = { viewModel.backupDone(onRegistered) }
+                        )
+                    }
+                }
+        }
+        SnackbarHost(
+            hostState = snackbar,
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
+    }
+}
+
+/**
+ * §59.21: the saved-accounts view inside the login page. Healthy
+ * accounts switch in one tap; an expired one re-prefills the
+ * form with itself; the bottom button opens a blank form for a
+ * different account. Nothing here can strand the user.
+ */
+@Composable
+private fun SavedAccountsView(
+    app: TuxunChatApp,
+    accounts: List<com.tuxunchat.android.data.SavedAccount>,
+    onBack: () -> Unit,
+    onPickExpired: (String) -> Unit,
+    onUseOtherAccount: () -> Unit,
+    onSwitched: (Profile) -> Unit,
+    onSwitchFailed: (String) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var switchingUid by remember { mutableStateOf<String?>(null) }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 32.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = stringResource(R.string.common_back)
+                )
+            }
+            Text(
+                text = stringResource(R.string.auth_accounts_title),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(start = 4.dp)
             )
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+        Card(
+            shape = RoundedCornerShape(28.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(vertical = 8.dp)) {
+                accounts.forEachIndexed { index, account ->
+                    ListItem(
+                        headlineContent = { Text(account.displayName) },
+                        supportingContent = {
+                            Column {
+                                Text(account.username)
+                                if (account.expired) {
+                                    Text(
+                                        stringResource(R.string.account_expired),
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            }
+                        },
+                        leadingContent = {
+                            com.tuxunchat.android.ui.common.AvatarBlock(
+                                displayName = account.displayName,
+                                username = account.username,
+                                size = 48,
+                                avatarPath = account.avatarPath
+                            )
+                        },
+                        trailingContent = {
+                            if (switchingUid == account.uid) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        },
+                        modifier = Modifier.clickable {
+                            if (switchingUid != null) return@clickable
+                            if (account.expired) {
+                                onPickExpired(account.username)
+                                return@clickable
+                            }
+                            switchingUid = account.uid
+                            scope.launch {
+                                when (
+                                    val result = app.auth.switchToAccount(account.uid)
+                                ) {
+                                    is com.tuxunchat.android.data.SwitchResult.Ok ->
+                                        onSwitched(result.profile)
+                                    is com.tuxunchat.android.data.SwitchResult.Failed -> {
+                                        switchingUid = null
+                                        onSwitchFailed(result.message)
+                                    }
+                                }
+                            }
+                        }
+                    )
+                    if (index < accounts.lastIndex) {
+                        HorizontalDivider(modifier = Modifier.padding(start = 72.dp))
+                    }
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+        OutlinedButton(
+            onClick = onUseOtherAccount,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(stringResource(R.string.auth_use_other_account))
         }
     }
 }
@@ -114,7 +310,11 @@ private fun AuthForm(
     onLoggedIn: (Profile) -> Unit,
     onNeedsRecovery: (Profile) -> Unit,
     prefillUsername: String = "",
-    expiredNotice: Boolean = false
+    expiredNotice: Boolean = false,
+    // §59.21: the accounts-view exits (see AuthScreen).
+    accountsAvailable: Boolean = false,
+    onShowAccounts: () -> Unit = {},
+    onClearPrefill: () -> Unit = {}
 ) {
     var passwordVisible by remember { mutableStateOf(false) }
     val isRegister = state.mode == AuthMode.Register
@@ -140,11 +340,16 @@ private fun AuthForm(
 
     // §28.5: an expired-account arrival lands ready to type the
     // password — username prefilled, login mode forced, focus in
-    // the password field. Runs once per arrival.
-    LaunchedEffect(Unit) {
+    // the password field. §59.21: keyed on the prefill itself, so
+    // picking a different expired account in the accounts view
+    // re-applies it.
+    LaunchedEffect(prefillUsername, expiredNotice) {
         if (prefillUsername.isNotBlank()) {
-            viewModel.setUsername(prefillUsername)
+            // §59.23: mode FIRST, value second — no frame may ever
+            // judge a login value while the form still sits in
+            // Register mode.
             viewModel.setMode(AuthMode.Login)
+            viewModel.setUsername(prefillUsername)
         }
         if (expiredNotice) {
             passwordFocus.requestFocus()
@@ -158,6 +363,27 @@ private fun AuthForm(
             .padding(horizontal = 24.dp, vertical = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        // §59.21: an explicit way back to the accounts view when
+        // this form was reached from an expired account.
+        if (accountsAvailable && prefillUsername.isNotBlank()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onShowAccounts) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(
+                            R.string.auth_accounts_title
+                        )
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.auth_accounts_title),
+                    style = MaterialTheme.typography.titleMedium
+                )
+            }
+        }
         // App mark: purple tile with the white bubble glyph.
         Box(
             modifier = Modifier
@@ -256,37 +482,45 @@ private fun AuthForm(
                 modifier = Modifier.padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                OutlinedTextField(
-                    value = state.username,
-                    onValueChange = viewModel::setUsername,
-                    label = {
-                        Text(
-                            stringResource(
-                                if (isRegister) {
-                                    R.string.auth_username
-                                } else {
-                                    R.string.auth_account_label
-                                }
-                            )
-                        )
-                    },
-                    leadingIcon = { Icon(Icons.Filled.Person, contentDescription = null) },
-                    singleLine = true,
-                    isError = state.usernameError != null,
-                    supportingText = {
-                        // §24.2: in login mode the field explains itself —
-                        // username OR user ID both sign in. An error, when
-                        // present, takes the line instead.
-                        val err = state.usernameError
-                        if (err != null) {
-                            Text(err)
-                        } else if (!isRegister) {
-                            Text(stringResource(R.string.auth_login_id_hint))
-                        }
-                    },
-                    shape = RoundedCornerShape(24.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                if (isRegister) {
+                    // §59.22: registration asks for a NICKNAME, not a
+                    // "username" — the login identity is the TChatID
+                    // field below.
+                    OutlinedTextField(
+                        value = state.nickname,
+                        onValueChange = viewModel::setNickname,
+                        label = { Text(stringResource(R.string.auth_nickname_label)) },
+                        leadingIcon = { Icon(Icons.Filled.Person, contentDescription = null) },
+                        singleLine = true,
+                        isError = state.nicknameError != null,
+                        supportingText = state.nicknameError?.let { err -> { Text(err) } },
+                        shape = RoundedCornerShape(24.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    OutlinedTextField(
+                        value = state.username,
+                        onValueChange = viewModel::setUsername,
+                        label = { Text(stringResource(R.string.auth_account_label)) },
+                        leadingIcon = { Icon(Icons.Filled.Person, contentDescription = null) },
+                        singleLine = true,
+                        isError = state.usernameError != null,
+                        supportingText = {
+                            // §24.2/§59.22: the field takes the
+                            // TChatID (legacy login names still
+                            // resolve server-side; the copy only
+                            // advertises the TChatID).
+                            val err = state.usernameError
+                            if (err != null) {
+                                Text(err)
+                            } else {
+                                Text(stringResource(R.string.auth_login_id_hint))
+                            }
+                        },
+                        shape = RoundedCornerShape(24.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
                 OutlinedTextField(
                     value = state.password,
                     onValueChange = viewModel::setPassword,
@@ -415,6 +649,19 @@ private fun AuthForm(
             modifier = Modifier.padding(top = 8.dp)
         ) {
             Text(if (isRegister) stringResource(R.string.auth_to_login) else stringResource(R.string.auth_to_register))
+        }
+        // §59.21: the two remaining exits — the saved-accounts
+        // view, and (while a prefill is showing) a blank form for
+        // a different account. Neither strands the user here.
+        if (accountsAvailable) {
+            TextButton(onClick = onShowAccounts) {
+                Text(stringResource(R.string.auth_accounts_title))
+            }
+        }
+        if (prefillUsername.isNotBlank()) {
+            TextButton(onClick = onClearPrefill) {
+                Text(stringResource(R.string.auth_use_other_account))
+            }
         }
         Spacer(modifier = Modifier.height(24.dp))
     }

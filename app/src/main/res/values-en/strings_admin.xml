@@ -91,7 +91,7 @@
     <string name="admin_maintenance_sub">While on, regular users see a maintenance page instead of the app</string>
     <string name="admin_min_version_title">Minimum version</string>
     <string name="admin_min_version_sub">Older apps must update before they can keep using the app</string>
-    <string name="admin_users_search">Search username, nickname or user ID</string>
+    <string name="admin_users_search">Search TChatID or nickname</string>
     <string name="admin_users_empty">No users yet</string>
     <string name="admin_users_no_match">No matching users</string>
     <string name="admin_users_registered">Joined %1$s</string>

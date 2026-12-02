@@ -16,12 +16,18 @@ import kotlinx.coroutines.withContext
  */
 object QrSave {
 
-    suspend fun saveQrCard(context: Context, username: String, displayName: String): Boolean =
+    suspend fun saveQrCard(
+        context: Context,
+        payloadId: String,
+        displayName: String,
+        handle: String = payloadId
+    ): Boolean =
         withContext(Dispatchers.IO) {
             try {
-                val bitmap = QrBitmap.cardBitmap(username, displayName) ?: return@withContext false
+                val bitmap = QrBitmap.cardBitmap(payloadId, displayName, handle = handle)
+                    ?: return@withContext false
                 val resolver = context.contentResolver
-                val fileName = "tuxunchat-qr-$username-${System.currentTimeMillis() / 1000}.png"
+                val fileName = "tuxunchat-qr-$payloadId-${System.currentTimeMillis() / 1000}.png"
                 val values = ContentValues().apply {
                     put(MediaStore.Downloads.DISPLAY_NAME, fileName)
                     put(MediaStore.Downloads.MIME_TYPE, "image/png")

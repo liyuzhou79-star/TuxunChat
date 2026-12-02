@@ -36,6 +36,10 @@ data class LocalGroupMessage(
     val createdMs: Long,
     /** Recall stamp (schema-v6); when set the row renders as a recall system line. */
     val recalledAt: String? = null,
+    /** Recaller's notice parts (schema-v15, §59.15); see RecallNoteLogic. */
+    val recallNote: String? = null,
+    /** Burn-after-reading seconds snapshot (schema-v15, §59.16); null = no burn. */
+    val burnSeconds: Int? = null,
     val pending: Boolean = false,
     val failed: Boolean = false
 ) {
@@ -82,7 +86,9 @@ object GroupLogic {
         ciphertext = row.ciphertext,
         createdAt = row.createdAt ?: "",
         createdMs = ChatLogic.parseIsoMs(row.createdAt),
-        recalledAt = row.recalledAt
+        recalledAt = row.recalledAt,
+        recallNote = row.recallNote,
+        burnSeconds = row.burnSeconds
     )
 
     /** A server row always wins over a local pending copy of itself. */
@@ -94,6 +100,8 @@ object GroupLogic {
             createdAt = server.createdAt,
             createdMs = server.createdMs,
             recalledAt = local.recalledAt ?: server.recalledAt,
+            recallNote = local.recallNote ?: server.recallNote,
+            burnSeconds = local.burnSeconds ?: server.burnSeconds,
             pending = false,
             failed = false
         )

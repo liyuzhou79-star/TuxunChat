@@ -39,12 +39,27 @@ import com.tuxunchat.android.R
 object ImageViewerState {
     var bitmap: ImageBitmap? = null
     var title: String = ""
+
+    /** Raw decrypted bytes (§59.2): when animated, the viewer plays them. */
+    var bytes: ByteArray? = null
+
+    /**
+     * Whether the save-to-album button shows (§59.17): always
+     * true in ordinary chats; in a temp room the page sets it
+     * from the sender's allow-save switch.
+     */
+    var saveAllowed: Boolean = true
 }
 
 /** Full-screen image viewer with pinch zoom and pan (design card §3). */
 @Composable
 fun ImageViewerScreen(onBack: () -> Unit) {
     val bitmap = ImageViewerState.bitmap
+    val rawBytes = ImageViewerState.bytes
+    val saveAllowed = ImageViewerState.saveAllowed
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var saveNote by remember { mutableStateOf<String?>(null) }
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     var shown by remember { mutableStateOf(false) }
@@ -67,25 +82,39 @@ fun ImageViewerScreen(onBack: () -> Unit) {
                 enter = fadeIn() + scaleIn(initialScale = 0.92f),
                 modifier = Modifier.fillMaxSize()
             ) {
-                Image(
-                    bitmap = bitmap,
-                    contentDescription = stringResource(R.string.viewer_image),
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .pointerInput(bitmap) {
-                            detectTransformGestures { _, pan, zoom, _ ->
-                                scale = (scale * zoom).coerceIn(1f, 5f)
-                                offset = if (scale > 1f) offset + pan else Offset.Zero
-                            }
+                val transformModifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(bitmap) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            scale = (scale * zoom).coerceIn(1f, 5f)
+                            offset = if (scale > 1f) offset + pan else Offset.Zero
                         }
-                        .graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
-                            translationX = offset.x
-                            translationY = offset.y
-                        }
-                )
+                    }
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = offset.x
+                        translationY = offset.y
+                    }
+                if (rawBytes != null &&
+                    com.tuxunchat.android.util.AnimDetect.isAnimated(rawBytes)
+                ) {
+                    // §59.2: animated images play in the viewer too.
+                    com.tuxunchat.android.util.AnimatableImage(
+                        bytes = rawBytes,
+                        bound = 2048,
+                        contentDescription = stringResource(R.string.viewer_image),
+                        contentScale = ContentScale.Fit,
+                        modifier = transformModifier
+                    )
+                } else {
+                    Image(
+                        bitmap = bitmap,
+                        contentDescription = stringResource(R.string.viewer_image),
+                        contentScale = ContentScale.Fit,
+                        modifier = transformModifier
+                    )
+                }
             }
         }
         IconButton(
@@ -98,6 +127,45 @@ fun ImageViewerScreen(onBack: () -> Unit) {
                 Icons.AutoMirrored.Filled.ArrowBack,
                 contentDescription = stringResource(R.string.common_back),
                 tint = Color.White
+            )
+        }
+        if (bitmap != null && saveAllowed && rawBytes != null) {
+            IconButton(
+                onClick = {
+                    scope.launch {
+                        val ok = kotlinx.coroutines.withContext(
+                            kotlinx.coroutines.Dispatchers.IO
+                        ) {
+                            com.tuxunchat.android.util.ImageSaver
+                                .saveToGallery(context, rawBytes)
+                        }
+                        saveNote = context.getString(
+                            if (ok) {
+                                R.string.viewer_saved
+                            } else {
+                                R.string.viewer_save_failed
+                            }
+                        )
+                    }
+                },
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp)
+            ) {
+                Icon(
+                    androidx.compose.material.icons.Icons.Filled.Download,
+                    contentDescription = stringResource(R.string.viewer_save),
+                    tint = Color.White
+                )
+            }
+        }
+        if (saveNote != null) {
+            Text(
+                saveNote!!,
+                color = Color.White,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(24.dp)
             )
         }
     }

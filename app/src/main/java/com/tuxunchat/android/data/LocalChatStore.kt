@@ -160,8 +160,21 @@ class LocalChatStore(context: Context) {
         mutex.withLock {
             val byId = data.messages.associateBy { it.id }.toMutableMap()
             var changed = false
+            val me = boundUid
             for (row in rows) {
                 if (row.id in data.deletedIds) continue
+                // Two-way-delete barrier (§59.14): a row at or
+                // before the pair's wipe moment never comes back,
+                // even if it only reaches this device afterwards.
+                if (me != null) {
+                    val peer = if (row.senderId == me) row.recipientId else row.senderId
+                    val barrier = data.convStates[peer]?.wipedBeforeMs ?: 0L
+                    if (barrier > 0L &&
+                        ChatLogic.parseIsoMs(row.createdAt) in 1..barrier
+                    ) {
+                        continue
+                    }
+                }
                 val existing = byId[row.id]
                 val merged = if (existing == null) {
                     ChatLogic.toLocal(row)
@@ -236,6 +249,37 @@ class LocalChatStore(context: Context) {
             )
             persist()
             doomed.size
+        }
+    }
+
+    /**
+     * Applies a two-way delete (§59.14) observed for [peerId]:
+     * every local row of the pair at or before [wipedAtMs] goes,
+     * its server id joins the deleted set, and the barrier +
+     * notice stamps land in the conversation state. Rows created
+     * after the wipe (the conversation continuing) are untouched.
+     * Idempotent: re-applying the same wipe changes nothing.
+     */
+    suspend fun applyWipe(peerId: String, myId: String, wipedAtMs: Long, byMe: Boolean) {
+        mutex.withLock {
+            val doomed = data.messages.filter {
+                it.peerId(myId) == peerId && it.createdMs <= wipedAtMs
+            }
+            val serverIds = doomed.map { it.id }
+                .filterNot { it.startsWith(LOCAL_ID_PREFIX) }
+            val current = data.convStates[peerId] ?: ConvState()
+            if (doomed.isEmpty() && current.wipedBeforeMs >= wipedAtMs) return
+            data = data.copy(
+                messages = data.messages - doomed.toSet(),
+                deletedIds = data.deletedIds + serverIds,
+                convStates = data.convStates + (peerId to current.copy(
+                    wipedBeforeMs = maxOf(current.wipedBeforeMs, wipedAtMs),
+                    wipeNoticeMs = wipedAtMs,
+                    wipeNoticeByMe = byMe,
+                    hiddenUntilMs = 0L
+                ))
+            )
+            persist()
         }
     }
 

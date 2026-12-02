@@ -418,6 +418,145 @@ class CallController(context: Context) {
         }
     }
 
+    // ---- screen sharing (§59.12) ----
+
+    private val _screenSharing = MutableStateFlow(false)
+    val screenSharing: StateFlow<Boolean> = _screenSharing
+
+    /** True while a payment app is in front and the share is auto-paused. */
+    private val _screenSharePaused = MutableStateFlow(false)
+    val screenSharePaused: StateFlow<Boolean> = _screenSharePaused
+
+    private var screenCapturer: org.webrtc.ScreenCapturerAndroid? = null
+    private var screenSource: VideoSource? = null
+    private var screenTrack: VideoTrack? = null
+    private var screenSender: org.webrtc.RtpSender? = null
+    private var screenConsent: Pair<Int, android.content.Intent?>? = null
+
+    /**
+     * Begins a screen share inside the live call. [resultCode] /
+     * [data] come from the system's MediaProjection consent (the
+     * page runs it every time — the platform gives no standing
+     * grant). The foreground service starts first; the capturer
+     * is created from its onReady callback.
+     */
+    fun startScreenShare(resultCode: Int, data: android.content.Intent?) {
+        if (_state.value !is CallState.InCall) return
+        if (_screenSharing.value) return
+        if (peerConnection == null || factory == null) return
+        screenConsent = resultCode to data
+        ScreenShareService.onReady = { createScreenTrack() }
+        ScreenShareService.onStopRequested = { stopScreenShare() }
+        ScreenShareService.onPaymentForeground = { foreground ->
+            _screenSharePaused.value = foreground
+            runCatching { screenTrack?.setEnabled(!foreground) }
+        }
+        ScreenShareService.start(appContext)
+    }
+
+    private fun createScreenTrack() {
+        val (resultCode, data) = screenConsent ?: return
+        val pc = peerConnection ?: return
+        val currentFactory = factory ?: return
+        val started = runCatching {
+            val capturer = org.webrtc.ScreenCapturerAndroid(
+                data,
+                object : android.media.projection.MediaProjection.Callback() {
+                    override fun onStop() {
+                        // The system revoked the projection (user
+                        // stopped it from the system UI): end the
+                        // share cleanly instead of freezing.
+                        stopScreenShare()
+                    }
+                }
+            )
+            val helper = SurfaceTextureHelper.create(
+                "ScreenCaptureThread", eglBase?.eglBaseContext
+            ) ?: return@runCatching false
+            val source = currentFactory.createVideoSource(true)
+            capturer.initialize(helper, appContext, source.capturerObserver)
+            capturer.startCapture(CAPTURE_WIDTH, CAPTURE_HEIGHT, CAPTURE_FPS)
+            val track = currentFactory.createVideoTrack(SCREEN_TRACK_ID, source)
+            screenCapturer = capturer
+            screenSource = source
+            screenTrack = track
+            localRenderer?.let { renderer -> runCatching { track.addSink(renderer) } }
+            val videoSender = pc.senders.firstOrNull {
+                it.track()?.kind() == "video"
+            }
+            if (videoSender != null) {
+                // A video call already has a video sender: swapping
+                // its track needs no renegotiation.
+                videoSender.setTrack(track, false)
+                screenSender = videoSender
+            } else {
+                // Audio-only call: a new sender plus a renegotiation
+                // round through the signal channel (reoffer/reanswer).
+                screenSender = pc.addTrack(track, listOf(STREAM_ID))
+                renegotiate()
+            }
+            _screenSharing.value = true
+            true
+        }.getOrDefault(false)
+        if (!started) {
+            stopScreenShare()
+        }
+    }
+
+    /** Ends the share: camera (or nothing) goes back on the sender, capturer dies, service stops. */
+    fun stopScreenShare() {
+        if (!_screenSharing.value && screenTrack == null) {
+            ScreenShareService.stop(appContext)
+            return
+        }
+        _screenSharing.value = false
+        _screenSharePaused.value = false
+        val pc = peerConnection
+        runCatching { localRenderer?.let { screenTrack?.removeSink(it) } }
+        val sender = screenSender
+        if (sender != null && pc != null) {
+            if (localVideoTrack != null && sender.track() != localVideoTrack) {
+                // Video call: hand the sender back to the camera.
+                runCatching { sender.setTrack(localVideoTrack, false) }
+                localRenderer?.let { renderer ->
+                    runCatching { localVideoTrack?.addSink(renderer) }
+                }
+            } else if (localVideoTrack == null) {
+                // Audio call: drop the sender and renegotiate.
+                runCatching { pc.removeTrack(sender) }
+                renegotiate()
+            }
+        }
+        screenSender = null
+        runCatching { screenCapturer?.stopCapture() }
+        runCatching { screenCapturer?.dispose() }
+        screenCapturer = null
+        runCatching { screenTrack?.dispose() }
+        screenTrack = null
+        runCatching { screenSource?.dispose() }
+        screenSource = null
+        screenConsent = null
+        ScreenShareService.stop(appContext)
+    }
+
+    /** One renegotiation round: my new offer goes out as "reoffer". */
+    private fun renegotiate() {
+        val pc = peerConnection ?: return
+        val peer = activePeerId ?: return
+        runCatching {
+            pc.createOffer(object : SimpleSdpObserver() {
+                override fun onCreateSuccess(desc: SessionDescription?) {
+                    if (desc == null) return
+                    pc.setLocalDescription(SimpleSdpObserver(), desc)
+                    sendSignal(peer) {
+                        put("type", "reoffer")
+                        put("sdp", desc.description)
+                    }
+                }
+            }, MediaConstraints())
+        }
+    }
+
     // ================= signaling =================
 
     private fun sendSignal(peerId: String, build: JsonObjectBuilder.() -> Unit) {
@@ -578,6 +717,41 @@ class CallController(context: Context) {
                 if (outgoing.peerId != from) return
                 _callLogEvents.tryEmit(CallLogEvent(from, "missed", 0))
                 endLocally()
+            }
+            "reoffer" -> {
+                // §59.12: mid-call renegotiation (the peer added or
+                // removed a screen track). Only inside a live call,
+                // only from the call's peer.
+                val inCall = _state.value as? CallState.InCall ?: return
+                if (inCall.peerId != from) return
+                val sdp = message["sdp"]?.jsonPrimitive?.contentOrNull ?: return
+                val pc = peerConnection ?: return
+                pc.setRemoteDescription(object : SimpleSdpObserver() {
+                    override fun onSetSuccess() {
+                        remoteDescriptionSet = true
+                        flushQueuedRemoteCandidates()
+                        pc.createAnswer(object : SimpleSdpObserver() {
+                            override fun onCreateSuccess(desc: SessionDescription?) {
+                                if (desc == null) return
+                                pc.setLocalDescription(SimpleSdpObserver(), desc)
+                                sendSignal(from) {
+                                    put("type", "reanswer")
+                                    put("sdp", desc.description)
+                                }
+                            }
+                        }, MediaConstraints())
+                    }
+                }, SessionDescription(SessionDescription.Type.OFFER, sdp))
+            }
+            "reanswer" -> {
+                val inCall = _state.value as? CallState.InCall ?: return
+                if (inCall.peerId != from) return
+                val sdp = message["sdp"]?.jsonPrimitive?.contentOrNull ?: return
+                val pc = peerConnection ?: return
+                pc.setRemoteDescription(
+                    SimpleSdpObserver(),
+                    SessionDescription(SessionDescription.Type.ANSWER, sdp)
+                )
             }
             "ice" -> {
                 if (from != activePeerId) return
@@ -808,6 +982,8 @@ class CallController(context: Context) {
     }
 
     private fun cleanupMedia() {
+        // §59.12: a share never survives its call.
+        if (_screenSharing.value || screenTrack != null) stopScreenShare()
         runCatching { localRenderer?.let { localVideoTrack?.removeSink(it) } }
         runCatching { remoteRenderer?.let { remoteVideoTrack?.removeSink(it) } }
         runCatching { videoCapturer?.stopCapture() }
@@ -864,6 +1040,7 @@ class CallController(context: Context) {
         private const val STREAM_ID = "tuxunchat-call"
         private const val AUDIO_TRACK_ID = "audio1"
         private const val VIDEO_TRACK_ID = "video1"
+        private const val SCREEN_TRACK_ID = "screen1"
         private const val CAPTURE_WIDTH = 720
         private const val CAPTURE_HEIGHT = 1280
         private const val CAPTURE_FPS = 30

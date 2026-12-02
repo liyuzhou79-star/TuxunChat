@@ -15,6 +15,23 @@ package com.tuxunchat.android.util
  */
 object LoginIdRules {
 
-    /** Trims and case-folds a typed login identifier. */
-    fun normalize(raw: String): String = raw.trim().lowercase()
+    /**
+     * Trims and case-folds a typed login identifier.
+     *
+     * §59.23 addendum: zero-width characters (U+200B–U+200D,
+     * U+FEFF) are stripped first — some IMEs/autofill paths pad a
+     * typed ID with invisible characters the user cannot see or
+     * remove, and an ID's legal charset (letters, digits,
+     * underscore) never contains them, so stripping can only ever
+     * remove contamination, never content. (The password field is
+     * deliberately NOT treated this way — its semantics stay the
+     * user's own.)
+     */
+    fun normalize(raw: String): String = raw
+        .replace("\u200B", "")
+        .replace("\u200C", "")
+        .replace("\u200D", "")
+        .replace("\uFEFF", "")
+        .trim()
+        .lowercase()
 }

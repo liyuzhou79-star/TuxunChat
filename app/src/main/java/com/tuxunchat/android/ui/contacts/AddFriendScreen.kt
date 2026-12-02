@@ -269,7 +269,7 @@ private fun SearchResultRow(
 ) {
     ListItem(
         headlineContent = { Text(profile.shownName) },
-        supportingContent = { Text(stringResource(R.string.me_username_line, profile.username)) },
+        supportingContent = { Text(stringResource(R.string.me_username_line, profile.shownTChatId)) },
         leadingContent = {
             AvatarBlock(displayName = profile.shownName, username = profile.username, size = 48)
         },

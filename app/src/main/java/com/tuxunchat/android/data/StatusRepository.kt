@@ -1,0 +1,281 @@
+package com.tuxunchat.android.data
+
+import android.content.Context
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.query.Order
+import io.github.jan.supabase.storage.storage
+import java.io.File
+
+/**
+ * The status feature (§59.13, schema-v15): a short-lived mood
+ * line — one emoji + up to 12 characters of text + an optional
+ * background image — visible to friends until it expires.
+ *
+ * Image rule (the owner's spec): the server copy lives at most
+ * 3 months (schema-side cleanup + the author-side fallback in
+ * [sweepExpiredStatusImages]); a LOCAL copy is saved on this
+ * device at publish time, so after the server copy goes, the
+ * status remains visible on the author's own device only. The
+ * text itself is kept permanently (the row stays; only the
+ * image file is deleted).
+ *
+ * Everything here is fail-soft against a pre-v15 server: reads
+ * return empty, writes report [StatusOutcome.NeedsUpgrade].
+ */
+class StatusRepository(context: Context) {
+
+    private val appContext = context.applicationContext
+    private val localDir = File(appContext.filesDir, "status_local").apply { mkdirs() }
+
+    fun myId(): String? = Backend.client?.auth?.currentUserOrNull()?.id
+
+    /** True once a statuses read succeeded this session. */
+    @Volatile
+    var capable: Boolean = false
+        private set
+
+    sealed interface StatusOutcome<out T> {
+        data class Ok<T>(val value: T) : StatusOutcome<T>
+        data object NeedsUpgrade : StatusOutcome<Nothing>
+        data class Failed(val message: String) : StatusOutcome<Nothing>
+    }
+
+    /** My current (unexpired) status, or null. */
+    suspend fun myStatus(): StatusRow? {
+        val me = myId() ?: return null
+        return statusOf(me)
+    }
+
+    /** [userId]'s current status as visible to me, or null. */
+    suspend fun statusOf(userId: String): StatusRow? {
+        val client = Backend.client ?: return null
+        return runCatching {
+            val rows = client.from("statuses").select {
+                filter { eq("author_id", userId) }
+                order("created_at", Order.DESCENDING)
+                limit(1)
+            }.decodeList<StatusRow>()
+            capable = true
+            rows.firstOrNull()
+        }.getOrNull()
+    }
+
+    /** Statuses of several users at once (conversation/contact lists). */
+    suspend fun statusesOf(userIds: List<String>): Map<String, StatusRow> {
+        val client = Backend.client ?: return emptyMap()
+        if (userIds.isEmpty()) return emptyMap()
+        return runCatching {
+            val rows = client.from("statuses").select {
+                filter { isIn("author_id", userIds) }
+                order("created_at", Order.DESCENDING)
+            }.decodeList<StatusRow>()
+            capable = true
+            rows.groupBy { it.authorId }.mapValues { it.value.first() }
+        }.getOrDefault(emptyMap())
+    }
+
+    /**
+     * Publishes a status. [imageJpeg] (already through the shared
+     * image pipeline) is uploaded as the background and ALSO kept
+     * as the local copy; [hours] is one of the five preset
+     * durations.
+     */
+    suspend fun publish(
+        emoji: String,
+        body: String,
+        imageJpeg: ByteArray?,
+        hours: Int,
+        spoiler: Boolean = false
+    ): StatusOutcome<StatusRow> {
+        val client = Backend.client ?: return StatusOutcome.Failed("backend")
+        val me = myId() ?: return StatusOutcome.Failed("session")
+        var imagePath: String? = null
+        if (imageJpeg != null) {
+            val name = java.util.UUID.randomUUID().toString() + ".jpg"
+            imagePath = "$me/status/$name"
+            val uploaded = runCatching {
+                client.storage.from(MomentsRepository.BUCKET).upload(imagePath, imageJpeg)
+                true
+            }.getOrDefault(false)
+            if (!uploaded) return StatusOutcome.Failed("upload")
+            // The local copy is what survives the 3-month server
+            // deletion (§59.13): saved under the same file name.
+            runCatching { File(localDir, name).writeBytes(imageJpeg) }
+        }
+        val expiresAt = ChatLogic.isoOf(System.currentTimeMillis() + hours * 3600_000L)
+        return try {
+            val rows = client.from("statuses").insert(
+                StatusInsert(
+                    authorId = me,
+                    emoji = emoji,
+                    body = body,
+                    imagePath = imagePath,
+                    expiresAt = expiresAt,
+                    spoiler = spoiler
+                )
+            ) {
+                select()
+            }.decodeList<StatusRow>()
+            capable = true
+            StatusOutcome.Ok(rows.first())
+        } catch (e: Exception) {
+            if (imagePath != null) {
+                runCatching {
+                    client.storage.from(MomentsRepository.BUCKET).delete(listOf(imagePath))
+                }
+            }
+            val text = (e.message ?: "").lowercase()
+            if (text.contains("statuses") || text.contains("does not exist") ||
+                text.contains("schema cache") || text.contains("pgrst")
+            ) {
+                StatusOutcome.NeedsUpgrade
+            } else {
+                StatusOutcome.Failed(e.message ?: "publish")
+            }
+        }
+    }
+
+    /** Clears my current status (row delete; RLS: author only). */
+    suspend fun clearMine(): Boolean {
+        val client = Backend.client ?: return false
+        val me = myId() ?: return false
+        val current = myStatus() ?: return true
+        return runCatching {
+            client.from("statuses").delete {
+                filter { eq("id", current.id) }
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    suspend fun likesOf(statusId: String): List<StatusLike> {
+        val client = Backend.client ?: return emptyList()
+        return runCatching {
+            client.from("status_likes").select {
+                filter { eq("status_id", statusId) }
+            }.decodeList<StatusLike>()
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun commentsOf(statusId: String): List<StatusComment> {
+        val client = Backend.client ?: return emptyList()
+        return runCatching {
+            client.from("status_comments").select {
+                filter { eq("status_id", statusId) }
+                order("created_at", Order.ASCENDING)
+            }.decodeList<StatusComment>()
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun setLiked(statusId: String, liked: Boolean): Boolean {
+        val client = Backend.client ?: return false
+        val me = myId() ?: return false
+        return runCatching {
+            if (liked) {
+                client.from("status_likes").insert(
+                    StatusLike(statusId = statusId, userId = me)
+                )
+            } else {
+                client.from("status_likes").delete {
+                    filter {
+                        eq("status_id", statusId)
+                        eq("user_id", me)
+                    }
+                }
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    suspend fun addComment(statusId: String, body: String): Boolean {
+        val client = Backend.client ?: return false
+        val me = myId() ?: return false
+        return runCatching {
+            client.from("status_comments").insert(
+                StatusCommentInsert(statusId = statusId, authorId = me, body = body)
+            )
+            true
+        }.getOrDefault(false)
+    }
+
+    /** Downloads a status background image (public-read path via the moments bucket rules). */
+    suspend fun downloadImage(path: String): ByteArray? {
+        val client = Backend.client ?: return null
+        val fileName = path.substringAfterLast('/')
+        // My own status images come from the local copy first —
+        // it is the copy that outlives the server (§59.13).
+        if (path.startsWith("${myId()}/")) {
+            runCatching { File(localDir, fileName).readBytes() }.getOrNull()
+                ?.let { return it }
+        }
+        return runCatching {
+            client.storage.from(MomentsRepository.BUCKET).downloadAuthenticated(path)
+        }.getOrNull()
+    }
+
+    /**
+     * My statuses whose server image is inside the last-3-days
+     * window before the 3-month deletion (§59.13): created more
+     * than (3 months − 3 days) ago and not yet past 3 months.
+     */
+    suspend fun myStatusesNearingImageDeletion(): List<StatusRow> {
+        val client = Backend.client ?: return emptyList()
+        val me = myId() ?: return emptyList()
+        val now = System.currentTimeMillis()
+        val rows = runCatching {
+            client.from("statuses").select {
+                filter { eq("author_id", me) }
+                order("created_at", Order.DESCENDING)
+                limit(50)
+            }.decodeList<StatusRow>()
+        }.getOrDefault(emptyList())
+        return rows.filter { row ->
+            if (row.imagePath == null) return@filter false
+            val createdMs = ChatLogic.parseIsoMs(row.createdAt)
+            if (createdMs <= 0L) return@filter false
+            val deleteAt = createdMs + IMAGE_KEEP_MS
+            now in (deleteAt - WARN_WINDOW_MS) until deleteAt
+        }
+    }
+
+    /**
+     * Author-side fallback for the 3-month rule (§59.13): deletes
+     * MY status images older than 3 months from the bucket (the
+     * row and its text stay). Runs on launch; the schema-side
+     * cleanup does the same for everyone else.
+     */
+    suspend fun sweepExpiredStatusImages() {
+        val client = Backend.client ?: return
+        val me = myId() ?: return
+        val now = System.currentTimeMillis()
+        val rows = runCatching {
+            client.from("statuses").select {
+                filter { eq("author_id", me) }
+                order("created_at", Order.ASCENDING)
+                limit(100)
+            }.decodeList<StatusRow>()
+        }.getOrDefault(emptyList())
+        val doomed = rows.mapNotNull { row ->
+            val path = row.imagePath ?: return@mapNotNull null
+            val createdMs = ChatLogic.parseIsoMs(row.createdAt)
+            if (createdMs > 0L && now - createdMs > IMAGE_KEEP_MS) path else null
+        }
+        if (doomed.isNotEmpty()) {
+            runCatching {
+                client.storage.from(MomentsRepository.BUCKET).delete(doomed)
+            }
+        }
+    }
+
+    companion object {
+        /** Server keeps a status image 3 months (§59.13). */
+        const val IMAGE_KEEP_MS = 90L * 24 * 60 * 60 * 1000
+
+        /** The full-screen reminder window: the last 3 days before deletion. */
+        const val WARN_WINDOW_MS = 3L * 24 * 60 * 60 * 1000
+
+        /** The five preset durations in hours (owner's spec). */
+        val DURATION_HOURS = listOf(2, 12, 24, 48, 72)
+    }
+}

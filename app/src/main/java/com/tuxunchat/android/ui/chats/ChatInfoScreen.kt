@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.NotificationsOff
@@ -71,6 +72,10 @@ fun ChatInfoScreen(
     val pinned = convStates[peerId]?.pinned == true
     var confirmClear by remember { mutableStateOf(false) }
     var cleared by remember { mutableStateOf(false) }
+    // §59.14: two-way delete — two-step confirm, then gone for both.
+    var wipeStep by remember { mutableStateOf(0) }
+    var wipeDone by remember { mutableStateOf(false) }
+    var wipeFailed by remember { mutableStateOf(false) }
 
     LaunchedEffect(peerId) {
         if (!isSelf) {
@@ -234,6 +239,41 @@ fun ChatInfoScreen(
                     )
                 }
             }
+            if (!isSelf) {
+                // §59.14: two-way delete sits apart from the local
+                // clear below — this one reaches the other side.
+                Card {
+                    ListItem(
+                        colors = CardRowColors(),
+                        headlineContent = {
+                            Text(
+                                if (wipeDone) {
+                                    stringResource(R.string.wipe_done)
+                                } else {
+                                    stringResource(R.string.wipe_title)
+                                },
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        },
+                        supportingContent = {
+                            Text(stringResource(R.string.wipe_entry_sub))
+                        },
+                        leadingContent = {
+                            Icon(
+                                Icons.Filled.DeleteForever,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        },
+                        modifier = Modifier.clickableRow {
+                            if (!wipeDone) {
+                                app.haptics.perform(HapticLevel.L1)
+                                wipeStep = 1
+                            }
+                        }
+                    )
+                }
+            }
             Card {
                 ListItem(
                     colors = CardRowColors(),
@@ -263,6 +303,68 @@ fun ChatInfoScreen(
                 )
             }
         }
+    }
+
+    if (wipeStep == 1) {
+        AlertDialog(
+            onDismissRequest = { wipeStep = 0 },
+            title = { Text(stringResource(R.string.wipe_title)) },
+            text = { Text(stringResource(R.string.wipe_body_1)) },
+            confirmButton = {
+                TextButton(
+                    onClick = { wipeStep = 2 },
+                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    )
+                ) { Text(stringResource(R.string.wipe_continue)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { wipeStep = 0 }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            }
+        )
+    }
+    if (wipeStep == 2) {
+        AlertDialog(
+            onDismissRequest = { wipeStep = 0 },
+            title = { Text(stringResource(R.string.wipe_title)) },
+            text = {
+                Text(
+                    if (wipeFailed) {
+                        stringResource(R.string.wipe_failed)
+                    } else {
+                        stringResource(R.string.wipe_body_2)
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        wipeStep = 0
+                        scope.launch {
+                            if (app.chat.wipeConversation(peerId)) {
+                                wipeDone = true
+                                app.haptics.perform(HapticLevel.L2)
+                                onBack()
+                            } else {
+                                wipeFailed = true
+                                wipeStep = 2
+                                app.haptics.perform(HapticLevel.L4)
+                            }
+                        }
+                    },
+                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    )
+                ) { Text(stringResource(R.string.wipe_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { wipeStep = 0 }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            }
+        )
     }
 
     if (confirmClear) {

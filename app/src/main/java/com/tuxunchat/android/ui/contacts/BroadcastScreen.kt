@@ -134,12 +134,26 @@ fun BroadcastScreen(
 
     val canContinueFromStep1 = text.isNotBlank() || imageBytes != null
 
-    val visibleFriends = remember(friends, tagFilter, tagsData) {
-        if (tagFilter == null) {
+    // §59.9: recipient search (pinyin-aware) on top of the tag filter.
+    var query by remember { mutableStateOf("") }
+
+    val visibleFriends = remember(friends, tagFilter, tagsData, query) {
+        val byTag = if (tagFilter == null) {
             friends
         } else {
             val ids = com.tuxunchat.android.data.TagsLogic.friendsWithTag(tagsData, tagFilter!!)
             friends.filter { it.id in ids }
+        }
+        if (query.isBlank()) {
+            byTag
+        } else {
+            byTag.filter { friend ->
+                com.tuxunchat.android.util.Pinyin.matches(
+                    query, app.displayProfile(friend).shownName
+                ) ||
+                    friend.username.contains(query.trim(), ignoreCase = true) ||
+                    friend.shownTChatId.contains(query.trim(), ignoreCase = true)
+            }
         }
     }
 
@@ -367,6 +381,17 @@ fun BroadcastScreen(
                                 onSelect = { tagFilter = it }
                             )
                         }
+                        androidx.compose.material3.OutlinedTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            placeholder = {
+                                Text(stringResource(R.string.picker_search_hint))
+                            },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -393,7 +418,7 @@ fun BroadcastScreen(
                                     supportingContent = {
                                         Text(
                                             stringResource(
-                                                R.string.me_username_line, friend.username
+                                                R.string.me_username_line, friend.shownTChatId
                                             )
                                         )
                                     },

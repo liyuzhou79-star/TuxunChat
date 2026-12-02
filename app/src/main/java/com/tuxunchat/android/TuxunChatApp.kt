@@ -72,6 +72,26 @@ class TuxunChatApp : Application() {
         private set
     lateinit var notifier: MessageNotifier
         private set
+    /** Interaction notifications (§59.5): poster + realtime watcher. */
+    lateinit var interactionNotifier: com.tuxunchat.android.util.InteractionNotifier
+        private set
+    lateinit var interactionWatcher: com.tuxunchat.android.data.InteractionWatcher
+        private set
+    /** Statuses (§59.13). */
+    lateinit var statuses: com.tuxunchat.android.data.StatusRepository
+        private set
+    /** Screenshot-blocked temp conversations (§59.17). */
+    lateinit var tempConvs: com.tuxunchat.android.data.TempRepository
+        private set
+    /** Message reminders (§59.10), per-account store. */
+    lateinit var reminders: com.tuxunchat.android.data.RemindersStore
+        private set
+    /** Media & server-storage policy (§59.19): 7-day fallback + quota. */
+    lateinit var mediaPolicy: com.tuxunchat.android.data.MediaPolicyRepository
+        private set
+    /** Message translation (§59.6): honest on-device capability probe. */
+    val translator: com.tuxunchat.android.data.Translator =
+        com.tuxunchat.android.data.NoDeviceTranslator
     lateinit var voicePlayer: com.tuxunchat.android.util.VoicePlayer
         private set
     lateinit var appLock: com.tuxunchat.android.util.AppLock
@@ -125,6 +145,7 @@ class TuxunChatApp : Application() {
         runCatching { chat.resetSessionState() }
         runCatching { groups.resetSessionState() }
         runCatching { moments.stopWatching() }
+        runCatching { interactionWatcher.stop() }
         // §36.1: preview decryptions are account-bound too — void
         // the outgoing account's results and in-flight work so its
         // plaintext can never land in the new account's list.
@@ -164,6 +185,7 @@ class TuxunChatApp : Application() {
         drafts.bindAccount(uid)
         remarks.bindAccount(uid)
         tags.bindAccount(uid)
+        reminders.bindAccount(uid)
     }
 
     /** The name to show for [profile] anywhere in the app (§13.2: remark > nickname). */
@@ -201,6 +223,9 @@ class TuxunChatApp : Application() {
                 this, com.tuxunchat.android.util.StoreRecovery.ACCOUNTS
             )
         }
+        // §59.21: the registry session snapshots follow the SDK's
+        // own token rotations from now on.
+        auth.startSessionSnapshotSync()
         admin = AdminRepository()
         siteConfig = com.tuxunchat.android.data.SiteConfigRepository()
         friends = FriendsRepository()
@@ -262,6 +287,20 @@ class TuxunChatApp : Application() {
                 )
             }
         }
+        interactionNotifier = com.tuxunchat.android.util.InteractionNotifier(this)
+        interactionNotifier.ensureChannel()
+        interactionWatcher = com.tuxunchat.android.data.InteractionWatcher(
+            interactionNotifier,
+            settings,
+            permissionGranted = { notifier.permissionGranted() }
+        )
+        statuses = com.tuxunchat.android.data.StatusRepository(this)
+        tempConvs = com.tuxunchat.android.data.TempRepository()
+        reminders = com.tuxunchat.android.data.RemindersStore(this)
+        mediaPolicy = com.tuxunchat.android.data.MediaPolicyRepository(
+            com.tuxunchat.android.data.ServerFilesRepository(),
+            profileRepo
+        )
         favorites = com.tuxunchat.android.data.FavoritesStore(this)
         stickers = com.tuxunchat.android.data.StickersStore(this)
         drafts = com.tuxunchat.android.data.DraftsStore(this)

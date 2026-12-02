@@ -71,6 +71,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -178,6 +179,8 @@ fun ScanScreen(
 
     val paused = remember { AtomicBoolean(false) }
     var outcome by remember { mutableStateOf<ScanOutcome>(ScanOutcome.None) }
+    // §59.11: scan vs make-a-code mode (the segmented switch).
+    var makeMode by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
 
     // ---- album import + torch (§27.1) ----
@@ -203,13 +206,26 @@ fun ScanScreen(
         if (paused.get()) return
         paused.set(true)
         app.haptics.perform(HapticLevel.L2)
-        val username = QrContent.parseUsername(content)
-        if (username == null) {
+        val identifier = QrContent.parseIdentifier(content)
+        if (identifier == null) {
             outcome = ScanOutcome.Foreign(content)
             return
         }
         scope.launch {
-            val profile = app.friends.profileByUsername(username)
+            // §59.11 addendum: dual-generation resolution. Old
+            // codes carry a username, new codes a TChatID. Try the
+            // username door first (the server resolver's own
+            // priority), then resolve the identifier as a TChatID
+            // through resolve_login_id and look the owner up.
+            var profile = app.friends.profileByUsername(identifier)
+            if (profile == null) {
+                val resolved = app.auth.resolveLoginId(
+                    com.tuxunchat.android.util.LoginIdRules.normalize(identifier)
+                )
+                if (resolved is com.tuxunchat.android.data.LoginResolution.Found) {
+                    profile = app.friends.profileByUsername(resolved.username)
+                }
+            }
             if (profile == null) {
                 outcome = ScanOutcome.Failed(notFoundText)
                 return@launch
@@ -222,6 +238,13 @@ fun ScanScreen(
         }
     }
 
+    // §59.11: an album picture with several codes freezes on a
+    // marker view — the picture with a numbered dot on each code,
+    // tap one to route it through the normal onDecoded path.
+    var albumPick by remember {
+        mutableStateOf<Pair<android.graphics.Bitmap, List<com.tuxunchat.android.data.qr.QrHit>>?>(null)
+    }
+
     val pickImage = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
@@ -232,19 +255,32 @@ fun ScanScreen(
             // same onDecoded routing as a camera hit.
             paused.set(true)
             scope.launch {
-                val result = withContext(Dispatchers.IO) {
-                    QrStillDecode.decodeUri(context, uri)
+                val bitmap = withContext(Dispatchers.IO) {
+                    val raw = runCatching {
+                        context.contentResolver.openInputStream(uri)?.use {
+                            it.readBytes()
+                        }
+                    }.getOrNull()
+                    raw?.let {
+                        com.tuxunchat.android.util.ImageShrink.decodeBounded(it, 2048)
+                    }
                 }
                 importing = false
-                when (result) {
-                    is QrStillDecode.Result.Found -> {
-                        paused.set(false)
-                        onDecoded(result.text)
-                    }
-                    QrStillDecode.Result.NoCode ->
+                if (bitmap == null) {
+                    outcome = ScanOutcome.AlbumFailed(albumUnreadableText)
+                    return@launch
+                }
+                val hits = withContext(Dispatchers.Default) {
+                    com.tuxunchat.android.data.qr.QrEngine.decodeBitmapMulti(bitmap)
+                }
+                when {
+                    hits.isEmpty() ->
                         outcome = ScanOutcome.AlbumFailed(albumNoCodeText)
-                    QrStillDecode.Result.Unreadable ->
-                        outcome = ScanOutcome.AlbumFailed(albumUnreadableText)
+                    hits.size == 1 -> {
+                        paused.set(false)
+                        onDecoded(hits.first().text)
+                    }
+                    else -> albumPick = bitmap to hits
                 }
             }
         }
@@ -301,7 +337,73 @@ fun ScanScreen(
             )
         }
 
-        if (hasPermission && outcome == ScanOutcome.None && !importing) {
+        // §59.11: the scan/make segmented switch under the top bar.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 56.dp),
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = Color.White.copy(alpha = 0.16f),
+                contentColor = Color.White
+            ) {
+                Row(modifier = Modifier.padding(4.dp)) {
+                    for ((make, label) in listOf(
+                        false to stringResource(R.string.scan_tab_scan),
+                        true to stringResource(R.string.scan_tab_make)
+                    )) {
+                        Surface(
+                            onClick = {
+                                app.haptics.perform(HapticLevel.L1)
+                                makeMode = make
+                                paused.set(make)
+                                if (!make) resumeScanning()
+                            },
+                            shape = RoundedCornerShape(50),
+                            color = if (makeMode == make) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                Color.Transparent
+                            },
+                            contentColor = Color.White
+                        ) {
+                            Text(
+                                label,
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.padding(
+                                    horizontal = 18.dp, vertical = 8.dp
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (makeMode) {
+            MakeQrPane(app = app)
+        }
+
+        // §59.11: the multi-code album pick — picture + markers.
+        albumPick?.let { (bitmap, hits) ->
+            AlbumPickOverlay(
+                bitmap = bitmap,
+                hits = hits,
+                onPick = { hit ->
+                    albumPick = null
+                    paused.set(false)
+                    onDecoded(hit.text)
+                },
+                onCancel = {
+                    albumPick = null
+                    resumeScanning()
+                }
+            )
+        }
+
+        if (hasPermission && outcome == ScanOutcome.None && !importing && !makeMode) {
             ViewfinderOverlay()
         }
 
@@ -329,7 +431,7 @@ fun ScanScreen(
         // Bottom controls, WeChat layout (§27.1): my-QR capsule on
         // the left, torch in the middle, album import on the right.
         // They yield the space whenever a result card is up.
-        if (hasPermission && outcome == ScanOutcome.None && !importing) {
+        if (hasPermission && outcome == ScanOutcome.None && !importing && !makeMode) {
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -656,7 +758,7 @@ private fun FoundCard(
                 Column(modifier = Modifier.padding(start = 12.dp)) {
                     Text(profile.shownName, style = MaterialTheme.typography.titleMedium)
                     Text(
-                        stringResource(R.string.me_username_line, profile.username),
+                        stringResource(R.string.me_username_line, profile.shownTChatId),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -830,39 +932,28 @@ private fun PermissionGuide(
 }
 
 /**
- * ZXing analyzer over CameraX frames. The Y plane is compacted row by
- * row with explicit bounds checks (a stride larger than the buffer's
- * remaining bytes must never throw), and the whole frame is wrapped
- * so a decode failure just skips the frame.
+ * Analyzer over CameraX frames, decoding through [QrEngine]
+ * (§59.11: zxing-cpp primary, the Java ladder as fallback — the
+ * ladder itself tries rotations and inversion, and the native
+ * reader has tryRotate on, so no per-frame rotation pass is
+ * needed here). The Y plane is compacted row by row with explicit
+ * bounds checks (a stride larger than the buffer's remaining
+ * bytes must never throw), and the whole frame is wrapped so a
+ * decode failure just skips the frame.
  */
 private class QrAnalyzer(
     private val paused: AtomicBoolean,
     private val onDecoded: (String) -> Unit
 ) : ImageAnalysis.Analyzer {
 
-    private val reader = MultiFormatReader().apply {
-        setHints(
-            mapOf(
-                DecodeHintType.POSSIBLE_FORMATS to listOf(
-                    com.google.zxing.BarcodeFormat.QR_CODE
-                ),
-                DecodeHintType.TRY_HARDER to true
-            )
-        )
-    }
-
     override fun analyze(image: ImageProxy) {
         try {
             if (paused.get()) return
-            val source = luminanceSource(image) ?: return
-            var text = decodeText(source)
-            if (text == null && image.imageInfo.rotationDegrees.let { it == 90 || it == 270 }) {
-                // Sensor frames arrive rotated; one counter-clockwise
-                // pass covers the common portrait case.
-                text = decodeText(source.rotateCounterClockwise())
-            }
-            if (!text.isNullOrBlank()) {
-                onDecoded(text)
+            val lum = compactLuminance(image) ?: return
+            val hit = com.tuxunchat.android.data.qr.QrEngine
+                .decodeLuminanceFrame(lum, image.width, image.height)
+            if (hit != null && hit.text.isNotBlank()) {
+                onDecoded(hit.text)
             }
         } catch (e: Exception) {
             // A bad frame is skipped, never fatal.
@@ -875,17 +966,7 @@ private class QrAnalyzer(
         }
     }
 
-    private fun decodeText(source: LuminanceSource): String? {
-        return try {
-            reader.decodeWithState(BinaryBitmap(HybridBinarizer(source)))?.text
-        } catch (e: Exception) {
-            null
-        } finally {
-            reader.reset()
-        }
-    }
-
-    private fun luminanceSource(image: ImageProxy): LuminanceSource? {
+    private fun compactLuminance(image: ImageProxy): ByteArray? {
         val plane = image.planes.firstOrNull() ?: return null
         val width = image.width
         val height = image.height
@@ -921,6 +1002,225 @@ private class QrAnalyzer(
                 }
             }
         }
-        return PlanarYUVLuminanceSource(out, width, height, 0, 0, width, height, false)
+        return out
+    }
+}
+
+/**
+ * The multi-code album view (§59.11): the picked picture with a
+ * numbered marker on every code the engine found; tapping one
+ * routes that code through the normal result path. Marker
+ * positions are corner centroids mapped from bitmap coordinates
+ * into the fitted image's box.
+ */
+@Composable
+private fun AlbumPickOverlay(
+    bitmap: android.graphics.Bitmap,
+    hits: List<com.tuxunchat.android.data.qr.QrHit>,
+    onPick: (com.tuxunchat.android.data.qr.QrHit) -> Unit,
+    onCancel: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+    ) {
+        androidx.compose.foundation.layout.BoxWithConstraints(
+            modifier = Modifier.fillMaxSize()
+        ) {
+            val image = remember(bitmap) { bitmap.asImageBitmap() }
+            // Fit-inside geometry for the marker mapping.
+            val scale = minOf(
+                maxWidth.value / bitmap.width,
+                maxHeight.value / bitmap.height
+            )
+            val shownW = bitmap.width * scale
+            val shownH = bitmap.height * scale
+            val offX = (maxWidth.value - shownW) / 2f
+            val offY = (maxHeight.value - shownH) / 2f
+            androidx.compose.foundation.Image(
+                bitmap = image,
+                contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                modifier = Modifier.fillMaxSize()
+            )
+            hits.forEachIndexed { index, hit ->
+                if (hit.corners.size == 4) {
+                    val cx = hit.corners.map { it.first }.average().toFloat()
+                    val cy = hit.corners.map { it.second }.average().toFloat()
+                    Surface(
+                        onClick = { onPick(hit) },
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier
+                            .padding(
+                                start = (offX + cx * scale - 16).dp,
+                                top = (offY + cy * scale - 16).dp
+                            )
+                            .size(32.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                (index + 1).toString(),
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                stringResource(R.string.scan_album_pick_hint, hits.size),
+                color = Color.White,
+                style = MaterialTheme.typography.bodyMedium
+            )
+            OutlinedButton(onClick = onCancel) {
+                Text(stringResource(R.string.scan_resume))
+            }
+        }
+    }
+}
+
+/**
+ * The make-a-code tab (§59.11): type anything, get a standard QR,
+ * save it to the gallery or share it. Generation is the Java
+ * writer (QrEngine.generate); the preview regenerates as you type.
+ */
+@Composable
+private fun MakeQrPane(app: TuxunChatApp) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var text by remember { mutableStateOf("") }
+    var bitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    val savedText = stringResource(R.string.qr_make_saved)
+    val saveFailedText = stringResource(R.string.qr_save_failed)
+    LaunchedEffect(text) {
+        bitmap = if (text.isBlank()) {
+            null
+        } else {
+            withContext(Dispatchers.Default) {
+                com.tuxunchat.android.data.qr.QrEngine.generate(text, 720)
+            }
+        }
+    }
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 76.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            androidx.compose.material3.OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                label = { Text(stringResource(R.string.qr_make_input)) },
+                minLines = 3,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                val current = bitmap
+                if (current != null) {
+                    androidx.compose.foundation.Image(
+                        bitmap = remember(current) { current.asImageBitmap() },
+                        contentDescription = stringResource(R.string.qr_make_input),
+                        modifier = Modifier.size(240.dp)
+                    )
+                } else {
+                    Text(
+                        stringResource(R.string.qr_make_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 100.dp)
+                    )
+                }
+            }
+            if (bitmap != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            val current = bitmap ?: return@Button
+                            scope.launch {
+                                val bytes = withContext(Dispatchers.IO) {
+                                    val stream = java.io.ByteArrayOutputStream()
+                                    current.compress(
+                                        android.graphics.Bitmap.CompressFormat.PNG,
+                                        100, stream
+                                    )
+                                    stream.toByteArray()
+                                }
+                                val ok = com.tuxunchat.android.util.ImageSaver
+                                    .saveToGallery(context, bytes)
+                                Toast.makeText(
+                                    context,
+                                    if (ok) savedText else saveFailedText,
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text(stringResource(R.string.qr_make_save)) }
+                    OutlinedButton(
+                        onClick = {
+                            val current = bitmap ?: return@OutlinedButton
+                            scope.launch {
+                                val uri = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        val file = java.io.File(
+                                            context.cacheDir, "made-qr.png"
+                                        )
+                                        java.io.FileOutputStream(file).use { out ->
+                                            current.compress(
+                                                android.graphics.Bitmap.CompressFormat.PNG,
+                                                100, out
+                                            )
+                                        }
+                                        androidx.core.content.FileProvider
+                                            .getUriForFile(
+                                                context,
+                                                "${context.packageName}.fileprovider",
+                                                file
+                                            )
+                                    }.getOrNull()
+                                }
+                                if (uri != null) {
+                                    val intent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "image/png"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    com.tuxunchat.android.util.SafeLaunch.startActivity(
+                                        context,
+                                        Intent.createChooser(intent, null).apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                    )
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text(stringResource(R.string.qr_make_share)) }
+                }
+            }
+        }
     }
 }

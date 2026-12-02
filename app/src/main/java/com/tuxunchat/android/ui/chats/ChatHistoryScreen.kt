@@ -368,6 +368,8 @@ private suspend fun openPeerMedia(
             }
             if (bitmap != null) {
                 ImageViewerState.bitmap = bitmap.asImageBitmap()
+                                ImageViewerState.bytes = null
+                                ImageViewerState.saveAllowed = true
                 ImageViewerState.title = ""
                 onOpenImage()
             }
@@ -404,6 +406,8 @@ private suspend fun openGroupMedia(
             }
             if (bitmap != null) {
                 ImageViewerState.bitmap = bitmap.asImageBitmap()
+                                ImageViewerState.bytes = null
+                                ImageViewerState.saveAllowed = true
                 ImageViewerState.title = ""
                 onOpenImage()
             }

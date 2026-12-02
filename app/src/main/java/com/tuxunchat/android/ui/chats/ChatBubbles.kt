@@ -11,6 +11,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material.icons.filled.BlurOn
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -156,6 +159,23 @@ fun ForwardedCaption(modifier: Modifier = Modifier) {
     )
 }
 
+/** Human label for a burn duration (§59.16): seconds / minutes / hours / days. */
+@Composable
+fun burnDurationLabel(seconds: Int): String = when {
+    seconds < 60 -> androidx.compose.ui.res.stringResource(
+        com.tuxunchat.android.R.string.burn_label_seconds, seconds
+    )
+    seconds < 3600 -> androidx.compose.ui.res.stringResource(
+        com.tuxunchat.android.R.string.burn_label_minutes, seconds / 60
+    )
+    seconds < 86400 -> androidx.compose.ui.res.stringResource(
+        com.tuxunchat.android.R.string.burn_label_hours, seconds / 3600
+    )
+    else -> androidx.compose.ui.res.stringResource(
+        com.tuxunchat.android.R.string.burn_label_days, seconds / 86400
+    )
+}
+
 /** A centred system line in the message list: recalls, pats, call logs (§17.6/§18.16). */
 @Composable
 fun SystemLine(text: String) {
@@ -205,7 +225,12 @@ fun MessageBubble(
     onPatAvatar: (targetId: String, targetName: String) -> Unit = { _, _ -> },
     onAddSticker: (LocalMessage) -> Unit = {},
     onOpenCard: (com.tuxunchat.android.data.ContactCard) -> Unit = {},
-    onOpenLocation: (com.tuxunchat.android.data.LocationData) -> Unit = {}
+    onOpenLocation: (com.tuxunchat.android.data.LocationData) -> Unit = {},
+    onRemind: (LocalMessage) -> Unit = {},
+    /** Temp rooms (§59.17): may the viewer's save button appear for this message's images. */
+    imageSaveAllowed: Boolean = true,
+    /** Temp-session invite capsule (§59.17): opens the room by id. */
+    onOpenTemp: (String) -> Unit = {}
 ) {
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
@@ -214,6 +239,10 @@ fun MessageBubble(
     // Voice transcription (§18.3): the result lives only in memory.
     var transcript by remember(message.id) { mutableStateOf<String?>(null) }
     var transcribing by remember(message.id) { mutableStateOf(false) }
+    // Translation (§59.6): same in-memory-only pattern.
+    var translation by remember(message.id) { mutableStateOf<String?>(null) }
+    var translating by remember(message.id) { mutableStateOf(false) }
+    var translationShown by remember(message.id) { mutableStateOf(true) }
     val transcribeUnavailableText =
         androidx.compose.ui.res.stringResource(
             com.tuxunchat.android.R.string.chat_transcribe_unavailable
@@ -284,16 +313,121 @@ fun MessageBubble(
         )
         return
     }
-    if (message.isRecalled) {
+    if (message.isWipeNotice()) {
+        // §59.14: the two-way-delete line. The peer's side carries
+        // the owner's exact mandated wording; my own side mirrors
+        // it in first person.
         SystemLine(
             if (mine) {
                 androidx.compose.ui.res.stringResource(
-                    com.tuxunchat.android.R.string.chat_recalled_self
+                    com.tuxunchat.android.R.string.chat_wiped_by_me
                 )
             } else {
                 androidx.compose.ui.res.stringResource(
-                    com.tuxunchat.android.R.string.chat_recalled_other,
+                    com.tuxunchat.android.R.string.chat_wiped_by_peer
+                )
+            }
+        )
+        return
+    }
+    if (decoded?.isTempInvite == true) {
+        // §59.17: the invite is a notice line plus a capsule
+        // button that jumps into the screenshot-blocked room.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SystemLine(
+                androidx.compose.ui.res.stringResource(
+                    com.tuxunchat.android.R.string.chat_temp_invite_line,
+                    if (mine) myName else peer?.shownName ?: peerFallback
+                )
+            )
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                onClick = { onOpenTemp(decoded.body) }
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    Icon(
+                        Icons.Filled.Lock,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        androidx.compose.ui.res.stringResource(
+                            com.tuxunchat.android.R.string.chat_temp_enter
+                        ),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+            }
+        }
+        return
+    }
+    if (message.isRecalled) {
+        // §59.15: the recaller's decoration parts (stored at
+        // recall time) wrap the fact segment, which always
+        // renders — in the viewer's language, from the viewer's
+        // perspective. A legacy full-text note renders as-is;
+        // no note at all keeps the historic strings.
+        val noteParts = message.recallNote?.let {
+            com.tuxunchat.android.data.RecallNoteLogic.splitStored(it)
+        }
+        when {
+            noteParts != null -> SystemLine(
+                (if (mine) {
+                    androidx.compose.ui.res.stringResource(
+                        com.tuxunchat.android.R.string.chat_recall_you
+                    )
+                } else {
                     peer?.shownName ?: peerFallback
+                }) + " " + com.tuxunchat.android.data.RecallNoteLogic.render(
+                    noteParts.first,
+                    androidx.compose.ui.res.stringResource(
+                        com.tuxunchat.android.R.string.chat_recall_fact
+                    ),
+                    noteParts.second
+                )
+            )
+            message.recallNote != null -> SystemLine(message.recallNote)
+            else -> SystemLine(
+                if (mine) {
+                    androidx.compose.ui.res.stringResource(
+                        com.tuxunchat.android.R.string.chat_recalled_self
+                    )
+                } else {
+                    androidx.compose.ui.res.stringResource(
+                        com.tuxunchat.android.R.string.chat_recalled_other,
+                        peer?.shownName ?: peerFallback
+                    )
+                }
+            )
+        }
+        return
+    }
+    if (decoded?.isBurnSet == true) {
+        val seconds = decoded.burnSeconds ?: 0
+        SystemLine(
+            if (seconds > 0) {
+                androidx.compose.ui.res.stringResource(
+                    com.tuxunchat.android.R.string.chat_burn_set_by,
+                    decoded.burnFrom ?: "",
+                    burnDurationLabel(seconds)
+                )
+            } else {
+                androidx.compose.ui.res.stringResource(
+                    com.tuxunchat.android.R.string.chat_burn_off_by,
+                    decoded.burnFrom ?: ""
                 )
             }
         )
@@ -450,7 +584,8 @@ fun MessageBubble(
                                 message = message,
                                 peerKey = peerKey,
                                 onOpenImage = onOpenImage,
-                                onLongPress = { menuOpen = true }
+                                onLongPress = { menuOpen = true },
+                                imageSaveAllowed = imageSaveAllowed
                             )
                         } else if (decoded?.isCard == true) {
                             ContactCardContent(
@@ -474,17 +609,28 @@ fun MessageBubble(
                                         modifier = Modifier.padding(bottom = 6.dp)
                                     )
                                 }
-                                Text(
-                                    text = plain ?: androidx.compose.ui.res.stringResource(
-                                        com.tuxunchat.android.R.string.chat_undecryptable
-                                    ),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = if (plain != null) {
-                                        MaterialTheme.colorScheme.onSurface
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
-                                )
+                                if (plain != null && decoded?.hasSpoiler == true) {
+                                    // §59.18: covered segments sit
+                                    // under the particle layer.
+                                    com.tuxunchat.android.util.SpoilerText(
+                                        text = plain,
+                                        ranges = decoded.spoilerRanges,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                } else {
+                                    Text(
+                                        text = plain ?: androidx.compose.ui.res.stringResource(
+                                            com.tuxunchat.android.R.string.chat_undecryptable
+                                        ),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = if (plain != null) {
+                                            MaterialTheme.colorScheme.onSurface
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                }
                             }
                         }
                         if (message.isVoice() && (transcribing || transcript != null)) {
@@ -500,6 +646,32 @@ fun MessageBubble(
                                     start = 14.dp, end = 14.dp, bottom = 8.dp
                                 )
                             )
+                        }
+                        if (translating || (translation != null && translationShown)) {
+                            Column(
+                                modifier = Modifier.padding(
+                                    start = 14.dp, end = 14.dp, bottom = 8.dp
+                                )
+                            ) {
+                                Text(
+                                    androidx.compose.ui.res.stringResource(
+                                        com.tuxunchat.android.R.string.chat_translation_label
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = if (translating) {
+                                        androidx.compose.ui.res.stringResource(
+                                            com.tuxunchat.android.R.string.chat_translating
+                                        )
+                                    } else {
+                                        translation!!
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                         if (forwarded) {
                             ForwardedCaption(
@@ -644,6 +816,65 @@ fun MessageBubble(
                             }
                         )
                     }
+                    if (actionable && plain != null && decoded?.isPat != true &&
+                        decoded?.isCallLog != true && decoded?.isBurnSet != true
+                    ) {
+                        // §59.6 translation: on-device only; the
+                        // honest unavailable text is what shows on
+                        // devices without an approved engine.
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    androidx.compose.ui.res.stringResource(
+                                        if (translation != null) {
+                                            com.tuxunchat.android.R.string.chat_translate_hide
+                                        } else {
+                                            com.tuxunchat.android.R.string.chat_translate
+                                        }
+                                    )
+                                )
+                            },
+                            onClick = {
+                                menuOpen = false
+                                if (translation != null) {
+                                    translationShown = !translationShown
+                                } else if (!translating) {
+                                    translating = true
+                                    bubbleScope.launch {
+                                        val target = java.util.Locale.getDefault().toLanguageTag()
+                                        translation = if (app.translator.available()) {
+                                            app.translator.translate(plain, target)
+                                                ?: context.getString(
+                                                    com.tuxunchat.android.R.string.chat_translate_failed
+                                                )
+                                        } else {
+                                            context.getString(
+                                                com.tuxunchat.android.R.string.chat_translate_unavailable
+                                            )
+                                        }
+                                        translationShown = true
+                                        translating = false
+                                    }
+                                }
+                            }
+                        )
+                    }
+                    if (actionable) {
+                        // §59.10: remind me to come back to this one.
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    androidx.compose.ui.res.stringResource(
+                                        com.tuxunchat.android.R.string.chat_remind
+                                    )
+                                )
+                            },
+                            onClick = {
+                                menuOpen = false
+                                onRemind(message)
+                            }
+                        )
+                    }
                     if (actionable) {
                         DropdownMenuItem(
                             text = {
@@ -740,6 +971,17 @@ private fun StickerBubbleContent(
         contentAlignment = Alignment.Center
     ) {
         when {
+            // §59.2: animated stickers actually move.
+            bytes != null && com.tuxunchat.android.util.AnimDetect.isAnimated(bytes!!) ->
+                com.tuxunchat.android.util.AnimatableImage(
+                    bytes = bytes!!,
+                    bound = 512,
+                    contentDescription = androidx.compose.ui.res.stringResource(
+                        com.tuxunchat.android.R.string.main_summary_sticker
+                    ),
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(120.dp)
+                )
             bitmap != null -> androidx.compose.foundation.Image(
                 bitmap = bitmap,
                 contentDescription = androidx.compose.ui.res.stringResource(
@@ -931,7 +1173,8 @@ private fun ImageBubbleContent(
     message: LocalMessage,
     peerKey: ByteArray?,
     onOpenImage: () -> Unit,
-    onLongPress: () -> Unit = {}
+    onLongPress: () -> Unit = {},
+    imageSaveAllowed: Boolean = true
 ) {
     val imageDescText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_image_desc)
     var retryTick by remember(message.id) { mutableIntStateOf(0) }
@@ -982,6 +1225,11 @@ private fun ImageBubbleContent(
                             }.getOrNull()
                         }
                         ImageViewerState.bitmap = full ?: bitmap
+                        // §59.2/§59.17: the viewer animates from
+                        // the raw bytes and gates its save button
+                        // on the room rule handed down by the page.
+                        ImageViewerState.bytes = bytes
+                        ImageViewerState.saveAllowed = imageSaveAllowed
                         ImageViewerState.title = imageDescText
                         onOpenImage()
                     } else if (failed) {
@@ -993,6 +1241,17 @@ private fun ImageBubbleContent(
         contentAlignment = Alignment.Center
     ) {
         when {
+            // §59.2: animated images play right in the bubble.
+            bytes != null && com.tuxunchat.android.util.AnimDetect.isAnimated(bytes!!) ->
+                com.tuxunchat.android.util.AnimatableImage(
+                    bytes = bytes!!,
+                    bound = 512,
+                    contentDescription = androidx.compose.ui.res.stringResource(
+                        com.tuxunchat.android.R.string.chat_image_desc
+                    ),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxWidth().height(180.dp)
+                )
             bitmap != null -> Image(
                 bitmap = bitmap,
                 contentDescription = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_image_desc),
@@ -1556,7 +1815,20 @@ fun ChatInputBar(
     haptics: com.tuxunchat.android.util.Haptics? = null,
     quoteSender: String? = null,
     quoteSummary: String? = null,
-    onClearQuote: () -> Unit = {}
+    onClearQuote: () -> Unit = {},
+    // §59.16: the burn-timer stopwatch sits at the input's right.
+    // null hides it entirely (feature not probed / not offered).
+    burnSeconds: Int? = null,
+    onPickBurn: () -> Unit = {},
+    // §59.18: spoiler typing toggle (attach panel, page one).
+    spoilerOn: Boolean = false,
+    onToggleSpoiler: () -> Unit = {},
+    // §59.17: screenshot-blocked temp session entry (attach panel).
+    tempCapable: Boolean = false,
+    onPickTempSession: () -> Unit = {},
+    // §59.3: "send original" checkbox shown above the attach grid.
+    originalImage: Boolean = false,
+    onToggleOriginal: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1915,6 +2187,24 @@ fun ChatInputBar(
                         maxLines = 5,
                         modifier = Modifier.weight(1f)
                     )
+                    if (burnSeconds != null) {
+                        // §59.16: stopwatch at the input's right —
+                        // tinted while a burn timer is in force.
+                        IconButton(
+                            onClick = onPickBurn,
+                            enabled = blockedReason == null
+                        ) {
+                            Icon(
+                                Icons.Filled.Timer,
+                                contentDescription = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.burn_title),
+                                tint = if (burnSeconds > 0) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                    }
                 }
                 Spacer(Modifier.width(4.dp))
                 if (!voiceMode &&
@@ -1948,6 +2238,31 @@ fun ChatInputBar(
                 enter = expandVertically(spring()),
                 exit = shrinkVertically(spring())
             ) {
+                Column {
+                // §59.3: "send original" rides above the grid
+                // (WeChat puts it in the album UI; the system
+                // picker cannot host it, so it lives here).
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                ) {
+                    androidx.compose.material3.Checkbox(
+                        checked = originalImage,
+                        onCheckedChange = onToggleOriginal
+                    )
+                    Text(
+                        androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_original_image),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_original_image_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(4),
                     modifier = Modifier
@@ -2005,6 +2320,36 @@ fun ChatInputBar(
                             onClick = onPickLocation
                         )
                     }
+                    item {
+                        // §59.18: spoiler typing toggle — lit while on.
+                        AttachItem(
+                            icon = {
+                                Icon(
+                                    Icons.Filled.BlurOn,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(28.dp),
+                                    tint = if (spoilerOn) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    }
+                                )
+                            },
+                            label = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_attach_spoiler),
+                            onClick = onToggleSpoiler
+                        )
+                    }
+                    if (tempCapable) {
+                        item {
+                            // §59.17: screenshot-blocked temp session.
+                            AttachItem(
+                                icon = { Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(28.dp)) },
+                                label = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_attach_temp),
+                                onClick = onPickTempSession
+                            )
+                        }
+                    }
+                }
                 }
             }
             AnimatedVisibility(

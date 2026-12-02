@@ -88,6 +88,9 @@ fun MomentsComposeScreen(
         mutableStateOf<com.tuxunchat.android.util.VideoIntake.Loaded?>(null)
     }
     var visibility by remember { mutableStateOf(Moment.VISIBILITY_PUBLIC) }
+    // Whole-post spoiler (§59.18): the toggle sits at the text
+    // field's right end; while on, the whole body is covered.
+    var spoilerPost by remember { mutableStateOf(false) }
     var remindIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var remindPickerOpen by remember { mutableStateOf(false) }
     var remindFriends by remember {
@@ -206,7 +209,8 @@ fun MomentsComposeScreen(
                     visibility = visibility,
                     videoPath = videoPath,
                     videoDurationSec = video?.durationSec ?: 0,
-                    remindUserIds = remindIds.toList()
+                    remindUserIds = remindIds.toList(),
+                    spoiler = spoilerPost && text.isNotBlank()
                 )) {
                     is MomentsOutcome.Ok -> {
                         app.haptics.perform(HapticLevel.L2)
@@ -271,6 +275,39 @@ fun MomentsComposeScreen(
                 shape = RoundedCornerShape(24.dp),
                 modifier = Modifier.fillMaxWidth()
             )
+            // Spoiler toggle (§59.18): at the text field's right
+            // end, per the design card. On = the whole post body
+            // renders under the noise cover until tapped.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (spoilerPost) {
+                    Text(
+                        stringResource(
+                            com.tuxunchat.android.R.string.moments_spoiler_on_hint
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(end = 8.dp)
+                    )
+                }
+                androidx.compose.material3.FilterChip(
+                    selected = spoilerPost,
+                    onClick = {
+                        spoilerPost = !spoilerPost
+                        app.haptics.perform(HapticLevel.L1)
+                    },
+                    label = {
+                        Text(
+                            stringResource(
+                                com.tuxunchat.android.R.string.chat_attach_spoiler
+                            )
+                        )
+                    }
+                )
+            }
             SelectedImagesGrid(
                 images = images,
                 onRemove = { index ->

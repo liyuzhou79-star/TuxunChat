@@ -1,0 +1,165 @@
+package com.tuxunchat.android.data
+
+import io.github.jan.supabase.postgrest.from
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * The media & server-storage policy (§59.19) at runtime:
+ *
+ *  - the 7-day rule's client fallback: on launch, MY chat files
+ *    and moment media older than 7 days are deleted from the
+ *    server (the schema-side cleanup does the same for everyone;
+ *    avatars, covers and status images are exempt here exactly
+ *    as there — status images have their own 3-month rule);
+ *  - the quota state machine: my usage is totalled from the
+ *    storage listing, the red-line crossing is stamped on my
+ *    profile, an expired grace triggers the oldest-first
+ *    auto-clean, and the resulting state is published for the
+ *    home banner / full-screen notice / send gates.
+ *
+ * Everything is fail-soft: any failure leaves the state NORMAL
+ * and tries again next launch — policy enforcement must never
+ * break the app, and the server-side cleanup keeps the 7-day
+ * rule itself honest even if a client never runs this.
+ */
+class MediaPolicyRepository(
+    private val serverFiles: ServerFilesRepository,
+    private val profiles: ProfileRepository
+) {
+
+    data class QuotaSnapshot(
+        val state: MediaQuotaLogic.State = MediaQuotaLogic.State.NORMAL,
+        val usageBytes: Long = 0,
+        val warnBytes: Long = MediaQuotaLogic.Defaults.WARN_BYTES,
+        val limitBytes: Long = MediaQuotaLogic.Defaults.LIMIT_BYTES,
+        val overSinceMs: Long = 0,
+        /** Paths deleted by the most recent auto-clean (for the summary notice). */
+        val autoCleanedCount: Int = 0
+    )
+
+    private val _quota = MutableStateFlow(QuotaSnapshot())
+    val quota: StateFlow<QuotaSnapshot> = _quota
+
+    /** In-memory "an auto-clean already ran for this crossing" marker. */
+    @Volatile
+    private var autoCleanedForStamp: Long = 0
+
+    fun mediaSendAllowed(): Boolean =
+        MediaQuotaLogic.mediaSendAllowed(_quota.value.state)
+
+    /**
+     * One full policy pass for [me]. [myProfile] supplies the
+     * persisted over_since stamp; [warnBytes]/[limitBytes] come
+     * from site_config (defaults when unread).
+     */
+    suspend fun runPolicyPass(
+        me: String,
+        myProfile: Profile?,
+        warnBytes: Long = MediaQuotaLogic.Defaults.WARN_BYTES,
+        limitBytes: Long = MediaQuotaLogic.Defaults.LIMIT_BYTES
+    ) {
+        val listed = serverFiles.listMyFiles(me, emptyMap())
+        val entries = (listed as? ServerFilesRepository.ListOutcome.Ok)?.entries
+            ?: return
+        val now = System.currentTimeMillis()
+
+        // ① 7-day fallback: my expired files go (exemptions as in
+        // the schema cleanup: avatar-*, cover.jpg, status/ paths).
+        val expired = entries.filter { entry ->
+            entry.createdMs > 0L &&
+                now - entry.createdMs > SEVEN_DAYS_MS &&
+                !isExemptFromSevenDay(entry.path)
+        }
+        if (expired.isNotEmpty()) {
+            serverFiles.deleteFiles(expired, me)
+        }
+
+        // ② Quota: total what remains (approximately — the listing
+        // was taken before the deletions; close enough for a
+        // warning system, and next launch re-totals exactly).
+        val remaining = entries - expired.toSet()
+        val usage = ServerFilesLogic.knownSizeTotal(remaining)
+        var overSinceMs = ChatLogic.parseIsoMs(myProfile?.mediaOverSince)
+        val wasOver = usage >= limitBytes
+        if (wasOver && overSinceMs <= 0L) {
+            overSinceMs = now
+            profiles.setMediaOverSince(ChatLogic.isoOf(now))
+        }
+        if (!wasOver && overSinceMs > 0L && usage < warnBytes) {
+            // Cleaned well below the line: the crossing is over.
+            overSinceMs = 0
+            autoCleanedForStamp = 0
+            profiles.setMediaOverSince(null)
+        }
+
+        var state = MediaQuotaLogic.state(
+            usageBytes = usage,
+            warnBytes = warnBytes,
+            limitBytes = limitBytes,
+            overSinceMs = overSinceMs,
+            autoCleaned = autoCleanedForStamp == overSinceMs && overSinceMs > 0L,
+            nowMs = now
+        )
+
+        // ③ Grace expired while still over: delete oldest-first
+        // until back under the red line, then re-evaluate.
+        var cleanedCount = 0
+        if (state == MediaQuotaLogic.State.AUTO_CLEAN_DUE) {
+            val oldestFirst = remaining
+                .filter { it.sizeBytes > 0 }
+                .sortedBy { it.createdMs }
+                .map { it.path to it.sizeBytes }
+            val victims = MediaQuotaLogic.pickAutoCleanVictims(oldestFirst, usage, limitBytes)
+            if (victims.isNotEmpty()) {
+                val victimEntries = remaining.filter { it.path in victims }
+                val outcome = serverFiles.deleteFiles(victimEntries, me)
+                cleanedCount = outcome.deleted.size
+            }
+            autoCleanedForStamp = overSinceMs
+            val newUsage = usage - remaining
+                .filter { it.path in victims }
+                .sumOf { maxOf(0L, it.sizeBytes) }
+            state = MediaQuotaLogic.state(
+                usageBytes = newUsage,
+                warnBytes = warnBytes,
+                limitBytes = limitBytes,
+                overSinceMs = overSinceMs,
+                autoCleaned = true,
+                nowMs = now
+            )
+            _quota.value = QuotaSnapshot(
+                state = state,
+                usageBytes = newUsage,
+                warnBytes = warnBytes,
+                limitBytes = limitBytes,
+                overSinceMs = overSinceMs,
+                autoCleanedCount = cleanedCount
+            )
+            return
+        }
+
+        _quota.value = QuotaSnapshot(
+            state = state,
+            usageBytes = usage,
+            warnBytes = warnBytes,
+            limitBytes = limitBytes,
+            overSinceMs = overSinceMs,
+            autoCleanedCount = 0
+        )
+    }
+
+    companion object {
+        const val SEVEN_DAYS_MS = 7L * 24 * 60 * 60 * 1000
+
+        /** Paths the 7-day rule never touches (mirrors the schema cleanup). */
+        fun isExemptFromSevenDay(path: String): Boolean {
+            val name = path.substringAfterLast('/')
+            return name.startsWith("avatar-") || name == "cover.jpg" ||
+                path.contains("/status/")
+        }
+
+        /** The 10 MB pre-send prompt threshold (§59.19②). */
+        const val BIG_FILE_BYTES = 10L * 1024 * 1024
+    }
+}

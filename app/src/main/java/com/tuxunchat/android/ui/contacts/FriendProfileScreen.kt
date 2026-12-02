@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PersonOff
 import androidx.compose.material3.AlertDialog
@@ -280,7 +281,7 @@ fun FriendProfileScreen(
                                 )
                             }
                             Text(
-                                stringResource(R.string.me_username_line, profile.username),
+                                stringResource(R.string.me_username_line, profile.shownTChatId),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -300,7 +301,79 @@ fun FriendProfileScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                            // Gender / region (§59.8): lines only
+                            // appear when the owner set them.
+                            if (profile.gender == Profile.GENDER_MALE) {
+                                Text(
+                                    stringResource(
+                                        R.string.profile_gender_line,
+                                        stringResource(R.string.profile_gender_male)
+                                    ),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (profile.gender == Profile.GENDER_FEMALE) {
+                                Text(
+                                    stringResource(
+                                        R.string.profile_gender_line,
+                                        stringResource(R.string.profile_gender_female)
+                                    ),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            profile.region?.takeIf { it.isNotBlank() }?.let { region ->
+                                Text(
+                                    stringResource(R.string.profile_region_line, region),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
+                    }
+                    // Their current status (§59.13): a row when
+                    // one is live; tapping opens the viewer sheet.
+                    var theirStatus by remember(userId) {
+                        mutableStateOf<com.tuxunchat.android.data.StatusRow?>(null)
+                    }
+                    var theirStatusOpen by remember { mutableStateOf(false) }
+                    LaunchedEffect(userId) {
+                        theirStatus = app.statuses.statusOf(userId)
+                    }
+                    if (theirStatus != null) {
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            androidx.compose.material3.ListItem(
+                                headlineContent = {
+                                    Text(stringResource(R.string.status_row_title))
+                                },
+                                supportingContent = {
+                                    com.tuxunchat.android.ui.me.StatusLineText(
+                                        theirStatus!!
+                                    )
+                                },
+                                leadingContent = {
+                                    Icon(
+                                        Icons.Filled.EmojiEmotions,
+                                        contentDescription = null
+                                    )
+                                },
+                                colors = com.tuxunchat.android.ui.common.CardRowColors(),
+                                modifier = Modifier.clickableRow {
+                                    app.haptics.perform(HapticLevel.L1)
+                                    theirStatusOpen = true
+                                }
+                            )
+                        }
+                    }
+                    if (theirStatusOpen && theirStatus != null) {
+                        com.tuxunchat.android.ui.me.StatusViewSheet(
+                            app = app,
+                            status = theirStatus!!,
+                            author = profile,
+                            myId = app.statuses.myId(),
+                            onDismiss = { theirStatusOpen = false }
+                        )
                     }
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(

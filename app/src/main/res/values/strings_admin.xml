@@ -91,7 +91,7 @@
     <string name="admin_maintenance_sub">开启后，普通用户进 App 会先看到维护页</string>
     <string name="admin_min_version_title">最低版本</string>
     <string name="admin_min_version_sub">版本太旧的 App 必须更新才能继续用</string>
-    <string name="admin_users_search">搜用户名、昵称或用户ID</string>
+    <string name="admin_users_search">搜 TChatID 或昵称</string>
     <string name="admin_users_empty">还没有用户</string>
     <string name="admin_users_no_match">没有符合的用户</string>
     <string name="admin_users_registered">注册于 %1$s</string>

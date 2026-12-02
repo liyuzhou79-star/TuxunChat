@@ -1184,6 +1184,20 @@ class GroupRepository(
             store.updateConvState(row.groupId) { it.copy(mentionAlert = true) }
             return true
         }
+        // §59.4: @所有人 counts only from the owner/admins — a
+        // member's ma flag is inert here exactly as the sender
+        // side promises. The members cache is the role source; an
+        // unloaded cache treats the flag as inert (fail-closed).
+        if (envelope.mentionAll && row.senderId != me) {
+            val sender = cachedMembers(row.groupId)
+                ?.firstOrNull { it.userId == row.senderId }
+            if (sender != null &&
+                (sender.isOwner || sender.role == GroupMemberRow.ROLE_ADMIN)
+            ) {
+                store.updateConvState(row.groupId) { it.copy(mentionAlert = true) }
+                return true
+            }
+        }
         return false
     }
 
@@ -1259,10 +1273,15 @@ class GroupRepository(
         text: String,
         quote: QuoteData? = null,
         forwarded: Boolean = false,
-        mentions: List<String> = emptyList()
+        mentions: List<String> = emptyList(),
+        mentionAll: Boolean = false,
+        spoilerRanges: List<IntRange> = emptyList()
     ): Boolean = sendGroupEnvelope(
         groupId,
-        TextEnvelope.encode(text, quote, forwarded, mentions)
+        TextEnvelope.encode(
+            text, quote, forwarded, mentions,
+            mentionAll = mentionAll, spoilerRanges = spoilerRanges
+        )
     )
 
     /**
@@ -1310,6 +1329,8 @@ class GroupRepository(
             ciphertext = payload,
             createdAt = ChatLogic.isoOf(now),
             createdMs = now,
+            // Burn snapshot (§59.16): the group's current timer.
+            burnSeconds = _myGroups.value.firstOrNull { it.id == groupId }?.burnSeconds,
             pending = true
         )
         store.addLocal(local)
@@ -1317,15 +1338,31 @@ class GroupRepository(
     }
 
     /**
-     * Recalls one of my group messages (§17.6): same 2-minute rule
-     * as one-to-one, enforced again by the schema-v6 guard.
+     * Recalls one of my group messages (§17.6, reworked §59.15):
+     * no time window since schema-v15; carries my recall-note
+     * decoration parts, with the same pre-v15 fallback as the
+     * one-to-one side.
      */
     suspend fun recall(message: LocalGroupMessage): Boolean {
         val client = Backend.client ?: return false
         val me = myId() ?: return false
         if (message.senderId != me || message.recalledAt != null || message.pending) return false
         val stamp = ChatLogic.nowIso()
-        val ok = runCatching {
+        val note = settings?.let {
+            RecallNoteLogic.composeStored(
+                it.recallPrefix.first(), it.recallSuffix.first()
+            )
+        }
+        val withNote = note != null && runCatching {
+            client.from("group_messages").update({
+                set("recalled_at", stamp)
+                set("recall_note", note)
+            }) {
+                filter { eq("id", message.id) }
+            }
+            true
+        }.getOrDefault(false)
+        val ok = withNote || runCatching {
             client.from("group_messages").update({
                 set("recalled_at", stamp)
             }) {
@@ -1334,9 +1371,72 @@ class GroupRepository(
             true
         }.getOrDefault(false)
         if (ok) {
-            store.updateLocal(message.id) { it.copy(recalledAt = stamp) }
+            store.updateLocal(message.id) {
+                it.copy(recalledAt = stamp, recallNote = note ?: it.recallNote)
+            }
         }
         return ok
+    }
+
+    // ---- group burn-after-reading (§59.16) ----
+
+    /**
+     * Sets the group's burn timer through the definer RPC (the
+     * groups row itself is owner-update-only), mirrors it into
+     * the local group row, and posts the burnset system line.
+     * False when v15 is not live yet.
+     */
+    suspend fun setGroupBurn(groupId: String, seconds: Int, myName: String): Boolean {
+        val client = Backend.client ?: return false
+        val ok = runCatching {
+            client.postgrest.rpc(
+                "set_group_burn",
+                kotlinx.serialization.json.buildJsonObject {
+                    put("p_group", groupId)
+                    put("p_seconds", seconds)
+                }
+            )
+            true
+        }.getOrDefault(false)
+        if (!ok) return false
+        _myGroups.value = _myGroups.value.map {
+            if (it.id == groupId) {
+                it.copy(burnSeconds = seconds.takeIf { s -> s > 0 }, burnUpdatedBy = myId())
+            } else {
+                it
+            }
+        }
+        sendGroupEnvelope(groupId, TextEnvelope.encodeBurnSet(myName, seconds))
+        return true
+    }
+
+    /**
+     * Group burn sweep (§59.16): groups have no read receipts, so
+     * the countdown runs from each message's creation — the
+     * approximation stated in the design card. Deletes locally
+     * and asks the server to drop the row.
+     */
+    suspend fun sweepGroupBurns() {
+        val now = System.currentTimeMillis()
+        val doomed = store.messages.value.filter { message ->
+            val burn = message.burnSeconds ?: return@filter false
+            message.createdMs > 0L && message.createdMs + burn * 1000L <= now
+        }
+        if (doomed.isEmpty()) return
+        val client = Backend.client
+        for (message in doomed) {
+            store.deleteLocal(message.id)
+            if (client != null) {
+                runCatching {
+                    client.postgrest.rpc(
+                        "burn_expire_group_message",
+                        kotlinx.serialization.json.buildJsonObject {
+                            put("p_id", message.id)
+                        }
+                    )
+                }
+            }
+        }
     }
 
     /**
@@ -1366,6 +1466,7 @@ class GroupRepository(
             ciphertext = sealed.payload,
             createdAt = ChatLogic.isoOf(now),
             createdMs = now,
+            burnSeconds = _myGroups.value.firstOrNull { it.id == groupId }?.burnSeconds,
             pending = true
         )
         pendingImageBytes[local.id] = imageBytes
@@ -1417,6 +1518,7 @@ class GroupRepository(
             ciphertext = sealed.payload,
             createdAt = ChatLogic.isoOf(now),
             createdMs = now,
+            burnSeconds = _myGroups.value.firstOrNull { it.id == groupId }?.burnSeconds,
             pending = true
         )
         pendingImageBytes[local.id] = jpegBytes
@@ -1465,6 +1567,7 @@ class GroupRepository(
             ciphertext = sealed.payload,
             createdAt = ChatLogic.isoOf(now),
             createdMs = now,
+            burnSeconds = _myGroups.value.firstOrNull { it.id == groupId }?.burnSeconds,
             pending = true
         )
         pendingVoiceBytes[local.id] = audioBytes
@@ -1524,6 +1627,7 @@ class GroupRepository(
             ciphertext = sealed.payload,
             createdAt = ChatLogic.isoOf(now),
             createdMs = now,
+            burnSeconds = _myGroups.value.firstOrNull { it.id == groupId }?.burnSeconds,
             pending = true
         )
         pendingVideoBytes[local.id] = videoBytes
@@ -1602,15 +1706,28 @@ class GroupRepository(
         local: LocalGroupMessage
     ): Boolean {
         return try {
-            client.from("group_messages").insert(
-                GroupMessageInsert(
-                    id = local.id,
-                    groupId = local.groupId,
-                    senderId = local.senderId,
-                    ciphertext = local.ciphertext,
-                    msgType = local.msgType
+            if (local.burnSeconds != null) {
+                client.from("group_messages").insert(
+                    GroupMessageInsertV15(
+                        id = local.id,
+                        groupId = local.groupId,
+                        senderId = local.senderId,
+                        ciphertext = local.ciphertext,
+                        msgType = local.msgType,
+                        burnSeconds = local.burnSeconds
+                    )
                 )
-            )
+            } else {
+                client.from("group_messages").insert(
+                    GroupMessageInsert(
+                        id = local.id,
+                        groupId = local.groupId,
+                        senderId = local.senderId,
+                        ciphertext = local.ciphertext,
+                        msgType = local.msgType
+                    )
+                )
+            }
             store.updateLocal(local.id) { it.copy(pending = false, failed = false) }
             pendingImageBytes.remove(local.id)
             true

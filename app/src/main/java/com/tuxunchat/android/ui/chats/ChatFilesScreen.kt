@@ -174,6 +174,8 @@ fun ChatFilesScreen(
                             }
                             if (bitmap != null) {
                                 ImageViewerState.bitmap = bitmap.asImageBitmap()
+                                ImageViewerState.bytes = null
+                                ImageViewerState.saveAllowed = true
                                 ImageViewerState.title = ""
                                 onOpenImage()
                                 true
@@ -295,6 +297,8 @@ fun GroupChatFilesScreen(
                             }
                             if (bitmap != null) {
                                 ImageViewerState.bitmap = bitmap.asImageBitmap()
+                                ImageViewerState.bytes = null
+                                ImageViewerState.saveAllowed = true
                                 ImageViewerState.title = ""
                                 onOpenImage()
                                 true

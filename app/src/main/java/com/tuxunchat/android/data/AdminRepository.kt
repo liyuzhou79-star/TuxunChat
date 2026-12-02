@@ -341,24 +341,59 @@ class AdminRepository {
     ): RepoOutcome.Failed? {
         val client = Backend.client
             ?: return RepoOutcome.Failed(Str.get(R.string.admin_not_configured))
-        return try {
+        // §59.23: the same wrong-door trap as login — a
+        // pre-v1.9.1 account's mailbox lives under the legacy
+        // domain, so password proof retries there on a
+        // credentials refusal only (LoginFallbackLogic decides).
+        val firstFailure = try {
             client.auth.signInWith(Email) {
                 email = Validation.authEmail(username)
                 this.password = password
             }
             null
         } catch (e: Exception) {
-            val raw = rawMessage(e)
-            RepoOutcome.Failed(
-                when {
-                    raw.contains("invalid login credentials") ||
-                        raw.contains("invalid credentials") ->
-                        Str.get(R.string.account_password_wrong)
-                    NetErrorLogic.isNetworkError(e) -> Str.get(R.string.common_network_error)
-                    else -> Str.get(R.string.admin_operation_failed)
-                }
-            )
+            e
         }
+        if (firstFailure == null) return null
+        val retry = com.tuxunchat.android.util.LoginFallbackLogic
+            .shouldRetryWithLegacyDomain(
+                NetErrorLogic.isNetworkError(firstFailure),
+                rawMessage(firstFailure)
+            )
+        if (retry) {
+            try {
+                client.auth.signInWith(Email) {
+                    email = Validation.authEmail(
+                        username, Validation.LEGACY_AUTH_EMAIL_DOMAIN
+                    )
+                    this.password = password
+                }
+                return null
+            } catch (e: Exception) {
+                // Fall through to the first failure's verdict.
+            }
+        }
+        // §59.23 addendum: the same classifier as the login page —
+        // a transport failure or a 429 during password proof must
+        // never read as "wrong password" either.
+        val kind = com.tuxunchat.android.util.LoginErrorLogic.classify(
+            NetErrorLogic.isNetworkError(firstFailure),
+            rawMessage(firstFailure),
+            (firstFailure as? RestException)?.statusCode ?: -1
+        )
+        return RepoOutcome.Failed(
+            when (kind) {
+                com.tuxunchat.android.util.LoginErrorLogic.Kind.CREDENTIALS ->
+                    Str.get(R.string.account_password_wrong)
+                com.tuxunchat.android.util.LoginErrorLogic.Kind.NETWORK ->
+                    Str.get(R.string.common_network_error)
+                com.tuxunchat.android.util.LoginErrorLogic.Kind.RATE_LIMITED ->
+                    Str.get(R.string.auth_rate_limited)
+                com.tuxunchat.android.util.LoginErrorLogic.Kind.SERVER ->
+                    Str.get(R.string.auth_server_problem)
+                else -> Str.get(R.string.admin_operation_failed)
+            }
+        )
     }
 
     // ---- plain-language error mapping (same shape as AuthRepository) ----

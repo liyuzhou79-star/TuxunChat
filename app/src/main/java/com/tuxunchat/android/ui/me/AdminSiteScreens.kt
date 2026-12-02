@@ -375,8 +375,11 @@ private fun AdminUserRowItem(
                     )
                 }
             }
+            // §59.22: the admin list identifies people by nickname
+            // (headline) + TChatID — the internal login key is not
+            // a user-facing identifier anymore.
             Text(
-                "@" + row.username + " · " + row.shownTChatId,
+                "TChatID: " + row.shownTChatId,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

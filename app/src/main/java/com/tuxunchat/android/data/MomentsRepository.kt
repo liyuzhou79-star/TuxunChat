@@ -170,9 +170,21 @@ class MomentsRepository {
             val profiles = client.from("profiles").select {
                 filter { isIn("id", actorIds.toList()) }
             }.decodeList<Profile>().associateBy { it.id }
+            // §59.7 second layer: each author's own time range
+            // filters their moments out of MY feed (the v15 RLS
+            // already gated the read; this keeps a stale server
+            // honest too). My own moments are never filtered.
+            val nowMs = System.currentTimeMillis()
+            val rangedMoments = moments.filter { moment ->
+                moment.authorId == me || MomentsRangeLogic.visible(
+                    ChatLogic.parseIsoMs(moment.createdAt),
+                    profiles[moment.authorId]?.momentsRange,
+                    nowMs
+                )
+            }
             MomentsOutcome.Ok(
                 MomentsFeedData(
-                    items = MomentsLogic.buildFeed(me, friendships, moments, likes, comments),
+                    items = MomentsLogic.buildFeed(me, friendships, rangedMoments, likes, comments),
                     profiles = profiles
                 )
             )
@@ -225,9 +237,18 @@ class MomentsRepository {
             val profiles = client.from("profiles").select {
                 filter { isIn("id", actorIds.toList()) }
             }.decodeList<Profile>().associateBy { it.id }
+            // §59.7 second layer, same as the feed.
+            val nowMs = System.currentTimeMillis()
+            val rangedMoments = moments.filter { moment ->
+                moment.authorId == me || MomentsRangeLogic.visible(
+                    ChatLogic.parseIsoMs(moment.createdAt),
+                    profiles[moment.authorId]?.momentsRange,
+                    nowMs
+                )
+            }
             AuthorMomentsOutcome.Ready(
                 MomentsFeedData(
-                    items = MomentsLogic.buildFeed(me, friendships, moments, likes, comments),
+                    items = MomentsLogic.buildFeed(me, friendships, rangedMoments, likes, comments),
                     profiles = profiles
                 )
             )
@@ -415,7 +436,8 @@ class MomentsRepository {
         visibility: String = Moment.VISIBILITY_PUBLIC,
         videoPath: String? = null,
         videoDurationSec: Int = 0,
-        remindUserIds: List<String> = emptyList()
+        remindUserIds: List<String> = emptyList(),
+        spoiler: Boolean = false
     ): MomentsOutcome<Unit> {
         val client = Backend.client ?: return MomentsOutcome.NotConfigured
         val me = myId() ?: return MomentsOutcome.Failed(Str.get(R.string.repo_session_lost))
@@ -428,7 +450,8 @@ class MomentsRepository {
                     visibility = visibility,
                     videoPath = videoPath,
                     videoDurationSec = videoDurationSec,
-                    remindUserIds = remindUserIds.distinct().take(10)
+                    remindUserIds = remindUserIds.distinct().take(10),
+                    spoiler = spoiler
                 )
             )
             MomentsOutcome.Ok(Unit)

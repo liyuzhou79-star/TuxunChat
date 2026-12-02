@@ -1,0 +1,132 @@
+package com.tuxunchat.android.util
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import com.tuxunchat.android.MainActivity
+import com.tuxunchat.android.R
+import kotlinx.coroutines.flow.MutableStateFlow
+
+/** "Open the moments page" from an interaction notification tap (§59.5). */
+object OpenMomentsBus {
+    val pending = MutableStateFlow(false)
+}
+
+/** "Open this user's profile" from an interaction notification tap (§59.5). */
+object OpenProfileBus {
+    val pending = MutableStateFlow<String?>(null)
+}
+
+/**
+ * A friend-code deep link landed (§59.11 addendum): another app
+ * (TuxunQR) fired VIEW on `tuxunchat://user/<identifier>`; the
+ * identifier (username on old codes, TChatID on new ones) waits
+ * here until the main UI can resolve it to a person.
+ */
+object OpenFriendCodeBus {
+    val pending = MutableStateFlow<String?>(null)
+}
+
+/** "Open the friend-requests page" from a notification tap (§59.5). */
+object OpenRequestsBus {
+    val pending = MutableStateFlow(false)
+}
+
+/** "Open my status" from a status-interaction notification tap (§59.5). */
+object OpenStatusBus {
+    val pending = MutableStateFlow(false)
+}
+
+/**
+ * System notifications for social interactions (§59.5): friend
+ * requests, moment likes/comments and status likes/comments.
+ * They live on their OWN channel (IMPORTANCE_DEFAULT — social
+ * news must not out-shout messages) and in their own id segment,
+ * so they never replace or cancel a message notification. The
+ * standing privacy rule holds: a notification names the actor
+ * and the kind, NEVER any content (no comment text, no moment
+ * text). Gating (master switch / permission / quiet hours /
+ * freshness) is the caller's job, mirroring how ChatRepository
+ * gates MessageNotifier through NotifyRules.
+ */
+class InteractionNotifier(private val context: Context) {
+
+    private val appContext = context.applicationContext
+
+    fun ensureChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = appContext.getSystemService(NotificationManager::class.java)
+            if (manager.getNotificationChannel(CHANNEL_ID) == null) {
+                manager.createNotificationChannel(
+                    NotificationChannel(
+                        CHANNEL_ID,
+                        Str.get(R.string.notif_interact_channel_name),
+                        NotificationManager.IMPORTANCE_DEFAULT
+                    ).apply {
+                        description = Str.get(R.string.notif_interact_channel_desc)
+                    }
+                )
+            }
+        }
+    }
+
+    enum class Kind { FRIEND_REQUEST, MOMENT_LIKE, MOMENT_COMMENT, STATUS_LIKE, STATUS_COMMENT }
+
+    /** Stable notification id per (kind, actor): repeats refresh instead of stacking. */
+    fun notificationId(kind: Kind, actorId: String): Int =
+        ID_SEGMENT + ((kind.ordinal * 131 + actorId.hashCode()) and 0xFFFF)
+
+    fun notify(kind: Kind, actorId: String, actorName: String?) {
+        ensureChannel()
+        val name = actorName?.takeIf { it.isNotBlank() }
+            ?: Str.get(R.string.notif_friend_fallback)
+        val text = when (kind) {
+            Kind.FRIEND_REQUEST -> Str.get(R.string.notif_interact_friend_request, name)
+            Kind.MOMENT_LIKE -> Str.get(R.string.notif_interact_moment_like, name)
+            Kind.MOMENT_COMMENT -> Str.get(R.string.notif_interact_moment_comment, name)
+            Kind.STATUS_LIKE -> Str.get(R.string.notif_interact_status_like, name)
+            Kind.STATUS_COMMENT -> Str.get(R.string.notif_interact_status_comment, name)
+        }
+        val intent = Intent(appContext, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            when (kind) {
+                Kind.FRIEND_REQUEST -> putExtra(EXTRA_OPEN_REQUESTS, true)
+                Kind.MOMENT_LIKE, Kind.MOMENT_COMMENT ->
+                    putExtra(MainActivity.EXTRA_OPEN_MOMENTS, true)
+                Kind.STATUS_LIKE, Kind.STATUS_COMMENT ->
+                    putExtra(EXTRA_OPEN_STATUS, true)
+            }
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            appContext,
+            notificationId(kind, actorId),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(appContext, CHANNEL_ID)
+            .setSmallIcon(appContext.applicationInfo.icon)
+            .setContentTitle(Str.get(R.string.app_name))
+            .setContentText(text)
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_SOCIAL)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+        runCatching {
+            NotificationManagerCompat.from(appContext)
+                .notify(notificationId(kind, actorId), notification)
+        }
+    }
+
+    companion object {
+        const val CHANNEL_ID = "interactions"
+        const val ID_SEGMENT = 0x1A00000
+        const val EXTRA_OPEN_REQUESTS = "open_requests"
+        const val EXTRA_OPEN_STATUS = "open_my_status"
+    }
+}

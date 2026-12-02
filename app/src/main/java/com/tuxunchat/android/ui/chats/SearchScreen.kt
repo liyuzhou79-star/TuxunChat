@@ -172,7 +172,11 @@ fun SearchScreen(
                 .map { app.displayProfile(it) }
                 .filter {
                     SearchLogic.matches(it.shownName, trimmed) ||
-                        SearchLogic.matches(it.username, trimmed)
+                        SearchLogic.matches(it.username, trimmed) ||
+                        // §59.9: pinyin (full + initials) on names.
+                        com.tuxunchat.android.util.Pinyin.matches(
+                            trimmed, it.shownName
+                        )
                 }
                 .sortedBy { it.shownName }
         }
@@ -427,7 +431,7 @@ fun SearchScreen(
                                     HighlightedText(text = friend.shownName, query = trimmed)
                                 },
                                 supportingContent = {
-                                    Text(stringResource(R.string.me_username_line, friend.username))
+                                    Text(stringResource(R.string.me_username_line, friend.shownTChatId))
                                 },
                                 leadingContent = {
                                     AvatarBlock(

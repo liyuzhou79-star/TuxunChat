@@ -62,7 +62,11 @@ object AccountScope {
             "tags_$uid.json",
             "destroy_schedule_$uid.json",
             // Audit D7 (§33.2): the chat background is per-account too.
-            "chat_bg_$uid.jpg"
+            "chat_bg_$uid.jpg",
+            // §59.21: the cold-start profile cache is per-account too.
+            "profile_cache_$uid.json",
+            // §59.10: message reminders are per-account too.
+            "reminders_$uid.json"
         )
         for (name in fileNames) {
             runCatching { File(filesDir, name).delete() }

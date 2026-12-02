@@ -48,7 +48,21 @@ private data class EnvelopeJson(
     @SerialName("ln") val lng: Double? = null,
     @SerialName("ad") val address: String? = null,
     /** Call log (§18.16): call duration in seconds for kind="callog". */
-    @SerialName("cd") val callDurationSec: Int? = null
+    @SerialName("cd") val callDurationSec: Int? = null,
+    /** Mention-all flag (§59.4): set by a group owner/admin; receivers treat it as a mention. */
+    @SerialName("ma") val mentionAll: Boolean = false,
+    /**
+     * Spoiler ranges (§59.18): flat [start, end) pairs in UTF-16
+     * character indices over [body] (the same indices the input
+     * field and the renderer both work in). Older builds ignore
+     * this key and show the full text — a spoiler is etiquette,
+     * not encryption.
+     */
+    @SerialName("sp") val spoiler: List<Int> = emptyList(),
+    /** Burn-timer system line (§59.16): who set it (display-name snapshot). */
+    @SerialName("bf") val burnFrom: String? = null,
+    /** Burn-timer system line (§59.16): the new timer in seconds (0 = off). */
+    @SerialName("bs") val burnSeconds: Int? = null
 )
 
 /** A location payload carried by a kind="loc" envelope (§18.11). */
@@ -99,18 +113,27 @@ object TextEnvelope {
         val mentions: List<String> = emptyList(),
         val card: ContactCard? = null,
         val location: LocationData? = null,
-        val callDurationSec: Int? = null
+        val callDurationSec: Int? = null,
+        val mentionAll: Boolean = false,
+        val spoilerRanges: List<IntRange> = emptyList(),
+        val burnFrom: String? = null,
+        val burnSeconds: Int? = null
     ) {
         val isPat: Boolean get() = kind == KIND_PAT
         val isCard: Boolean get() = kind == KIND_CARD && card != null
         val isLoc: Boolean get() = kind == KIND_LOC && location != null
         val isCallLog: Boolean get() = kind == KIND_CALLOG
+        val isBurnSet: Boolean get() = kind == KIND_BURNSET
+        val isTempInvite: Boolean get() = kind == KIND_TEMPINVITE
+        val hasSpoiler: Boolean get() = spoilerRanges.isNotEmpty()
     }
 
     const val KIND_PAT = "pat"
     const val KIND_CARD = "card"
     const val KIND_LOC = "loc"
     const val KIND_CALLOG = "callog"
+    const val KIND_BURNSET = "burnset"
+    const val KIND_TEMPINVITE = "tempinvite"
     const val LOCATION_SUMMARY = "[位置]"
     const val CALL_SUMMARY = "[通话]"
     const val UNDECRYPTABLE_SUMMARY = "这条消息解不开"
@@ -125,14 +148,51 @@ object TextEnvelope {
         body: String,
         quote: QuoteData? = null,
         forwarded: Boolean = false,
-        mentions: List<String> = emptyList()
+        mentions: List<String> = emptyList(),
+        mentionAll: Boolean = false,
+        spoilerRanges: List<IntRange> = emptyList()
     ): String {
-        if (quote == null && !forwarded && mentions.isEmpty()) return body
+        if (quote == null && !forwarded && mentions.isEmpty() &&
+            !mentionAll && spoilerRanges.isEmpty()
+        ) {
+            return body
+        }
         return PREFIX + json.encodeToString(
             EnvelopeJson.serializer(),
-            EnvelopeJson(body = body, quote = quote, forwarded = forwarded, mentions = mentions)
+            EnvelopeJson(
+                body = body, quote = quote, forwarded = forwarded,
+                mentions = mentions, mentionAll = mentionAll,
+                spoiler = spoilerRanges.flatMap { listOf(it.first, it.last + 1) }
+            )
         )
     }
+
+    /**
+     * A burn-timer system line (§59.16): carries who changed the
+     * conversation's burn timer and the new value (0 = off), so
+     * both timelines render the same notice.
+     */
+    fun encodeBurnSet(fromName: String, seconds: Int): String =
+        PREFIX + json.encodeToString(
+            EnvelopeJson.serializer(),
+            EnvelopeJson(
+                body = "",
+                kind = KIND_BURNSET,
+                burnFrom = fromName,
+                burnSeconds = seconds
+            )
+        )
+
+    /**
+     * A screenshot-blocked temp-session invite (§59.17): the body
+     * carries the temp room id; both timelines render the notice
+     * line plus a capsule button that opens the room.
+     */
+    fun encodeTempInvite(roomId: String): String =
+        PREFIX + json.encodeToString(
+            EnvelopeJson.serializer(),
+            EnvelopeJson(body = roomId, kind = KIND_TEMPINVITE)
+        )
 
     /**
      * A pat message (§17.6): no body, just who patted whom. The
@@ -243,7 +303,17 @@ object TextEnvelope {
                 } else {
                     null
                 },
-                callDurationSec = parsed.callDurationSec
+                callDurationSec = parsed.callDurationSec,
+                mentionAll = parsed.mentionAll,
+                spoilerRanges = parsed.spoiler.chunked(2).mapNotNull { pair ->
+                    if (pair.size == 2 && pair[1] > pair[0]) {
+                        pair[0] until pair[1]
+                    } else {
+                        null
+                    }
+                },
+                burnFrom = parsed.burnFrom,
+                burnSeconds = parsed.burnSeconds
             )
         }
     }

@@ -129,7 +129,12 @@ class AuthRepository(
         username: String,
         password: String,
         inviteCode: String?,
-        requestedTChatId: String? = null
+        requestedTChatId: String? = null,
+        // §59.22: the user-facing nickname. The [username] param is
+        // the internal derived key (from the TChatID) and is never
+        // shown to the user; the profile's display name comes from
+        // here instead of defaulting to it.
+        displayName: String? = null
     ): AuthOutcome {
         val client = Backend.client ?: return AuthOutcome.ServerNotConfigured
         val name = username.trim()
@@ -147,7 +152,7 @@ class AuthRepository(
             // username.
             if (isAlreadyRegistered(e)) {
                 return resumeHalfFinishedRegistration(
-                    client, name, password, inviteCode, requestedTChatId
+                    client, name, password, inviteCode, requestedTChatId, displayName
                 )
             }
             return AuthOutcome.Failure(registerErrorMessage(e))
@@ -179,7 +184,7 @@ class AuthRepository(
         val id = uid ?: return AuthOutcome.Failure(Str.get(R.string.auth_register_failed))
         return finishRegistration(
             client, id, name, inviteCode, resumed = false,
-            requestedTChatId = requestedTChatId
+            requestedTChatId = requestedTChatId, displayName = displayName
         )
     }
 
@@ -197,7 +202,8 @@ class AuthRepository(
         name: String,
         password: String,
         inviteCode: String?,
-        requestedTChatId: String? = null
+        requestedTChatId: String? = null,
+        displayName: String? = null
     ): AuthOutcome {
         try {
             client.auth.signInWith(Email) {
@@ -240,7 +246,7 @@ class AuthRepository(
             ProfileLookup.NotFound ->
                 finishRegistration(
                     client, uid, name, inviteCode, resumed = true,
-                    requestedTChatId = requestedTChatId
+                    requestedTChatId = requestedTChatId, displayName = displayName
                 )
         }
     }
@@ -257,7 +263,8 @@ class AuthRepository(
         name: String,
         inviteCode: String?,
         resumed: Boolean,
-        requestedTChatId: String? = null
+        requestedTChatId: String? = null,
+        displayName: String? = null
     ): AuthOutcome {
         vault.bindAccount(uid)
         val keyPair = if (resumed) {
@@ -272,10 +279,14 @@ class AuthRepository(
             com.tuxunchat.android.util.TChatIdRules.initialTChatId(
                 requestedTChatId, name
             )
+        // §59.22: the shown name is the nickname the user typed;
+        // the internal key only fills it for legacy callers that
+        // pass no nickname.
+        val shownName = displayName?.trim()?.takeIf { it.isNotEmpty() } ?: name
         val profile = Profile(
             id = uid,
             username = name,
-            displayName = name,
+            displayName = shownName,
             publicKey = keyPair.publicKeyBase64,
             tchatId = initialTChatId
         )
@@ -284,7 +295,7 @@ class AuthRepository(
                 ProfileInsert(
                     id = uid,
                     username = name,
-                    displayName = name,
+                    displayName = shownName,
                     publicKey = keyPair.publicKeyBase64
                 )
             )
@@ -392,13 +403,43 @@ class AuthRepository(
                 return AuthOutcome.Failure(Str.get(R.string.auth_credentials_wrong))
             LoginResolution.Unavailable -> typed
         }
-        try {
+        // §59.23: accounts registered before v1.9.1 live under the
+        // LEGACY mailbox domain — their email never moved when the
+        // domain constant changed, so the current-domain door does
+        // not exist for them and every correct password reads as
+        // "invalid credentials". On exactly that refusal (never on
+        // a network or other failure) retry once under the legacy
+        // domain; success there is the account's real door. If the
+        // legacy door also refuses, the FIRST failure's message is
+        // what the user reads — the retry never leaks its shape.
+        val firstFailure = try {
             client.auth.signInWith(Email) {
                 email = Validation.authEmail(name)
                 this.password = password
             }
+            null
         } catch (e: Exception) {
-            return AuthOutcome.Failure(loginErrorMessage(e))
+            e
+        }
+        if (firstFailure != null) {
+            val retry = com.tuxunchat.android.util.LoginFallbackLogic
+                .shouldRetryWithLegacyDomain(
+                    NetErrorLogic.isNetworkError(firstFailure),
+                    rawMessage(firstFailure)
+                )
+            if (!retry) {
+                return AuthOutcome.Failure(loginErrorMessage(firstFailure))
+            }
+            try {
+                client.auth.signInWith(Email) {
+                    email = Validation.authEmail(
+                        name, Validation.LEGACY_AUTH_EMAIL_DOMAIN
+                    )
+                    this.password = password
+                }
+            } catch (e: Exception) {
+                return AuthOutcome.Failure(loginErrorMessage(firstFailure))
+            }
         }
         val uid = client.auth.currentUserOrNull()?.id
             ?: return AuthOutcome.Failure(Str.get(R.string.auth_login_failed))
@@ -790,6 +831,153 @@ class AuthRepository(
         _savedAccounts.value =
             listOf(entry) + _savedAccounts.value.filterNot { it.uid == profile.id }
         persistRegistry()
+        // §59.21: the profile cache rides along — it is what lets
+        // a cold start enter the main UI from local data while
+        // the network is still deciding.
+        writeProfileCache(profile)
+    }
+
+    // ---- session snapshot health (§59.21) ----
+
+    private val sessionScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO +
+            com.tuxunchat.android.util.CrashGuard.backgroundHandler
+    )
+
+    @Volatile
+    private var snapshotSyncStarted = false
+
+    /**
+     * Follows the SDK's own session lifecycle: every time the
+     * auth state settles into Authenticated for the account this
+     * device is bound to, the registry snapshot is refreshed from
+     * the LIVE session — refresh tokens rotate under us, and a
+     * snapshot that does not follow the rotation is a snapshot
+     * that dies (§59.21). Started once from the app container;
+     * the collector itself drops events for any other account.
+     */
+    fun startSessionSnapshotSync() {
+        if (snapshotSyncStarted) return
+        snapshotSyncStarted = true
+        val client = Backend.client ?: return
+        sessionScope.launch {
+            client.auth.sessionStatus.collect { status ->
+                if (status is io.github.jan.supabase.auth.status.SessionStatus.Authenticated) {
+                    val boundUid = AccountScope.currentUid ?: return@collect
+                    val session = client.auth.currentSessionOrNull() ?: return@collect
+                    if (session.user?.id == boundUid) {
+                        updateSessionSnapshot(boundUid, session)
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Rewrites ONLY the sessionJson (+ expired flag) of [uid]'s
+     * registry entry from [session]. Throttled by
+     * [SessionHealthLogic.shouldPersistSnapshot]: an unchanged
+     * refresh token writes nothing. Entries that do not exist
+     * are left alone — a full entry is rememberAccount's job,
+     * and it needs a profile this path may not have.
+     */
+    fun updateSessionSnapshot(uid: String, session: UserSession) {
+        loadRegistry()
+        val entry = _savedAccounts.value.firstOrNull { it.uid == uid } ?: return
+        val storedToken = try {
+            registryJson.decodeFromString(UserSession.serializer(), entry.sessionJson)
+                .refreshToken
+        } catch (e: Exception) {
+            null
+        }
+        if (!SessionHealthLogic.shouldPersistSnapshot(storedToken, session.refreshToken)) {
+            return
+        }
+        val json = try {
+            registryJson.encodeToString(UserSession.serializer(), session)
+        } catch (e: Exception) {
+            return
+        }
+        _savedAccounts.value = _savedAccounts.value.map {
+            if (it.uid == uid) it.copy(sessionJson = json, expired = false) else it
+        }
+        persistRegistry()
+    }
+
+    /**
+     * Saves the CURRENTLY ACTIVE account's live session back to
+     * its registry entry. Runs before any account switch (§59.21
+     * fix 2): the side being left must never be left holding a
+     * stale snapshot.
+     */
+    fun persistCurrentSessionSnapshot() {
+        val client = Backend.client ?: return
+        val session = client.auth.currentSessionOrNull() ?: return
+        val uid = session.user?.id ?: client.auth.currentUserOrNull()?.id ?: return
+        updateSessionSnapshot(uid, session)
+    }
+
+    /** Outcome of importing a saved snapshot at the cold-start gate (§59.21). */
+    enum class SnapshotImportOutcome { OK, NETWORK, REJECTED, UNKNOWN, NO_SESSION }
+
+    /**
+     * Imports [entry]'s stored session once (the gate's recovery
+     * attempt when the SDK's own restore came up empty). Only a
+     * REJECTED verdict marks the account expired — a network
+     * failure must never do that (§59.21 fix 3/4).
+     */
+    suspend fun tryImportSavedSession(entry: SavedAccount): SnapshotImportOutcome {
+        val client = Backend.client ?: return SnapshotImportOutcome.UNKNOWN
+        val session = try {
+            registryJson.decodeFromString(UserSession.serializer(), entry.sessionJson)
+        } catch (e: Exception) {
+            return SnapshotImportOutcome.NO_SESSION
+        }
+        return try {
+            client.auth.importSession(session)
+            if (client.auth.currentUserOrNull()?.id == entry.uid) {
+                SnapshotImportOutcome.OK
+            } else {
+                SnapshotImportOutcome.UNKNOWN
+            }
+        } catch (e: Exception) {
+            when (SessionHealthLogic.classifyFailure(e)) {
+                SessionHealthLogic.FailureKind.NETWORK -> SnapshotImportOutcome.NETWORK
+                SessionHealthLogic.FailureKind.REJECTED -> {
+                    markAccountExpired(entry.uid)
+                    SnapshotImportOutcome.REJECTED
+                }
+                SessionHealthLogic.FailureKind.UNKNOWN -> SnapshotImportOutcome.UNKNOWN
+            }
+        }
+    }
+
+    // ---- profile cache (§59.21 / §59.20: cache-first cold start) ----
+
+    private fun profileCacheFile(uid: String): File? =
+        registryFile?.parentFile?.let { File(it, "profile_cache_$uid.json") }
+
+    /** The last profile this device loaded for [uid], if any. */
+    fun cachedProfile(uid: String): Profile? {
+        val file = profileCacheFile(uid) ?: return null
+        return try {
+            if (file.exists()) {
+                registryJson.decodeFromString(Profile.serializer(), file.readText())
+            } else {
+                null
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun writeProfileCache(profile: Profile) {
+        val file = profileCacheFile(profile.id) ?: return
+        runCatching {
+            com.tuxunchat.android.util.AtomicFiles.writeTextAtomic(
+                file, registryJson.encodeToString(Profile.serializer(), profile)
+            )
+        }
     }
 
     /**
@@ -802,6 +990,9 @@ class AuthRepository(
         val client = Backend.client
             ?: return SwitchResult.Failed(Str.get(R.string.admin_not_configured))
         loadRegistry()
+        // §59.21 fix 2: before leaving the current account, its
+        // live session goes back into its registry snapshot.
+        persistCurrentSessionSnapshot()
         val entry = _savedAccounts.value.firstOrNull { it.uid == uid }
             ?: return SwitchResult.Failed(Str.get(R.string.auth_account_not_listed))
         val session = try {
@@ -815,14 +1006,21 @@ class AuthRepository(
         try {
             client.auth.importSession(session)
         } catch (e: Exception) {
-            markAccountExpired(uid)
-            return SwitchResult.Failed(
-                if (NetErrorLogic.isNetworkError(e)) {
-                    Str.get(R.string.auth_switch_network_failed)
-                } else {
-                    Str.get(R.string.auth_session_expired)
+            // §59.21 fix 3: only a server REJECTION may mark the
+            // account expired. A network failure (which used to
+            // mark it too — the mark ran before the message was
+            // even chosen) and an unclassifiable failure both
+            // leave the account's standing untouched.
+            return when (SessionHealthLogic.classifyFailure(e)) {
+                SessionHealthLogic.FailureKind.NETWORK ->
+                    SwitchResult.Failed(Str.get(R.string.auth_switch_network_failed))
+                SessionHealthLogic.FailureKind.REJECTED -> {
+                    markAccountExpired(uid)
+                    SwitchResult.Failed(Str.get(R.string.auth_session_expired))
                 }
-            )
+                SessionHealthLogic.FailureKind.UNKNOWN ->
+                    SwitchResult.Failed(Str.get(R.string.auth_switch_failed))
+            }
         }
         val currentUid = client.auth.currentUserOrNull()?.id
         if (currentUid != uid) {
@@ -899,27 +1097,52 @@ class AuthRepository(
         }
     }
 
+    /**
+     * Why a sign-in failed, in plain language (§59.23 addendum:
+     * classified by [com.tuxunchat.android.util.LoginErrorLogic] —
+     * "wrong password" is spoken ONLY for an explicit credentials
+     * refusal; transport forms, 429s and 5xxs each get their own
+     * honest wording and can never fall through to it).
+     */
     private fun loginErrorMessage(e: Exception): String {
-        val raw = rawMessage(e)
-        return when {
-            raw.contains("invalid login credentials") || raw.contains("invalid credentials") ->
+        val kind = com.tuxunchat.android.util.LoginErrorLogic.classify(
+            NetErrorLogic.isNetworkError(e),
+            rawMessage(e),
+            (e as? RestException)?.statusCode ?: -1
+        )
+        return when (kind) {
+            com.tuxunchat.android.util.LoginErrorLogic.Kind.CREDENTIALS ->
                 Str.get(R.string.auth_credentials_wrong)
-            raw.contains("email not confirmed") ->
+            com.tuxunchat.android.util.LoginErrorLogic.Kind.NOT_CONFIRMED ->
                 Str.get(R.string.auth_not_confirmed)
-            raw.contains("42501") || raw.contains("permission denied") ->
+            com.tuxunchat.android.util.LoginErrorLogic.Kind.GRANT_MISSING ->
                 Str.get(R.string.auth_grant_patch_missing)
-            NetErrorLogic.isNetworkError(e) -> Str.get(R.string.common_network_error)
-            else -> Str.get(R.string.auth_login_failed)
+            com.tuxunchat.android.util.LoginErrorLogic.Kind.RATE_LIMITED ->
+                Str.get(R.string.auth_rate_limited)
+            com.tuxunchat.android.util.LoginErrorLogic.Kind.NETWORK ->
+                Str.get(R.string.common_network_error)
+            com.tuxunchat.android.util.LoginErrorLogic.Kind.SERVER ->
+                Str.get(R.string.auth_server_problem)
+            com.tuxunchat.android.util.LoginErrorLogic.Kind.UNKNOWN ->
+                Str.get(R.string.auth_login_failed)
         }
     }
 
     /** Why a profile query failed, in plain language (B5 + C4). */
     private fun profileErrorMessage(e: Exception): String {
-        val raw = rawMessage(e)
-        return when {
-            raw.contains("42501") || raw.contains("permission denied") ->
+        val kind = com.tuxunchat.android.util.LoginErrorLogic.classify(
+            NetErrorLogic.isNetworkError(e),
+            rawMessage(e),
+            (e as? RestException)?.statusCode ?: -1
+        )
+        return when (kind) {
+            com.tuxunchat.android.util.LoginErrorLogic.Kind.GRANT_MISSING ->
                 Str.get(R.string.auth_grant_patch_missing)
-            NetErrorLogic.isNetworkError(e) -> Str.get(R.string.common_network_error)
+            com.tuxunchat.android.util.LoginErrorLogic.Kind.NETWORK ->
+                Str.get(R.string.common_network_error)
+            com.tuxunchat.android.util.LoginErrorLogic.Kind.RATE_LIMITED,
+            com.tuxunchat.android.util.LoginErrorLogic.Kind.SERVER ->
+                Str.get(R.string.auth_server_problem)
             else -> Str.get(R.string.auth_profile_load_failed)
         }
     }

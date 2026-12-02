@@ -435,6 +435,122 @@ fun ProfileScreen(
                     }
                 }
             }
+            // Gender / region card (§59.8): both optional, both
+            // shown on the friend profile page when set.
+            Card {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        stringResource(R.string.profile_gender_region_title),
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    var genderInput by remember(profile.id) {
+                        mutableStateOf(profile.gender)
+                    }
+                    var regionInput by remember(profile.id) {
+                        mutableStateOf(profile.region ?: "")
+                    }
+                    var savingGenderRegion by remember { mutableStateOf(false) }
+                    var genderRegionError by remember { mutableStateOf<String?>(null) }
+                    val genderRegionSaved =
+                        stringResource(R.string.profile_gender_region_saved)
+                    val genderRegionFailed =
+                        stringResource(R.string.profile_gender_region_failed)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for ((value, label) in listOf(
+                            null to stringResource(R.string.profile_gender_unset),
+                            Profile.GENDER_MALE to
+                                stringResource(R.string.profile_gender_male),
+                            Profile.GENDER_FEMALE to
+                                stringResource(R.string.profile_gender_female)
+                        )) {
+                            androidx.compose.material3.FilterChip(
+                                selected = genderInput == value,
+                                onClick = {
+                                    genderInput = value
+                                    genderRegionError = null
+                                    app.haptics.perform(HapticLevel.L1)
+                                },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = regionInput,
+                        onValueChange = {
+                            if (it.length <= 30) {
+                                regionInput = it
+                                genderRegionError = null
+                            }
+                        },
+                        label = { Text(stringResource(R.string.profile_region)) },
+                        singleLine = true,
+                        supportingText = {
+                            Text(
+                                stringResource(
+                                    R.string.profile_region_count, regionInput.length
+                                )
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (genderRegionError != null) {
+                        Text(
+                            genderRegionError!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            savingGenderRegion = true
+                            val region = regionInput.trim().ifEmpty { null }
+                            scope.launch {
+                                when (val outcome = app.profileRepo
+                                    .updateGenderRegion(genderInput, region)) {
+                                    is MomentsOutcome.Ok -> {
+                                        onProfileUpdated(
+                                            profile.copy(
+                                                gender = genderInput,
+                                                region = region
+                                            )
+                                        )
+                                        app.haptics.perform(HapticLevel.L2)
+                                        toast(genderRegionSaved)
+                                    }
+                                    MomentsOutcome.NeedsUpgrade -> {
+                                        genderRegionError = genderRegionFailed
+                                        app.haptics.perform(HapticLevel.L4)
+                                    }
+                                    is MomentsOutcome.Failed -> {
+                                        genderRegionError = outcome.message
+                                        app.haptics.perform(HapticLevel.L4)
+                                    }
+                                    else -> {
+                                        genderRegionError = notConfigured
+                                        app.haptics.perform(HapticLevel.L4)
+                                    }
+                                }
+                                savingGenderRegion = false
+                            }
+                        },
+                        enabled = !savingGenderRegion &&
+                            (genderInput != profile.gender ||
+                                regionInput.trim() != (profile.region ?: "")),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            if (savingGenderRegion) {
+                                stringResource(R.string.me_saving)
+                            } else {
+                                stringResource(R.string.common_save)
+                            }
+                        )
+                    }
+                }
+            }
             // Pat-a-pat row (§29.3): right value is the current
             // suffix or "not set"; the editor itself is a page.
             Card {
@@ -466,15 +582,9 @@ fun ProfileScreen(
                     modifier = Modifier.padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        stringResource(R.string.me_username_line, profile.username),
-                        style = MaterialTheme.typography.bodyLarge
-                    )
-                    Text(
-                        stringResource(R.string.me_username_note),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    // §59.22: the old "username" lines are gone from
+                    // this card — the account's public identity is
+                    // the nickname above and the TChatID card below.
                     Text(
                         if (profile.activated) {
                             stringResource(R.string.me_account_activated)
@@ -537,6 +647,12 @@ fun ProfileScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    // §59.22: say plainly that this ID is the login.
+                    Text(
+                        stringResource(R.string.me_tchatid_login_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
@@ -556,6 +672,13 @@ fun ProfileScreen(
                     Text(
                         stringResource(R.string.me_tchatid_rule),
                         style = MaterialTheme.typography.bodyMedium
+                    )
+                    // §59.22: the rename moves the login with it —
+                    // say so BEFORE the user confirms.
+                    Text(
+                        stringResource(R.string.me_tchatid_rename_warning),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error
                     )
                     OutlinedTextField(
                         value = tchatInput,
@@ -1730,9 +1853,205 @@ fun SettingsPrivacyScreen(
     val scope = rememberCoroutineScope()
     val receipts by app.settings.sendReadReceipts.collectAsState(initial = true)
     val hideRecents by app.settings.hideInRecents.collectAsState(initial = false)
+    // §59.7: my moments range lives on my profile row.
+    var myRange by remember { mutableStateOf(Profile.RANGE_ALL) }
+    var rangeLoaded by remember { mutableStateOf(false) }
+    val rangeFailedText = stringResource(R.string.profile_range_failed)
+    LaunchedEffect(Unit) {
+        val me = app.auth.currentProfile()
+        if (me != null) {
+            myRange = me.momentsRange
+            rangeLoaded = true
+        }
+    }
+    // §59.15: the recall-note template (my decoration segments).
+    val savedPrefix by app.settings.recallPrefix.collectAsState(initial = "")
+    val savedSuffix by app.settings.recallSuffix.collectAsState(initial = "")
+    var prefixInput by remember { mutableStateOf<String?>(null) }
+    var suffixInput by remember { mutableStateOf<String?>(null) }
+    val recallFact = stringResource(R.string.chat_recall_fact)
+    val recallSavedText = stringResource(R.string.recall_template_saved)
+    val context = LocalContext.current
 
     DetailScaffold(title = stringResource(R.string.settings_privacy), onBack = onBack) { padding ->
         ScrollPage(padding) {
+            // Moments visibility range (§59.7): server RLS and the
+            // client both enforce the pick.
+            Card {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        stringResource(R.string.profile_range_title),
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        stringResource(R.string.profile_range_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                    for ((value, label) in listOf(
+                        Profile.RANGE_ALL to stringResource(R.string.profile_range_all),
+                        Profile.RANGE_3D to stringResource(R.string.profile_range_3d),
+                        Profile.RANGE_1M to stringResource(R.string.profile_range_1m),
+                        Profile.RANGE_6M to stringResource(R.string.profile_range_6m)
+                    )) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickableRow {
+                                    if (rangeLoaded && myRange != value) {
+                                        myRange = value
+                                        scope.launch {
+                                            val outcome =
+                                                app.profileRepo.updateMomentsRange(value)
+                                            if (outcome !is MomentsOutcome.Ok) {
+                                                android.widget.Toast.makeText(
+                                                    context, rangeFailedText,
+                                                    android.widget.Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        }
+                                        app.haptics.perform(HapticLevel.L2)
+                                    }
+                                }
+                                .padding(vertical = 6.dp)
+                        ) {
+                            androidx.compose.material3.RadioButton(
+                                selected = myRange == value,
+                                onClick = null
+                            )
+                            Text(
+                                label,
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.padding(start = 8.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            // Recall-note template (§59.15): the middle fact
+            // segment is fixed and always shows; only the two
+            // decoration segments are editable, and a lone dot or
+            // space can never be saved as one.
+            Card {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        stringResource(R.string.recall_template_title),
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        stringResource(R.string.recall_template_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    val prefix = prefixInput ?: savedPrefix
+                    val suffix = suffixInput ?: savedSuffix
+                    // Preset chips (bilingual via resources).
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        for ((label, p, s) in listOf(
+                            Triple(
+                                stringResource(R.string.recall_preset_plain),
+                                stringResource(R.string.recall_preset_plain_prefix),
+                                stringResource(R.string.recall_preset_plain_suffix)
+                            ),
+                            Triple(
+                                stringResource(R.string.recall_preset_whoosh),
+                                stringResource(R.string.recall_preset_whoosh_prefix),
+                                stringResource(R.string.recall_preset_whoosh_suffix)
+                            ),
+                            Triple(
+                                stringResource(R.string.recall_preset_nothing),
+                                stringResource(R.string.recall_preset_nothing_prefix),
+                                stringResource(R.string.recall_preset_nothing_suffix)
+                            ),
+                            Triple(
+                                stringResource(R.string.recall_preset_magic),
+                                stringResource(R.string.recall_preset_magic_prefix),
+                                stringResource(R.string.recall_preset_magic_suffix)
+                            )
+                        )) {
+                            androidx.compose.material3.FilterChip(
+                                selected = prefix == p && suffix == s,
+                                onClick = {
+                                    prefixInput = p
+                                    suffixInput = s
+                                    app.haptics.perform(HapticLevel.L1)
+                                },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = prefix,
+                        onValueChange = {
+                            if (it.length <=
+                                com.tuxunchat.android.data.RecallNoteLogic.SEGMENT_MAX
+                            ) {
+                                prefixInput = it
+                            }
+                        },
+                        label = { Text(stringResource(R.string.recall_prefix_label)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = suffix,
+                        onValueChange = {
+                            if (it.length <=
+                                com.tuxunchat.android.data.RecallNoteLogic.SEGMENT_MAX
+                            ) {
+                                suffixInput = it
+                            }
+                        },
+                        label = { Text(stringResource(R.string.recall_suffix_label)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        stringResource(
+                            R.string.recall_template_preview,
+                            com.tuxunchat.android.data.RecallNoteLogic.render(
+                                prefix, recallFact, suffix
+                            )
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    val decorationValid =
+                        com.tuxunchat.android.data.RecallNoteLogic.templateValid(
+                            prefix, suffix
+                        )
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                app.settings.setRecallNote(prefix, suffix)
+                                prefixInput = null
+                                suffixInput = null
+                                android.widget.Toast.makeText(
+                                    context, recallSavedText,
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                            app.haptics.perform(HapticLevel.L2)
+                        },
+                        enabled = decorationValid &&
+                            (prefix != savedPrefix || suffix != savedSuffix),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(stringResource(R.string.common_save))
+                    }
+                }
+            }
             Card {
                 Column {
                     ListItem(
@@ -2186,7 +2505,7 @@ private fun ChangelogEntry(
 @Composable
 fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
     val entries = listOf(
-        Triple("v2.2.27", true, R.string.about_log_2227),
+        Triple("v2.3.0", true, R.string.about_log_230),
         Triple("v2.2.26", false, R.string.about_log_2226),
         Triple("v2.2.25", false, R.string.about_log_2225),
         Triple("v2.2.24", false, R.string.about_log_2224),
