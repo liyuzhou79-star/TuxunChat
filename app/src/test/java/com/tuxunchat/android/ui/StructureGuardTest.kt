@@ -2788,9 +2788,10 @@ class StructureGuardTest {
 
         val videosScreen = File(root, "ui/videos/VideosScreen.kt").readText()
         assertTrue(
-            "The player refuses arbitrary navigation (§59.24)",
+            "The player refuses arbitrary navigation (§59.24; " +
+                "the embed is loaded directly since §73 F4)",
             videosScreen.contains("shouldOverrideUrlLoading") &&
-                videosScreen.contains("loadDataWithBaseURL")
+                videosScreen.contains("loadUrl(VideoLinkLogic.embedUrl(videoId))")
         )
         assertTrue(
             "The gate has all three landings (§59.24)",
@@ -3280,11 +3281,14 @@ class StructureGuardTest {
             File(root, "ui/chats/ChatFilesScreen.kt").readText()
                 .contains("it.tempId == null")
         )
-        // F2: the embed is the privacy-enhanced host, cookies
-        // are refused at the player, mixed content is refused
-        // explicitly, and the residue cleaner is real and
-        // called from the player, the sign-in gate and the
-        // saved-account removal.
+        // F2: the embed is the privacy-enhanced host, mixed
+        // content is refused explicitly, and the residue cleaner
+        // is real and called from the player, the sign-in gate
+        // and the saved-account removal. §73 F4 revised the
+        // cookie mechanism: first-party cookies are allowed for
+        // the session (the total refusal could stall the player
+        // silently), third-party cookies stay refused, and the
+        // destroy-time wipe is what keeps the privacy promise.
         val videoLinkLogic = File(root, "util/VideoLinkLogic.kt").readText()
         assertTrue(
             "Embed URL: nocookie host only (§65 F2)",
@@ -3297,8 +3301,8 @@ class StructureGuardTest {
         )
         val videos = File(root, "ui/videos/VideosScreen.kt").readText()
         assertTrue(
-            "Player: cookies refused + mixed content refused (§65 F2)",
-            videos.contains("setAcceptCookie(false)") &&
+            "Player: session cookies only + mixed content refused (§65 F2, §73 F4)",
+            videos.contains("setAcceptCookie(true)") &&
                 videos.contains("setAcceptThirdPartyCookies(this, false)") &&
                 videos.contains("MIXED_CONTENT_NEVER_ALLOW") &&
                 videos.contains("PlayerDataCleaner.clear(context)")
@@ -3533,13 +3537,15 @@ class StructureGuardTest {
             mainScreen.contains("attemptedProfileIds") &&
                 mainScreen.contains("(peerKey != null || !peerAttempted)")
         )
-        // F8: the shared pop pair springs and scales.
+        // F8: the shared pop pair springs and scales. §73 F5
+        // enlarged the shrink (0.93 → 0.90) and softened the
+        // spring (damping 0.86 → 0.90).
         val mainActivity = File(root, "MainActivity.kt").readText()
         assertTrue(
-            "Nav motion: spring pop + scale + scrim (§67 F8)",
+            "Nav motion: spring pop + scale + scrim (§67 F8, §73 F5)",
             mainActivity.contains("scaleOut(") &&
                 mainActivity.contains("StiffnessMediumLow") &&
-                mainActivity.contains("targetScale = 0.93f") &&
+                mainActivity.contains("targetScale = 0.90f") &&
                 mainActivity.contains("targetAlpha = 0.88f")
         )
         // F9: one TChatID line; cards snapshot the TChatID.
