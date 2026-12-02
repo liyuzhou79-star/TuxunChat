@@ -27,7 +27,6 @@
     <string name="me_backup_sub">换手机、重装或再装一个本 App，靠它把密钥找回来，旧消息才能解开</string>
     <!-- §74.2/§74.3 总审：失败要出声 -->
     <string name="friends_load_failed">好友列表没加载出来，检查一下网络再试</string>
-    <string name="moments_delete_failed">删除没成功，检查一下网络再试</string>
     <string name="group_recall_failed">撤回没成功，检查一下网络再试</string>
     <string name="common_failed_code">没成功，稍后再试（错误码 %1$s）</string>
     <!-- §74.13 对方换钥系统行 -->

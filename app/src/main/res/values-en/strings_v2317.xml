@@ -27,7 +27,6 @@
     <string name="me_backup_sub">For a new phone, a reinstall, or a second copy of this app — this is what brings your key back so old messages open again</string>
     <!-- §74.2/§74.3 audit: failures speak up -->
     <string name="friends_load_failed">The friend list didn\'t load — check your connection and try again</string>
-    <string name="moments_delete_failed">That delete didn\'t go through — check your connection and try again</string>
     <string name="group_recall_failed">That recall didn\'t go through — check your connection and try again</string>
     <string name="common_failed_code">That didn\'t go through — try again later (error %1$s)</string>
     <!-- §74.13 peer-key-rotation system line -->
