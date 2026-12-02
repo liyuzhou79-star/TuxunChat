@@ -668,7 +668,7 @@ private fun FriendMomentsHeader(
                 Text(
                     stringResource(
                         R.string.friend_moments_id_line,
-                        author?.shownTchatId ?: ""
+                        author?.shownTChatId ?: ""
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant

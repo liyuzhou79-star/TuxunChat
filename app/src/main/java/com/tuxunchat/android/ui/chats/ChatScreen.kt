@@ -1619,7 +1619,8 @@ fun ChatScreen(
                         jumpTarget?.let {
                             com.tuxunchat.android.data.ChatJumpBus.consume(it)
                         }
-                    }
+                    },
+                    onOpenLocationView = onOpenLocationView
                 )
             }
         }
@@ -2219,7 +2220,9 @@ private fun MessageList(
     selfProfile: Profile? = null,
     onQuoteMissing: () -> Unit,
     jumpMessageId: String? = null,
-    onJumpHandled: () -> Unit = {}
+    onJumpHandled: () -> Unit = {},
+    // §76.6: tap on a location bubble opens the in-app map page.
+    onOpenLocationView: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     // §74.7: the host collects the own-bubble colour once and

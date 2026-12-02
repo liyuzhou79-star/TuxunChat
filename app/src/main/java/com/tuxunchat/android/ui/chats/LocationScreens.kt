@@ -48,7 +48,6 @@ import com.tuxunchat.android.data.LocationData
 import com.tuxunchat.android.data.LocationPickBus
 import com.tuxunchat.android.data.LocationViewBus
 import com.tuxunchat.android.util.LocationHelper
-import java.io.File
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -73,7 +72,6 @@ import org.osmdroid.views.overlay.Marker
 private fun configuredMap(context: android.content.Context): MapView {
     Configuration.getInstance().apply {
         userAgentValue = context.packageName
-        tileFileSystemCacheDirectory = File(context.cacheDir, "osmdroid")
     }
     return MapView(context).apply {
         setTileSource(TileSourceFactory.MAPNIK)

@@ -3739,11 +3739,11 @@ private fun GroupChainCard(
                 decoded.body,
                 style = MaterialTheme.typography.titleMedium
             )
-            if (decoded.chainFormat.isNotBlank()) {
+            if (!decoded.chainFormat.isNullOrBlank()) {
                 Text(
                     stringResource(
                         com.tuxunchat.android.R.string.chain_format_show,
-                        decoded.chainFormat
+                        decoded.chainFormat.orEmpty()
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -3812,7 +3812,7 @@ private fun GroupChainCard(
     }
     if (editorOpen) {
         var text by remember {
-            mutableStateOf(myLine?.text ?: decoded.chainFormat)
+            mutableStateOf(myLine?.text ?: decoded.chainFormat.orEmpty())
         }
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { editorOpen = false },
