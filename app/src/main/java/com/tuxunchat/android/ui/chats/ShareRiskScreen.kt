@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -72,8 +73,8 @@ fun ShareRiskScreen(
         if (started) {
             app.haptics.perform(HapticLevel.L2)
         } else {
-            val inCall = app.callController.state.value
-                !is com.tuxunchat.android.data.CallState.Idle
+            val inCall = app.callController.state.value !is
+                com.tuxunchat.android.data.CallState.Idle
             android.widget.Toast.makeText(
                 context,
                 if (inCall) failInCallText else failGenericText,
@@ -112,7 +113,7 @@ fun ShareRiskScreen(
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
                     .align(androidx.compose.ui.Alignment.CenterHorizontally)
-                    .androidx.compose.foundation.layout.size(40.dp)
+                    .size(40.dp)
             )
             Spacer(Modifier.height(16.dp))
             val lines = listOf(
