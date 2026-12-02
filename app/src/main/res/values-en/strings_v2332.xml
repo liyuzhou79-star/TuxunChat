@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- §94 (v2.3.32): voice-message polish — speed, listened dot, transcript copy. -->
+<resources>
+    <string name="chat_transcript_copied">Copied</string>
+</resources>

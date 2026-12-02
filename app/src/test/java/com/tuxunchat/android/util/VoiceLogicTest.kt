@@ -174,4 +174,46 @@ class VoiceLogicTest {
         assertEquals(20, VoiceLogic.playedBars(bars, 1.4f))
         assertEquals(0, VoiceLogic.playedBars(emptyList(), 0.5f))
     }
+
+    // ---- §94.2: playback speeds ----
+
+    @Test
+    fun speedSteps_areOneOneHalfTwo() {
+        assertEquals(listOf(1f, 1.5f, 2f), VoiceLogic.SPEED_STEPS)
+    }
+
+    @Test
+    fun nextSpeed_cyclesThroughAllThree() {
+        assertEquals(1.5f, VoiceLogic.nextSpeed(1f))
+        assertEquals(2f, VoiceLogic.nextSpeed(1.5f))
+        assertEquals(1f, VoiceLogic.nextSpeed(2f))
+    }
+
+    @Test
+    fun nextSpeed_offListFallsBackToOne() {
+        assertEquals(1f, VoiceLogic.nextSpeed(1.25f))
+        assertEquals(1f, VoiceLogic.nextSpeed(0f))
+        assertEquals(1f, VoiceLogic.nextSpeed(-2f))
+        assertEquals(1f, VoiceLogic.nextSpeed(Float.NaN))
+    }
+
+    @Test
+    fun formatSpeed_usesMultiplicationSign() {
+        assertEquals("1×", VoiceLogic.formatSpeed(1f))
+        assertEquals("1.5×", VoiceLogic.formatSpeed(1.5f))
+        assertEquals("2×", VoiceLogic.formatSpeed(2f))
+    }
+
+    @Test
+    fun formatSpeed_offListFallsBackToOne() {
+        assertEquals("1×", VoiceLogic.formatSpeed(1.25f))
+        assertEquals("1×", VoiceLogic.formatSpeed(0f))
+    }
+
+    @Test
+    fun nextSpeed_threeCyclesReturnToStart() {
+        var speed = 1f
+        repeat(3) { speed = VoiceLogic.nextSpeed(speed) }
+        assertEquals(1f, speed)
+    }
 }

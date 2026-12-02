@@ -6,6 +6,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaDataSource
 import android.media.MediaPlayer
+import android.media.PlaybackParams
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -19,7 +20,11 @@ import kotlinx.coroutines.launch
 data class VoicePlayback(
     val messageId: String? = null,
     val playing: Boolean = false,
-    val progress: Float = 0f
+    val progress: Float = 0f,
+    /** §94.2: the speed this clip plays at (1 / 1.5 / 2). */
+    val speed: Float = 1f,
+    /** §94.2: which conversation this clip belongs to ("dm:<peerId>" / "group:<id>" / ""). */
+    val conversationKey: String = ""
 )
 
 /**
@@ -105,8 +110,61 @@ class VoicePlayer(context: Context) {
     private val _state = MutableStateFlow(VoicePlayback())
     val state: StateFlow<VoicePlayback> = _state
 
+    /**
+     * §94.2: the remembered speed per conversation ("dm:<peerId>" /
+     * "group:<id>"; "" is the shared slot for the non-conversation
+     * players — favorites / files / history). In-memory only: killing
+     * the app resets every conversation to 1x (design card §94.2).
+     */
+    private val _speeds = MutableStateFlow<Map<String, Float>>(emptyMap())
+    val speeds: StateFlow<Map<String, Float>> = _speeds
+
+    fun speedFor(conversationKey: String): Float =
+        _speeds.value[conversationKey] ?: 1f
+
+    /**
+     * Cycles [conversationKey] to its next speed and returns it.
+     * When the clip now playing (or paused) belongs to that
+     * conversation, the live player retunes at once — mid-playback
+     * included; otherwise the new speed simply applies to the next
+     * clip started in that conversation.
+     */
+    fun cycleSpeed(conversationKey: String): Float {
+        val next = VoiceLogic.nextSpeed(speedFor(conversationKey))
+        _speeds.value = _speeds.value + (conversationKey to next)
+        val current = _state.value
+        if (current.messageId != null && current.conversationKey == conversationKey) {
+            player?.let { applySpeed(it, next) }
+            _state.value = current.copy(speed = next)
+        }
+        return next
+    }
+
+    /**
+     * §94.2: speed and pitch are set separately — pitch is pinned
+     * to 1x so the voice only gets faster, never chipmunk-high
+     * (relying on each vendor's default would let the pitch follow
+     * the speed on some devices). Setting it can fail on a player
+     * in the wrong state; that only loses this retune, never the
+     * playback — the remembered speed still applies at the next
+     * start.
+     */
+    private fun applySpeed(p: MediaPlayer, speed: Float) {
+        runCatching {
+            p.playbackParams = PlaybackParams().setSpeed(speed).setPitch(1f)
+        }
+    }
+
+    /**
+     * §94.3: fired when a clip plays all the way to the end. The
+     * app wires this to mark the message listened in both stores;
+     * a pause, a switch, a call or leaving the page never reaches
+     * here, so a half-listened clip keeps its red dot.
+     */
+    var onPlaybackCompleted: ((String) -> Unit)? = null
+
     /** Toggles [messageId]: starts it, or pauses/resumes when it is the current clip. */
-    fun toggle(messageId: String, bytesProvider: () -> ByteArray?) {
+    fun toggle(messageId: String, bytesProvider: () -> ByteArray?, conversationKey: String = "") {
         val current = _state.value
         if (current.messageId == messageId && player != null) {
             val p = player ?: return
@@ -118,16 +176,20 @@ class VoicePlayer(context: Context) {
                 // Resuming re-asks for focus: it may have been taken
                 // (a call started) while this clip sat paused.
                 if (!requestFocus()) return
+                // Re-apply the speed: the player keeps its params
+                // across a pause, but re-asserting costs nothing and
+                // covers a speed change made while paused.
+                applySpeed(p, current.speed)
                 p.start()
                 _state.value = current.copy(playing = true)
             }
             return
         }
         val bytes = bytesProvider() ?: return
-        startNew(messageId, bytes)
+        startNew(messageId, bytes, conversationKey)
     }
 
-    private fun startNew(messageId: String, bytes: ByteArray) {
+    private fun startNew(messageId: String, bytes: ByteArray, conversationKey: String) {
         releasePlayer()
         // §54 F4: no focus, no playback — during a call (or when
         // another app holds the audio for good reason) the tap
@@ -149,22 +211,36 @@ class VoicePlayer(context: Context) {
         try {
             p.setAudioAttributes(speechAttributes)
             p.setDataSource(source)
+            val speed = speedFor(conversationKey)
             p.setOnCompletionListener {
-                _state.value = VoicePlayback(messageId = messageId, playing = false, progress = 1f)
+                _state.value = VoicePlayback(
+                    messageId = messageId, playing = false, progress = 1f,
+                    speed = speed, conversationKey = conversationKey
+                )
                 stopTicker()
                 abandonFocus()
+                onPlaybackCompleted?.invoke(messageId)
             }
             p.prepare()
+            applySpeed(p, speed)
             p.start()
-            _state.value = VoicePlayback(messageId = messageId, playing = true, progress = 0f)
-            startTicker(p, messageId)
+            _state.value = VoicePlayback(
+                messageId = messageId, playing = true, progress = 0f,
+                speed = speed, conversationKey = conversationKey
+            )
+            startTicker(p, messageId, speed, conversationKey)
         } catch (e: Exception) {
             releasePlayer()
             _state.value = VoicePlayback()
         }
     }
 
-    private fun startTicker(p: MediaPlayer, messageId: String) {
+    private fun startTicker(
+        p: MediaPlayer,
+        messageId: String,
+        speed: Float,
+        conversationKey: String
+    ) {
         stopTicker()
         ticker = scope.launch {
             while (true) {
@@ -173,10 +249,15 @@ class VoicePlayer(context: Context) {
                 val duration = runCatching { p.duration }.getOrDefault(0)
                 val position = runCatching { p.currentPosition }.getOrDefault(0)
                 if (duration > 0) {
+                    // Carry the speed + conversation along: a bare
+                    // VoicePlayback here would reset the pill to 1x
+                    // on every tick.
                     _state.value = VoicePlayback(
                         messageId = messageId,
                         playing = p.isPlaying,
-                        progress = (position.toFloat() / duration).coerceIn(0f, 1f)
+                        progress = (position.toFloat() / duration).coerceIn(0f, 1f),
+                        speed = speed,
+                        conversationKey = conversationKey
                     )
                 }
             }

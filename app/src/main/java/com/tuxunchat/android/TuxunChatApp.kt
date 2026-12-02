@@ -24,6 +24,10 @@ import com.tuxunchat.android.ui.common.RemoteImageCache
 import com.tuxunchat.android.util.Haptics
 import com.tuxunchat.android.util.MessageNotifier
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /** Tiny hand-wired container; the app is small enough to not need a DI framework. */
 class TuxunChatApp : Application() {
@@ -118,6 +122,9 @@ class TuxunChatApp : Application() {
         private set
 
     private var startedActivities = 0
+
+    /** §94.3: application-lifetime scope for the voice completion callback. */
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val messageCrypto: MessageCrypto by lazy { MessageCryptoFactory.create() }
 
@@ -293,6 +300,18 @@ class TuxunChatApp : Application() {
             }
         )
         voicePlayer = com.tuxunchat.android.util.VoicePlayer(this)
+        // §94.3: a clip only counts as listened when it plays all
+        // the way to the end — the completion callback marks it in
+        // both stores (a pause, a switch, a call or leaving the
+        // page never reaches here). The stores dedupe by id, and
+        // marking both is harmless: ids are UUIDs, and a collision
+        // would only ever clear a red dot.
+        voicePlayer.onPlaybackCompleted = { id ->
+            appScope.launch {
+                chatStore.markVoicePlayed(id)
+                groupStore.markVoicePlayed(id)
+            }
+        }
         musicPlayer = com.tuxunchat.android.util.MusicPlayer(this) { path ->
             music.downloadMusicBytes(path)
         }

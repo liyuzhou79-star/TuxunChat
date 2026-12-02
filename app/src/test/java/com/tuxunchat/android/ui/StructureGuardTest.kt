@@ -6280,13 +6280,12 @@ class StructureGuardTest {
                 File(projectRoot, "schema-v23.sql").readText().contains("group_join_requests")
         )
 
-        // §93.6: version bump and the bilingual string file.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.31 / versionCode 83 (§93.6)",
-            gradle.contains("versionCode = 83") &&
-                gradle.contains("versionName = \"2.3.31\"")
-        )
+        // §93.6, retired in §94: the version pin lives only in the
+        // newest guard test — v2.3.32 / versionCode 84 is pinned
+        // by v2332_voicePolishStaysWired below, and this §93 test
+        // no longer gets to claim the tree is 2.3.31.
+        // (The strings_v2331 bilingual check stays: the file is
+        // still there and still has to match across locales.)
         val resDir = File(root, "../../../../res").canonicalFile
         val zhKeys = Regex("name=\"([^\"]+)\"")
             .findAll(File(resDir, "values/strings_v2331.xml").readText())
@@ -6299,6 +6298,139 @@ class StructureGuardTest {
             zhKeys.isNotEmpty() && zhKeys == enKeys &&
                 zhKeys.contains("group_kick_no_permission") &&
                 zhKeys.contains("group_kick_admin_member_only")
+        )
+    }
+
+    @Test
+    fun v2332_voicePolishStaysWired() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+
+        // §94.2: the speed ladder lives in pure logic (VoiceLogic),
+        // the player remembers it per conversation and applies it
+        // with the pitch pinned flat.
+        val logic = File(root, "util/VoiceLogic.kt").readText()
+        assertTrue(
+            "VoiceLogic must define the 1 / 1.5 / 2 ladder (§94.2)",
+            logic.contains("SPEED_STEPS") &&
+                logic.contains("fun nextSpeed(") &&
+                logic.contains("fun formatSpeed(")
+        )
+        val playerRaw = File(root, "util/VoicePlayer.kt").readText()
+        assertTrue(
+            "VoicePlayer must remember speeds per conversation (§94.2)",
+            playerRaw.contains("val speeds: StateFlow<Map<String, Float>>") &&
+                playerRaw.contains("fun speedFor(") &&
+                playerRaw.contains("fun cycleSpeed(") &&
+                playerRaw.contains("conversationKey")
+        )
+        assertTrue(
+            "VoicePlayer must set speed with the pitch pinned to 1x (§94.2)",
+            playerRaw.contains("PlaybackParams") &&
+                playerRaw.contains("setSpeed(") &&
+                playerRaw.contains("setPitch(1f)")
+        )
+        assertTrue(
+            "VoicePlayback must carry its speed and conversation (§94.2)",
+            playerRaw.contains("val speed: Float = 1f") &&
+                playerRaw.contains("val conversationKey: String = \"\"")
+        )
+
+        // §94.3: completion is the only thing that marks a clip
+        // listened — the player fires the callback, the app wires
+        // it to both stores, and neither bubble marks on tap.
+        assertTrue(
+            "VoicePlayer must fire onPlaybackCompleted at the end (§94.3)",
+            playerRaw.contains("var onPlaybackCompleted: ((String) -> Unit)?") &&
+                playerRaw.contains("onPlaybackCompleted?.invoke(messageId)")
+        )
+        val appRaw = File(root, "TuxunChatApp.kt").readText()
+        assertTrue(
+            "the app must mark completion in both voice stores (§94.3)",
+            appRaw.contains("voicePlayer.onPlaybackCompleted") &&
+                appRaw.contains("chatStore.markVoicePlayed(id)") &&
+                appRaw.contains("groupStore.markVoicePlayed(id)")
+        )
+        val bubblesRaw = File(root, "ui/chats/ChatBubbles.kt").readText()
+        val groupRaw = File(root, "ui/groups/GroupChatScreen.kt").readText()
+        assertTrue(
+            "no bubble may mark a clip listened on tap (§94.3)",
+            !bubblesRaw.contains("markVoicePlayed") &&
+                !groupRaw.contains("markVoicePlayed")
+        )
+
+        // §94.2: both bubbles show the speed pill and pass their
+        // conversation key; the chat page keys by peer, the group
+        // page by group id.
+        assertTrue(
+            "the 1:1 voice bubble must show the speed pill (§94.2)",
+            bubblesRaw.contains("cycleSpeed(conversationKey)") &&
+                bubblesRaw.contains("formatSpeed(shownSpeed)") &&
+                bubblesRaw.contains("speeds.collectAsState()")
+        )
+        assertTrue(
+            "the group voice bubble must show the speed pill (§94.2)",
+            groupRaw.contains("cycleSpeed(conversationKey)") &&
+                groupRaw.contains("formatSpeed(shownSpeed)") &&
+                groupRaw.contains("speeds.collectAsState()")
+        )
+        val chatScreen = File(root, "ui/chats/ChatScreen.kt").readText()
+        assertTrue(
+            "the 1:1 page must key speeds by peer (§94.2)",
+            chatScreen.contains("conversationKey = \"dm:")
+        )
+        assertTrue(
+            "the group page must key speeds by group (§94.2)",
+            groupRaw.contains("conversationKey = \"group:")
+        )
+
+        // §94.4: the transcription result copies on long-press —
+        // a real result only — in both the 1:1 and group bubbles.
+        assertTrue(
+            "the 1:1 transcript must copy on long-press, real results only (§94.4)",
+            bubblesRaw.contains("transcriptCopyable") &&
+                bubblesRaw.contains("chat_transcript_copied") &&
+                bubblesRaw.contains("clipboard.setText(AnnotatedString(it))")
+        )
+        assertTrue(
+            "the group transcript must copy on long-press, real results only (§94.4)",
+            groupRaw.contains("transcriptCopyable") &&
+                groupRaw.contains("chat_transcript_copied") &&
+                groupRaw.contains("clipboard.setText(AnnotatedString(it))")
+        )
+
+        // §94.5: version bump, the bilingual string file, and the
+        // untouched schemas (this version adds no schema file).
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.32 / versionCode 84 (§94.5)",
+            gradle.contains("versionCode = 84") &&
+                gradle.contains("versionName = \"2.3.32\"")
+        )
+        val resDir = File(root, "../../../../res").canonicalFile
+        val zhKeys = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2332.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val enKeys = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2332.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2332 must exist in both locales with the same keys (§94.5)",
+            zhKeys.isNotEmpty() && zhKeys == enKeys &&
+                zhKeys.contains("chat_transcript_copied")
+        )
+        assertTrue(
+            "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§94.5)",
+            File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
+                File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
+                File(projectRoot, "schema-v21.sql").readText()
+                    .contains("case when p_kind = 'gift' then 'gift_out'") &&
+                File(projectRoot, "schema-v22.sql").readText().contains("tcpay_checkins") &&
+                File(projectRoot, "schema-v23.sql").readText().contains("group_join_requests") &&
+                File(projectRoot, "schema-v24.sql").readText()
+                    .contains("group_transfer_ownership")
         )
     }
 }

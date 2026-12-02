@@ -2608,6 +2608,8 @@ private fun MessageList(
                         ownBubblePaint = ownBubblePaint,
                         peer = peer,
                         peerKey = peerKey,
+                        // §94.2: the voice-speed memory key for this conversation.
+                        conversationKey = "dm:$peerId",
                         fresh = seen != null && item.message.isMine(myId) &&
                             item.message.id !in seen,
                         myName = myName,

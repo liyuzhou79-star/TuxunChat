@@ -19,6 +19,22 @@ object VoiceLogic {
     const val MAX_DURATION_SEC = 60
     const val MIN_DURATION_SEC = 1
 
+    /** Playback speeds a voice bubble cycles through (§94.2): 1x / 1.5x / 2x. */
+    val SPEED_STEPS = listOf(1f, 1.5f, 2f)
+
+    /** Next speed in the cycle (1 -> 1.5 -> 2 -> 1); anything off-list falls back to 1x. */
+    fun nextSpeed(current: Float): Float {
+        val index = SPEED_STEPS.indexOf(current)
+        return if (index < 0) SPEED_STEPS[0] else SPEED_STEPS[(index + 1) % SPEED_STEPS.size]
+    }
+
+    /** Speed pill label: "1×" / "1.5×" / "2×" (×, not x). */
+    fun formatSpeed(speed: Float): String = when (speed) {
+        1.5f -> "1.5×"
+        2f -> "2×"
+        else -> "1×"
+    }
+
     /** Dragging the finger up past this many dp arms "release to cancel". */
     const val CANCEL_ARM_DP = 80f
 

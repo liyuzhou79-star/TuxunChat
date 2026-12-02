@@ -9,6 +9,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material.icons.filled.BlurOn
@@ -502,6 +503,8 @@ fun MessageBubble(
     mine: Boolean,
     peer: Profile?,
     peerKey: ByteArray?,
+    /** §94.2: the voice-speed memory key for this conversation ("dm:<peerId>"). */
+    conversationKey: String = "",
     fresh: Boolean,
     myName: String,
     myId: String = "",
@@ -571,6 +574,9 @@ fun MessageBubble(
     // Voice transcription (§18.3): the result lives only in memory.
     var transcript by remember(message.id) { mutableStateOf<String?>(null) }
     var transcribing by remember(message.id) { mutableStateOf(false) }
+    // §94.4: only a real transcription result is copyable — the
+    // "this phone can't transcribe" line is not.
+    var transcriptCopyable by remember(message.id) { mutableStateOf(false) }
     // Translation (§59.6): same in-memory-only pattern.
     var translation by remember(message.id) { mutableStateOf<String?>(null) }
     var translating by remember(message.id) { mutableStateOf(false) }
@@ -1037,7 +1043,8 @@ fun MessageBubble(
                                 peerKey = peerKey,
                                 mine = mine,
                                 onLongPress = { menuOpen = true },
-                                paint = ownPaint
+                                paint = ownPaint,
+                                conversationKey = conversationKey
                             )
                         } else if (message.isImage()) {
                             ImageBubbleContent(
@@ -1123,18 +1130,52 @@ fun MessageBubble(
                             }
                         }
                         if (message.isVoice() && (transcribing || transcript != null)) {
-                            Text(
-                                text = if (transcribing) {
-                                    transcribingText
-                                } else {
-                                    transcript!!
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = bodyVariantColor,
-                                modifier = Modifier.padding(
-                                    start = 14.dp, end = 14.dp, bottom = 8.dp
+                            if (transcribing) {
+                                Text(
+                                    text = transcribingText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = bodyVariantColor,
+                                    modifier = Modifier.padding(
+                                        start = 14.dp, end = 14.dp, bottom = 8.dp
+                                    )
                                 )
-                            )
+                            } else {
+                                // §94.4: the transcription result
+                                // copies on long-press (a real result
+                                // only — the "can't transcribe" line
+                                // has nothing worth copying). The
+                                // inner long-press consumes the
+                                // gesture, so the bubble menu stays
+                                // shut; a tap does nothing.
+                                Box(
+                                    modifier = Modifier
+                                        .padding(
+                                            start = 14.dp, end = 14.dp, bottom = 8.dp
+                                        )
+                                        .combinedClickable(
+                                            onClick = {},
+                                            onLongClick = {
+                                                if (transcriptCopyable) {
+                                                    transcript?.let {
+                                                        clipboard.setText(AnnotatedString(it))
+                                                        android.widget.Toast.makeText(
+                                                            context,
+                                                            com.tuxunchat.android.R.string
+                                                                .chat_transcript_copied,
+                                                            android.widget.Toast.LENGTH_SHORT
+                                                        ).show()
+                                                    }
+                                                }
+                                            }
+                                        )
+                                ) {
+                                    Text(
+                                        text = transcript!!,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = bodyVariantColor
+                                    )
+                                }
+                            }
                         }
                         if (translating || (translation != null && translationShown)) {
                             Column(
@@ -1294,12 +1335,11 @@ fun MessageBubble(
                                         } else {
                                             null
                                         }
-                                        transcript = when (outcome) {
-                                            is com.tuxunchat.android.util
-                                                .VoiceTranscriber.Outcome.Ok ->
-                                                outcome.text
-                                            else -> transcribeUnavailableText
-                                        }
+                                        val okText =
+                                            (outcome as? com.tuxunchat.android.util
+                                                .VoiceTranscriber.Outcome.Ok)?.text
+                                        transcript = okText ?: transcribeUnavailableText
+                                        transcriptCopyable = okText != null
                                         transcribing = false
                                     }
                                 }
@@ -2118,7 +2158,9 @@ fun VoiceBubbleContent(
     mine: Boolean,
     onLongPress: () -> Unit = {},
     /** §74.7: the own-bubble paint when a custom colour is in force. */
-    paint: com.tuxunchat.android.util.OwnBubbleColors.Paint? = null
+    paint: com.tuxunchat.android.util.OwnBubbleColors.Paint? = null,
+    /** §94.2: the voice-speed memory key for this conversation. */
+    conversationKey: String = ""
 ) {
     // §74.7: on a custom deep-colour bubble the scheme's primary /
     // onSurfaceVariant would muddy or vanish; the paint's white
@@ -2131,6 +2173,9 @@ fun VoiceBubbleContent(
     val scope = rememberCoroutineScope()
     val playback by app.voicePlayer.state.collectAsState()
     val playedIds by app.chatStore.playedVoiceIds.collectAsState()
+    // §94.2: the speed pill shows this clip's speed while it plays,
+    // otherwise the remembered speed for this conversation.
+    val speeds by app.voicePlayer.speeds.collectAsState()
     val durationSec = remember(message.ciphertext) {
         app.messageCrypto.parseVoicePayload(message.ciphertext)?.durationSec ?: 1
     }
@@ -2148,22 +2193,19 @@ fun VoiceBubbleContent(
         0
     }
     val showDot = !mine && message.id !in playedIds
-
-    fun markPlayed() {
-        if (!mine) {
-            scope.launch { app.chatStore.markVoicePlayed(message.id) }
-        }
-    }
+    // §94.2: the pill shows the live speed while this clip plays,
+    // otherwise this conversation's remembered speed.
+    val shownSpeed =
+        if (isCurrent) playback.speed else (speeds[conversationKey] ?: 1f)
 
     fun onTap() {
         if (isCurrent) {
-            app.voicePlayer.toggle(message.id) { bytes }
+            app.voicePlayer.toggle(message.id, conversationKey = conversationKey) { bytes }
             return
         }
         val ready = bytes
         if (ready != null) {
-            app.voicePlayer.toggle(message.id) { ready }
-            markPlayed()
+            app.voicePlayer.toggle(message.id, conversationKey = conversationKey) { ready }
             return
         }
         if (loading) return
@@ -2181,8 +2223,10 @@ fun VoiceBubbleContent(
                 failed = true
             } else {
                 bytes = loaded
-                app.voicePlayer.toggle(message.id) { loaded }
-                markPlayed()
+                app.voicePlayer.toggle(message.id, conversationKey = conversationKey) { loaded }
+                // §94.3: tapping no longer marks the clip listened
+                // — only playing it to the end does (the completion
+                // callback wired in TuxunChatApp).
             }
         }
     }
@@ -2256,6 +2300,24 @@ fun VoiceBubbleContent(
                     style = MaterialTheme.typography.bodyMedium,
                     color = dimColor
                 )
+                Spacer(Modifier.width(8.dp))
+                // §94.2: speed pill — tap cycles 1× / 1.5× / 2×
+                // for this conversation. Its own clickable eats
+                // the tap, so the bubble does not start playing.
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.clickable {
+                        app.voicePlayer.cycleSpeed(conversationKey)
+                    }
+                ) {
+                    Text(
+                        com.tuxunchat.android.util.VoiceLogic.formatSpeed(shownSpeed),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = dimColor,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
             }
         }
         if (showDot) {
