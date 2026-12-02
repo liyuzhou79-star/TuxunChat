@@ -137,6 +137,13 @@ fun TcpayAdminScreen(
             is TcpayRepository.Outcome.Ok -> {
                 grantedAmount = amount
                 loadOverview()
+                // §91.3: the ledger on screen is now one row stale
+                // — the grant just landed. Re-read it for the same
+                // person (the userId argument, not `selected`, which
+                // may have moved) when it is already open.
+                if (ledgerUi is TcpayAdminLedgerUi.Ready) {
+                    loadLedger(userId)
+                }
                 grantResult = "granted"
             }
             is TcpayRepository.Outcome.Failed -> grantError = outcome.failure
@@ -149,7 +156,13 @@ fun TcpayAdminScreen(
     fun load() {
         scope.launch {
             loadOverview()
-            loadUsers()
+            // §91.2: the user list is only useful once the overview
+            // proves this account is the admin on a live schema —
+            // a non-admin, or a schema not run yet, would fail the
+            // list call too, so don't spend the round trip.
+            if (overviewUi is TcpayAdminOverviewUi.Ready) {
+                loadUsers()
+            }
         }
     }
 

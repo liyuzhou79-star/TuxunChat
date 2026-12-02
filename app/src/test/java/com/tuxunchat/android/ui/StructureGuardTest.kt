@@ -5840,4 +5840,124 @@ class StructureGuardTest {
                 !File(projectRoot, "schema-v21.sql").readText().contains("tcpay_checkin")
         )
     }
+
+    @Test
+    fun v2329_patrolPolishStaysWired() {
+        val root = mainSourceRoot()
+
+        // F-91.1: the transfer page answers a missing schema with
+        // the dedicated pending card, like the packet page — and
+        // the not-opened guide still sits after it.
+        val screensRaw = File(root, "ui/tcpay/TcpayScreens.kt").readText()
+        val screens = stripCommentsAndStrings(screensRaw)
+        val transferStart = screens.indexOf("fun TcpayTransferScreen(")
+        assertTrue("TcpayTransferScreen must exist (§91.2 F-91.1)", transferStart >= 0)
+        val transferBody = functionBody(screens, transferStart)
+        assertTrue(
+            "the transfer page shows the server-pending card on RPC_MISSING (§91.2 F-91.1)",
+            transferBody.contains("Failure.RPC_MISSING") &&
+                transferBody.contains("TcpayServerPendingCard")
+        )
+        assertTrue(
+            "the transfer page keeps the not-opened guide after the pending branch (§89.1)",
+            transferBody.indexOf(
+                "if (loadFailure == TcpayRepository.Failure.RPC_MISSING)"
+            ) <
+                transferBody.indexOf(
+                    "if (loadFailure == TcpayRepository.Failure.NOT_OPENED)"
+                )
+        )
+
+        // F-91.4: the wallet reads the ledger and the check-in
+        // state together — one helper, used at both load sites.
+        val walletStart = screens.indexOf("fun TcpayWalletScreen(")
+        assertTrue("TcpayWalletScreen must exist (§91.2 F-91.4)", walletStart >= 0)
+        val walletBody = functionBody(screens, walletStart)
+        assertTrue(
+            "the wallet has the parallel ledger+check-in helper (§91.2 F-91.4)",
+            walletBody.contains("fun loadLedgerAndCheckin(") &&
+                walletBody.contains("async {") &&
+                walletBody.contains("launch { loadCheckin() }")
+        )
+        assertTrue(
+            "both wallet load sites use the parallel helper (§91.2 F-91.4)",
+            screensRaw.split("when (val ledger = loadLedgerAndCheckin())").size - 1 == 2 &&
+                !screensRaw.contains("when (val ledger = app.tcpay.loadLedger())")
+        )
+
+        // F-91.2/F-91.3: the admin page only lists users once the
+        // overview proves admin, and a grant refreshes an open ledger.
+        val admin = stripCommentsAndStrings(
+            File(root, "ui/tcpay/TcpayAdminScreens.kt").readText()
+        )
+        val loadStart = admin.indexOf("fun load()")
+        assertTrue("TcpayAdminScreen.load must exist (§91.2 F-91.2)", loadStart >= 0)
+        val loadBody = functionBody(admin, loadStart)
+        assertTrue(
+            "the admin page lists users only after a Ready overview (§91.2 F-91.2)",
+            loadBody.contains("loadOverview()") &&
+                loadBody.contains("TcpayAdminOverviewUi.Ready") &&
+                loadBody.contains("loadUsers()") &&
+                loadBody.indexOf("loadOverview()") <
+                    loadBody.indexOf("TcpayAdminOverviewUi.Ready")
+        )
+        val grantStart = admin.indexOf("suspend fun doGrant(")
+        assertTrue("TcpayAdminScreen.doGrant must exist (§91.2 F-91.3)", grantStart >= 0)
+        val grantBody = functionBody(admin, grantStart)
+        assertTrue(
+            "a successful grant refreshes the open ledger (§91.2 F-91.3)",
+            grantBody.contains("loadOverview()") &&
+                grantBody.contains("TcpayAdminLedgerUi.Ready") &&
+                grantBody.contains("loadLedger(userId)")
+        )
+
+        // §91.1: the "站长发发放" typo exists nowhere in code or
+        // strings — the admin-grant ledger line reads "管理员发放".
+        for (file in mainKotlinFiles()) {
+            assertFalse(
+                "${file.name} must not contain 站长发发放 (§91.1)",
+                file.readText().contains("站长发发放")
+            )
+        }
+        val resDir = File(root, "../../../../res").canonicalFile
+        for (dirName in listOf("values", "values-en")) {
+            val dir = File(resDir, dirName)
+            for (file in dir.listFiles()
+                ?.filter { it.name.startsWith("strings_") } ?: emptyList()) {
+                assertFalse(
+                    "${file.name} must not contain 站长发发放 (§91.1)",
+                    file.readText().contains("站长发发放")
+                )
+            }
+        }
+        assertTrue(
+            "the admin-grant ledger line still reads 管理员发放 (§91.1)",
+            File(resDir, "values/strings_v2323.xml").readText()
+                .contains("name=\"tcpay_ledger_admin_grant\">管理员发放<")
+        )
+
+        // §91.3: version bump, no new schema, v19–v22 untouched.
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.29 / versionCode 81 (§91.3)",
+            gradle.contains("versionCode = 81") &&
+                gradle.contains("versionName = \"2.3.29\"")
+        )
+        assertFalse(
+            "no new schema file is needed by this version (§91.0)",
+            File(projectRoot, "schema-v23.sql").exists()
+        )
+        assertTrue(
+            "schema-v19/v20/v21/v22 are untouched by this version (§91.3)",
+            File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
+                !File(projectRoot, "schema-v19.sql").readText().contains("tcpay_checkin") &&
+                File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
+                File(projectRoot, "schema-v21.sql").readText()
+                    .contains("case when p_kind = 'gift' then 'gift_out'") &&
+                File(projectRoot, "schema-v22.sql").readText().contains("tcpay_checkins")
+        )
+    }
 }

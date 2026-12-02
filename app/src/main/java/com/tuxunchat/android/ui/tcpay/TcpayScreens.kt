@@ -69,6 +69,8 @@ import com.tuxunchat.android.util.QrBitmap
 import com.tuxunchat.android.util.QrContent
 import com.tuxunchat.android.util.QrSave
 import com.tuxunchat.android.util.TcpayQrContent
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /**
@@ -128,6 +130,21 @@ fun TcpayWalletScreen(
         }
     }
 
+    // §91.4: the ledger and the check-in state are independent
+    // reads — fetch them together instead of two round trips.
+    // The check-in read still runs when the ledger fails (its
+    // card hides behind the wallet failure then), which costs
+    // one wasted call on a rare failure path.
+    suspend fun loadLedgerAndCheckin(): TcpayRepository.Outcome<List<com.tuxunchat.android.data.TcpayLedgerRow>> {
+        return coroutineScope {
+            val ledgerDeferred = async { app.tcpay.loadLedger() }
+            val checkinJob = launch { loadCheckin() }
+            val ledger = ledgerDeferred.await()
+            checkinJob.join()
+            ledger
+        }
+    }
+
     // §88 F-T2: the loading body is a suspend function — the
     // pull-to-refresh handler awaits it, so the spinner spins
     // through the whole load instead of stopping the instant the
@@ -139,13 +156,11 @@ fun TcpayWalletScreen(
                 if (row == null) {
                     ui = TcpayWalletUi.NeedOpen
                 } else {
-                    when (val ledger = app.tcpay.loadLedger()) {
+                    // §91.4: ledger + check-in read together (§90.2's
+                    // "rides along" now runs in parallel).
+                    when (val ledger = loadLedgerAndCheckin()) {
                         is TcpayRepository.Outcome.Ok -> {
                             ui = TcpayWalletUi.Ready(row, ledger.value)
-                            // §90.2: the check-in state rides along
-                            // with the wallet load (and the pull-to-
-                            // refresh), on its own failure channel.
-                            loadCheckin()
                         }
                         is TcpayRepository.Outcome.Failed ->
                             ui = TcpayWalletUi.Failed(ledger.failure)
@@ -214,15 +229,13 @@ fun TcpayWalletScreen(
                                 ui = TcpayWalletUi.Loading
                                 when (val opened = app.tcpay.openWallet()) {
                                     is TcpayRepository.Outcome.Ok -> {
-                                        when (val ledger = app.tcpay.loadLedger()) {
+                                        // §91.4: same parallel read as
+                                        // the first load, after opening.
+                                        when (val ledger = loadLedgerAndCheckin()) {
                                             is TcpayRepository.Outcome.Ok -> {
                                                 ui = TcpayWalletUi.Ready(
                                                     opened.value, ledger.value
                                                 )
-                                                // §90.2: same check-in
-                                                // read as the first
-                                                // load, after opening.
-                                                loadCheckin()
                                             }
                                             // §88 F-T3: a ledger read that
                                             // fails after a successful
@@ -1014,6 +1027,17 @@ fun TcpayTransferScreen(
                 contentAlignment = Alignment.Center
             ) {
                 CircularProgressIndicator()
+            }
+            return@DetailScaffold
+        }
+        // §91.1: the server still needs one step — the dedicated
+        // pending card, like the packet page (the generic failure
+        // card used to show here with the same honest text).
+        if (loadFailure == TcpayRepository.Failure.RPC_MISSING) {
+            ScrollPage(padding) {
+                TcpayServerPendingCard(
+                    onRetry = { loading = true; loadFailure = null; reloadTick++ }
+                )
             }
             return@DetailScaffold
         }
