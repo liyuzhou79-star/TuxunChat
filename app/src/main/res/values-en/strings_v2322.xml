@@ -8,6 +8,7 @@
     <!-- Friend profile / friend settings -->
     <string name="friend_settings_title">Friend settings</string>
     <string name="friend_settings_profile_group">Friend profile</string>
+    <string name="friend_settings_mute_group">Message notifications</string>
     <string name="profile_info_group">Info</string>
     <string name="profile_call_chooser_title">Choose call type</string>
     <string name="profile_call_action">Voice / video call</string>

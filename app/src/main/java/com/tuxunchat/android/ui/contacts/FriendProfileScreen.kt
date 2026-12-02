@@ -15,11 +15,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.EmojiEmotions
+import androidx.compose.material.icons.filled.Female
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Male
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.PersonOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -242,7 +246,7 @@ fun FriendProfileScreen(
                     onOpenFriendSettings()
                 }) {
                     Icon(
-                        androidx.compose.material.icons.Icons.Filled.MoreHoriz,
+                        Icons.Filled.MoreHoriz,
                         contentDescription = stringResource(
                             R.string.friend_settings_title
                         )
@@ -312,27 +316,23 @@ fun FriendProfileScreen(
                                         // next to the name.
                                         when (profile.gender) {
                                             Profile.GENDER_MALE -> Icon(
-                                                androidx.compose.material.icons.Icons
-                                                    .Filled.Male,
+                                                Icons.Filled.Male,
                                                 contentDescription = stringResource(
                                                     R.string.profile_gender_male
                                                 ),
                                                 tint = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier
                                                     .padding(start = 6.dp)
-                                                    .androidx.compose.foundation.layout
                                                     .size(20.dp)
                                             )
                                             Profile.GENDER_FEMALE -> Icon(
-                                                androidx.compose.material.icons.Icons
-                                                    .Filled.Female,
+                                                Icons.Filled.Female,
                                                 contentDescription = stringResource(
                                                     R.string.profile_gender_female
                                                 ),
                                                 tint = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier
                                                     .padding(start = 6.dp)
-                                                    .androidx.compose.foundation.layout
                                                     .size(20.dp)
                                             )
                                         }
