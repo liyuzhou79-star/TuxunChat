@@ -91,4 +91,55 @@ class SearchLogicTest {
     fun snippet_flattensNewlines() {
         assertEquals("第一行 第二行", SearchLogic.makeSnippet("第一行\n第二行", "第二行"))
     }
+
+    // §56 F4: full-width / half-width equivalence. Full-width
+    // literals appear as real characters (this file is UTF-8, like
+    // the Chinese literals above).
+
+    @Test
+    fun normalize_foldsFullWidthAndKeepsLength() {
+        val full = "Ｔｕｘｕｎ"
+        assertEquals("Tuxun", SearchLogic.normalizeForSearch(full))
+        assertEquals(full.length, SearchLogic.normalizeForSearch(full).length)
+        assertEquals("a b", SearchLogic.normalizeForSearch("a　b"))
+        assertEquals("你好世界", SearchLogic.normalizeForSearch("你好世界"))
+    }
+
+    @Test
+    fun matches_fullWidthQueryFindsHalfWidthText() {
+        assertTrue(SearchLogic.matches("TuxunChat is nice", "Ｔｕｘｕｎ"))
+        assertTrue(SearchLogic.matches("Ｔｕｘｕｎ is nice", "tuxun"))
+        assertTrue(SearchLogic.matches("call 123 now", "１２３"))
+    }
+
+    @Test
+    fun splitHighlight_fullWidthQueryHighlightsOriginalText() {
+        val segments = SearchLogic.splitHighlight("my Tuxun app", "Ｔｕｘｕｎ")
+        assertEquals(
+            listOf(
+                SearchLogic.Segment("my ", false),
+                SearchLogic.Segment("Tuxun", true),
+                SearchLogic.Segment(" app", false)
+            ),
+            segments
+        )
+        // The other way round: the highlighted run keeps the
+        // original full-width characters for display.
+        val segments2 = SearchLogic.splitHighlight("my Ｔｕｘｕｎ app", "tuxun")
+        assertEquals(
+            listOf(
+                SearchLogic.Segment("my ", false),
+                SearchLogic.Segment("Ｔｕｘｕｎ", true),
+                SearchLogic.Segment(" app", false)
+            ),
+            segments2
+        )
+    }
+
+    @Test
+    fun snippet_fullWidthQueryCentresOnOriginalMatch() {
+        val text = "a".repeat(50) + "KEYWORD" + "b".repeat(50)
+        val snippet = SearchLogic.makeSnippet(text, "ＫＥＹＷＯＲＤ", radius = 5)
+        assertEquals("…aaaaaKEYWORDbbbbb…", snippet)
+    }
 }

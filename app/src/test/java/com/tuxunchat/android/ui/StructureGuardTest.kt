@@ -2417,4 +2417,80 @@ class StructureGuardTest {
                 appFile.contains("groups.onGroupCleared = ")
         )
     }
+
+    @Test
+    fun searchFixesStayWired() {
+        val root = mainSourceRoot()
+
+        // F4: one shared matching rule with width folding.
+        val searchLogic = stripCommentsAndStrings(
+            File(root, "data/SearchLogic.kt").readText()
+        )
+        assertTrue(
+            "SearchLogic folds full/half width in one place (§56 F4)",
+            searchLogic.contains("fun normalizeForSearch(") &&
+                searchLogic.contains("normalizeForSearch(text).contains(") &&
+                searchLogic.contains("normalizeForSearch(flat).indexOf(")
+        )
+        val friendsRepo = stripCommentsAndStrings(
+            File(root, "data/FriendsRepository.kt").readText()
+        )
+        assertTrue(
+            "People search folds the query before filtering (§56 F4)",
+            friendsRepo.contains("SearchLogic.normalizeForSearch(rawQuery)")
+        )
+        val adminScreens = stripCommentsAndStrings(
+            File(root, "ui/me/AdminSiteScreens.kt").readText()
+        )
+        assertTrue(
+            "Admin user search uses the shared rule (§56 F4)",
+            adminScreens.contains("SearchLogic.matches(row.username, q)") &&
+                adminScreens.contains("SearchLogic.matches(row.shownTChatId, q)")
+        )
+
+        // F1/F2/F3/F5/F6/F7 on the global search page.
+        val searchScreen = stripCommentsAndStrings(
+            File(root, "ui/chats/SearchScreen.kt").readText()
+        )
+        assertTrue(
+            "Global search never surfaces recalled one-to-one text (§56 F1)",
+            searchScreen.contains("if (message.isRecalled) continue")
+        )
+        assertTrue(
+            "Global search covers group records too (§56 F2)",
+            searchScreen.contains("app.groupStore.messages.collectAsState()") &&
+                searchScreen.contains("app.groups.decryptEnvelope(message)") &&
+                searchScreen.contains("RecordRow.Group(")
+        )
+        assertTrue(
+            "Record hits jump to the message via ChatJumpBus (§56 F3)",
+            searchScreen.contains("ChatJumpBus.request(") &&
+                searchScreen.contains("isGroup = false") &&
+                searchScreen.contains("isGroup = true")
+        )
+        assertTrue(
+            "Recent searches can be cleared from the page (§56 F5)",
+            searchScreen.contains("app.settings.clearRecentSearches()")
+        )
+        assertTrue(
+            "Record scan is debounced and cooperatively cancellable (§56 F6)",
+            searchScreen.contains("delay(200)") &&
+                searchScreen.contains("currentCoroutineContext().ensureActive()")
+        )
+        assertTrue(
+            "Records of ex-friends stay searchable via topped-up profiles (§56 F7)",
+            searchScreen.contains("extraProfiles") &&
+                searchScreen.contains("friendsById + extraProfiles")
+        )
+
+        // F5: the store side of clearing.
+        val settingsStore = stripCommentsAndStrings(
+            File(root, "settings/SettingsStore.kt").readText()
+        )
+        assertTrue(
+            "SettingsStore can clear recent searches (§56 F5)",
+            settingsStore.contains("fun clearRecentSearches()") &&
+                settingsStore.contains("it.remove(recentSearchesKey())")
+        )
+    }
 }

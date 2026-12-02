@@ -39,6 +39,7 @@ import com.tuxunchat.android.TuxunChatApp
 import com.tuxunchat.android.data.AdminUserRow
 import com.tuxunchat.android.data.Profile
 import com.tuxunchat.android.data.RepoOutcome
+import com.tuxunchat.android.data.SearchLogic
 import com.tuxunchat.android.data.SiteConfig
 import com.tuxunchat.android.ui.common.AvatarBlock
 import com.tuxunchat.android.ui.common.CardRowColors
@@ -159,10 +160,12 @@ fun AdminUsersScreen(
     LaunchedEffect(Unit) { load() }
 
     val shown = users.filter { row ->
-        val q = query.trim().lowercase()
-        q.isEmpty() || row.username.lowercase().contains(q) ||
-            row.displayName.lowercase().contains(q) ||
-            row.shownTChatId.lowercase().contains(q)
+        // §56 F4: the shared search rule (trim, case, full/half width),
+        // not a hand-rolled lowercase contains.
+        val q = query.trim()
+        q.isEmpty() || SearchLogic.matches(row.username, q) ||
+            SearchLogic.matches(row.displayName, q) ||
+            SearchLogic.matches(row.shownTChatId, q)
     }
 
     DetailScaffold(title = stringResource(R.string.admin_users_title), onBack = onBack) { padding ->

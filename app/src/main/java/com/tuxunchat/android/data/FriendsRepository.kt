@@ -113,7 +113,10 @@ class FriendsRepository {
      */
     suspend fun searchUsers(rawQuery: String): RepoOutcome<List<Profile>> {
         val client = Backend.client ?: return RepoOutcome.NotConfigured
-        val query = rawQuery.trim()
+        // §56 F4: fold full-width input to half-width before the
+        // character filter, so an IME in full-width mode still finds
+        // ASCII usernames / TChatIDs.
+        val query = SearchLogic.normalizeForSearch(rawQuery).trim()
             .filter { it.isLetterOrDigit() || it == '_' || it == '-' }
         if (query.isEmpty()) return RepoOutcome.Ok(emptyList())
         val pattern = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")

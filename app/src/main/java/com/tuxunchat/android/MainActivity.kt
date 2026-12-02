@@ -810,6 +810,7 @@ private fun AppRoot(app: TuxunChatApp) {
                         profile = current,
                         onOpenFriendProfile = { navController.navigate("friend_profile/$it") },
                         onOpenChat = { navController.navigate("chat/$it") },
+                        onOpenGroupChat = { navController.navigate("group_chat/$it") },
                         onBack = { navController.popBackStack() }
                     )
                 }

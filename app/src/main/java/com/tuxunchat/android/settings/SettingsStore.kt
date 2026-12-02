@@ -307,6 +307,11 @@ class SettingsStore(context: Context) {
         store.edit { it[recentSearchesKey()] = next.joinToString("\n") }
     }
 
+    /** Clears this account's recent searches (§56 F5). */
+    suspend fun clearRecentSearches() {
+        store.edit { it.remove(recentSearchesKey()) }
+    }
+
     // ---- dismissed site announcements (design card §30.6) ----
 
     /**

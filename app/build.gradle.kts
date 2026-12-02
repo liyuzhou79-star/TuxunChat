@@ -16,8 +16,8 @@ android {
         applicationId = "com.tuxunchat.android"
         minSdk = 29
         targetSdk = 36
-        versionCode = 48
-        versionName = "2.2.24"
+        versionCode = 49
+        versionName = "2.2.25"
     }
 
     // Pinned signing for every build: the keystore committed at
