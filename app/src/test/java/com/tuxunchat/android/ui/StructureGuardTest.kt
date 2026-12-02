@@ -5940,16 +5940,13 @@ class StructureGuardTest {
         var projectRoot = root
         repeat(7) { projectRoot = projectRoot.parentFile!! }
         projectRoot = projectRoot.canonicalFile
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.29 / versionCode 81 (§91.3)",
-            gradle.contains("versionCode = 81") &&
-                gradle.contains("versionName = \"2.3.29\"")
-        )
-        assertFalse(
-            "no new schema file is needed by this version (§91.0)",
-            File(projectRoot, "schema-v23.sql").exists()
-        )
+        // §91.3, retired in §92: the version pin lives only in the
+        // newest guard test — v2.3.30 / versionCode 82 is pinned
+        // by v2330_groupInviteLinkStaysWired below, and this
+        // §91 test no longer gets to claim the tree is 2.3.29.
+        // (Same for the "no schema-v23" claim that used to sit
+        // here: §92 legitimately introduces schema-v23, and the
+        // §92 test owns its assertions now.)
         assertTrue(
             "schema-v19/v20/v21/v22 are untouched by this version (§91.3)",
             File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
