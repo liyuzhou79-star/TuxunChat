@@ -662,8 +662,19 @@ class CallController(context: Context) {
             screenTextureHelper = helper
             screenSource = source
             capturer.initialize(helper, appContext, source.capturerObserver)
-            capturer.startCapture(CAPTURE_WIDTH, CAPTURE_HEIGHT, CAPTURE_FPS)
-            val track = currentFactory.createVideoTrack(SCREEN_TRACK_ID, source)
+            // §82.4: the share's capture shape is defined once,
+            // in data/share/ShareCaptureSpec — not by the call
+            // camera's constants below (same numbers, different
+            // source on purpose; see that file).
+            capturer.startCapture(
+                com.tuxunchat.android.data.share.ShareCaptureSpec.WIDTH,
+                com.tuxunchat.android.data.share.ShareCaptureSpec.HEIGHT,
+                com.tuxunchat.android.data.share.ShareCaptureSpec.FPS
+            )
+            val track = currentFactory.createVideoTrack(
+                com.tuxunchat.android.data.share.ShareCaptureSpec.TRACK_ID,
+                source
+            )
             screenTrack = track
             localRenderer?.let { renderer -> runCatching { track.addSink(renderer) } }
             val videoSender = pc.senders.firstOrNull {
@@ -1444,7 +1455,11 @@ class CallController(context: Context) {
         private const val STREAM_ID = "tuxunchat-call"
         private const val AUDIO_TRACK_ID = "audio1"
         private const val VIDEO_TRACK_ID = "video1"
-        private const val SCREEN_TRACK_ID = "screen1"
+        // The screen track id moved to ShareCaptureSpec (§82.4).
+        // The CALL CAMERA's capture shape (startVideoCapture).
+        // The screen share's shape lives in
+        // data/share/ShareCaptureSpec (§82.4) — same numbers,
+        // different source on purpose; do not merge.
         private const val CAPTURE_WIDTH = 720
         private const val CAPTURE_HEIGHT = 1280
         private const val CAPTURE_FPS = 30

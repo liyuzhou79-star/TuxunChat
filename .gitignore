@@ -10,3 +10,5 @@ captures
 .cxx
 *.apk
 *.aab
+/app/src/main/jniLibs/
+/.zxing-build/

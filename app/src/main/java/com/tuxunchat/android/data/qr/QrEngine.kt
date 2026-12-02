@@ -1,22 +1,33 @@
 package com.tuxunchat.android.data.qr
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.net.Uri
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
+import com.tuxunchat.android.util.ImageShrink
 import com.tuxunchat.android.util.QrStillDecode
 import zxingcpp.BarcodeReader
 
 /**
- * The QR/barcode engine (§59.11): TuxunQR's recognition core
- * brought over — the native zxing-cpp 3.0.2 reader as the primary
- * engine, the existing Java ZXing chain (QrStillDecode's ladder)
- * as fallback. Written fresh in this repo's style; only the
- * library API usage mirrors TuxunQR, no code is copied.
+ * The QR engine (§59.11, slimmed §82): the native zxing-cpp
+ * 3.0.2 reader as the primary engine, the Java ZXing chain
+ * (QrStillDecode's ladder) as fallback. Written fresh in this
+ * repo's style; only the library API usage mirrors TuxunQR, no
+ * code is copied.
  *
- * Every entry point is failure-proof: any native problem latches
- * the cpp engine off for the session and the Java chain takes
- * over, exactly the degradation contract TuxunQR runs.
+ * §82.1: the native library is built in-house from the pinned
+ * source tarball with only the QR reader compiled in — this
+ * app scans its own four code kinds plus ordinary QR codes,
+ * and every one of those is a QR code, so [FORMATS] asks for
+ * QR_CODE and nothing else.
+ *
+ * Every entry point is failure-proof, under the fault rules of
+ * [NativeReadGuard]: a native problem voids the read that hit
+ * it, the engine latches off only when it is fundamentally
+ * broken, and the Java chain takes over either way — the
+ * degradation contract TuxunQR runs.
  */
 
 /** One decoded code; corners are pixel coordinates in the source bitmap. */
@@ -28,27 +39,12 @@ data class QrHit(
 
 object QrEngine {
 
-    private val FORMATS = setOf(
-        BarcodeReader.Format.QR_CODE,
-        BarcodeReader.Format.DATA_MATRIX,
-        BarcodeReader.Format.AZTEC,
-        BarcodeReader.Format.PDF_417,
-        BarcodeReader.Format.EAN_13,
-        BarcodeReader.Format.EAN_8,
-        BarcodeReader.Format.UPC_A,
-        BarcodeReader.Format.UPC_E,
-        BarcodeReader.Format.CODE_128,
-        BarcodeReader.Format.CODE_39,
-        BarcodeReader.Format.CODE_93,
-        BarcodeReader.Format.ITF,
-        BarcodeReader.Format.CODABAR
-    )
+    private val FORMATS = setOf(BarcodeReader.Format.QR_CODE)
 
-    @Volatile
-    private var failed = false
+    private val guard = NativeReadGuard()
 
     /** True while the native engine is usable (for diagnostics / the scan page). */
-    val nativeAvailable: Boolean get() = !failed
+    val nativeAvailable: Boolean get() = !guard.latched
 
     @Volatile
     private var singleReader: BarcodeReader? = null
@@ -57,7 +53,7 @@ object QrEngine {
     private var multiReader: BarcodeReader? = null
 
     private fun makeReader(maxSymbols: Int): BarcodeReader? {
-        if (failed) return null
+        if (guard.latched) return null
         return try {
             BarcodeReader(
                 BarcodeReader.Options(
@@ -71,13 +67,13 @@ object QrEngine {
                 )
             )
         } catch (t: Throwable) {
-            failed = true
+            guard.onConstructionFailure()
             null
         }
     }
 
     private fun reader(multi: Boolean): BarcodeReader? {
-        if (failed) return null
+        if (guard.latched) return null
         return if (multi) {
             multiReader ?: makeReader(0xFF)?.also { multiReader = it }
         } else {
@@ -103,11 +99,13 @@ object QrEngine {
     private fun readCpp(bitmap: Bitmap, multi: Boolean): List<QrHit> {
         val active = reader(multi) ?: return emptyList()
         return try {
-            synchronized(active) {
+            val hits = synchronized(active) {
                 active.read(bitmap).mapNotNull { convert(it) }
             }
+            guard.onReadSuccess()
+            hits
         } catch (t: Throwable) {
-            failed = true
+            guard.onReadFailure()
             emptyList()
         }
     }
@@ -140,6 +138,42 @@ object QrEngine {
     /** First code in a still bitmap, or null. */
     fun decodeBitmap(bitmap: Bitmap): QrHit? = decodeBitmapMulti(bitmap).firstOrNull()
 
+    /**
+     * Full still pipeline for a picked image (§82.2): read the
+     * bytes, bounded-decode them, then [decodeBitmapMulti] —
+     * the native reader first, the Java ladder inside it as
+     * fallback. Rotation needs no EXIF pass here: the native
+     * reader has tryRotate on and the ladder tries rotations
+     * itself. The result type is QrStillDecode's, with the
+     * semantics the album callers have always run: a picture
+     * that cannot be read at all is [QrStillDecode.Result.Unreadable],
+     * a readable picture without a code is
+     * [QrStillDecode.Result.NoCode]. Never throws.
+     */
+    fun decodeUri(context: Context, uri: Uri): QrStillDecode.Result {
+        val raw = try {
+            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        } catch (e: Throwable) {
+            null
+        } ?: return QrStillDecode.Result.Unreadable
+        val decoded = try {
+            ImageShrink.decodeBounded(raw, STILL_TARGET_EDGE)
+        } catch (e: Throwable) {
+            null
+        } ?: return QrStillDecode.Result.Unreadable
+        val hit = try {
+            decodeBitmap(decoded)
+        } catch (e: Throwable) {
+            null
+        }
+        decoded.recycle()
+        return if (hit != null) {
+            QrStillDecode.Result.Found(hit.text)
+        } else {
+            QrStillDecode.Result.NoCode
+        }
+    }
+
     // Scratch bitmap for the camera path: one grayscale bitmap
     // reused across frames instead of allocating per frame.
     private var scratch: Bitmap? = null
@@ -152,7 +186,7 @@ object QrEngine {
      */
     fun decodeLuminanceFrame(lum: ByteArray, width: Int, height: Int): QrHit? {
         if (width <= 0 || height <= 0 || lum.size < width * height) return null
-        if (!failed) {
+        if (!guard.latched) {
             val bitmap = scratchBitmapFor(lum, width, height)
             if (bitmap != null) {
                 readCpp(bitmap, multi = false).firstOrNull()?.let { return it }
@@ -203,4 +237,8 @@ object QrEngine {
             bitmap
         }.getOrNull()
     }
+
+    /** Longest edge the still decode works at — the same bound
+     *  the Java still pipeline has always used (§27.1). */
+    private const val STILL_TARGET_EDGE = 3000
 }

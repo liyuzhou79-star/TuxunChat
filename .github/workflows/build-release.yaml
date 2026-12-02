@@ -32,11 +32,49 @@ jobs:
           key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', 'gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-${{ runner.os }}-
 
+      # The zxing-cpp native reader is built in-house from the
+      # pinned 3.0.2 tarball (§82.1) into app/src/main/jniLibs;
+      # the compiled libraries are cached on the build script's
+      # hash, and the build stages only run on a cache miss.
+      - name: Native libraries cache
+        id: native-cache
+        uses: actions/cache@v4
+        with:
+          path: app/src/main/jniLibs
+          key: native-libs-${{ runner.os }}-${{ hashFiles('tools/build-zxing-native.sh') }}
+
+      - name: Fetch and verify zxing-cpp sources
+        if: steps.native-cache.outputs.cache-hit != 'true'
+        run: bash tools/build-zxing-native.sh prep
+
+      - name: Build zxing-cpp (arm64-v8a)
+        if: steps.native-cache.outputs.cache-hit != 'true'
+        run: bash tools/build-zxing-native.sh build-arm64-v8a
+
+      - name: Build zxing-cpp (armeabi-v7a)
+        if: steps.native-cache.outputs.cache-hit != 'true'
+        run: bash tools/build-zxing-native.sh build-armeabi-v7a
+
       - name: Run unit tests
         run: ./gradlew :app:testStandardDebugUnitTest --stacktrace
 
       - name: Build release APKs (pinned test signing)
         run: ./gradlew :app:assembleRelease --stacktrace
+
+      - name: Verify native library packaging
+        run: |
+          python3 - <<'EOF'
+          import glob, zipfile
+          apks = sorted(glob.glob("app/build/outputs/apk/standard/release/*.apk"))
+          assert len(apks) == 2, apks
+          for apk in apks:
+              abi = "arm64-v8a" if "arm64-v8a" in apk else "armeabi-v7a"
+              names = zipfile.ZipFile(apk).namelist()
+              sos = [n for n in names if n.endswith("libzxingcpp_android.so")]
+              assert sos == [f"lib/{abi}/libzxingcpp_android.so"], (apk, sos)
+              print(apk, "->", sos)
+          print("native library packaging OK")
+          EOF
 
       - name: Verify pinned signing certificate fingerprint
         run: |

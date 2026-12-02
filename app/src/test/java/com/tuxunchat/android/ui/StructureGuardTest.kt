@@ -4697,4 +4697,104 @@ class StructureGuardTest {
             )
         }
     }
+
+    /**
+     * §82 guards (v2.3.21): the scan engine is built in-house
+     * (no published AAR, vendored wrapper, QR-only formats,
+     * fault guard + cross-frame confirmation wired into both
+     * analyzers, album stills through the engine) and the
+     * share capture parameters live in ShareCaptureSpec.
+     */
+    @Test
+    fun v2321_inHouseEnginesStayWired() {
+        val root = mainSourceRoot()
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        val gradle = File(resDir, "../../../build.gradle.kts").readText()
+        assertTrue(
+            "the published zxing-cpp AAR is gone (§82.1)",
+            !gradle.contains("io.github.zxing-cpp")
+        )
+        val wrapper = File(root, "../../zxingcpp/BarcodeReader.kt")
+            .canonicalFile
+        assertTrue(
+            "the vendored wrapper is in the tree (§82.1)",
+            wrapper.isFile &&
+                wrapper.readText().contains("class BarcodeReader") &&
+                wrapper.readText().contains("loadLibrary")
+        )
+        val engine = File(root, "data/qr/QrEngine.kt").readText()
+        assertTrue(
+            "the engine asks for QR codes only (§82.1/§82.2)",
+            engine.contains("setOf(BarcodeReader.Format.QR_CODE)") &&
+                !engine.contains("BarcodeReader.Format.DATA_MATRIX") &&
+                !engine.contains("BarcodeReader.Format.EAN_13")
+        )
+        assertTrue(
+            "the engine runs on the fault guard and serves album URIs (§82.2)",
+            engine.contains("NativeReadGuard()") &&
+                engine.contains("fun decodeUri(")
+        )
+        val scanScreen = File(root, "ui/contacts/ScanScreen.kt").readText()
+        assertTrue(
+            "the friend scanner confirms across frames (§82.2)",
+            scanScreen.contains("ScanConfirmTracker()") &&
+                scanScreen.contains("confirmer.feed(")
+        )
+        val codeScanner = File(root, "ui/common/CodeScanner.kt").readText()
+        assertTrue(
+            "the lightweight scanner confirms and its album path uses the engine (§82.2)",
+            codeScanner.contains("ScanConfirmTracker()") &&
+                codeScanner.contains("confirmer.feed(") &&
+                codeScanner.contains(".decodeUri(context, uri)") &&
+                !codeScanner.contains("QrStillDecode.decodeUri")
+        )
+        val controller = File(root, "data/CallController.kt").readText()
+        val spec = File(root, "data/share/ShareCaptureSpec.kt")
+        assertTrue(
+            "the share capture shape comes from ShareCaptureSpec (§82.4)",
+            spec.isFile &&
+                spec.readText().contains("const val WIDTH = 720") &&
+                controller.contains("ShareCaptureSpec.WIDTH") &&
+                controller.contains("ShareCaptureSpec.TRACK_ID")
+        )
+
+        // The CI workflow builds the native library in-house
+        // and asserts its packaging (§82.1); the build script
+        // pins the tarball hash and the slimming switches.
+        var dir: File? = root
+        var workflow: File? = null
+        var script: File? = null
+        repeat(9) {
+            val current = dir ?: return@repeat
+            val wf = File(current, ".github/workflows/build-release.yaml")
+            if (workflow == null && wf.isFile) workflow = wf
+            val sc = File(current, "tools/build-zxing-native.sh")
+            if (script == null && sc.isFile) script = sc
+            dir = current.parentFile
+        }
+        assertTrue("the CI workflow must be findable", workflow != null)
+        val workflowText = workflow!!.readText()
+        assertTrue(
+            "the workflow builds and verifies the in-house .so (§82.1)",
+            workflowText.contains("build-zxing-native.sh prep") &&
+                workflowText.contains(
+                    "build-zxing-native.sh build-arm64-v8a"
+                ) &&
+                workflowText.contains(
+                    "build-zxing-native.sh build-armeabi-v7a"
+                ) &&
+                workflowText.contains("libzxingcpp_android.so")
+        )
+        assertTrue("the native build script must be findable", script != null)
+        val scriptText = script!!.readText()
+        assertTrue(
+            "the script pins the tarball and compiles QR only (§82.1)",
+            scriptText.contains(
+                "b063dacf384c7bb93ab2c3eea247cc06b4525330f0efa631907aa3029f7e2144"
+            ) &&
+                scriptText.contains("ZXING_ENABLE_PDF417=OFF") &&
+                scriptText.contains("ZXING_ENABLE_1D=OFF")
+        )
+    }
 }

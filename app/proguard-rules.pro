@@ -18,3 +18,6 @@
 -keep class * implements com.sun.jna.Library { *; }
 -dontwarn com.sun.jna.**
 -dontwarn com.goterl.lazysodium.**
+# zxing-cpp wrapper (§82.1): its own consumer rule, carried over
+# with the vendored BarcodeReader.kt — JNI looks these up by name.
+-keep class zxingcpp.** { *; }

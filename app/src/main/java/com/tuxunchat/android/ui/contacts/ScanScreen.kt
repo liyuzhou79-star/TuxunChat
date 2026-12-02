@@ -946,14 +946,23 @@ private class QrAnalyzer(
     private val onDecoded: (String) -> Unit
 ) : ImageAnalysis.Analyzer {
 
+    // §82.2: a hit is only believed once the same text has
+    // been decoded twice within the tracker's frame gap — a
+    // one-frame fluke never reaches onDecoded.
+    private val confirmer =
+        com.tuxunchat.android.data.qr.ScanConfirmTracker()
+
     override fun analyze(image: ImageProxy) {
         try {
             if (paused.get()) return
             val lum = compactLuminance(image) ?: return
             val hit = com.tuxunchat.android.data.qr.QrEngine
                 .decodeLuminanceFrame(lum, image.width, image.height)
-            if (hit != null && hit.text.isNotBlank()) {
-                onDecoded(hit.text)
+            val confirmed = confirmer.feed(
+                hit?.text?.takeIf { it.isNotBlank() }
+            )
+            if (confirmed != null) {
+                onDecoded(confirmed)
             }
         } catch (e: Exception) {
             // A bad frame is skipped, never fatal.

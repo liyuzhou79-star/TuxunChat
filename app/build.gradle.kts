@@ -16,8 +16,8 @@ android {
         applicationId = "com.tuxunchat.android"
         minSdk = 29
         targetSdk = 36
-        versionCode = 72
-        versionName = "2.3.20"
+        versionCode = 73
+        versionName = "2.3.21"
     }
 
     // §73.7 introduced a "twin" edition (same app under a second
@@ -138,14 +138,13 @@ dependencies {
     // tile servers at view time (the picker/viewer pages say so).
     implementation("org.osmdroid:osmdroid-android:6.1.20")
 
-    // zxing-cpp 3.0.2 (§59.11): the native reader is the scan
-    // page's primary engine from 2.3.0, the Java chain above is
-    // its fallback. Its POM asks for a newer CameraX than the
-    // pinned 1.4.2; the wrapper only touches bitmaps here, so
-    // the camera group is excluded (same call TuxunQR made).
-    implementation("io.github.zxing-cpp:android:3.0.2") {
-        exclude(group = "androidx.camera")
-    }
+    // zxing-cpp 3.0.2 (§82.1): the native reader is the scan
+    // surfaces' primary engine, the Java chain above its
+    // fallback. Since 2.3.21 it is built in-house from the
+    // pinned source tarball (tools/build-zxing-native.sh,
+    // QR reader only) instead of the published AAR; the Kotlin
+    // wrapper is vendored at src/main/java/zxingcpp and the
+    // .so lands in src/main/jniLibs via CI, never committed.
     val camerax = "1.4.2"
     implementation("androidx.camera:camera-core:$camerax")
     implementation("androidx.camera:camera-camera2:$camerax")

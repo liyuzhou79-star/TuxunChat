@@ -59,7 +59,7 @@ import kotlinx.coroutines.withContext
 /**
  * The shared lightweight code scanner (design card §75.2): one
  * surface for every "scan a key/login code" entry — camera frames
- * through QrEngine, album stills through QrStillDecode. It hands
+ * and album stills both through QrEngine (§82.2). It hands
  * the raw decoded text back and lets the caller decide what the
  * code means; it knows nothing about friends or profiles, so the
  * friend ScanScreen stays untouched.
@@ -110,7 +110,12 @@ fun CodeScannerScreen(
         if (uri != null) {
             scope.launch {
                 val result = withContext(Dispatchers.IO) {
-                    QrStillDecode.decodeUri(context, uri)
+                    // §82.2: album stills run through the same
+                    // engine as the camera (native first, Java
+                    // ladder inside as fallback); the Result
+                    // type and its three meanings are unchanged.
+                    com.tuxunchat.android.data.qr.QrEngine
+                        .decodeUri(context, uri)
                 }
                 when (result) {
                     is QrStillDecode.Result.Found -> deliver(result.text)
@@ -269,14 +274,23 @@ private class CodeQrAnalyzer(
     private val onDecoded: (String) -> Unit
 ) : ImageAnalysis.Analyzer {
 
+    // §82.2: same cross-frame confirmation as the friend
+    // scanner — these surfaces read key and login codes, where
+    // a one-frame misread must never be acted on.
+    private val confirmer =
+        com.tuxunchat.android.data.qr.ScanConfirmTracker()
+
     override fun analyze(image: ImageProxy) {
         try {
             if (paused.get()) return
             val lum = compactLuminance(image) ?: return
             val hit = com.tuxunchat.android.data.qr.QrEngine
                 .decodeLuminanceFrame(lum, image.width, image.height)
-            if (hit != null && hit.text.isNotBlank()) {
-                onDecoded(hit.text)
+            val confirmed = confirmer.feed(
+                hit?.text?.takeIf { it.isNotBlank() }
+            )
+            if (confirmed != null) {
+                onDecoded(confirmed)
             }
         } catch (e: Exception) {
             // A bad frame is skipped, never fatal.

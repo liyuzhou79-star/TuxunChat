@@ -51,6 +51,13 @@ import kotlinx.coroutines.launch
  * Ported from TuxunAssist's safety RULES, not its code: view-only
  * (no input channel exists anywhere in the call stack), stoppable
  * at any time, and the share never survives the call.
+ *
+ * Module boundary (§82.4): this service is the home of two of
+ * the in-house share stack's four parts — the persistent
+ * notification (job 2/3 above) and the payment-app watch
+ * (job 4). Capture and encoding parameters live on the other
+ * side of the onReady door, in CallController's share section
+ * and data/share/ShareCaptureSpec.
  */
 class ScreenShareService : Service() {
 
