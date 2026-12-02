@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.14 strings (§71): the call patrol lines, mirrored
+     one-for-one with values/strings_v2314.xml. -->
+<resources>
+    <string name="call_notice_rejected">The other side declined the call</string>
+    <string name="call_notice_busy">The other side is busy</string>
+    <string name="call_notice_missed">No answer for now</string>
+    <string name="call_notice_failed">The call could not connect — check your network and try again</string>
+    <string name="call_notice_dropped">The call connection dropped</string>
+    <string name="call_remote_sharing">The other side is sharing their screen</string>
+    <string name="about_log_2314">This release audits calls end to end once more: dialing, answering, hanging up, screen sharing and the call record, checked line by line against the code. The most tangible change: a call that did not go through used to end in silence — declined, busy, unanswered or never connected, the call page simply vanished and you had no idea which one it was. Now each outcome says one honest sentence on the spot: declined, busy, no answer for now, or could not connect with a hint to check your network. If the connection drops mid-call it now says so plainly, instead of looking like the other side hung up. One real screen-sharing bug is fixed too: when the other side shared their screen during a voice call, you could not see it — the picture did arrive, the voice-call page just never showed it. It shows now, and it clears when they stop. Three quieter fixes: message banners no longer pop over the call screen mid-call (messages still arrive and wait for you), the system resources behind screen sharing are now fully released every time instead of piling up across shares, and calls now hold the audio channel properly, so other sounds stop fighting the call and recovery after an interruption is steadier. Installing over the top is enough — chats, keys and settings are untouched.</string>
+</resources>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.14 strings (§71): the call patrol's lines — outcomes the
+     call page itself cannot stay on screen to say (rejected, busy,
+     unanswered, never connected, dropped), and the label for a
+     peer screen share arriving inside a voice call. -->
+<resources>
+    <string name="call_notice_rejected">对方拒绝了通话</string>
+    <string name="call_notice_busy">对方忙线中</string>
+    <string name="call_notice_missed">对方暂时没有接听</string>
+    <string name="call_notice_failed">通话没连上，请检查网络再试</string>
+    <string name="call_notice_dropped">通话连接断了</string>
+    <string name="call_remote_sharing">对方正在共享屏幕</string>
+    <string name="about_log_2314">这一版专门把通话从头到尾又查了一遍：拨打、接听、挂断、屏幕共享、通话记录，一项项对着代码核过。先说最实在的：以前打不通是没声的——对方拒绝、对方忙线、一直没人接、网络连不上，通话页都是直接消失，你不知道发生了什么。现在每种结果都会当场说一句：是对方拒绝了、忙线中、暂时没有接听，还是没连上请检查网络；通话中网络断了也会明确说「通话连接断了」，不会让你以为是对方挂的。再说屏幕共享的一个真毛病：语音通话里对方共享屏幕，以前你这边是看不见的——画面其实传过来了，只是语音通话的页面没把它显示出来。现在能正常看了，对方停掉共享，你这边也会跟着停。还有三处不显眼的：通话时来了新消息，通知横幅不会再弹在通话画面上盖住对方的脸，消息照常收、通话结束再看；屏幕共享用到的系统资源以前收尾不干净，反复共享会越攒越多，现在每次都收拾利索；通话现在会正经占用音频通道，别的声音不会和通话抢，被别的电话打断之后恢复得也更稳。覆盖安装即可，聊天记录、密钥和设置都不受影响。</string>
+</resources>

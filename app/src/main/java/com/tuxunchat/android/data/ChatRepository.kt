@@ -51,7 +51,9 @@ class ChatRepository(
     private val notifier: com.tuxunchat.android.util.MessageNotifier? = null,
     private val settings: com.tuxunchat.android.settings.SettingsStore? = null,
     private val remarksProvider: () -> Map<String, String> = { emptyMap() },
-    private val isForeground: () -> Boolean = { true }
+    private val isForeground: () -> Boolean = { true },
+    /** §71 F3: true while a call owns the screen (wired to the call controller). */
+    private val callActiveProvider: () -> Boolean = { false }
 ) {
 
     private val scope = CoroutineScope(
@@ -619,7 +621,8 @@ class ChatRepository(
             notificationsEnabled = enabled,
             permissionGranted = notifier.permissionGranted(),
             conversationMuted = store.convStates.value[row.senderId]?.muted == true,
-            quietHoursActive = quiet
+            quietHoursActive = quiet,
+            inCall = callActiveProvider()
         )
         if (!should) return
         val rawName = senderNames[row.senderId] ?: run {

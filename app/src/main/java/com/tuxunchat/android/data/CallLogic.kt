@@ -47,3 +47,27 @@ object CallRacePolicy {
     fun cancelEndsYoungCall(startedMs: Long, nowMs: Long): Boolean =
         nowMs - startedMs in 0..CANCEL_IN_CALL_WINDOW_MS
 }
+
+/**
+ * SDP inspection for the screen-share renegotiation (§71 F2). In an
+ * audio call the only video track that can ever appear is the peer's
+ * screen share; when the share stops, the sharer removes the track
+ * and renegotiates, and the video media section stays in the offer
+ * with port 0 (rejected). So "the offer carries an active video
+ * section" is exactly "the share is live", decidable from the SDP
+ * text alone — no wire change, no extra signal.
+ */
+object CallSdpLogic {
+    /** True when [sdp] has an `m=video` section whose port is not 0. */
+    fun hasActiveVideoSection(sdp: String): Boolean =
+        sdp.split('\n').any { rawLine ->
+            val line = rawLine.trim()
+            if (!line.startsWith("m=video")) {
+                false
+            } else {
+                val port = line.removePrefix("m=video").trim()
+                    .split(' ', '\t').firstOrNull()
+                port != null && port != "0"
+            }
+        }
+}

@@ -267,7 +267,11 @@ class TuxunChatApp : Application() {
             notifier = notifier,
             settings = settings,
             remarksProvider = { remarks.remarks.value },
-            isForeground = { inForeground }
+            isForeground = { inForeground },
+            callActiveProvider = {
+                callController.state.value !is
+                    com.tuxunchat.android.data.CallState.Idle
+            }
         )
         voicePlayer = com.tuxunchat.android.util.VoicePlayer(this)
         appLock = com.tuxunchat.android.util.AppLock(this)
@@ -278,7 +282,11 @@ class TuxunChatApp : Application() {
             notifier = notifier,
             settings = settings,
             remarksProvider = { remarks.remarks.value },
-            isForeground = { inForeground }
+            isForeground = { inForeground },
+            callActiveProvider = {
+                callController.state.value !is
+                    com.tuxunchat.android.data.CallState.Idle
+            }
         )
         // §23.2: when the one-to-one side's supervisor sees the
         // socket (re)connect, the group side catches up too. The

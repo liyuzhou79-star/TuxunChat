@@ -1,6 +1,8 @@
 package com.tuxunchat.android.data
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.realtime.broadcast.BroadcastPayload
@@ -57,7 +59,7 @@ sealed interface CallState {
     data class Ended(val reason: EndReason) : CallState
 }
 
-enum class EndReason { HUNG_UP, REJECTED, MISSED, CANCELLED, BUSY, FAILED }
+enum class EndReason { HUNG_UP, REJECTED, MISSED, CANCELLED, BUSY, FAILED, DROPPED }
 
 /**
  * One finished-call fact for the conversation's system line. The main
@@ -114,10 +116,36 @@ class CallController(context: Context) {
     private val _callLogEvents = MutableSharedFlow<CallLogEvent>(extraBufferCapacity = 16)
     val callLogEvents: SharedFlow<CallLogEvent> = _callLogEvents
 
+    /**
+     * §71 F1: the controller→UI outcome channel (§57 left this on
+     * the books as 留帳④ — the Ended state was declared but never
+     * wired, and every failure exit used to be a silent endLocally).
+     * Emitted ONLY for outcomes the person staring at the call page
+     * cannot otherwise tell apart: the peer rejected / was busy /
+     * never answered, the call never connected, or an established
+     * call's connection dropped. My own hangup/cancel and a callee's
+     * vanished ring emit nothing — stopping is its own feedback.
+     * The chat-row kinds and copy are untouched by this channel.
+     */
+    private val _notices = MutableSharedFlow<EndReason>(extraBufferCapacity = 8)
+    val notices: SharedFlow<EndReason> = _notices
+
+    /**
+     * §71 F2: true while the peer's screen share is the live remote
+     * video of an AUDIO call (in a video call the share simply rides
+     * the existing remote track and needs no separate truth). Set
+     * when a remote video track lands mid-audio-call, corrected by
+     * the renegotiation SDP check, cleared at teardown.
+     */
+    private val _remoteSharing = MutableStateFlow(false)
+    val remoteSharing: StateFlow<Boolean> = _remoteSharing
+
     // ---- signaling (Realtime broadcast) ----
 
     private var inboxChannel: io.github.jan.supabase.realtime.RealtimeChannel? = null
     private var listenJob: Job? = null
+    /** §71 F7: the inbox setup itself, so stopListening can cancel a setup still in flight. */
+    private var listenSetupJob: Job? = null
     private var listeningFor: String? = null
 
     // ---- WebRTC ----
@@ -195,12 +223,22 @@ class CallController(context: Context) {
         if (listeningFor == me && inboxChannel != null) return
         stopListening()
         listeningFor = me
-        scope.launch {
+        listenSetupJob = scope.launch {
             runCatching { client.realtime.connect() }
             val channel = client.channel("call-inbox-$me")
             inboxChannel = channel
             val flow = channel.broadcastFlow(EVENT_SIGNAL)
             runCatching { channel.subscribe() }
+            // §71 F7: a stopListening that landed while this setup
+            // was in flight (fast logout→login / account switch)
+            // must not leave this account's inbox subscribed behind
+            // it — bail out and take the channel back down.
+            if (listeningFor != me) {
+                runCatching { channel.unsubscribe() }
+                runCatching { client.realtime.removeChannel(channel) }
+                if (inboxChannel === channel) inboxChannel = null
+                return@launch
+            }
             listenJob = scope.launch {
                 flow.collect { broadcast ->
                     val payload = broadcast.payload as? BroadcastPayload.Json
@@ -214,6 +252,8 @@ class CallController(context: Context) {
 
     /** Drops the inbox subscription (logout). */
     fun stopListening() {
+        listenSetupJob?.cancel()
+        listenSetupJob = null
         listenJob?.cancel()
         listenJob = null
         val channel = inboxChannel
@@ -227,7 +267,12 @@ class CallController(context: Context) {
     /** Rings [peerId]. No-op unless idle. */
     fun startCall(peerId: String, video: Boolean) {
         if (_state.value !is CallState.Idle) return
-        val pc = buildPeerConnection(video) ?: return
+        val pc = buildPeerConnection(video) ?: run {
+            // §71 F1: the tap used to die in silence when the media
+            // stack would not even build.
+            _notices.tryEmit(EndReason.FAILED)
+            return
+        }
         activePeerId = peerId
         iAmCaller = true
         callOwnerId = myId()
@@ -247,7 +292,10 @@ class CallController(context: Context) {
             }
 
             override fun onCreateFailure(error: String?) {
-                if (activePeerId == peerId) endLocally()
+                if (activePeerId == peerId) {
+                    _notices.tryEmit(EndReason.FAILED)
+                    endLocally()
+                }
             }
         }, MediaConstraints())
     }
@@ -255,9 +303,17 @@ class CallController(context: Context) {
     /** Answers a ringing incoming call. */
     fun accept() {
         val incoming = _state.value as? CallState.Incoming ?: return
-        val offerSdp = pendingOfferSdp ?: run { endLocally(); return }
+        val offerSdp = pendingOfferSdp ?: run {
+            _notices.tryEmit(EndReason.FAILED)
+            endLocally()
+            return
+        }
         val peerId = incoming.peerId
-        val pc = buildPeerConnection(incoming.video) ?: run { endLocally(); return }
+        val pc = buildPeerConnection(incoming.video) ?: run {
+            _notices.tryEmit(EndReason.FAILED)
+            endLocally()
+            return
+        }
         activePeerId = peerId
         enterCallAudioMode(speaker = incoming.video)
         pc.setRemoteDescription(object : SimpleSdpObserver() {
@@ -281,13 +337,19 @@ class CallController(context: Context) {
                     }
 
                     override fun onCreateFailure(error: String?) {
-                        if (activePeerId == peerId) endLocally()
+                        if (activePeerId == peerId) {
+                            _notices.tryEmit(EndReason.FAILED)
+                            endLocally()
+                        }
                     }
                 }, MediaConstraints())
             }
 
             override fun onSetFailure(error: String?) {
-                if (activePeerId == peerId) endLocally()
+                if (activePeerId == peerId) {
+                    _notices.tryEmit(EndReason.FAILED)
+                    endLocally()
+                }
             }
         }, SessionDescription(SessionDescription.Type.OFFER, offerSdp))
     }
@@ -430,6 +492,8 @@ class CallController(context: Context) {
     private var screenCapturer: org.webrtc.ScreenCapturerAndroid? = null
     private var screenSource: VideoSource? = null
     private var screenTrack: VideoTrack? = null
+    /** §71 F4: the capture's texture helper owns a thread — it must be disposed with the share. */
+    private var screenTextureHelper: SurfaceTextureHelper? = null
     private var screenSender: org.webrtc.RtpSender? = null
     private var screenConsent: Pair<Int, android.content.Intent?>? = null
 
@@ -474,11 +538,16 @@ class CallController(context: Context) {
                 "ScreenCaptureThread", eglBase?.eglBaseContext
             ) ?: return@runCatching false
             val source = currentFactory.createVideoSource(true)
+            // §71 F4: every piece lands in its field BEFORE the step
+            // that can throw (startCapture), so a failure unwinds
+            // through stopScreenShare instead of leaking the
+            // capturer, the source and the helper's thread.
+            screenCapturer = capturer
+            screenTextureHelper = helper
+            screenSource = source
             capturer.initialize(helper, appContext, source.capturerObserver)
             capturer.startCapture(CAPTURE_WIDTH, CAPTURE_HEIGHT, CAPTURE_FPS)
             val track = currentFactory.createVideoTrack(SCREEN_TRACK_ID, source)
-            screenCapturer = capturer
-            screenSource = source
             screenTrack = track
             localRenderer?.let { renderer -> runCatching { track.addSink(renderer) } }
             val videoSender = pc.senders.firstOrNull {
@@ -503,9 +572,18 @@ class CallController(context: Context) {
         }
     }
 
-    /** Ends the share: camera (or nothing) goes back on the sender, capturer dies, service stops. */
-    fun stopScreenShare() {
-        if (!_screenSharing.value && screenTrack == null) {
+    /**
+     * Ends the share: camera (or nothing) goes back on the sender,
+     * capturer dies, service stops. With [teardown] the whole call
+     * is ending (§71 F5): the sender surgery and its renegotiation
+     * are skipped — the peer has already been told (hangup/cancel
+     * precedes every teardown path) and the peer connection is
+     * about to be disposed.
+     */
+    fun stopScreenShare(teardown: Boolean = false) {
+        if (!_screenSharing.value && screenTrack == null &&
+            screenCapturer == null && screenSource == null
+        ) {
             ScreenShareService.stop(appContext)
             return
         }
@@ -514,7 +592,7 @@ class CallController(context: Context) {
         val pc = peerConnection
         runCatching { localRenderer?.let { screenTrack?.removeSink(it) } }
         val sender = screenSender
-        if (sender != null && pc != null) {
+        if (!teardown && sender != null && pc != null) {
             if (localVideoTrack != null && sender.track() != localVideoTrack) {
                 // Video call: hand the sender back to the camera.
                 runCatching { sender.setTrack(localVideoTrack, false) }
@@ -535,8 +613,18 @@ class CallController(context: Context) {
         screenTrack = null
         runCatching { screenSource?.dispose() }
         screenSource = null
+        // §71 F4: the helper's thread dies with the share.
+        runCatching { screenTextureHelper?.dispose() }
+        screenTextureHelper = null
         screenConsent = null
         ScreenShareService.stop(appContext)
+        // §71 F6: the service's doors into this share close with
+        // it — a late stop action or a stray restart must not
+        // re-enter a share that no longer exists. The next
+        // startScreenShare sets all three again.
+        ScreenShareService.onReady = null
+        ScreenShareService.onStopRequested = null
+        ScreenShareService.onPaymentForeground = null
     }
 
     /** One renegotiation round: my new offer goes out as "reoffer". */
@@ -664,7 +752,10 @@ class CallController(context: Context) {
                     }
 
                     override fun onSetFailure(error: String?) {
-                        if (activePeerId == from) endLocally()
+                        if (activePeerId == from) {
+                            _notices.tryEmit(EndReason.FAILED)
+                            endLocally()
+                        }
                     }
                 }, SessionDescription(SessionDescription.Type.ANSWER, sdp))
             }
@@ -672,6 +763,7 @@ class CallController(context: Context) {
                 val outgoing = _state.value as? CallState.Outgoing ?: return
                 if (outgoing.peerId != from) return
                 _callLogEvents.tryEmit(CallLogEvent(from, "rejected", 0))
+                _notices.tryEmit(EndReason.REJECTED)
                 endLocally()
             }
             "cancel" -> {
@@ -716,6 +808,7 @@ class CallController(context: Context) {
                 val outgoing = _state.value as? CallState.Outgoing ?: return
                 if (outgoing.peerId != from) return
                 _callLogEvents.tryEmit(CallLogEvent(from, "missed", 0))
+                _notices.tryEmit(EndReason.BUSY)
                 endLocally()
             }
             "reoffer" -> {
@@ -730,6 +823,14 @@ class CallController(context: Context) {
                     override fun onSetSuccess() {
                         remoteDescriptionSet = true
                         flushQueuedRemoteCandidates()
+                        // §71 F2: in an audio call the renegotiated
+                        // SDP is the share's truth — an active video
+                        // section means the peer's screen is live, a
+                        // port-0 section means they stopped.
+                        if (!inCall.video) {
+                            _remoteSharing.value =
+                                CallSdpLogic.hasActiveVideoSection(sdp)
+                        }
                         pc.createAnswer(object : SimpleSdpObserver() {
                             override fun onCreateSuccess(desc: SessionDescription?) {
                                 if (desc == null) return
@@ -865,10 +966,15 @@ class CallController(context: Context) {
                                 )
                             )
                         }
+                        // §71 F1: a dropped connection must not read
+                        // as the peer hanging up.
+                        _notices.tryEmit(EndReason.DROPPED)
                         sendSignal(current.peerId) { put("type", "hangup") }
                     }
-                    is CallState.Outgoing ->
+                    is CallState.Outgoing -> {
+                        _notices.tryEmit(EndReason.FAILED)
                         sendSignal(current.peerId) { put("type", "cancel") }
+                    }
                     else -> Unit
                 }
                 endLocally()
@@ -911,6 +1017,13 @@ class CallController(context: Context) {
         remoteVideoTrack = track
         runCatching { track.setEnabled(true) }
         remoteRenderer?.let { renderer -> runCatching { track.addSink(renderer) } }
+        // §71 F2: a video track arriving inside an audio call can
+        // only be the peer's screen share — surface it so the page
+        // can put the (already-bound) remote renderer on screen.
+        val current = _state.value
+        if (current is CallState.InCall && !current.video) {
+            _remoteSharing.value = true
+        }
     }
 
     private fun addRemoteCandidate(candidate: IceCandidate) {
@@ -963,6 +1076,7 @@ class CallController(context: Context) {
                     // missed call it was).
                     sendSignal(current.peerId) { put("type", "cancel") }
                     _callLogEvents.tryEmit(CallLogEvent(current.peerId, "missed", 0))
+                    _notices.tryEmit(EndReason.MISSED)
                     endLocally()
                 }
                 is CallState.Incoming -> {
@@ -982,8 +1096,14 @@ class CallController(context: Context) {
     }
 
     private fun cleanupMedia() {
-        // §59.12: a share never survives its call.
-        if (_screenSharing.value || screenTrack != null) stopScreenShare()
+        // §59.12: a share never survives its call. §71 F5: teardown
+        // form — no sender surgery, no renegotiation on a dying PC.
+        if (_screenSharing.value || screenTrack != null ||
+            screenCapturer != null || screenSource != null
+        ) {
+            stopScreenShare(teardown = true)
+        }
+        _remoteSharing.value = false
         runCatching { localRenderer?.let { localVideoTrack?.removeSink(it) } }
         runCatching { remoteRenderer?.let { remoteVideoTrack?.removeSink(it) } }
         runCatching { videoCapturer?.stopCapture() }
@@ -1008,6 +1128,30 @@ class CallController(context: Context) {
         restoreAudioMode()
     }
 
+    /**
+     * §71 F8: the call holds audio focus for its whole life. Before
+     * this, nothing in the call stack touched focus: other apps'
+     * audio fought the call, and when another call stole the audio
+     * mode and later handed focus back, nobody re-asserted
+     * MODE_IN_COMMUNICATION or the speaker choice. On regain (and
+     * only while a call is still up) the listener re-applies both
+     * from the controller's own truths.
+     */
+    private var callFocusRequest: AudioFocusRequest? = null
+
+    @Suppress("DEPRECATION") // isSpeakerphoneOn: see setSpeaker.
+    private val callFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        if (change == AudioManager.AUDIOFOCUS_GAIN &&
+            _state.value !is CallState.Idle
+        ) {
+            val manager = audioManager ?: return@OnAudioFocusChangeListener
+            runCatching {
+                manager.mode = AudioManager.MODE_IN_COMMUNICATION
+                manager.isSpeakerphoneOn = _speakerOn.value
+            }
+        }
+    }
+
     @Suppress("DEPRECATION") // isSpeakerphoneOn: see setSpeaker.
     private fun enterCallAudioMode(speaker: Boolean) {
         _speakerOn.value = speaker
@@ -1016,11 +1160,33 @@ class CallController(context: Context) {
             manager.mode = AudioManager.MODE_IN_COMMUNICATION
             manager.isSpeakerphoneOn = speaker
         }
+        // §71 F8: (re)take focus for this call — any previous
+        // request is abandoned first so calls never stack requests.
+        callFocusRequest?.let {
+            runCatching { manager.abandonAudioFocusRequest(it) }
+        }
+        val request = AudioFocusRequest.Builder(
+            AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
+        )
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            .setOnAudioFocusChangeListener(callFocusListener)
+            .build()
+        callFocusRequest = request
+        runCatching { manager.requestAudioFocus(request) }
     }
 
     @Suppress("DEPRECATION") // isSpeakerphoneOn: see setSpeaker.
     private fun restoreAudioMode() {
         val manager = audioManager ?: return
+        callFocusRequest?.let {
+            runCatching { manager.abandonAudioFocusRequest(it) }
+        }
+        callFocusRequest = null
         runCatching {
             manager.isSpeakerphoneOn = false
             manager.mode = AudioManager.MODE_NORMAL

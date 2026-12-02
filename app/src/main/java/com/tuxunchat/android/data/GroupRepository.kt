@@ -67,7 +67,9 @@ class GroupRepository(
     private val notifier: com.tuxunchat.android.util.MessageNotifier? = null,
     private val settings: com.tuxunchat.android.settings.SettingsStore? = null,
     private val remarksProvider: () -> Map<String, String> = { emptyMap() },
-    private val isForeground: () -> Boolean = { true }
+    private val isForeground: () -> Boolean = { true },
+    /** §71 F3: true while a call owns the screen (wired to the call controller). */
+    private val callActiveProvider: () -> Boolean = { false }
 ) {
 
     private val scope = CoroutineScope(
@@ -1172,7 +1174,8 @@ class GroupRepository(
             permissionGranted = notifier.permissionGranted(),
             groupMuted = store.convStates.value[row.groupId]?.muted == true,
             quietHoursActive = quiet,
-            mentionsMe = mentionsMe
+            mentionsMe = mentionsMe,
+            inCall = callActiveProvider()
         )
         if (!should) return
         val rawSenderName = senderNames[row.senderId] ?: run {

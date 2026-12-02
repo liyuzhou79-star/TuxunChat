@@ -76,7 +76,12 @@ class ScreenShareService : Service() {
         // The capturer may only be created once the service is
         // foregrounded; hand control back to the controller.
         onReady?.invoke()
-        return START_STICKY
+        // §71 F6: NOT_STICKY — this service's life is bound to one
+        // share. If the system kills it, the projection session is
+        // dead anyway; a STICKY resurrection would only revive the
+        // notification, the overlay pill and the payment watch as
+        // zombies over a share that no longer exists.
+        return START_NOT_STICKY
     }
 
     override fun onDestroy() {

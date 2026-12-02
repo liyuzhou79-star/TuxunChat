@@ -67,4 +67,31 @@ class CallLogicTest {
         // is never a teardown reason.
         assertFalse(CallRacePolicy.cancelEndsYoungCall(started, started - 1))
     }
+
+    // ---- §71 F2: the renegotiation SDP is the share's truth ----
+
+    @Test
+    fun sdpActiveVideoSectionMeansShareLive() {
+        val offer = "v=0\r\n" +
+            "m=audio 9 UDP/TLS/RTP/SAVPF 111\r\n" +
+            "m=video 9 UDP/TLS/RTP/SAVPF 96\r\n" +
+            "a=rtpmap:96 VP8/90000\r\n"
+        assertTrue(CallSdpLogic.hasActiveVideoSection(offer))
+    }
+
+    @Test
+    fun sdpRejectedVideoSectionMeansShareStopped() {
+        // removeTrack + renegotiate keeps the section, port 0.
+        val offer = "v=0\r\n" +
+            "m=audio 9 UDP/TLS/RTP/SAVPF 111\r\n" +
+            "m=video 0 UDP/TLS/RTP/SAVPF 96\r\n"
+        assertFalse(CallSdpLogic.hasActiveVideoSection(offer))
+    }
+
+    @Test
+    fun sdpWithoutVideoSectionIsNotSharing() {
+        val offer = "v=0\nm=audio 9 UDP/TLS/RTP/SAVPF 111\n"
+        assertFalse(CallSdpLogic.hasActiveVideoSection(offer))
+        assertFalse(CallSdpLogic.hasActiveVideoSection(""))
+    }
 }

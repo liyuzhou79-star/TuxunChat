@@ -3771,4 +3771,124 @@ class StructureGuardTest {
             zhCore.contains("只留 7 天") && enCore.contains("for 7 days")
         )
     }
+
+    /**
+     * §71 guard: the call patrol round two stays wired — the
+     * controller→UI outcome channel (§57's 留帳④, closed here),
+     * the audio-call screen-share surface, the in-call notification
+     * gate, the screen-capture resource teardown, the share
+     * service's non-sticky life, the listen-setup race guard and
+     * the call's audio focus.
+     */
+    @Test
+    fun v2314_callPatrolTwoFixesStayWired() {
+        val root = mainSourceRoot()
+
+        val callLogic = stripCommentsAndStrings(
+            File(root, "data/CallLogic.kt").readText()
+        )
+        assertTrue(
+            "CallSdpLogic decides share liveness from the SDP (§71 F2)",
+            callLogic.contains("object CallSdpLogic") &&
+                callLogic.contains("fun hasActiveVideoSection(sdp: String): Boolean")
+        )
+
+        val controller = stripCommentsAndStrings(
+            File(root, "data/CallController.kt").readText()
+        )
+        assertTrue(
+            "The outcome channel exists (§71 F1)",
+            controller.contains("val notices: SharedFlow<EndReason> = _notices") &&
+                controller.contains("FAILED, DROPPED")
+        )
+        assertTrue(
+            "Every notice landing is wired (§71 F1)",
+            controller.contains("_notices.tryEmit(EndReason.REJECTED)") &&
+                controller.contains("_notices.tryEmit(EndReason.BUSY)") &&
+                controller.contains("_notices.tryEmit(EndReason.MISSED)") &&
+                controller.contains("_notices.tryEmit(EndReason.FAILED)") &&
+                controller.contains("_notices.tryEmit(EndReason.DROPPED)")
+        )
+        assertTrue(
+            "Remote sharing has a controller truth (§71 F2)",
+            controller.contains("val remoteSharing: StateFlow<Boolean> = _remoteSharing") &&
+                controller.contains("CallSdpLogic.hasActiveVideoSection(sdp)")
+        )
+        assertTrue(
+            "Screen capture resources all die with the share (§71 F4/F5)",
+            controller.contains("private var screenTextureHelper: SurfaceTextureHelper? = null") &&
+                controller.contains("fun stopScreenShare(teardown: Boolean = false)") &&
+                controller.contains("stopScreenShare(teardown = true)")
+        )
+        assertTrue(
+            "The share service doors close with the share (§71 F6)",
+            controller.contains("ScreenShareService.onReady = null") &&
+                controller.contains("ScreenShareService.onStopRequested = null") &&
+                controller.contains("ScreenShareService.onPaymentForeground = null")
+        )
+        assertTrue(
+            "The listen setup can be cancelled and re-checks its account (§71 F7)",
+            controller.contains("private var listenSetupJob: Job? = null") &&
+                controller.contains("listenSetupJob?.cancel()") &&
+                controller.contains("if (listeningFor != me)")
+        )
+        assertTrue(
+            "The call holds audio focus (§71 F8)",
+            controller.contains("private var callFocusRequest: AudioFocusRequest? = null") &&
+                controller.contains("AudioFocusRequest.Builder(") &&
+                controller.contains("manager.abandonAudioFocusRequest(it)")
+        )
+
+        val service = stripCommentsAndStrings(
+            File(root, "data/ScreenShareService.kt").readText()
+        )
+        assertTrue(
+            "The share service never resurrects as a zombie (§71 F6)",
+            !service.contains("START_STICKY")
+        )
+
+        val notifyRules = stripCommentsAndStrings(
+            File(root, "util/ProfileLogic.kt").readText()
+        )
+        assertTrue(
+            "Both notify rules carry the call gate (§71 F3)",
+            notifyRules.contains("inCall: Boolean = false") &&
+                notifyRules.contains("if (inCall) return false")
+        )
+
+        val chatRepo = stripCommentsAndStrings(
+            File(root, "data/ChatRepository.kt").readText()
+        )
+        val groupRepo = stripCommentsAndStrings(
+            File(root, "data/GroupRepository.kt").readText()
+        )
+        assertTrue(
+            "Both repositories ask the call gate before popping (§71 F3)",
+            chatRepo.contains("private val callActiveProvider: () -> Boolean = { false }") &&
+                chatRepo.contains("inCall = callActiveProvider()") &&
+                groupRepo.contains("private val callActiveProvider: () -> Boolean = { false }") &&
+                groupRepo.contains("inCall = callActiveProvider()")
+        )
+
+        val app = stripCommentsAndStrings(
+            File(root, "TuxunChatApp.kt").readText()
+        )
+        assertTrue(
+            "The app wires the call gate into both repositories (§71 F3)",
+            app.contains("callActiveProvider = {")
+        )
+
+        val callScreens = stripCommentsAndStrings(
+            File(root, "ui/call/CallScreens.kt").readText()
+        )
+        assertTrue(
+            "The call host speaks the outcomes (§71 F1)",
+            callScreens.contains("app.callController.notices.collect")
+        )
+        assertTrue(
+            "The in-call page shows a remote share in voice calls (§71 F2)",
+            callScreens.contains("controller.remoteSharing.collectAsState()") &&
+                callScreens.contains("val showRemote = state.video || remoteSharing")
+        )
+    }
 }

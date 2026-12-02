@@ -277,7 +277,8 @@ class ProfileLogicTest {
         granted: Boolean = true,
         muted: Boolean = false,
         quiet: Boolean = false,
-        mentions: Boolean = false
+        mentions: Boolean = false,
+        inCall: Boolean = false
     ): Boolean = NotifyRules.shouldNotifyGroup(
         appInForeground = foreground,
         openGroupId = openGroup,
@@ -290,7 +291,8 @@ class ProfileLogicTest {
         permissionGranted = granted,
         groupMuted = muted,
         quietHoursActive = quiet,
-        mentionsMe = mentions
+        mentionsMe = mentions,
+        inCall = inCall
     )
 
     @Test
@@ -414,5 +416,33 @@ class ProfileLogicTest {
                 permissionGranted = true, quietHoursActive = true
             )
         )
+    }
+
+    // ---- in-call suppression (§71 F3) ----
+
+    @Test
+    fun notify_inCall_suppressedEvenWhenEverythingElseFires() {
+        // The exact case that would otherwise pop: background,
+        // fresh, unread, everything allowed.
+        assertFalse(
+            NotifyRules.shouldNotify(
+                appInForeground = false, openPeerId = null,
+                senderId = "peer-1", recipientId = "me", myId = "me",
+                alreadyRead = false, createdMs = 1_000_000L,
+                nowMs = 1_000_000L + 30_000L, notificationsEnabled = true,
+                permissionGranted = true, inCall = true
+            )
+        )
+        // Control: the same inputs without a call still fire.
+        assertTrue(notify())
+    }
+
+    @Test
+    fun notifyGroup_inCall_suppressedAndMentionDoesNotPierce() {
+        assertFalse(notifyGroup(inCall = true))
+        // §71 F3: the @-mention exception breaks mute, never the
+        // call gate — nothing pops over the call page.
+        assertFalse(notifyGroup(muted = true, mentions = true, inCall = true))
+        assertFalse(notifyGroup(mentions = true, inCall = true))
     }
 }

@@ -188,9 +188,14 @@ object NotifyRules {
         notificationsEnabled: Boolean,
         permissionGranted: Boolean,
         conversationMuted: Boolean = false,
-        quietHoursActive: Boolean = false
+        quietHoursActive: Boolean = false,
+        inCall: Boolean = false
     ): Boolean {
         if (!notificationsEnabled || !permissionGranted) return false
+        // §71 F3: while a call owns the screen, no message banner
+        // may pop over the call page. The row still lands and the
+        // unread count still grows — only the system pop is held.
+        if (inCall) return false
         // Quiet hours (§31.3.1): the message still lands, it just
         // does not pop a notification.
         if (quietHoursActive) return false
@@ -246,9 +251,13 @@ object NotifyRules {
         permissionGranted: Boolean,
         groupMuted: Boolean = false,
         quietHoursActive: Boolean = false,
-        mentionsMe: Boolean = false
+        mentionsMe: Boolean = false,
+        inCall: Boolean = false
     ): Boolean {
         if (!notificationsEnabled || !permissionGranted) return false
+        // §71 F3: the call gate sits above even the @-mention
+        // exception below — mid-call, nothing pops over the call.
+        if (inCall) return false
         if (quietHoursActive) return false
         if (groupMuted && !mentionsMe) return false
         if (myId == null) return false

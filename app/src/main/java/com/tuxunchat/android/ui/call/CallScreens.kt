@@ -85,6 +85,32 @@ fun CallHost(
     onOpenChat: (String) -> Unit
 ) {
     val state by app.callController.state.collectAsState()
+    // §71 F1: call outcomes the page cannot show (the page is
+    // already gone when they land) arrive on the controller's
+    // notice channel and are spoken here as one honest sentence.
+    val context = LocalContext.current
+    val noticeRejected = stringResource(R.string.call_notice_rejected)
+    val noticeBusy = stringResource(R.string.call_notice_busy)
+    val noticeMissed = stringResource(R.string.call_notice_missed)
+    val noticeFailed = stringResource(R.string.call_notice_failed)
+    val noticeDropped = stringResource(R.string.call_notice_dropped)
+    LaunchedEffect(app) {
+        app.callController.notices.collect { reason ->
+            val text = when (reason) {
+                com.tuxunchat.android.data.EndReason.REJECTED -> noticeRejected
+                com.tuxunchat.android.data.EndReason.BUSY -> noticeBusy
+                com.tuxunchat.android.data.EndReason.MISSED -> noticeMissed
+                com.tuxunchat.android.data.EndReason.FAILED -> noticeFailed
+                com.tuxunchat.android.data.EndReason.DROPPED -> noticeDropped
+                else -> null
+            }
+            if (text != null) {
+                android.widget.Toast.makeText(
+                    context, text, android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
     when (val current = state) {
         is CallState.Idle, is CallState.Ended -> Unit
         is CallState.Incoming -> IncomingCallPage(app, current, peerProfile(current.peerId))
@@ -326,6 +352,11 @@ private fun InCallPage(app: TuxunChatApp, state: CallState.InCall, peer: Profile
     // system MediaProjection flow.
     val sharing by controller.screenSharing.collectAsState()
     val sharePaused by controller.screenSharePaused.collectAsState()
+    // §71 F2: in an audio call, the peer's screen share is a live
+    // remote video the page must actually show (before this the
+    // track arrived but the renderers were never composed).
+    val remoteSharing by controller.remoteSharing.collectAsState()
+    val showRemote = state.video || remoteSharing
     val shareConsentLauncher =
         androidx.activity.compose.rememberLauncherForActivityResult(
             androidx.activity.result.contract.ActivityResultContracts
@@ -355,9 +386,9 @@ private fun InCallPage(app: TuxunChatApp, state: CallState.InCall, peer: Profile
     // controller, which owns the EglBase (see CallController).
     val localRenderer = remember { SurfaceViewRenderer(context) }
     val remoteRenderer = remember { SurfaceViewRenderer(context) }
-    DisposableEffect(state.video, localRenderer, remoteRenderer) {
-        if (state.video) controller.attachSurfaces(localRenderer, remoteRenderer)
-        onDispose { if (state.video) controller.detachSurfaces() }
+    DisposableEffect(showRemote, localRenderer, remoteRenderer) {
+        if (showRemote) controller.attachSurfaces(localRenderer, remoteRenderer)
+        onDispose { if (showRemote) controller.detachSurfaces() }
     }
 
     var elapsedSec by remember { mutableLongStateOf(0L) }
@@ -376,24 +407,26 @@ private fun InCallPage(app: TuxunChatApp, state: CallState.InCall, peer: Profile
         modifier = Modifier
             .fillMaxSize()
             .background(
-                if (state.video) Color.Black else MaterialTheme.colorScheme.surface
+                if (showRemote) Color.Black else MaterialTheme.colorScheme.surface
             )
     ) {
         val metrics = CallPageMetrics.forHeight(maxHeight.value.toInt())
         val buttonSizes = CallButtonLayout.forWidth(maxWidth.value.toInt(), state.video)
-        if (state.video) {
+        if (showRemote) {
             AndroidView(
                 factory = { remoteRenderer },
                 modifier = Modifier.fillMaxSize()
             )
-            AndroidView(
-                factory = { localRenderer },
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(16.dp)
-                    .size(width = 96.dp, height = 128.dp)
-                    .clip(RoundedCornerShape(16.dp))
-            )
+            if (state.video) {
+                AndroidView(
+                    factory = { localRenderer },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(16.dp)
+                        .size(width = 96.dp, height = 128.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                )
+            }
         } else {
             Column(
                 modifier = Modifier
@@ -409,11 +442,30 @@ private fun InCallPage(app: TuxunChatApp, state: CallState.InCall, peer: Profile
         Text(
             text = formatCallDuration(elapsedSec),
             style = MaterialTheme.typography.titleLarge,
-            color = if (state.video) Color.White else MaterialTheme.colorScheme.onSurface,
+            color = if (showRemote) Color.White else MaterialTheme.colorScheme.onSurface,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = 32.dp)
         )
+
+        // Remote share label (§71 F2): an audio call page that just
+        // turned into a screen says why.
+        if (remoteSharing && !state.video) {
+            androidx.compose.material3.Surface(
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = RoundedCornerShape(999.dp),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 16.dp, top = 76.dp)
+            ) {
+                Text(
+                    stringResource(R.string.call_remote_sharing),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                )
+            }
+        }
 
         // Sharing indicator (§59.12): while I share, a chip at the
         // top says so — and says when a payment app auto-paused
