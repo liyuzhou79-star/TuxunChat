@@ -98,36 +98,42 @@ fun TcpayWalletScreen(
         mutableStateOf<com.tuxunchat.android.data.TcpayLedgerRow?>(null)
     }
 
-    fun load() {
-        scope.launch {
-            when (val wallet = app.tcpay.loadWallet()) {
-                is TcpayRepository.Outcome.Ok -> {
-                    val row = wallet.value
-                    if (row == null) {
-                        ui = TcpayWalletUi.NeedOpen
-                    } else {
-                        when (val ledger = app.tcpay.loadLedger()) {
-                            is TcpayRepository.Outcome.Ok ->
-                                ui = TcpayWalletUi.Ready(row, ledger.value)
-                            is TcpayRepository.Outcome.Failed ->
-                                ui = TcpayWalletUi.Failed(ledger.failure)
-                            TcpayRepository.Outcome.NotConfigured ->
-                                ui = TcpayWalletUi.Failed(
-                                    TcpayRepository.Failure.UNKNOWN
-                                )
-                        }
+    // §88 F-T2: the loading body is a suspend function — the
+    // pull-to-refresh handler awaits it, so the spinner spins
+    // through the whole load instead of stopping the instant the
+    // launch returns.
+    suspend fun loadSuspend() {
+        when (val wallet = app.tcpay.loadWallet()) {
+            is TcpayRepository.Outcome.Ok -> {
+                val row = wallet.value
+                if (row == null) {
+                    ui = TcpayWalletUi.NeedOpen
+                } else {
+                    when (val ledger = app.tcpay.loadLedger()) {
+                        is TcpayRepository.Outcome.Ok ->
+                            ui = TcpayWalletUi.Ready(row, ledger.value)
+                        is TcpayRepository.Outcome.Failed ->
+                            ui = TcpayWalletUi.Failed(ledger.failure)
+                        TcpayRepository.Outcome.NotConfigured ->
+                            ui = TcpayWalletUi.Failed(
+                                TcpayRepository.Failure.UNKNOWN
+                            )
                     }
                 }
-                is TcpayRepository.Outcome.Failed ->
-                    ui = if (wallet.failure == TcpayRepository.Failure.RPC_MISSING) {
-                        TcpayWalletUi.ServerPending
-                    } else {
-                        TcpayWalletUi.Failed(wallet.failure)
-                    }
-                TcpayRepository.Outcome.NotConfigured ->
-                    ui = TcpayWalletUi.Failed(TcpayRepository.Failure.UNKNOWN)
             }
+            is TcpayRepository.Outcome.Failed ->
+                ui = if (wallet.failure == TcpayRepository.Failure.RPC_MISSING) {
+                    TcpayWalletUi.ServerPending
+                } else {
+                    TcpayWalletUi.Failed(wallet.failure)
+                }
+            TcpayRepository.Outcome.NotConfigured ->
+                ui = TcpayWalletUi.Failed(TcpayRepository.Failure.UNKNOWN)
         }
+    }
+
+    fun load() {
+        scope.launch { loadSuspend() }
     }
 
     LaunchedEffect(Unit) { load() }
@@ -173,13 +179,24 @@ fun TcpayWalletScreen(
                                 ui = TcpayWalletUi.Loading
                                 when (val opened = app.tcpay.openWallet()) {
                                     is TcpayRepository.Outcome.Ok -> {
-                                        val ledger = app.tcpay.loadLedger()
-                                        val rows = if (ledger is TcpayRepository.Outcome.Ok) {
-                                            ledger.value
-                                        } else {
-                                            emptyList()
+                                        when (val ledger = app.tcpay.loadLedger()) {
+                                            is TcpayRepository.Outcome.Ok ->
+                                                ui = TcpayWalletUi.Ready(
+                                                    opened.value, ledger.value
+                                                )
+                                            // §88 F-T3: a ledger read that
+                                            // fails after a successful
+                                            // open is a load failure,
+                                            // not an empty ledger.
+                                            is TcpayRepository.Outcome.Failed ->
+                                                ui = TcpayWalletUi.Failed(
+                                                    ledger.failure
+                                                )
+                                            TcpayRepository.Outcome.NotConfigured ->
+                                                ui = TcpayWalletUi.Failed(
+                                                    TcpayRepository.Failure.UNKNOWN
+                                                )
                                         }
-                                        ui = TcpayWalletUi.Ready(opened.value, rows)
                                     }
                                     is TcpayRepository.Outcome.Failed ->
                                         ui = if (opened.failure == TcpayRepository.Failure.RPC_MISSING) {
@@ -216,7 +233,7 @@ fun TcpayWalletScreen(
                     onRefresh = {
                         scope.launch {
                             refreshing = true
-                            load()
+                            loadSuspend()
                             refreshing = false
                         }
                     },
@@ -519,6 +536,10 @@ private fun tcpayLedgerKindText(kind: String): Int =
         "packet_in" -> R.string.tcpay_ledger_packet_in
         "packet_refund" -> R.string.tcpay_ledger_packet_refund
         "gift_in" -> R.string.tcpay_ledger_gift_in
+        // §88 F-T6: gift sends record their own kind once
+        // schema-v21 has run; before that the server still
+        // writes packet_out, which maps above.
+        "gift_out" -> R.string.tcpay_ledger_gift_out
         else -> R.string.tcpay_ledger_other
     }
 
@@ -732,7 +753,12 @@ fun TcpayTransferScreen(
     var sending by remember { mutableStateOf(false) }
     var sendError by remember { mutableStateOf<TcpayRepository.Failure?>(null) }
     var cardFailed by remember { mutableStateOf<TcpayRepository.TransferCreated?>(null) }
+    // §88 F-T5: the amount the server actually debited — the
+    // card-only retry sends this, never the live form field.
+    var cardFailedAmount by remember { mutableStateOf<Long?>(null) }
     var cardRetrying by remember { mutableStateOf(false) }
+    // §88 F-T4: the load-failure "retry" really reloads.
+    var reloadTick by remember { mutableStateOf(0) }
 
     val amount = TcpayLogic.parseAmountInput(amountText)
     val note = TcpayLogic.sanitizeNote(noteText)
@@ -742,7 +768,7 @@ fun TcpayTransferScreen(
         0L
     }
 
-    LaunchedEffect(peerId) {
+    LaunchedEffect(peerId, reloadTick) {
         scope.launch {
             val profiles = app.friends.loadProfiles(listOf(peerId))
             peer = if (profiles is RepoOutcome.Ok) profiles.value[peerId] else null
@@ -781,7 +807,7 @@ fun TcpayTransferScreen(
                         tcpayFailureText(loadFailure ?: TcpayRepository.Failure.UNKNOWN)
                     ),
                     buttonText = stringResource(R.string.common_retry),
-                    onButton = { onBack() }
+                    onButton = { loading = true; loadFailure = null; reloadTick++ }
                 )
             }
             return@DetailScaffold
@@ -894,11 +920,13 @@ fun TcpayTransferScreen(
                                     cardRetrying = true
                                     val ok = app.chat.sendTransfer(
                                         peerId, created.transferId,
-                                        amount ?: 0L, note.ifBlank { null }
+                                        cardFailedAmount ?: amount ?: 0L,
+                                        note.ifBlank { null }
                                     )
                                     cardRetrying = false
                                     if (ok) {
                                         cardFailed = null
+                                        cardFailedAmount = null
                                         onSent()
                                     }
                                 }
@@ -987,6 +1015,7 @@ fun TcpayTransferScreen(
                                         onSent()
                                     } else {
                                         cardFailed = created
+                                        cardFailedAmount = amount!!
                                     }
                                 }
                                 is TcpayRepository.Outcome.Failed -> {

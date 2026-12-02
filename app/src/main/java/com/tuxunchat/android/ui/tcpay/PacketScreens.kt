@@ -132,7 +132,14 @@ fun TcpayPacketSendScreen(
     var sending by remember { mutableStateOf(false) }
     var sendError by remember { mutableStateOf<TcpayRepository.Failure?>(null) }
     var cardFailed by remember { mutableStateOf<TcpayRepository.PacketCreated?>(null) }
+    // §88 F-T5: the values the server actually debited — the
+    // card-only retry sends these, never the live form fields.
+    var cardFailedSnapshot by remember {
+        mutableStateOf<PacketCardSnapshot?>(null)
+    }
     var cardRetrying by remember { mutableStateOf(false) }
+    // §88 F-T4: the load-failure "retry" really reloads.
+    var reloadTick by remember { mutableStateOf(0) }
 
     val group = remember(peerOrGroupId) {
         if (scopeIsGroup) app.groups.groupById(peerOrGroupId) else null
@@ -151,7 +158,7 @@ fun TcpayPacketSendScreen(
         0L
     }
 
-    LaunchedEffect(peerOrGroupId) {
+    LaunchedEffect(peerOrGroupId, reloadTick) {
         scope.launch {
             if (!scopeIsGroup) {
                 val profiles = app.friends.loadProfiles(listOf(peerOrGroupId))
@@ -186,7 +193,7 @@ fun TcpayPacketSendScreen(
         }
         if (loadFailure == TcpayRepository.Failure.RPC_MISSING) {
             ScrollPage(padding) {
-                TcpayServerPendingCard(onRetry = { onBack() })
+                TcpayServerPendingCard(onRetry = { loading = true; loadFailure = null; reloadTick++ })
             }
             return@DetailScaffold
         }
@@ -200,7 +207,7 @@ fun TcpayPacketSendScreen(
                         tcpayFailureText(loadFailure ?: TcpayRepository.Failure.UNKNOWN)
                     ),
                     buttonText = stringResource(R.string.common_retry),
-                    onButton = { onBack() }
+                    onButton = { loading = true; loadFailure = null; reloadTick++ }
                 )
             }
             return@DetailScaffold
@@ -503,28 +510,30 @@ fun TcpayPacketSendScreen(
                         Button(
                             onClick = {
                                 val created = cardFailed ?: return@Button
+                                val snap = cardFailedSnapshot ?: return@Button
                                 scope.launch {
                                     cardRetrying = true
                                     val ok = if (scopeIsGroup) {
                                         app.groups.sendPacket(
                                             peerOrGroupId, created.packetId,
-                                            total ?: 0L, effectiveCount,
-                                            packetKindWord(effectiveKind),
-                                            if (giftMode) skin.key else null,
-                                            blessing.ifBlank { null }
+                                            snap.total, snap.count,
+                                            packetKindWord(snap.kind),
+                                            if (giftMode) snap.skin.key else null,
+                                            snap.blessing
                                         )
                                     } else {
                                         app.chat.sendPacket(
                                             peerOrGroupId, created.packetId,
-                                            total ?: 0L, effectiveCount,
-                                            packetKindWord(effectiveKind),
-                                            if (giftMode) skin.key else null,
-                                            blessing.ifBlank { null }
+                                            snap.total, snap.count,
+                                            packetKindWord(snap.kind),
+                                            if (giftMode) snap.skin.key else null,
+                                            snap.blessing
                                         )
                                     }
                                     cardRetrying = false
                                     if (ok) {
                                         cardFailed = null
+                                        cardFailedSnapshot = null
                                         onSent()
                                     }
                                 }
@@ -657,6 +666,13 @@ fun TcpayPacketSendScreen(
                                         onSent()
                                     } else {
                                         cardFailed = created
+                                        cardFailedSnapshot = PacketCardSnapshot(
+                                            total = total!!,
+                                            count = effectiveCount,
+                                            kind = effectiveKind,
+                                            skin = skin,
+                                            blessing = blessing.ifBlank { null }
+                                        )
                                     }
                                 }
                                 is TcpayRepository.Outcome.Failed -> {
@@ -688,6 +704,15 @@ fun TcpayPacketSendScreen(
         )
     }
 }
+
+/** The debited packet behind a failed card send (§88 F-T5): the retry re-sends exactly this. */
+private data class PacketCardSnapshot(
+    val total: Long,
+    val count: Int,
+    val kind: TcpayLogic.PacketKind,
+    val skin: TcpayLogic.GiftSkin,
+    val blessing: String?
+)
 
 /** The kind word the envelope and the RPC both spell (§86.1/§86.5). */
 private fun packetKindWord(kind: TcpayLogic.PacketKind): String = when (kind) {
@@ -1017,7 +1042,17 @@ fun PacketSheet(
                                         )
                                         Spacer(Modifier.width(8.dp))
                                     }
-                                    Text(stringResource(R.string.tcpay_packet_sheet_open))
+                                    Text(
+                                        stringResource(
+                                            // §88 F-T6: a gift is
+                                            // accepted, not "opened".
+                                            if (isGift) {
+                                                R.string.tcpay_gift_sheet_open
+                                            } else {
+                                                R.string.tcpay_packet_sheet_open
+                                            }
+                                        )
+                                    )
                                 }
                                 if (claimError != null) {
                                     Text(

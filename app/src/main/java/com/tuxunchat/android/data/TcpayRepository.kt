@@ -117,9 +117,15 @@ class TcpayRepository {
     private fun myId(): String? = Backend.client?.auth?.currentUserOrNull()?.id
 
     private fun classify(e: Exception): Failure {
-        val raw = ((e as? RestException)?.description ?: e.message ?: "").lowercase()
+        val rest = e as? RestException
+        val raw = ((rest?.description ?: e.message) ?: "").lowercase()
         return when {
             NetErrorLogic.isNetworkError(e) -> Failure.NETWORK
+            // §88 F-T1: a missing table is a missing schema — the
+            // wallet/transfer/packet pages answer "the server still
+            // needs one step" instead of a generic failure.
+            TcpayLogic.isSchemaMissing(rest?.error, rest?.description ?: e.message) ->
+                Failure.RPC_MISSING
             raw.contains("tcpay: not a friend") -> Failure.NOT_FRIEND
             raw.contains("tcpay: not a group member") -> Failure.NOT_MEMBER
             raw.contains("tcpay: insufficient balance") -> Failure.INSUFFICIENT

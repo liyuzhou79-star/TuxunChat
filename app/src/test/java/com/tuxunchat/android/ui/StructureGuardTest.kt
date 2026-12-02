@@ -5426,4 +5426,154 @@ class StructureGuardTest {
             }
         }
     }
+
+    @Test
+    fun v2326_wiringPatrolStaysWired() {
+        val root = mainSourceRoot()
+
+        // §88 F-T1: a missing tcpay table reads as "the server
+        // still needs one step" — the pure detector plus the
+        // repository's use of it.
+        val tcpayLogic = File(root, "data/TcpayLogic.kt").readText()
+        assertTrue(
+            "TcpayLogic detects a missing schema by code and text (§88 F-T1)",
+            tcpayLogic.contains("fun isSchemaMissing(") &&
+                tcpayLogic.contains("PGRST205") &&
+                tcpayLogic.contains("42P01") &&
+                tcpayLogic.contains("schema cache")
+        )
+        val repo = File(root, "data/TcpayRepository.kt").readText()
+        assertTrue(
+            "TcpayRepository.classify maps a missing schema to RPC_MISSING (§88 F-T1)",
+            repo.contains("isSchemaMissing(rest?.error") &&
+                repo.contains("Failure.RPC_MISSING")
+        )
+
+        // §88 F-T2/F-T3: the wallet's pull-to-refresh awaits the
+        // load, and an open that succeeds still fails honestly
+        // when the ledger read fails.
+        val screens = File(root, "ui/tcpay/TcpayScreens.kt").readText()
+        assertTrue(
+            "the wallet load is a suspend function the refresh awaits (§88 F-T2)",
+            screens.contains("suspend fun loadSuspend()") &&
+                screens.contains("loadSuspend()") &&
+                screens.contains("refreshing = true")
+        )
+        assertTrue(
+            "an open with a failed ledger read lands on Failed, not an empty ledger (§88 F-T3)",
+            screens.replace(Regex("\\s+"), " ")
+                .split("ui = TcpayWalletUi.Failed( ledger.failure )").size - 1 == 2
+        )
+        assertTrue(
+            "the transfer page retries by reloading and re-sends the debited amount (§88 F-T4/F-T5)",
+            screens.contains("reloadTick") &&
+                screens.contains("LaunchedEffect(peerId, reloadTick)") &&
+                screens.contains("cardFailedAmount") &&
+                screens.contains("cardFailedAmount = amount!!")
+        )
+        assertTrue(
+            "the ledger maps gift_out to its own label (§88 F-T6)",
+            screens.contains("\"gift_out\" -> R.string.tcpay_ledger_gift_out")
+        )
+
+        // §88 F-T4/F-T5/F-T6: the packet page retries by reloading,
+        // re-sends the debited snapshot, and gifts get their own
+        // claim button.
+        val packets = File(root, "ui/tcpay/PacketScreens.kt").readText()
+        assertTrue(
+            "the packet page retries by reloading and re-sends the debited snapshot (§88 F-T4/F-T5)",
+            packets.contains("reloadTick") &&
+                packets.contains("LaunchedEffect(peerOrGroupId, reloadTick)") &&
+                packets.contains("cardFailedSnapshot") &&
+                packets.contains("PacketCardSnapshot(") &&
+                packets.contains("snap.total") &&
+                packets.contains("snap.blessing")
+        )
+        assertTrue(
+            "a gift's claim button says accept, a packet's says open (§88 F-T6)",
+            packets.contains("tcpay_gift_sheet_open") &&
+                packets.contains("tcpay_packet_sheet_open")
+        )
+
+        // §88 F-M1/F-M2/F-M5/F-M6: the player releases an errored
+        // player, only stops voice once music really starts, keeps
+        // the position across the ten-minute auto-stop, and can
+        // start a song at a dragged position.
+        val player = File(root, "util/MusicPlayer.kt").readText()
+        assertTrue(
+            "an errored player is released and never resumed (§88 F-M1)",
+            player.contains("setOnErrorListener") &&
+                player.substringAfter("setOnErrorListener").contains("releasePlayer()") &&
+                player.contains("if (_state.value.error) return")
+        )
+        assertTrue(
+            "voice stops only after the music player really starts (§88 F-M2)",
+            player.indexOf("onPlaybackStarted?.invoke()") >
+                player.indexOf("p.start()")
+        )
+        assertTrue(
+            "the ten-minute auto-stop keeps the song and its position (§88 F-M5)",
+            player.contains("fun autoStop()") &&
+                player.contains("autoStop()") &&
+                player.contains("resumeAt")
+        )
+        assertTrue(
+            "toggle/play accept a start position (§88 F-M6)",
+            player.contains("startPositionMs")
+        )
+        val playerScreen = File(root, "ui/music/MusicPlayerScreen.kt").readText()
+        assertTrue(
+            "the fullscreen slider starts an unplayed song at the dragged position (§88 F-M6)",
+            playerScreen.contains("startPositionMs = shownPositionMs")
+        )
+
+        // §88 F-M3: deleting a song clears the row before the
+        // files go, so a failed clear never strands a dangling row.
+        val musicRepo = File(root, "data/MusicRepository.kt").readText()
+        val deleteBody = musicRepo.substringAfter("suspend fun deleteSong(")
+        assertTrue(
+            "deleteSong clears the row before deleting the files (§88 F-M3)",
+            deleteBody.indexOf("clearMusicFields()") <
+                deleteBody.indexOf("deleteQuietly(previousMusicPath)")
+        )
+
+        // §88 F-M4: a new pick and a cancelled editor both stop a
+        // running local preview.
+        val settings = File(root, "ui/music/MusicSettingsCard.kt").readText()
+        assertTrue(
+            "a new pick and a cancelled editor stop the local preview (§88 F-M4)",
+            settings.contains("song?.isLocalPreview == true") &&
+                settings.contains("app.musicPlayer.stop()")
+        )
+
+        // §88 F-T6: schema-v21 exists (gift_out, both daily-cap
+        // predicates), v19/v20 are untouched, and the new strings
+        // exist in both languages. The repo root is seven levels
+        // above the android source root.
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val v21 = File(projectRoot, "schema-v21.sql").readText()
+        assertTrue(
+            "schema-v21 re-labels gift sends and counts them in both daily caps (§88 F-T6)",
+            v21.contains("case when p_kind = 'gift' then 'gift_out'") &&
+                v21.split("kind in ('transfer_out', 'packet_out', 'gift_out')").size - 1 == 2
+        )
+        val v19 = File(projectRoot, "schema-v19.sql").readText()
+        val v20 = File(projectRoot, "schema-v20.sql").readText()
+        assertTrue(
+            "schema-v19 and schema-v20 carry no gift_out (§88 F-T6)",
+            !v19.contains("gift_out") && !v20.contains("gift_out")
+        )
+        val resDir = File(root, "../../../../res").canonicalFile
+        for (dirName in listOf("values", "values-en")) {
+            val text = File(resDir, "$dirName/strings_v2326.xml").readText()
+            for (key in listOf("tcpay_ledger_gift_out", "tcpay_gift_sheet_open")) {
+                assertTrue(
+                    "strings_v2326 carries $key in $dirName (§88)",
+                    text.contains("name=\"$key\"")
+                )
+            }
+        }
+    }
 }

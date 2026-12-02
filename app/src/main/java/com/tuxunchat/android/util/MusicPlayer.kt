@@ -153,11 +153,13 @@ class MusicPlayer(
      * Toggles [song]: starts it, or pauses/resumes when it is the
      * current song. [source] tells the player where the bytes
      * come from; a remote song is downloaded (15 s timeout) into
-     * the private music cache first (§87.5).
+     * the private music cache first (§87.5). [startPositionMs]
+     * (§88 F-M6) starts a fresh play at that position — the
+     * fullscreen slider's "play from here".
      */
-    fun toggle(song: MusicSong, source: MusicSource) {
+    fun toggle(song: MusicSong, source: MusicSource, startPositionMs: Long = 0L) {
         val current = _state.value
-        if (current.isCurrent(song.key) && player != null) {
+        if (current.isCurrent(song.key) && player != null && !current.error) {
             if (current.playing) {
                 pauseInternal()
             } else if (!current.loading) {
@@ -165,13 +167,23 @@ class MusicPlayer(
             }
             return
         }
-        play(song, source)
+        play(song, source, startPositionMs)
     }
 
-    fun play(song: MusicSong, source: MusicSource) {
+    fun play(song: MusicSong, source: MusicSource, startPositionMs: Long = 0L) {
         playJob?.cancel()
         playJob = scope.launch {
             releasePlayer()
+            // §88 F-M5: a pause-timeout auto-stop keeps the song
+            // and its position in state — replaying the same song
+            // resumes where it stopped, it does not restart.
+            val resumeAt = if (startPositionMs > 0) {
+                startPositionMs
+            } else if (_state.value.song?.key == song.key) {
+                _state.value.positionMs
+            } else {
+                0L
+            }
             _state.value = MusicPlaybackState(
                 song = song, loading = true, loop = _state.value.loop
             )
@@ -192,7 +204,6 @@ class MusicPlayer(
                 stopService()
                 return@launch
             }
-            onPlaybackStarted?.invoke()
             val file = cacheFile(song)
             runCatching { file.parentFile?.mkdirs() }
             val wrote = runCatching { file.writeBytes(bytes) }.isSuccess
@@ -219,19 +230,31 @@ class MusicPlayer(
                     stopService()
                 }
                 p.setOnErrorListener { _, _, _ ->
+                    // §88 F-M1: an errored player is dead — release
+                    // it, or the retry button would "resume" a
+                    // player whose start() only throws.
+                    releasePlayer()
                     _state.value = _state.value.copy(
                         playing = false, loading = false, error = true
                     )
-                    stopTicker()
-                    abandonFocus()
                     stopService()
                     true
                 }
                 p.prepare()
                 p.start()
+                // §88 F-M2: only now is music really playing — the
+                // voice clip stops here, not on a focus grant that
+                // may still end in a failed start.
+                onPlaybackStarted?.invoke()
+                val measuredMs = runCatching { p.duration }.getOrDefault(0).toLong()
+                val safeResumeAt = resumeAt.coerceIn(0L, measuredMs.coerceAtLeast(0L))
+                if (safeResumeAt > 0) {
+                    runCatching { p.seekTo(safeResumeAt.toInt()) }
+                }
                 _state.value = _state.value.copy(
-                    playing = true, loading = false, error = false, positionMs = 0,
-                    durationMs = runCatching { p.duration }.getOrDefault(0).toLong()
+                    playing = true, loading = false, error = false,
+                    positionMs = safeResumeAt,
+                    durationMs = measuredMs
                 )
                 startTicker(p, song)
             } catch (e: Exception) {
@@ -283,6 +306,9 @@ class MusicPlayer(
 
     private fun resumeInternal() {
         val p = player ?: return
+        // §88 F-M1: an errored song never "resumes" — its player
+        // is dead, and start() on it only throws.
+        if (_state.value.error) return
         if (_state.value.playing || _state.value.loading) return
         if (!requestFocus()) return
         cancelPauseTimeout()
@@ -296,8 +322,21 @@ class MusicPlayer(
         pauseTimeout = scope.launch {
             delay(MusicLogic.PAUSED_AUTO_STOP_MS)
             // Still paused after ten minutes: stop outright (§87.5).
-            if (!_state.value.playing && _state.value.song != null) stop()
+            if (!_state.value.playing && _state.value.song != null) autoStop()
         }
+    }
+
+    /**
+     * The ten-minute pause timeout (§88 F-M5): the player, the
+     * focus and the service all go away, but the song and its
+     * position stay in state — §87.5 says the position is not
+     * cleared, so the next tap resumes where it stopped instead
+     * of restarting. An explicit stop() still clears everything.
+     */
+    private fun autoStop() {
+        releasePlayer()
+        _state.value = _state.value.copy(playing = false, loading = false)
+        stopService()
     }
 
     private fun cancelPauseTimeout() {

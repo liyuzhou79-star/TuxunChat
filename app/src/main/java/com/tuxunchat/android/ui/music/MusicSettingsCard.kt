@@ -99,6 +99,12 @@ fun MusicSettingsCard(
     val notConfiguredText = stringResource(R.string.me_not_configured)
 
     fun resetEditor() {
+        // §88 F-M4: a cancelled editor must not leave its preview
+        // playing in the background — the notification would open
+        // a fullscreen page for a song that was never saved.
+        if (app.musicPlayer.state.value.song?.isLocalPreview == true) {
+            app.musicPlayer.stop()
+        }
         editorOpen = false
         pickedBytes = null
         pickedName = null
@@ -139,6 +145,12 @@ fun MusicSettingsCard(
                         error = noDurationText
                         app.haptics.perform(HapticLevel.L4)
                         return@launch
+                    }
+                    // §88 F-M4: a new pick retires the previous
+                    // preview first — same filename or not, the old
+                    // bytes must never play under the new pick's name.
+                    if (app.musicPlayer.state.value.song?.isLocalPreview == true) {
+                        app.musicPlayer.stop()
                     }
                     pickedBytes = bytes
                     pickedName = name ?: "song.mp3"

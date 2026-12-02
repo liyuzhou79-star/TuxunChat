@@ -163,4 +163,31 @@ class TcpayLogicTest {
         assertEquals("", TcpayLogic.monthKeyOf("garbage"))
         assertEquals("", TcpayLogic.monthKeyOf(null))
     }
+
+    @Test
+    fun `missing schema signals are recognised by code and by text`() {
+        // §88 F-T1: a missing tcpay table must read as "the server
+        // still needs one step", never as a generic load failure.
+        assertTrue(TcpayLogic.isSchemaMissing("PGRST205", null))
+        assertTrue(TcpayLogic.isSchemaMissing("42P01", null))
+        assertTrue(TcpayLogic.isSchemaMissing("pgrst205", null))
+        assertTrue(
+            TcpayLogic.isSchemaMissing(
+                null,
+                "Could not find the table 'public.tcpay_wallets' in the schema cache"
+            )
+        )
+        assertTrue(
+            TcpayLogic.isSchemaMissing(
+                null,
+                "relation \"public.tcpay_ledger\" does not exist"
+            )
+        )
+        // Anything else is not a missing schema: a refused call
+        // (42501), a network blip and an unknown word stay unknown.
+        assertFalse(TcpayLogic.isSchemaMissing("42501", "permission denied"))
+        assertFalse(TcpayLogic.isSchemaMissing("PGRST202", "Could not find the function"))
+        assertFalse(TcpayLogic.isSchemaMissing(null, "tcpay: insufficient balance"))
+        assertFalse(TcpayLogic.isSchemaMissing(null, null))
+    }
 }

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- §88 (v2.3.26): wiring patrol — gift ledger label + gift claim button. -->
+<resources>
+    <string name="tcpay_ledger_gift_out">Gift sent</string>
+    <string name="tcpay_gift_sheet_open">Accept gift</string>
+</resources>

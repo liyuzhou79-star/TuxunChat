@@ -123,10 +123,11 @@ class MusicRepository(
     }
 
     /**
-     * Deletes my song: the bucket files first, then the profile
-     * row. If the row clear fails the files are already gone, so
-     * the caller reports the row error and the capsule is gone
-     * on the next profile load either way.
+     * Deletes my song: the profile row first, then the bucket
+     * files (§88 F-M3). If the row clear fails the files stay put
+     * and the old song keeps playing — the same rule as a failed
+     * replace. (Files first would strand a row pointing at deleted
+     * files: a capsule that can never play.)
      */
     suspend fun deleteSong(
         previousMusicPath: String?,
@@ -135,9 +136,16 @@ class MusicRepository(
         val client = Backend.client ?: return MomentsOutcome.NotConfigured
         if (myId() == null) return MomentsOutcome.Failed(Str.get(R.string.profile_session_lost))
         return try {
-            deleteQuietly(previousMusicPath)
-            deleteQuietly(previousCoverPath)
-            profiles.clearMusicFields()
+            when (val cleared = profiles.clearMusicFields()) {
+                is MomentsOutcome.Ok -> {
+                    deleteQuietly(previousMusicPath)
+                    deleteQuietly(previousCoverPath)
+                    MomentsOutcome.Ok(Unit)
+                }
+                MomentsOutcome.NeedsUpgrade -> MomentsOutcome.NeedsUpgrade
+                MomentsOutcome.NotConfigured -> MomentsOutcome.NotConfigured
+                is MomentsOutcome.Failed -> MomentsOutcome.Failed(cleared.message)
+            }
         } catch (e: Exception) {
             classify(e)
         }

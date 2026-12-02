@@ -108,6 +108,25 @@ object TcpayLogic {
         else -> false
     }
 
+    /**
+     * Detects "schema-v19 has not run yet" backend errors (§88
+     * F-T1), so the pages can show the honest server-pending card
+     * instead of a generic load failure. PostgREST reports a
+     * missing table as PGRST205 / a schema-cache miss; Postgres
+     * itself uses 42P01 ("relation ... does not exist") — the same
+     * signals MomentsLogic.isSchemaMissing reads for the v2 tables.
+     * [code] is the PostgREST error code (RestException.error),
+     * [text] the error description or message, either may be null.
+     */
+    fun isSchemaMissing(code: String?, text: String?): Boolean {
+        val errorCode = code.orEmpty().uppercase()
+        if (errorCode == "PGRST205" || errorCode == "42P01") return true
+        val lower = text.orEmpty().lowercase()
+        return lower.contains("schema cache") ||
+            lower.contains("could not find the table") ||
+            (lower.contains("tcpay") && lower.contains("does not exist"))
+    }
+
     /** Month key ("yyyy-MM") for ledger grouping, from an ISO instant; "" when unreadable. */
     fun monthKeyOf(isoCreatedAt: String?): String {
         if (isoCreatedAt.isNullOrBlank()) return ""
