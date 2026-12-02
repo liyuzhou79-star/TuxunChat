@@ -64,7 +64,9 @@ object MomentsRangeLogic {
         // Subtract the months on the (year, month) pair.
         val totalMonths = year * 12 + (month - 1) - months
         val newYear = Math.floorDiv(totalMonths, 12)
-        val newMonth = Math.floorMod(totalMonths, 12) + 1
+        // floorMod(long, int) returns Int in Java — the 12L keeps
+        // newMonth a Long like every other civil value here.
+        val newMonth = Math.floorMod(totalMonths, 12L) + 1
         val newDay = minOf(day, daysInMonth(newYear, newMonth))
         return daysFromCivil(newYear, newMonth, newDay) * DAY_MS + timeOfDay
     }
