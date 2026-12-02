@@ -448,9 +448,9 @@ fun TcpayPacketSendScreen(
                         color = MaterialTheme.colorScheme.error
                     )
                 }
-                if (check == TcpayLogic.PacketCheck.LUCKY_TOO_SMALL) {
+                if (check == TcpayLogic.PacketCheck.TOO_SMALL) {
                     Text(
-                        stringResource(R.string.tcpay_packet_lucky_too_small),
+                        stringResource(R.string.tcpay_packet_too_small),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.error
                     )

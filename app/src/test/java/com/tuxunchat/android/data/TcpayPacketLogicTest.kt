@@ -26,7 +26,13 @@ class TcpayPacketLogicTest {
                 val shares = TcpayLogic.splitNormal(total, count)
                 assertEquals(count, shares.size)
                 assertEquals(total, shares.sum())
-                assertTrue(shares.all { it >= 1L })
+                // Every share is at least 1 coin exactly when the
+                // total covers the share count — checkPacket blocks
+                // the short case before it can be sent, so the
+                // division itself only promises the sum below that.
+                if (total >= count) {
+                    assertTrue(shares.all { it >= 1L })
+                }
             }
         }
     }
@@ -76,8 +82,12 @@ class TcpayPacketLogicTest {
             TcpayLogic.checkPacket(2001L, 2, TcpayLogic.PacketKind.NORMAL, 5000L, 5)
         )
         assertEquals(
-            TcpayLogic.PacketCheck.LUCKY_TOO_SMALL,
+            TcpayLogic.PacketCheck.TOO_SMALL,
             TcpayLogic.checkPacket(3L, 5, TcpayLogic.PacketKind.LUCKY, 100L, 5)
+        )
+        assertEquals(
+            TcpayLogic.PacketCheck.TOO_SMALL,
+            TcpayLogic.checkPacket(3L, 5, TcpayLogic.PacketKind.NORMAL, 100L, 5)
         )
         assertEquals(
             TcpayLogic.PacketCheck.OK,

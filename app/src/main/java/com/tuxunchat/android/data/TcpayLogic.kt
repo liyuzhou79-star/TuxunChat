@@ -161,7 +161,7 @@ object TcpayLogic {
     /** What is wrong with a typed packet total / share count, if anything. */
     enum class PacketCheck {
         OK, EMPTY, NOT_POSITIVE, OVER_TOTAL_MAX, OVER_BALANCE,
-        LUCKY_TOO_SMALL, COUNT_INVALID, COUNT_OVER_GROUP
+        TOO_SMALL, COUNT_INVALID, COUNT_OVER_GROUP
     }
 
     /**
@@ -180,7 +180,11 @@ object TcpayLogic {
         total == null || count == null -> PacketCheck.EMPTY
         total < 1 || count < 1 -> PacketCheck.NOT_POSITIVE
         total > MAX_PACKET_TOTAL -> PacketCheck.OVER_TOTAL_MAX
-        kind == PacketKind.LUCKY && total < count -> PacketCheck.LUCKY_TOO_SMALL
+        // Every share must be at least 1 coin, whichever kind —
+        // a normal packet below its share count would hand out
+        // 0-coin shares, and a lucky draw cannot draw from less
+        // than one coin per share either.
+        total < count -> PacketCheck.TOO_SMALL
         kind != PacketKind.GIFT && memberCount != null && count > memberCount ->
             PacketCheck.COUNT_OVER_GROUP
         kind == PacketKind.GIFT && count != 1 -> PacketCheck.COUNT_INVALID

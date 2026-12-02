@@ -30,7 +30,7 @@
     <string name="tcpay_packet_count_more">One more</string>
     <string name="tcpay_packet_count_value">%1$d</string>
     <string name="tcpay_packet_count_over_group">Shares can\'t exceed the member count (%1$d).</string>
-    <string name="tcpay_packet_lucky_too_small">A lucky-draw packet\'s total can\'t be less than its share count — at least 1 coin per share.</string>
+    <string name="tcpay_packet_too_small">A packet\'s total can\'t be less than its share count — at least 1 coin per share.</string>
     <string name="tcpay_packet_blessing_label">Blessing</string>
     <string name="tcpay_packet_expiry_hint">Anything unclaimed after 24 hours returns to you automatically.</string>
     <string name="tcpay_packet_send_button">Put %1$d coins in the packet</string>

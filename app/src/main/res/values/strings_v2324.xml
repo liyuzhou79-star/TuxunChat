@@ -30,7 +30,7 @@
     <string name="tcpay_packet_count_more">多一份</string>
     <string name="tcpay_packet_count_value">%1$d 个</string>
     <string name="tcpay_packet_count_over_group">份数不能超过群成员数（%1$d 人）。</string>
-    <string name="tcpay_packet_lucky_too_small">拼手气红包总额不能少于份数，每份至少 1 金币。</string>
+    <string name="tcpay_packet_too_small">红包总额不能少于份数，每份至少 1 金币。</string>
     <string name="tcpay_packet_blessing_label">祝福语</string>
     <string name="tcpay_packet_expiry_hint">24 小时内没领完，剩下的自动退回给你。</string>
     <string name="tcpay_packet_send_button">塞币进红包（%1$d 金币）</string>
