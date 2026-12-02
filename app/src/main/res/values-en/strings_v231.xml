@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.1 new strings (§59.24 short-video page), English. -->
+<resources>
+    <string name="videos_title">Short videos</string>
+    <string name="videos_entry_sub">YouTube videos your friends shared — open and swipe</string>
+    <string name="videos_probing">Checking whether YouTube is reachable…</string>
+    <string name="videos_blocked_title">YouTube is not reachable</string>
+    <string name="videos_blocked_body">Every video on this page lives on YouTube, and YouTube is blocked in mainland China — if it cannot be reached, nothing here can play. The videos themselves sit on YouTube’s servers too, so even getting in would only show spinners. Come back when your network can reach YouTube.</string>
+    <string name="videos_error_title">The network seems to be down</string>
+    <string name="videos_error_body">This phone has no usable network connection right now. Connect to Wi-Fi or mobile data and try again.</string>
+    <string name="videos_retry">Try again</string>
+    <string name="videos_not_open">This feature is not switched on yet. It turns on by itself once the backend update lands.</string>
+    <string name="videos_load_failed">The video list did not load. Go back and come in again.</string>
+    <string name="videos_empty_title">Nobody has shared a video yet</string>
+    <string name="videos_empty_sub">Paste a YouTube link you like, and everyone can swipe through it here.</string>
+    <string name="videos_share">Share</string>
+    <string name="videos_share_title">Share a video</string>
+    <string name="videos_share_hint">Paste a YouTube link. You can paste a whole block of text at once — every YouTube link in it is picked out. Other platforms are not supported yet.</string>
+    <string name="videos_link_label">Video link</string>
+    <string name="videos_invalid_link">That is not a video link I can recognise.</string>
+    <string name="videos_unsupported_platform">Only YouTube links are supported for now; other platforms may come later.</string>
+    <string name="videos_share_failed">That did not go through. Check the network and try again.</string>
+    <string name="videos_batch_result">Found %1$d links, shared %2$d of them.</string>
+    <string name="videos_batch_skipped">%1$d more were not YouTube links and were skipped.</string>
+    <string name="videos_intake_result">Received %1$d shared links, filed %2$d of them.</string>
+    <string name="videos_delete_title">Delete this video?</string>
+    <string name="videos_delete_body">Once deleted, nobody can see it here anymore.</string>
+    <string name="videos_unplayable_hint">If a video will not play, it was usually deleted, or YouTube restricts it.</string>
+    <string name="about_log_231">This version adds Short videos. Open it from the Discover tab: a vertical feed of YouTube videos your friends shared — swipe up for the next one, only the one on screen makes sound, and swiping away stops it. The server stores links only; the videos and their traffic stay on YouTube, so it costs no storage. There are three ways to add videos: tap + in the feed and paste a link (a whole block of text works — every YouTube link in it is picked out and filed), or share from YouTube and pick TuxunChat, and the link lands in the feed directly. Only YouTube links are recognised for now; other platforms get a plain “not yet”. One thing up front: YouTube cannot be opened from mainland China, so before the feed opens, the app makes one real connection check — if YouTube is unreachable you land on an explanation page instead of a wall of spinners; if your network can reach it, you go straight in. The check only measures reachability; it never guesses where you are.</string>
+</resources>

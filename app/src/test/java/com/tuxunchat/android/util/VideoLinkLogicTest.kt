@@ -1,0 +1,205 @@
+package com.tuxunchat.android.util
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * §59.24: the short-video link parser and the connectivity
+ * probe classification. The parser is the gate for all three
+ * intake roads (paste, batch paste, system share), so its
+ * sample table is the contract: YouTube shapes in, known-but-
+ * unsupported platforms answered honestly, everything else
+ * invalid — never a crash, never a guess.
+ */
+class VideoLinkLogicTest {
+
+    private fun supportedId(raw: String): String? =
+        (VideoLinkLogic.parse(raw) as? VideoLinkLogic.Parsed.Supported)?.videoId
+
+    @Test
+    fun watchShapesParse() {
+        assertEquals(
+            "dQw4w9WgXcQ",
+            supportedId("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+        )
+        assertEquals(
+            "dQw4w9WgXcQ",
+            supportedId("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s")
+        )
+        assertEquals(
+            "dQw4w9WgXcQ",
+            supportedId("https://music.youtube.com/watch?v=dQw4w9WgXcQ")
+        )
+        assertEquals(
+            "dQw4w9WgXcQ",
+            supportedId("https://m.youtube.com/watch?v=dQw4w9WgXcQ")
+        )
+    }
+
+    @Test
+    fun shortAndPathShapesParse() {
+        assertEquals(
+            "dQw4w9WgXcQ", supportedId("https://youtu.be/dQw4w9WgXcQ")
+        )
+        assertEquals(
+            "dQw4w9WgXcQ",
+            supportedId("https://youtu.be/dQw4w9WgXcQ?si=abcdef")
+        )
+        assertEquals(
+            "dQw4w9WgXcQ",
+            supportedId("https://www.youtube.com/shorts/dQw4w9WgXcQ")
+        )
+        assertEquals(
+            "dQw4w9WgXcQ",
+            supportedId("https://www.youtube.com/live/dQw4w9WgXcQ")
+        )
+        assertEquals(
+            "dQw4w9WgXcQ",
+            supportedId("https://www.youtube.com/embed/dQw4w9WgXcQ")
+        )
+        assertEquals(
+            "dQw4w9WgXcQ",
+            supportedId("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ")
+        )
+    }
+
+    @Test
+    fun supportedCarriesThePlatformShape() {
+        val parsed = VideoLinkLogic.parse("https://youtu.be/dQw4w9WgXcQ")
+        assertTrue(parsed is VideoLinkLogic.Parsed.Supported)
+        val supported = parsed as VideoLinkLogic.Parsed.Supported
+        assertEquals(VideoLinkLogic.PLATFORM_YOUTUBE, supported.platform)
+        assertEquals("https://youtu.be/dQw4w9WgXcQ", supported.sourceUrl)
+    }
+
+    @Test
+    fun knownPlatformsAreUnsupportedNotInvalid() {
+        assertEquals(
+            VideoLinkLogic.Parsed.Unsupported(VideoLinkLogic.PLATFORM_BILIBILI),
+            VideoLinkLogic.parse("https://www.bilibili.com/video/BV1xx411c7mD")
+        )
+        assertEquals(
+            VideoLinkLogic.Parsed.Unsupported(VideoLinkLogic.PLATFORM_BILIBILI),
+            VideoLinkLogic.parse("https://b23.tv/abc1234")
+        )
+        assertEquals(
+            VideoLinkLogic.Parsed.Unsupported(VideoLinkLogic.PLATFORM_DOUYIN),
+            VideoLinkLogic.parse("https://www.douyin.com/video/7300000000000000000")
+        )
+        assertEquals(
+            VideoLinkLogic.Parsed.Unsupported(VideoLinkLogic.PLATFORM_DOUYIN),
+            VideoLinkLogic.parse("https://www.tiktok.com/@someone/video/7300000000000000000")
+        )
+    }
+
+    @Test
+    fun junkIsInvalid() {
+        assertEquals(
+            VideoLinkLogic.Parsed.Invalid, VideoLinkLogic.parse("")
+        )
+        assertEquals(
+            VideoLinkLogic.Parsed.Invalid, VideoLinkLogic.parse("hello world")
+        )
+        assertEquals(
+            VideoLinkLogic.Parsed.Invalid,
+            VideoLinkLogic.parse("https://example.com/watch?v=dQw4w9WgXcQ")
+        )
+        assertEquals(
+            VideoLinkLogic.Parsed.Invalid,
+            VideoLinkLogic.parse("https://www.youtube.com/feed/subscriptions")
+        )
+        assertEquals(
+            VideoLinkLogic.Parsed.Invalid,
+            VideoLinkLogic.parse("https://www.youtube.com/watch?v=short")
+        )
+    }
+
+    @Test
+    fun batchExtractsEveryYoutubeLinkAndCountsTheRest() {
+        val blob = """
+            快看这个 https://www.youtube.com/watch?v=dQw4w9WgXcQ 还有
+            https://youtu.be/abc123XYZ_- 以及B站的
+            https://www.bilibili.com/video/BV1xx411c7mD 和一个普通网页
+            https://example.com/page 最后重复一次
+            https://www.youtube.com/watch?v=dQw4w9WgXcQ
+        """.trimIndent()
+        val batch = VideoLinkLogic.extractBatch(blob)
+        assertEquals(2, batch.supported.size)
+        assertEquals("dQw4w9WgXcQ", batch.supported[0].videoId)
+        assertEquals("abc123XYZ_-", batch.supported[1].videoId)
+        assertEquals(1, batch.unsupportedCount)
+        assertEquals(1, batch.unrecognizedCount)
+    }
+
+    @Test
+    fun batchOnBareLinkWithoutSchemeStillTries() {
+        val batch = VideoLinkLogic.extractBatch("youtu.be/dQw4w9WgXcQ")
+        assertEquals(1, batch.supported.size)
+        assertEquals("dQw4w9WgXcQ", batch.supported[0].videoId)
+    }
+
+    @Test
+    fun batchOnPureTextFindsNothing() {
+        val batch = VideoLinkLogic.extractBatch("今天天气不错")
+        assertTrue(batch.supported.isEmpty())
+        assertEquals(0, batch.unsupportedCount)
+        assertEquals(1, batch.unrecognizedCount)
+    }
+
+    @Test
+    fun derivedUrlsAreDeterministic() {
+        assertEquals(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            VideoLinkLogic.canonicalUrl("dQw4w9WgXcQ")
+        )
+        assertEquals(
+            "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+            VideoLinkLogic.thumbUrl("dQw4w9WgXcQ")
+        )
+        assertTrue(
+            VideoLinkLogic.embedUrl("dQw4w9WgXcQ")
+                .startsWith("https://www.youtube.com/embed/dQw4w9WgXcQ?")
+        )
+        assertTrue(
+            VideoLinkLogic.embedHtml("dQw4w9WgXcQ")
+                .contains("https://www.youtube.com/embed/dQw4w9WgXcQ")
+        )
+    }
+
+    @Test
+    fun probeClassificationTable() {
+        assertEquals(
+            YoutubeProbeLogic.Verdict.REACHABLE,
+            YoutubeProbeLogic.classify(
+                true, YoutubeProbeLogic.Outcome.HTTP_ANSWER
+            )
+        )
+        assertEquals(
+            YoutubeProbeLogic.Verdict.UNREACHABLE,
+            YoutubeProbeLogic.classify(
+                true, YoutubeProbeLogic.Outcome.TRANSPORT_FAILURE
+            )
+        )
+        assertEquals(
+            YoutubeProbeLogic.Verdict.ERROR,
+            YoutubeProbeLogic.classify(
+                true, YoutubeProbeLogic.Outcome.UNEXPECTED
+            )
+        )
+        // No usable local network is always the ERROR page, even
+        // if the request somehow answered.
+        assertEquals(
+            YoutubeProbeLogic.Verdict.ERROR,
+            YoutubeProbeLogic.classify(
+                false, YoutubeProbeLogic.Outcome.HTTP_ANSWER
+            )
+        )
+        assertEquals(
+            YoutubeProbeLogic.Verdict.ERROR,
+            YoutubeProbeLogic.classify(
+                false, YoutubeProbeLogic.Outcome.TRANSPORT_FAILURE
+            )
+        )
+    }
+}

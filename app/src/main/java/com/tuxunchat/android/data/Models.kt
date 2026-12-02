@@ -299,6 +299,36 @@ data class MomentInsert(
     val spoiler: Boolean = false
 )
 
+/**
+ * Row of the `shared_videos` table (schema-v15 §10, §59.24): the
+ * short-video feed stores links and metadata only — the video
+ * bytes and playback stay on the platform's own servers. The
+ * shape is platform-extensible (platform + video id + original
+ * URL); this version writes "youtube" only.
+ */
+@Serializable
+data class SharedVideo(
+    val id: String,
+    @SerialName("author_id") val authorId: String,
+    val platform: String = "youtube",
+    @SerialName("video_id") val videoId: String,
+    @SerialName("source_url") val sourceUrl: String = "",
+    val title: String = "",
+    @SerialName("thumb_url") val thumbUrl: String = "",
+    @SerialName("created_at") val createdAt: String? = null
+)
+
+/** Insert body for a shared video; id and timestamps are server-assigned. */
+@Serializable
+data class SharedVideoInsert(
+    @SerialName("author_id") val authorId: String,
+    val platform: String,
+    @SerialName("video_id") val videoId: String,
+    @SerialName("source_url") val sourceUrl: String,
+    val title: String = "",
+    @SerialName("thumb_url") val thumbUrl: String = ""
+)
+
 /** Row of the `moment_likes` table (see schema-v2.sql). */
 @Serializable
 data class MomentLike(

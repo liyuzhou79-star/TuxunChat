@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
@@ -146,7 +147,8 @@ fun MainScreen(
     onOpenGroupChat: (String) -> Unit,
     onOpenTags: () -> Unit,
     onOpenBroadcast: () -> Unit,
-    onOpenTempRoom: (String) -> Unit = {}
+    onOpenTempRoom: (String) -> Unit = {},
+    onOpenVideos: () -> Unit = {}
 ) {
     var tab by remember { mutableIntStateOf(0) }
     var pendingCount by remember { mutableIntStateOf(0) }
@@ -227,6 +229,23 @@ fun MainScreen(
         if (openStatus) {
             com.tuxunchat.android.util.OpenStatusBus.pending.value = false
             tab = 3
+        }
+    }
+    // System-share intake (§59.24): links shared into the app
+    // land on the video page. The bus itself is consumed by the
+    // page (it files the links and reports back); here we only
+    // navigate — once per batch, so backing out of the gate page
+    // does not get dragged straight back in by the same batch.
+    val sharedVideos by com.tuxunchat.android.util.SharedVideoBus.pending.collectAsState()
+    var sharedVideosHandledKey by
+        androidx.compose.runtime.saveable.rememberSaveable {
+            mutableStateOf<String?>(null)
+        }
+    LaunchedEffect(sharedVideos) {
+        val batchKey = sharedVideos.joinToString(",") { it.videoId }
+        if (sharedVideos.isNotEmpty() && batchKey != sharedVideosHandledKey) {
+            sharedVideosHandledKey = batchKey
+            onOpenVideos()
         }
     }
     // Friend-code deep link (§59.11 addendum): a tuxunchat://user
@@ -427,7 +446,8 @@ fun MainScreen(
                         onOpenMoments()
                     },
                     onOpenScan = onOpenScan,
-                    onOpenSearch = onOpenSearch
+                    onOpenSearch = onOpenSearch,
+                    onOpenVideos = onOpenVideos
                 )
                 else -> MeTab(
                     app = app,
@@ -2036,7 +2056,8 @@ private fun DiscoverTab(
     momentsUnseen: Boolean,
     onOpenMoments: () -> Unit,
     onOpenScan: () -> Unit,
-    onOpenSearch: () -> Unit
+    onOpenSearch: () -> Unit,
+    onOpenVideos: () -> Unit = {}
 ) {
     var latestAuthor by remember { mutableStateOf<Profile?>(null) }
     // §30.6: the Moments entry hides while the flag is off.
@@ -2100,6 +2121,20 @@ private fun DiscoverTab(
                         }
                     )
                 }
+            }
+            Card {
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.videos_title)) },
+                    supportingContent = { Text(stringResource(R.string.videos_entry_sub)) },
+                    leadingContent = {
+                        Icon(Icons.Filled.PlayCircle, contentDescription = null)
+                    },
+                    colors = CardRowColors(),
+                    modifier = Modifier.clickableRow {
+                        app.haptics.perform(HapticLevel.L1)
+                        onOpenVideos()
+                    }
+                )
             }
             Card {
                 Column {

@@ -60,6 +60,15 @@
                     android:scheme="tuxunchat"
                     android:host="user" />
             </intent-filter>
+            <!-- System share target (§59.24): sharing a video
+                 link from YouTube (or anywhere) as text lands
+                 here; VideoLinkLogic decides whether it is a
+                 video link at all. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
             <meta-data
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />

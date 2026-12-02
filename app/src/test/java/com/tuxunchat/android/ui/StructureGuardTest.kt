@@ -2764,4 +2764,91 @@ class StructureGuardTest {
                 manifest.contains("FOREGROUND_SERVICE_MEDIA_PROJECTION")
         )
     }
+
+    /**
+     * v2.3.1 wiring guards (§59.24): the short-video page's
+     * joints — and above all the controlled WebView exception:
+     * exactly ONE file in the whole app may touch a WebView, and
+     * it must stay the video page's player.
+     */
+    @Test
+    fun v231VideoWiringStaysInPlace() {
+        val root = mainSourceRoot()
+
+        // The controlled exception: WebView lives in the video
+        // page and nowhere else (v2.2.21's zero-WebView finding
+        // has exactly this one deliberate hole in it).
+        val webViewFiles = mainKotlinFiles().filter { file ->
+            stripCommentsAndStrings(file.readText()).contains("WebView")
+        }.map { it.name }
+        assertTrue(
+            "Only the video page may touch a WebView (§59.24), found: $webViewFiles",
+            webViewFiles == listOf("VideosScreen.kt")
+        )
+
+        val videosScreen = File(root, "ui/videos/VideosScreen.kt").readText()
+        assertTrue(
+            "The player refuses arbitrary navigation (§59.24)",
+            videosScreen.contains("shouldOverrideUrlLoading") &&
+                videosScreen.contains("loadDataWithBaseURL")
+        )
+        assertTrue(
+            "The gate has all three landings (§59.24)",
+            videosScreen.contains("GateState.UNREACHABLE") &&
+                videosScreen.contains("GateState.ERROR") &&
+                videosScreen.contains("GateState.FEED")
+        )
+
+        val videosRepo = File(root, "data/VideosRepository.kt").readText()
+        assertTrue(
+            "The probe is a real generate_204 request (§59.24)",
+            videosRepo.contains("generate_204") &&
+                videosRepo.contains("YoutubeProbeLogic.classify")
+        )
+        assertTrue(
+            "The feed reads the v15 link table (§59.24)",
+            videosRepo.contains("shared_videos") &&
+                File(root, "data/Models.kt").readText()
+                    .contains("data class SharedVideo")
+        )
+        assertTrue(
+            "The app wires the videos repository (§59.24)",
+            File(root, "TuxunChatApp.kt").readText()
+                .contains("videos = com.tuxunchat.android.data.VideosRepository()")
+        )
+
+        val mainActivity = File(root, "MainActivity.kt").readText()
+        assertTrue(
+            "Route + share-intake wiring (§59.24)",
+            mainActivity.contains("composable(\"videos\")") &&
+                mainActivity.contains("Intent.ACTION_SEND") &&
+                mainActivity.contains("SharedVideoBus")
+        )
+        val mainScreen = File(root, "ui/main/MainScreen.kt").readText()
+        assertTrue(
+            "Discover entry + bus navigation (§59.24)",
+            mainScreen.contains("onOpenVideos") &&
+                mainScreen.contains("videos_entry_sub")
+        )
+        val manifest = File(root, "../../../../AndroidManifest.xml")
+            .canonicalFile.readText()
+        assertTrue(
+            "Manifest carries the SEND share target (§59.24)",
+            manifest.contains("android.intent.action.SEND") &&
+                manifest.contains("text/plain")
+        )
+
+        // The blocked-page copy speaks facts only: the zh strings
+        // must never claim to know where the user is.
+        val resDir = File(root, "../../../../res").canonicalFile
+        val zhVideos = File(resDir, "values/strings_v231.xml").readText()
+        val enVideos = File(resDir, "values-en/strings_v231.xml").readText()
+        assertTrue(
+            "Blocked copy never guesses the user's location (§59.24)",
+            !zhVideos.contains("你位于") && !zhVideos.contains("你在大陆") &&
+                !enVideos.contains("you are in China") &&
+                zhVideos.contains("name=\"videos_blocked_title\"") &&
+                enVideos.contains("name=\"videos_blocked_title\"")
+        )
+    }
 }

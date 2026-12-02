@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.1 new strings (§59.24 short-video page). Kept in their
+     own file so the feature set reads as one block; Android
+     merges all files. -->
+<resources>
+    <string name="videos_title">短视频</string>
+    <string name="videos_entry_sub">好友分享的 YouTube 视频，进来就能刷</string>
+    <string name="videos_probing">正在看看能不能连上 YouTube…</string>
+    <string name="videos_blocked_title">连不上 YouTube</string>
+    <string name="videos_blocked_body">这个页面的视频全都放在 YouTube 上，YouTube 在中国大陆被屏蔽，连不上就看不了。视频本体也在 YouTube 的服务器上，就算进去了也是一条都播不了，只会满屏转圈。等网络能连上 YouTube 了，再回来试试。</string>
+    <string name="videos_error_title">网络好像断了</string>
+    <string name="videos_error_body">这台手机现在没有可用的网络连接，先连上 Wi-Fi 或移动网络再试。</string>
+    <string name="videos_retry">再试一次</string>
+    <string name="videos_not_open">这个功能还没开通，等后台更新完成后自动就能用了。</string>
+    <string name="videos_load_failed">视频列表没加载出来，退出去重新进来试试。</string>
+    <string name="videos_empty_title">还没人分享视频</string>
+    <string name="videos_empty_sub">把好看的 YouTube 视频链接贴进来，大家进来就能一起刷。</string>
+    <string name="videos_share">分享</string>
+    <string name="videos_share_title">分享视频</string>
+    <string name="videos_share_hint">把 YouTube 链接贴进来。可以一次贴一整段文字，里面的 YouTube 链接都会被认出来；其他平台的链接暂时还不支持。</string>
+    <string name="videos_link_label">视频链接</string>
+    <string name="videos_invalid_link">这不是一个能认出来的视频链接。</string>
+    <string name="videos_unsupported_platform">暂时只支持 YouTube 链接，其他平台的以后再说。</string>
+    <string name="videos_share_failed">没发出去，检查一下网络再试。</string>
+    <string name="videos_batch_result">认出 %1$d 条链接，发出去了 %2$d 条。</string>
+    <string name="videos_batch_skipped">另外 %1$d 条不是 YouTube 链接，跳过了。</string>
+    <string name="videos_intake_result">收到 %1$d 条分享的链接，发出去了 %2$d 条。</string>
+    <string name="videos_delete_title">删掉这条视频？</string>
+    <string name="videos_delete_body">删了之后大家就都看不到这条了。</string>
+    <string name="videos_unplayable_hint">播不了一般是视频被删了，或者 YouTube 那边有限制。</string>
+    <string name="about_log_231">这一版多了「短视频」：在「发现」页点进去，就是大家分享的 YouTube 视频流，竖着滑一条接一条看，只有正在看的这一条出声，滑走就停。服务器只存链接，视频本体和流量都走 YouTube，所以不占大家的存储。分享进来有三种办法：在流里点「＋」贴链接（可以一次贴一整段文字，里面的 YouTube 链接会自动认出来逐条收好）；或者在 YouTube 里点分享、选 TuxunChat，链接直接进流。暂时只认 YouTube 链接，其他平台的贴进来会明确告诉你还不支持。有一点先说清：YouTube 在中国大陆打不开，所以进这个页面之前会先实测一下连不连得上——连不上就停在一个说明页，不让你进去对着满屏转圈；网络能通（比如挂了梯子）就照常进。这个说明只看连不连得上，不猜你在哪。</string>
+</resources>

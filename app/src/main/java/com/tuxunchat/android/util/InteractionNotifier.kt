@@ -43,6 +43,21 @@ object OpenStatusBus {
 }
 
 /**
+ * Video links shared INTO the app (§59.24): another app (YouTube
+ * above all) fired ACTION_SEND with text; MainActivity parsed it
+ * with VideoLinkLogic.extractBatch and the recognised links wait
+ * here. MainScreen navigates to the video page when this is
+ * non-empty; the page files them and reports back out loud.
+ * [handledTextKeys] dedupes ACTION_SEND re-delivery (an intent
+ * can come back on activity recreation) inside this process.
+ */
+object SharedVideoBus {
+    val pending =
+        MutableStateFlow<List<VideoLinkLogic.Parsed.Supported>>(emptyList())
+    val handledTextKeys = mutableSetOf<Int>()
+}
+
+/**
  * System notifications for social interactions (§59.5): friend
  * requests, moment likes/comments and status likes/comments.
  * They live on their OWN channel (IMPORTANCE_DEFAULT — social

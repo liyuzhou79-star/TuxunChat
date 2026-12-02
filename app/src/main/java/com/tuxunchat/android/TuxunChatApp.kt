@@ -88,6 +88,7 @@ class TuxunChatApp : Application() {
         private set
     /** Media & server-storage policy (§59.19): 7-day fallback + quota. */
     lateinit var mediaPolicy: com.tuxunchat.android.data.MediaPolicyRepository
+    lateinit var videos: com.tuxunchat.android.data.VideosRepository
         private set
     /** Message translation (§59.6): honest on-device capability probe. */
     val translator: com.tuxunchat.android.data.Translator =
@@ -301,6 +302,7 @@ class TuxunChatApp : Application() {
             com.tuxunchat.android.data.ServerFilesRepository(),
             profileRepo
         )
+        videos = com.tuxunchat.android.data.VideosRepository()
         favorites = com.tuxunchat.android.data.FavoritesStore(this)
         stickers = com.tuxunchat.android.data.StickersStore(this)
         drafts = com.tuxunchat.android.data.DraftsStore(this)

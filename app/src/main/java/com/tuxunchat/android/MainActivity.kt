@@ -326,6 +326,29 @@ class MainActivity : ComponentActivity() {
                 com.tuxunchat.android.util.OpenFriendCodeBus.pending.value = it
             }
         }
+        // §59.24: a video link shared INTO the app (ACTION_SEND).
+        // The text is external input — VideoLinkLogic's batch
+        // parse is the gate; nothing recognised means nothing
+        // happens. The same text is handled once per process: an
+        // intent can be re-delivered on activity recreation.
+        if (intent?.action == android.content.Intent.ACTION_SEND &&
+            intent.type?.startsWith("text/") == true
+        ) {
+            val sharedText = intent.getStringExtra(
+                android.content.Intent.EXTRA_TEXT
+            )
+            if (!sharedText.isNullOrBlank() &&
+                com.tuxunchat.android.util.SharedVideoBus
+                    .handledTextKeys.add(sharedText.hashCode())
+            ) {
+                val batch =
+                    com.tuxunchat.android.util.VideoLinkLogic.extractBatch(sharedText)
+                if (batch.supported.isNotEmpty()) {
+                    com.tuxunchat.android.util.SharedVideoBus.pending.value =
+                        batch.supported
+                }
+            }
+        }
     }
 }
 
@@ -933,7 +956,18 @@ private fun AppRoot(app: TuxunChatApp) {
                         onOpenGroupChat = { navController.navigate("group_chat/$it") },
                         onOpenTags = { navController.navigate("tags") },
                         onOpenBroadcast = { navController.navigate("broadcast") },
-                        onOpenTempRoom = { navController.navigate("temp_chat/$it") }
+                        onOpenTempRoom = { navController.navigate("temp_chat/$it") },
+                        onOpenVideos = { navController.navigate("videos") }
+                    )
+                }
+            }
+            composable("videos") {
+                val current = profile
+                if (current != null) {
+                    com.tuxunchat.android.ui.videos.VideosScreen(
+                        app = app,
+                        profile = current,
+                        onBack = { navController.popBackStack() }
                     )
                 }
             }
