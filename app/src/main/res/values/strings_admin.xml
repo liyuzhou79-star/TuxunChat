@@ -20,12 +20,11 @@
     <string name="admin_count_increase">增加数量</string>
     <string name="admin_note_label">备注（可不填）</string>
     <string name="admin_generate">生成</string>
-    <string name="admin_generating">生成中…</string>
+    <string name="admin_generating">正在生成…</string>
     <string name="admin_generated_title">刚生成的邀请码</string>
     <string name="admin_generated_hint">点右边的复制按钮，把邀请码发给要邀请的人。</string>
     <string name="admin_copy">复制</string>
     <string name="admin_copied">已复制</string>
-    <string name="admin_clip_label">邀请码</string>
     <string name="admin_all_title">全部邀请码</string>
     <string name="admin_empty_title">还没有邀请码</string>
     <string name="admin_empty_sub">在上面生成一批，就能发给别人注册了。</string>
@@ -49,7 +48,7 @@
     <string name="account_confirm_password">再输一遍新密码</string>
     <string name="account_password_mismatch">两遍新密码不一样，再检查一下</string>
     <string name="account_change_submit">保存新密码</string>
-    <string name="account_changing">保存中…</string>
+    <string name="account_changing">正在保存…</string>
     <string name="account_change_done">密码已修改</string>
     <string name="account_change_note">改完后，其他设备上要重新登录。</string>
     <string name="account_change_failed">密码没改成功，稍后再试</string>
@@ -128,7 +127,7 @@
     <string name="admin_features_note">这些开关管的是 App 里的入口，改了之后大家下次打开 App 就生效。</string>
     <string name="admin_saved">已保存</string>
     <string name="admin_save">保存</string>
-    <string name="admin_saving">保存中…</string>
+    <string name="admin_saving">正在保存…</string>
     <string name="admin_maintenance_switch">维护中</string>
     <string name="admin_maintenance_switch_sub">开启后，普通用户打开 App 只会看到维护页；你自己不受影响</string>
     <string name="admin_maintenance_message_label">维护页上显示的话</string>

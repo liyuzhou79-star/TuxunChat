@@ -66,17 +66,13 @@ import com.tuxunchat.android.ui.common.ScrollPage
 import com.tuxunchat.android.ui.common.clickableRow
 import com.tuxunchat.android.ui.common.CardRowColors
 import com.tuxunchat.android.ui.common.GroupDivider
+import com.tuxunchat.android.util.ByteSize
 import com.tuxunchat.android.util.HapticLevel
 import com.tuxunchat.android.util.Validation
 import kotlinx.coroutines.launch
 
-/** Byte count in the same plain style as the on-device storage page, plus GB. */
-internal fun adminFormatBytes(bytes: Long): String = when {
-    bytes < 1024 -> "$bytes B"
-    bytes < 1024 * 1024 -> String.format("%.1f KB", bytes / 1024.0)
-    bytes < 1024 * 1024 * 1024 -> String.format("%.1f MB", bytes / (1024.0 * 1024.0))
-    else -> String.format("%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0))
-}
+/** §48.3: sizes go through the one shared formatter (util/ByteSize). */
+internal fun adminFormatBytes(bytes: Long): String = ByteSize.label(bytes)
 
 /** Server timestamps arrive as ISO strings; show date + hh:mm, nothing fancier. */
 private fun shortTime(raw: String?): String =

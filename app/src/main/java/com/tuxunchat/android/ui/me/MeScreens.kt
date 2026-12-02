@@ -103,6 +103,7 @@ import com.tuxunchat.android.ui.common.GroupDivider
 import com.tuxunchat.android.ui.common.RemoteImageCache
 import com.tuxunchat.android.ui.common.ScrollPage
 import com.tuxunchat.android.ui.common.clickableRow
+import com.tuxunchat.android.util.ByteSize
 import com.tuxunchat.android.util.DisplayNameRules
 import com.tuxunchat.android.util.HapticLevel
 import com.tuxunchat.android.util.RingtoneLogic
@@ -2169,7 +2170,8 @@ private fun ChangelogEntry(
 @Composable
 fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
     val entries = listOf(
-        Triple("v2.2.16", true, R.string.about_log_2216),
+        Triple("v2.2.17", true, R.string.about_log_2217),
+        Triple("v2.2.16", false, R.string.about_log_2216),
         Triple("v2.2.15", false, R.string.about_log_2215),
         Triple("v2.2.14", false, R.string.about_log_2214),
         Triple("v2.2.13", false, R.string.about_log_2213),
@@ -2474,11 +2476,8 @@ private fun dirSize(file: File): Long =
         file.length()
     }
 
-private fun sizeLabel(bytes: Long): String = when {
-    bytes < 1024 -> "$bytes B"
-    bytes < 1024 * 1024 -> "${bytes / 1024} KB"
-    else -> String.format("%.1f MB", bytes / (1024.0 * 1024.0))
-}
+/** §48.3: sizes go through the one shared formatter (util/ByteSize). */
+private fun sizeLabel(bytes: Long): String = ByteSize.label(bytes)
 
 /**
  * Real on-device storage sizes, itemised: the local (ciphertext)

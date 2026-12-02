@@ -66,7 +66,7 @@
     <string name="auth_register">注册</string>
     <string name="auth_login">登录</string>
     <string name="auth_registering">正在生成加密密钥…</string>
-    <string name="auth_logging_in">登录中…</string>
+    <string name="auth_logging_in">正在登录…</string>
     <string name="auth_to_login">已有账号，去登录</string>
     <string name="auth_to_register">还没有账号，去注册</string>
     <string name="auth_passwords_differ">两次输的密码不一样</string>
@@ -192,8 +192,6 @@
     <!-- Scan (scan_) -->
     <string name="scan_title">扫一扫</string>
     <string name="scan_not_found">码是对的，但没找到这个用户。可能服务器还没配置好，或者对方账号已经不在了。</string>
-    <string name="scan_foreign_title">这不是 TuxunChat 的加好友二维码</string>
-    <string name="scan_foreign_body">扫到的内容是别的东西，这个页面只认 TuxunChat 的加好友码。</string>
     <string name="scan_failed_title">没加上</string>
     <string name="scan_aim">对准对方的加好友二维码</string>
     <string name="scan_already_friend">已是好友，查看资料</string>
@@ -227,12 +225,12 @@
     <string name="me_nickname">昵称</string>
     <string name="me_nickname_hint">最多 %1$d 个字，好友看到的就是它</string>
     <string name="me_save_nickname">保存昵称</string>
-    <string name="me_nickname_saved">昵称保存好了</string>
+    <string name="me_nickname_saved">昵称已保存</string>
     <string name="me_bio">主页说明</string>
     <string name="me_bio_hint">写一句话介绍自己，会显示在你的二维码页和好友资料页</string>
     <string name="me_bio_count">%1$d/%2$d</string>
     <string name="me_save_bio">保存主页说明</string>
-    <string name="me_bio_saved">主页说明保存好了</string>
+    <string name="me_bio_saved">主页说明已保存</string>
     <string name="me_bio_needs_upgrade">服务器还差一步升级，弄好之后主页说明就能存了</string>
     <string name="me_not_configured">服务器还没配置好，暂时存不了</string>
     <string name="me_username_line">用户名：%1$s</string>
@@ -267,11 +265,9 @@
     <string name="settings_general">通用</string>
     <string name="settings_general_sub">语言、字体、震动和外观</string>
     <string name="settings_chat">聊天</string>
-    <string name="settings_chat_sub">聊天记录导出和导入</string>
     <string name="settings_privacy">隐私</string>
     <string name="settings_privacy_sub">已读回执、收藏和加密说明</string>
     <string name="settings_storage">存储空间</string>
-    <string name="settings_storage_sub">缓存占用和清理</string>
     <string name="settings_about">关于 TuxunChat</string>
     <string name="settings_switch_account">切换账号</string>
     <string name="settings_logout">退出登录</string>
@@ -297,7 +293,6 @@
     <string name="settings_dynamic_color">动态取色</string>
     <string name="settings_dynamic_color_desc">打开后跟随系统壁纸取色，关掉用默认紫色</string>
     <string name="settings_chat_background_sub">给聊天页换背景图，只存在这台手机上</string>
-    <string name="settings_chat_desc">把这台手机上的聊天记录打包带走，或者把以前导出的记录搬进来。</string>
     <string name="settings_privacy_favorites_desc">收藏以明文只存在这台手机上，不上传</string>
     <string name="settings_privacy_encryption_desc">消息怎么加密、能防什么、防不住什么</string>
     <string name="settings_storage_detail">消息库 %1$s · 图片缓存 %2$s · 临时缓存 %3$s</string>
@@ -452,9 +447,8 @@
     <string name="wipe_how_body">导出的是能直接看的表格（时间、跟谁、方向、类型、正文）和图片、语音、视频原文件，打包成一个 zip，由你自己选地方保存。\n导出成功的那一刻，7 天倒计时就开始了。到期时 App 会先让你最后确认一次、再输一次密码，然后销毁导出时拍下的这批记录：这台手机上的删掉，你发出的消息和你上传的文件在服务器上也删掉。\n删不掉的也直说：对方发给你的消息在服务器上是对方的记录，不删（你手机上的副本会删掉，也不会再同步回来）；对方手机上的记录不受任何影响。\n这 7 天里新收发的消息不在销毁范围内。同一范围再导出一次，倒计时从头算。\n这里不支持导入。换手机搬记录，用数据管理里的「导入聊天记录」。</string>
     <string name="wipe_scope_title">导出范围</string>
     <string name="wipe_scope_all">全部一对一聊天</string>
-    <string name="wipe_scope_peer">单个联系人</string>
+    <string name="wipe_scope_peer">单个好友</string>
     <string name="wipe_scope_note">只包括一对一聊天，群聊不在这次导出里。</string>
-    <string name="wipe_pick_contact">选联系人</string>
     <string name="wipe_no_friends">还没有好友，先去加一个好友再来。</string>
     <string name="wipe_contacts_failed">好友名单没拉到，检查网络后重试。</string>
     <string name="wipe_start">开始导出</string>
@@ -485,7 +479,6 @@
     <string name="wipe_due_confirm">现在销毁</string>
     <string name="wipe_due_later">再想想</string>
     <string name="wipe_executing">正在销毁…</string>
-    <string name="wipe_execute_failed">销毁没完成，再试一次</string>
     <string name="wipe_receipt_title">销毁回执</string>
     <string name="wipe_receipt_body">本地删除 %1$d 条 · 服务器删除 %2$d 条 · 删除文件 %3$d 个</string>
     <string name="wipe_receipt_server_failed">其中 %1$d 条没能从服务器删掉（可能服务器还差一步升级），本地的已经删干净了。</string>
@@ -584,13 +577,13 @@
 
     <!-- Global search (search_) -->
     <string name="search_title">搜一搜</string>
-    <string name="search_placeholder">搜索联系人、聊天记录</string>
+    <string name="search_placeholder">搜索好友、聊天记录</string>
     <string name="search_recent">最近搜索</string>
     <string name="search_empty_title">搜点什么试试</string>
-    <string name="search_empty_sub">能搜联系人的名字，也能搜你们聊过的话——在本机解密后搜，不经过服务器</string>
-    <string name="search_none_title">没有找到「%1$s」</string>
+    <string name="search_empty_sub">能搜好友的名字，也能搜你们聊过的话——在本机解密后搜，不经过服务器</string>
+    <string name="search_none_title">没找到「%1$s」</string>
     <string name="search_none_sub">换个词试试，或者先去聊几句，记录攒起来就好搜了</string>
-    <string name="search_contacts">联系人</string>
+    <string name="search_contacts">好友</string>
     <string name="search_records">聊天记录</string>
 
     <!-- Image / video viewers (viewer_) -->
@@ -635,7 +628,7 @@
     <string name="history_cat_location">位置</string>
     <string name="history_cat_sticker">贴图</string>
     <string name="history_all_types">全部类别</string>
-    <string name="history_search_empty">没有找到相关的聊天记录</string>
+    <string name="history_search_empty">没找到相关的聊天记录</string>
     <string name="history_category_empty">这类内容还没有</string>
     <string name="history_day_count">%1$d 条</string>
     <string name="history_no_text">[消息]</string>
@@ -705,13 +698,12 @@
     <string name="cleanup_kind_image">图片</string>
     <string name="cleanup_kind_video">视频</string>
     <string name="cleanup_kind_voice">语音文件</string>
-    <string name="cleanup_kind_file">文件</string>
     <string name="cleanup_size_unknown">大小未知</string>
     <string name="cleanup_orphan">本机无记录</string>
     <string name="cleanup_confirm_title">删除这些服务器文件？</string>
     <string name="cleanup_confirm_body">已选 %1$d 个文件，共 %2$s。删的只是服务器那一份：本机已经下载的还在，对方手机上的也删不掉；删掉后换新手机或重装再登录，这些文件拉不回来了，对应消息会显示文件已不在服务器。</string>
     <string name="cleanup_confirm_avatar_note">选中的文件里有头像或封面，删掉后会恢复成默认的样子。</string>
-    <string name="cleanup_confirm_continue">继续</string>
+    <string name="cleanup_confirm_continue">确认</string>
     <string name="cleanup_cancel">取消</string>
     <string name="cleanup_password_title">输入登录密码</string>
     <string name="cleanup_password_body">删除服务器文件不能恢复，先验证一下你的登录密码，确认是你本人操作。</string>
@@ -724,6 +716,7 @@
     <string name="cleanup_receipt_failed">有 %1$d 个没删掉，已经留在清单里，可以再试一次。</string>
     <string name="cleanup_ok">知道了</string>
     <string name="about_log_2211">这一版在「设置 → 数据管理」里加了「清理服务器文件」：服务器上你上传过的聊天文件、朋友圈照片和视频都能列出来，勾选删掉就能腾出空间。删之前会把后果写清，还要输入登录密码确认；删的只是服务器那一份，本机已经下载的还在，删掉的文件换手机就拉不回来了。</string>
+        <string name="about_log_2217">这一版把全 App 的文字说法统一了一遍：同一个东西全 App 只用一个词、同一类提示只用一种句式。以前个别地方写「帐号」、有的地方写「联系人」，现在分别统一成「账号」和「好友」；保存成功的提示以前有「保存好了」和「已保存」两种写法，统一成「已保存」；搜不到东西时的说法、各种「正在处理中」的说法也都对齐了。英文界面把 Log in 和 Sign in 两种说法统一成一种，引号的样式也统一了。另外，文件大小以前在三个页面有三种取整算法，同一个文件能显示出不同的大小，现在全站用同一套算法。功能和用法没有变化。</string>
         <string name="about_log_2216">这一版把全 App 的无障碍逐页查了一遍：每个按钮的点按区域都不小于官方标准——发送失败时那颗小小的重试按钮以前被缩得很难点，现在恢复了标准大小，引用消息时取消引用的按钮也一样；每个图标按钮都有可以朗读出来的名称，聊天图片和朋友圈图片都有文字说明；文字和背景的对比度用主题的真实色值逐个算过，浅色和深色都达标；屏幕朗读的顺序和眼睛看到的顺序一致；系统深色模式开着的话，App 会跟着走。</string>
         <string name="about_log_2215">这一版专门检查了数据量变大之后 App 还顺不顺：聊天记录很多、会话很多、群成员很多、朋友圈很长这些情况逐个查了一遍，修了四处会随着数据变多越来越慢的地方——身份密钥以前每解一条消息都要重新解开一次，现在解开一次就记住；对方换过密钥时用来判断的检查以前会把整段聊天从头扫一遍、还可能判断不出来，现在只看最近几条、判断也更准；进群时拉取自己那份群密钥以前会把全群的都拉回来再挑，现在只拉自己的；打开一个积压了很多未读消息的会话时，已读标记以前一条一条地发，现在整批一起处理。日常小数据使用感觉不到差别，数据多了更稳。</string>
     <string name="about_log_2214">这一版把全 App 的动画和操作反馈统一了一遍：每个页面的加载提示、按钮转圈、成功失败的提示方式和震动强弱都按同一把尺对齐。个别不一样的地方改了过来——清理服务器文件页的加载提示以前靠在顶部、现在和其它页面一样居中；导出按钮里的转圈改成全站统一的大小；会话列表长按菜单里置顶、标为已读、删除会话补上了和其它入口一致的震动反馈。功能和用法没有变化。</string>

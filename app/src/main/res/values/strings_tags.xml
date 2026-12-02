@@ -26,7 +26,6 @@
     <string name="tags_unset">未设置</string>
     <string name="tags_new_inline">新建</string>
     <string name="tags_edit_title">设置标签</string>
-    <string name="tags_created">标签建好了</string>
 
     <string name="broadcast_title">群发助手</string>
     <string name="broadcast_note">逐个单独发送，每个人收到的都是和你的单独对话。</string>
@@ -40,7 +39,6 @@
     <string name="broadcast_limit_note">一次最多发给 20 人。</string>
     <string name="broadcast_limit_reached">一次最多发给 20 人，已经选满了。</string>
     <string name="broadcast_send">发送</string>
-    <string name="broadcast_sending">发送中…</string>
     <string name="broadcast_status_sending">发送中</string>
     <string name="broadcast_status_sent">已发送</string>
     <string name="broadcast_status_failed">没发出去</string>

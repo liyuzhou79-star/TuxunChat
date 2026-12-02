@@ -17,5 +17,5 @@
     <string name="call_camera">Camera</string>
     <string name="call_switch_camera">Switch camera</string>
     <string name="call_mic_permission_needed">Microphone permission is needed for a call</string>
-    <string name="call_camera_permission_notice">No camera permission — the other side can’t see you</string>
+    <string name="call_camera_permission_notice">No camera permission — the other side can\'t see you</string>
 </resources>

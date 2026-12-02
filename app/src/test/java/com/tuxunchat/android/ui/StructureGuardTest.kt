@@ -1691,4 +1691,92 @@ class StructureGuardTest {
             }
         }
     }
+
+    /**
+     * §48 (v2.2.17): copy and terminology ruler. Parses every string
+     * resource in both languages and locks the convergences of the
+     * wording pass: one word per concept (账号, never 帐号; friends,
+     * never contacts, for the people in search/export), one sentence
+     * shape per feedback class (没找到, 已保存, 正在X… busy labels),
+     * the English sign-in family (never Log in/Log out outside the
+     * frozen about_log history), straight English quotes, the dead
+     * keys stay deleted, and byte sizes go through the one shared
+     * formatter instead of per-screen rounding.
+     */
+    @Test
+    fun copyRulerStaysConverged() {
+        val root = mainSourceRoot()
+        val resDir = File(root, "../../../res").canonicalFile
+        fun valuesByKey(dir: String): Map<String, String> {
+            val out = mutableMapOf<String, String>()
+            File(resDir, dir).listFiles { f -> f.name.startsWith("strings") }
+                ?.forEach { f ->
+                    Regex("<string name=\"([^\"]+)\"[^>]*>(.*?)</string>", RegexOption.DOT_MATCHES_ALL)
+                        .findAll(f.readText())
+                        .forEach { out[it.groupValues[1]] = it.groupValues[2] }
+                }
+            return out
+        }
+        val zh = valuesByKey("values")
+        val en = valuesByKey("values-en")
+        assertTrue("zh/en key sets must stay identical (§48.4)", zh.keys == en.keys)
+
+        val liveZh = zh.filterKeys { !it.startsWith("about_log") }
+        val liveEn = en.filterKeys { !it.startsWith("about_log") }
+        for ((key, value) in liveZh) {
+            assertTrue("zh $key: 账号 is the only form (§48 F1)", !value.contains("帐号"))
+            assertTrue("zh $key: search misses read 没找到 (§48 F5)", !value.contains("没有找到"))
+            assertTrue("zh $key: saves read 已保存 (§48 F4)", !value.contains("保存好了"))
+            assertTrue("zh $key: people are 好友, not 联系人 (§48 F3)", !value.contains("联系人"))
+        }
+        val busy = mapOf(
+            "auth_logging_in" to "正在登录…",
+            "admin_saving" to "正在保存…",
+            "account_changing" to "正在保存…",
+            "admin_generating" to "正在生成…",
+            "moments_video_loading" to "正在加载视频…"
+        )
+        for ((key, want) in busy) {
+            assertTrue("zh $key: busy labels read 正在X… (§48 F6)", zh[key] == want)
+        }
+        for ((key, value) in liveEn) {
+            assertTrue(
+                "en $key: straight quotes only (§48 F13)",
+                !value.contains('’') && !value.contains('‘') &&
+                    !value.contains('“') && !value.contains('”')
+            )
+            assertTrue(
+                "en $key: the verb family is sign in/out (§48 F2)",
+                !Regex("\\bLog (in|out)\\b|\\bLogging (in|out)\\b").containsMatchIn(value)
+            )
+        }
+        assertTrue("en auth_login is Sign in (§48 F2)", en["auth_login"] == "Sign in")
+        assertTrue("en settings_logout is Sign out (§48 F2)", en["settings_logout"] == "Sign out")
+        assertTrue("zh search_contacts is 好友 (§48 F3)", zh["search_contacts"] == "好友")
+
+        val dead = listOf(
+            "group_announcement_saved", "broadcast_sending", "scan_foreign_title",
+            "scan_foreign_body", "settings_chat_sub", "settings_storage_sub",
+            "settings_chat_desc", "wipe_pick_contact", "wipe_execute_failed",
+            "cleanup_kind_file", "admin_clip_label", "common_send", "common_edit",
+            "common_you", "common_me", "common_unknown", "crash_notice",
+            "chat_moments_video_failed", "chat_files_month", "group_image",
+            "tags_created"
+        )
+        for (key in dead) {
+            assertTrue("dead key $key stays deleted in zh (§48 F15)", key !in zh)
+            assertTrue("dead key $key stays deleted in en (§48 F15)", key !in en)
+        }
+
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        val adminScreens = File(root, "ui/me/AdminScreens.kt").readText()
+        val cleanup = File(root, "ui/me/ServerCleanupScreen.kt").readText()
+        for ((name, text) in listOf(
+            "MeScreens" to meScreens, "AdminScreens" to adminScreens,
+            "ServerCleanupScreen" to cleanup
+        )) {
+            assertTrue("$name: sizes go through ByteSize (§48 F12)", text.contains("ByteSize"))
+            assertTrue("$name: no private GB rounding (§48 F12)", !text.contains("%.2f GB"))
+        }
+    }
 }

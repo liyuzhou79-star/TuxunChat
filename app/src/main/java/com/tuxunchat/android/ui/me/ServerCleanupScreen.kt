@@ -61,6 +61,7 @@ import com.tuxunchat.android.ui.common.CardRowColors
 import com.tuxunchat.android.ui.common.DetailScaffold
 import com.tuxunchat.android.ui.common.EmptyState
 import com.tuxunchat.android.ui.common.clickableRow
+import com.tuxunchat.android.util.ByteSize
 import com.tuxunchat.android.util.ProfileMediaPaths
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -705,19 +706,5 @@ private suspend fun buildServerFileRefs(
     return refs
 }
 
-/** Same size shape as the data page's storage card. */
-private fun cleanupSizeLabel(bytes: Long): String {
-    if (bytes < 0) return "0 B"
-    val units = listOf("B", "KB", "MB", "GB")
-    var value = bytes.toDouble()
-    var unit = 0
-    while (value >= 1024 && unit < units.lastIndex) {
-        value /= 1024
-        unit++
-    }
-    return if (unit == 0) {
-        "$bytes B"
-    } else {
-        String.format(Locale.US, "%.1f %s", value, units[unit])
-    }
-}
+/** §48.3: sizes go through the one shared formatter (util/ByteSize). */
+private fun cleanupSizeLabel(bytes: Long): String = ByteSize.label(bytes)

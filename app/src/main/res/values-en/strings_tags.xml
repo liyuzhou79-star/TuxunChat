@@ -15,7 +15,7 @@
     <string name="tags_rename_title">Rename tag</string>
     <string name="tags_delete">Delete</string>
     <string name="tags_delete_title">Delete this tag?</string>
-    <string name="tags_delete_body">Delete the tag “%1$s”? Your friends stay — only the tag goes away.</string>
+    <string name="tags_delete_body">Delete the tag \"%1$s\"? Your friends stay — only the tag goes away.</string>
     <string name="tags_add_members">Add members</string>
     <string name="tags_edit_members">Edit members</string>
     <string name="tags_no_members">Nobody has this tag yet. Add people below.</string>
@@ -24,7 +24,6 @@
     <string name="tags_unset">Not set</string>
     <string name="tags_new_inline">New</string>
     <string name="tags_edit_title">Set tags</string>
-    <string name="tags_created">Tag created</string>
 
     <string name="broadcast_title">Broadcast helper</string>
     <string name="broadcast_note">Sent one by one — everyone receives it as a private chat with you.</string>
@@ -38,7 +37,6 @@
     <string name="broadcast_limit_note">Up to 20 people per broadcast.</string>
     <string name="broadcast_limit_reached">Up to 20 people per broadcast — that\'s the limit.</string>
     <string name="broadcast_send">Send</string>
-    <string name="broadcast_sending">Sending…</string>
     <string name="broadcast_status_sending">Sending</string>
     <string name="broadcast_status_sent">Sent</string>
     <string name="broadcast_status_failed">Didn\'t go through</string>

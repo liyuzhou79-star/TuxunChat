@@ -20,12 +20,11 @@
     <string name="admin_count_increase">Increase count</string>
     <string name="admin_note_label">Note (optional)</string>
     <string name="admin_generate">Create</string>
-    <string name="admin_generating">Creating…</string>
+    <string name="admin_generating">Generating…</string>
     <string name="admin_generated_title">Newly created invite codes</string>
     <string name="admin_generated_hint">Tap the copy button next to a code and send it to the person you want to invite.</string>
     <string name="admin_copy">Copy</string>
     <string name="admin_copied">Copied</string>
-    <string name="admin_clip_label">Invite code</string>
     <string name="admin_all_title">All invite codes</string>
     <string name="admin_empty_title">No invite codes yet</string>
     <string name="admin_empty_sub">Create a batch above and you can send them out for sign-ups.</string>
