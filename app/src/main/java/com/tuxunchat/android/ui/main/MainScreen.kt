@@ -1018,6 +1018,13 @@ private fun summaryTextFor(
     isSticker -> stringResource(R.string.main_summary_sticker)
     isImage -> stringResource(R.string.main_summary_image)
     decoded?.isPat == true -> stringResource(R.string.main_summary_pat)
+    // §76.3/§76.4: poll/chain rows (headers and data rows alike)
+    // preview as their kind label, never as raw payload text.
+    decoded?.isPoll == true || decoded?.isPollVote == true ||
+        decoded?.isPollClose == true ->
+        stringResource(R.string.main_summary_poll)
+    decoded?.isChain == true || decoded?.isChainJoin == true ->
+        stringResource(R.string.main_summary_chain)
     decoded?.isCard == true -> stringResource(R.string.main_summary_card)
     decoded?.isLoc == true -> stringResource(R.string.main_summary_loc)
     decoded?.isCallLog == true -> stringResource(R.string.main_summary_call)

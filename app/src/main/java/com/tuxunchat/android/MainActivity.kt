@@ -1403,6 +1403,12 @@ private fun AppRoot(app: TuxunChatApp) {
                         onBack = { navController.popBackStack() },
                         onOpenTempRoom = { roomId ->
                             navController.navigate("temp_chat/$roomId")
+                        },
+                        onOpenLocationPicker = {
+                            navController.navigate("location_picker")
+                        },
+                        onOpenLocationView = {
+                            navController.navigate("location_view")
                         }
                     )
                 }
@@ -1569,6 +1575,20 @@ private fun AppRoot(app: TuxunChatApp) {
             composable("image_viewer") {
                 ImageViewerScreen(onBack = { navController.popBackStack() })
             }
+            // §76.6: the OpenStreetMap picker (send a location) and
+            // viewer (tap a location bubble). Targets and payloads
+            // ride the one-shot buses, like the other media pages.
+            composable("location_picker") {
+                com.tuxunchat.android.ui.chats.LocationPickerScreen(
+                    app = app,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable("location_view") {
+                com.tuxunchat.android.ui.chats.LocationViewScreen(
+                    onBack = { navController.popBackStack() }
+                )
+            }
             composable("video_player") {
                 com.tuxunchat.android.ui.chats.VideoPlayerScreen(
                     onBack = { navController.popBackStack() }
@@ -1627,7 +1647,13 @@ private fun AppRoot(app: TuxunChatApp) {
                         onOpenCardProfile = {
                             navController.navigate("friend_profile/$it")
                         },
-                        onBack = { navController.popBackStack() }
+                        onBack = { navController.popBackStack() },
+                        onOpenLocationPicker = {
+                            navController.navigate("location_picker")
+                        },
+                        onOpenLocationView = {
+                            navController.navigate("location_view")
+                        }
                     )
                 }
             }

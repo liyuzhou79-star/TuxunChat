@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.19 (§76): strong reminders, call mini window, group polls
+     and chains, double-tap-avatar verbs, map locations, and the
+     friend-moments header. -->
+<resources>
+    <!-- Strong reminders (§76.1) -->
+    <string name="notif_strong_channel_name">强提醒</string>
+    <string name="notif_strong_channel_desc">开了强提醒的好友发来消息时用，声音和震动都是最强一档</string>
+    <string name="chat_info_strong">强提醒</string>
+    <string name="chat_info_strong_sub">开了之后，这个好友的消息不受本页静音和定时免打扰的影响，用最强一档通知</string>
+    <string name="notif_strong_title">强提醒与勿扰模式</string>
+    <string name="notif_strong_desc">强提醒想在手机开着勿扰模式时也响，需要先去系统设置里给本应用开「勿扰模式访问」权限；没开这个权限时，强提醒在勿扰期间也会被系统拦住。</string>
+
+    <!-- Double-tap avatar verbs (§76.5) -->
+    <string name="pat_verb_label">双击头像动作</string>
+    <string name="pat_suffix_label">自定义后缀</string>
+    <string name="pat_preview">朋友%1$s我</string>
+    <string name="pat_verb_pat">拍了拍</string>
+    <string name="pat_verb_hug">抱了抱</string>
+    <string name="pat_verb_poke">戳了戳</string>
+    <string name="pat_verb_pinch">捏了捏</string>
+    <string name="pat_verb_look">看了看</string>
+    <string name="chat_pat2_self">你%1$s %2$s</string>
+    <string name="chat_pat2_self_suffix">你%1$s %2$s 的%3$s</string>
+    <string name="chat_pat2_you">%1$s %2$s你</string>
+    <string name="chat_pat2_you_suffix">%1$s %2$s你的%3$s</string>
+    <string name="chat_pat2_other">%1$s %2$s %3$s</string>
+    <string name="chat_pat2_other_suffix">%1$s %2$s %3$s 的%4$s</string>
+
+    <!-- Call mini window (§76.2) -->
+    <string name="call_minimize">收起通话</string>
+
+    <!-- Group polls (§76.3) -->
+    <string name="chat_attach_poll">投票</string>
+    <string name="poll_create_title">发起投票</string>
+    <string name="poll_question_label">投票问题</string>
+    <string name="poll_option_label">选项 %1$d</string>
+    <string name="poll_add_option">添加选项</string>
+    <string name="poll_multi_label">可以多选</string>
+    <string name="poll_duration_label">截止时间</string>
+    <string name="poll_dur_1h">1 小时</string>
+    <string name="poll_dur_24h">24 小时</string>
+    <string name="poll_dur_3d">3 天</string>
+    <string name="poll_dur_7d">7 天</string>
+    <string name="poll_create_send">发起</string>
+    <string name="poll_card_title">投票</string>
+    <string name="poll_state_closed">已结束</string>
+    <string name="poll_state_multi">多选</string>
+    <string name="poll_state_single">单选</string>
+    <string name="poll_votes">%1$d 票</string>
+    <string name="poll_total_voters">共 %1$d 人投过</string>
+    <string name="poll_submit">投票</string>
+    <string name="poll_close">结束投票</string>
+    <string name="poll_close_confirm">结束后就不能再投了，结果按现在的票数定下来。</string>
+    <string name="poll_closed_note">投票已结束</string>
+
+    <!-- Group chains (§76.4) -->
+    <string name="chat_attach_chain">接龙</string>
+    <string name="chain_create_title">发起接龙</string>
+    <string name="chain_topic_label">接龙主题</string>
+    <string name="chain_format_label">格式（选填）</string>
+    <string name="chain_format_hint">比如：名字 - 电话</string>
+    <string name="chain_create_send">发起</string>
+    <string name="chain_card_title">接龙</string>
+    <string name="chain_format_show">格式：%1$s</string>
+    <string name="chain_empty">还没有人接龙</string>
+    <string name="chain_join">接龙</string>
+    <string name="chain_edit_mine">改我这一行</string>
+    <string name="chain_line_label">我这一行</string>
+    <string name="chain_send">提交</string>
+
+    <!-- Conversation-list summaries (§76.3/§76.4) -->
+    <string name="main_summary_poll">[投票]</string>
+    <string name="main_summary_chain">[接龙]</string>
+
+    <!-- Map locations (§76.6) -->
+    <string name="loc_pick_title">选择位置</string>
+    <string name="loc_search_hint">搜索地名</string>
+    <string name="loc_search_not_found">找不到这个地方，可以拖动地图选点</string>
+    <string name="loc_pick_no_address">这个位置还没有地址信息</string>
+    <string name="loc_tiles_note">地图来自 OpenStreetMap，打开时会联网加载地图图片</string>
+    <string name="loc_my_location">回到我的位置</string>
+    <string name="loc_send">发送这个位置</string>
+    <string name="loc_view_title">位置</string>
+    <string name="loc_view_missing">这个位置打不开了</string>
+
+    <!-- About page log (§76.8) -->
+    <string name="about_log_2319">新功能：群聊里可以发起投票和接龙了；通话中可以收起成小窗，边聊边看别的页面；给重要好友开「强提醒」，消息不受静音和免打扰时段影响；双击头像动作可以换了——拍了拍之外还有抱了抱、戳了戳、捏了捏、看了看；发位置改成在地图上选点，收到的位置点开就是地图页；好友的朋友圈页换了新版式。双击头像的动作设置需要服务器再跑一步脚本，没跑之前这一项先存不上，其他功能不受影响。</string>
+
+    <!-- Friend moments header (§76.7) -->
+    <string name="friend_moments_id_line">TChatID：%1$s</string>
+    <string name="friend_moments_region_line">地区：%1$s</string>
+    <string name="friend_moments_friend_days">好友 %1$d 天</string>
+    <string name="friend_moments_total">动态 %1$d 条</string>
+    <string name="friend_moments_recent">最近的照片</string>
+    <string name="friend_moments_month">%1$d 年 %2$d 月</string>
+</resources>

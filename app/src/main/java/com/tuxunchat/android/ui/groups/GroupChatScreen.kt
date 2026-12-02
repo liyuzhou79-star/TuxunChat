@@ -8,6 +8,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,6 +33,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.FormatListNumbered
+import androidx.compose.material.icons.filled.HowToVote
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Lock
@@ -60,6 +64,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -94,6 +99,7 @@ import com.tuxunchat.android.ui.common.AvatarBlock
 import com.tuxunchat.android.ui.common.EmptyState
 import com.tuxunchat.android.util.HapticLevel
 import com.tuxunchat.android.util.ImageShrink
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 import java.time.ZoneId
@@ -115,7 +121,10 @@ fun GroupChatScreen(
     onOpenVideo: () -> Unit,
     onOpenForward: () -> Unit,
     onOpenCardProfile: (String) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    // §76.6: the map picker (send) and map viewer (tap a bubble).
+    onOpenLocationPicker: () -> Unit = {},
+    onOpenLocationView: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -594,21 +603,12 @@ fun GroupChatScreen(
     // location permission already held is enough, and only COARSE
     // is ever requested (a location message needs no metre-level
     // fix). This used to ask for COARSE+FINE together.
+    // §76.6: group locations also go through the map picker now.
     fun fetchAndSendGroupLocation() {
-        scope.launch {
-            val fix = com.tuxunchat.android.util.LocationHelper.currentFix(context)
-            if (fix == null) {
-                snackbar.showSnackbar(locationFailedText)
-            } else if (!app.groups.sendLocation(
-                    groupId,
-                    com.tuxunchat.android.data.LocationData(
-                        lat = fix.lat, lng = fix.lng, address = fix.address
-                    )
-                )
-            ) {
-                reportSendFailure()
-            }
-        }
+        com.tuxunchat.android.data.LocationPickBus.set(
+            com.tuxunchat.android.data.LocationPickBus.Target.Group(groupId)
+        )
+        onOpenLocationPicker()
     }
 
     val groupLocationPermission = rememberLauncherForActivityResult(
@@ -871,8 +871,11 @@ fun GroupChatScreen(
                 .filter { message ->
                     val decoded = app.groups.decryptEnvelope(message)
                     // §59.16: burn-set lines are system rows too.
+                    // §76.3: poll/chain data rows (ballots, closes,
+                    // joins) never render and never join selection.
                     decoded == null || decoded.isPat || decoded.isCallLog ||
-                        decoded.isBurnSet
+                        decoded.isBurnSet || decoded.isGroupDataRow ||
+                        decoded.isPoll || decoded.isChain
                 }
                 .map { it.id }
                 .toSet()
@@ -894,6 +897,93 @@ fun GroupChatScreen(
                 selectedIds, selectableIds
             )
             if (pruned != selectedIds) selectedIds = pruned
+        }
+    }
+
+    // ---- polls & chains (§76.3/§76.4) ----
+    // Tallies are computed off the main thread from the decrypted
+    // rows whenever the message set changes; every device holding
+    // the same rows renders the same card (GroupFunLogic).
+    var pollTallies by remember {
+        mutableStateOf<Map<String, com.tuxunchat.android.data.GroupFunLogic.PollTally>>(emptyMap())
+    }
+    var chainStates by remember {
+        mutableStateOf<Map<String, List<com.tuxunchat.android.data.GroupFunLogic.ChainLine>>>(emptyMap())
+    }
+    var pollDialogOpen by remember { mutableStateOf(false) }
+    var chainDialogOpen by remember { mutableStateOf(false) }
+    val funSendFailedText = stringResource(com.tuxunchat.android.R.string.chat_send_failed)
+    LaunchedEffect(messages) {
+        val computed = kotlinx.coroutines.withContext(
+            kotlinx.coroutines.Dispatchers.Default
+        ) {
+            val rows = messages.asSequence()
+                .filter { it.msgType == com.tuxunchat.android.data.MessageRow.TYPE_TEXT }
+                .mapNotNull { message ->
+                    val decoded = app.groups.decryptEnvelope(message)
+                        ?: return@mapNotNull null
+                    if (!(decoded.isPoll || decoded.isPollVote ||
+                            decoded.isPollClose || decoded.isChain ||
+                            decoded.isChainJoin)
+                    ) {
+                        return@mapNotNull null
+                    }
+                    com.tuxunchat.android.data.GroupFunLogic.FunRow(
+                        messageId = message.id,
+                        senderId = message.senderId,
+                        createdMs = com.tuxunchat.android.data.ChatLogic
+                            .parseIsoMs(message.createdAt) ?: 0L,
+                        decoded = decoded
+                    )
+                }
+                .toList()
+            val nowMs = System.currentTimeMillis()
+            // GroupFunLogic filters rows by poll/chain id itself.
+            val tallies = rows.filter { it.decoded.isPoll }.associate { header ->
+                header.messageId to com.tuxunchat.android.data.GroupFunLogic
+                    .tallyPoll(
+                        poll = header.decoded,
+                        initiatorId = header.senderId,
+                        rows = rows,
+                        myId = myProfile.id,
+                        nowMs = nowMs
+                    )
+            }
+            val chains = rows.filter { it.decoded.isChain }.associate { header ->
+                val cid = header.decoded.chainId ?: header.messageId
+                header.messageId to com.tuxunchat.android.data.GroupFunLogic
+                    .chainLines(cid, rows)
+            }
+            tallies to chains
+        }
+        pollTallies = computed.first
+        chainStates = computed.second
+    }
+
+    fun castVote(header: LocalGroupMessage, selection: List<Int>) {
+        val pid = app.groups.decryptEnvelope(header)?.pollId ?: return
+        scope.launch {
+            if (!app.groups.sendPollVote(groupId, pid, selection)) {
+                snackbar.showSnackbar(funSendFailedText)
+            }
+        }
+    }
+
+    fun closePoll(header: LocalGroupMessage) {
+        val pid = app.groups.decryptEnvelope(header)?.pollId ?: return
+        scope.launch {
+            if (!app.groups.sendPollClose(groupId, pid)) {
+                snackbar.showSnackbar(funSendFailedText)
+            }
+        }
+    }
+
+    fun joinChain(header: LocalGroupMessage, text: String) {
+        val cid = app.groups.decryptEnvelope(header)?.chainId ?: return
+        scope.launch {
+            if (!app.groups.sendChainJoin(groupId, cid, text)) {
+                snackbar.showSnackbar(funSendFailedText)
+            }
         }
     }
 
@@ -1146,6 +1236,8 @@ fun GroupChatScreen(
                 },
                 onPickContactCard = { cardPickerOpen = true },
                 onPickLocation = { pickGroupLocation() },
+                onStartPoll = { pollDialogOpen = true },
+                onStartChain = { chainDialogOpen = true },
                 onSendSticker = { bytes -> sendGroupStickerBytes(bytes) },
                 onAddStickerFromAlbum = {
                     com.tuxunchat.android.util.SafeLaunch.launch(
@@ -1263,12 +1355,19 @@ fun GroupChatScreen(
                             } else {
                                 senderProfiles[message.senderId]?.shownPatSuffix
                             }
+                            // §76.5: and the target's verb (§29.3's twin).
+                            val verb = if (message.senderId == myProfile.id) {
+                                myProfile.shownPatVerb
+                            } else {
+                                senderProfiles[message.senderId]?.shownPatVerb
+                            }
                             app.groups.sendPat(
                                 groupId,
                                 myProfile.shownName,
                                 targetName,
                                 message.senderId,
-                                suffix
+                                suffix,
+                                verb
                             )
                         }
                     },
@@ -1279,7 +1378,8 @@ fun GroupChatScreen(
                                 myProfile.shownName,
                                 myProfile.shownName,
                                 myProfile.id,
-                                myProfile.shownPatSuffix
+                                myProfile.shownPatSuffix,
+                                myProfile.shownPatVerb
                             )
                         }
                     },
@@ -1293,6 +1393,15 @@ fun GroupChatScreen(
                     },
                     onOpenCardProfile = onOpenCardProfile,
                     groupNicknames = groupNicknames,
+                    pollTallies = pollTallies,
+                    chainStates = chainStates,
+                    onVote = { message, selection -> castVote(message, selection) },
+                    onClosePoll = { message -> closePoll(message) },
+                    onJoinChain = { message, text -> joinChain(message, text) },
+                    onOpenLocation = { location ->
+                        com.tuxunchat.android.data.LocationViewBus.set(location)
+                        onOpenLocationView()
+                    },
                     mentionNames = members.associate {
                         it.userId to groupDisplayName(it.userId)
                     },
@@ -1616,6 +1725,178 @@ fun GroupChatScreen(
         )
     }
 
+    if (pollDialogOpen) {
+        // §76.3: create a poll — question, 2–6 options, single or
+        // multiple choice, and a deadline preset.
+        var question by remember { mutableStateOf("") }
+        var options by remember { mutableStateOf(listOf("", "")) }
+        var multi by remember { mutableStateOf(false) }
+        var durationIdx by remember { mutableIntStateOf(1) }
+        val durations = listOf(3_600_000L, 86_400_000L, 259_200_000L, 604_800_000L)
+        val durationLabels = listOf(
+            com.tuxunchat.android.R.string.poll_dur_1h,
+            com.tuxunchat.android.R.string.poll_dur_24h,
+            com.tuxunchat.android.R.string.poll_dur_3d,
+            com.tuxunchat.android.R.string.poll_dur_7d
+        )
+        val cleaned = options.map { it.trim() }.filter { it.isNotEmpty() }
+        val canCreate = question.trim().isNotEmpty() && cleaned.size >= 2 &&
+            cleaned.distinct().size == cleaned.size
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pollDialogOpen = false },
+            title = {
+                Text(stringResource(com.tuxunchat.android.R.string.poll_create_title))
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                ) {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = question,
+                        onValueChange = { question = it },
+                        label = {
+                            Text(stringResource(com.tuxunchat.android.R.string.poll_question_label))
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    options.forEachIndexed { index, option ->
+                        androidx.compose.material3.OutlinedTextField(
+                            value = option,
+                            onValueChange = { value ->
+                                options = options.toMutableList()
+                                    .also { it[index] = value }
+                            },
+                            label = {
+                                Text(
+                                    stringResource(
+                                        com.tuxunchat.android.R.string.poll_option_label,
+                                        index + 1
+                                    )
+                                )
+                            },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    if (options.size < 6) {
+                        androidx.compose.material3.TextButton(
+                            onClick = { options = options + "" }
+                        ) {
+                            Text(stringResource(com.tuxunchat.android.R.string.poll_add_option))
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.Checkbox(
+                            checked = multi,
+                            onCheckedChange = { multi = it }
+                        )
+                        Text(stringResource(com.tuxunchat.android.R.string.poll_multi_label))
+                    }
+                    Text(
+                        stringResource(com.tuxunchat.android.R.string.poll_duration_label),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(top = 6.dp)
+                    ) {
+                        durations.indices.forEach { index ->
+                            androidx.compose.material3.FilterChip(
+                                selected = durationIdx == index,
+                                onClick = { durationIdx = index },
+                                label = { Text(stringResource(durationLabels[index])) }
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    enabled = canCreate,
+                    onClick = {
+                        val q = question.trim()
+                        val opts = cleaned
+                        val m = multi
+                        val expiry = System.currentTimeMillis() + durations[durationIdx]
+                        pollDialogOpen = false
+                        scope.launch {
+                            if (app.groups.sendPoll(groupId, q, opts, m, expiry) == null) {
+                                snackbar.showSnackbar(funSendFailedText)
+                            }
+                        }
+                    }
+                ) { Text(stringResource(com.tuxunchat.android.R.string.poll_create_send)) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { pollDialogOpen = false }
+                ) { Text(stringResource(com.tuxunchat.android.R.string.common_cancel)) }
+            }
+        )
+    }
+
+    if (chainDialogOpen) {
+        // §76.4: start a chain — a topic plus one format line the
+        // members fill in one after another.
+        var topic by remember { mutableStateOf("") }
+        var format by remember { mutableStateOf("") }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { chainDialogOpen = false },
+            title = {
+                Text(stringResource(com.tuxunchat.android.R.string.chain_create_title))
+            },
+            text = {
+                Column {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = topic,
+                        onValueChange = { topic = it },
+                        label = {
+                            Text(stringResource(com.tuxunchat.android.R.string.chain_topic_label))
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    androidx.compose.material3.OutlinedTextField(
+                        value = format,
+                        onValueChange = { format = it },
+                        label = {
+                            Text(stringResource(com.tuxunchat.android.R.string.chain_format_label))
+                        },
+                        placeholder = {
+                            Text(stringResource(com.tuxunchat.android.R.string.chain_format_hint))
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    enabled = topic.trim().isNotEmpty(),
+                    onClick = {
+                        val t = topic.trim()
+                        val f = format.trim()
+                        chainDialogOpen = false
+                        scope.launch {
+                            if (app.groups.sendChain(groupId, t, f) == null) {
+                                snackbar.showSnackbar(funSendFailedText)
+                            }
+                        }
+                    }
+                ) { Text(stringResource(com.tuxunchat.android.R.string.chain_create_send)) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { chainDialogOpen = false }
+                ) { Text(stringResource(com.tuxunchat.android.R.string.common_cancel)) }
+            }
+        )
+    }
+
     if (burnSheetOpen) {
         // §59.16: the group burn-timer presets (mirror of 1:1).
         val presets = listOf(0, 5, 10, 30, 60, 3600, 86400, 604800, 2592000)
@@ -1857,6 +2138,13 @@ private fun GroupMessageList(
     onRemind: (LocalGroupMessage) -> Unit = {},
     groupNicknames: Map<String, String> = emptyMap(),
     mentionNames: Map<String, String> = emptyMap(),
+    /** §76.3/§76.4: poll tallies / chain lines keyed by header message id. */
+    pollTallies: Map<String, com.tuxunchat.android.data.GroupFunLogic.PollTally> = emptyMap(),
+    chainStates: Map<String, List<com.tuxunchat.android.data.GroupFunLogic.ChainLine>> = emptyMap(),
+    onVote: (LocalGroupMessage, List<Int>) -> Unit = { _, _ -> },
+    onClosePoll: (LocalGroupMessage) -> Unit = {},
+    onJoinChain: (LocalGroupMessage, String) -> Unit = { _, _ -> },
+    onOpenLocation: (com.tuxunchat.android.data.LocationData) -> Unit = {},
     /** §74.7: the host's own-bubble colour paint, threaded to each bubble. */
     ownBubblePaint: com.tuxunchat.android.util.OwnBubbleColors.Paint? = null,
     myProfile: Profile? = null,
@@ -1864,6 +2152,9 @@ private fun GroupMessageList(
     onJumpHandled: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
+    val memberFallbackName = stringResource(
+        com.tuxunchat.android.R.string.group_member_fallback
+    )
     val timeLabels = com.tuxunchat.android.ui.common.rememberTimeLabels()
     val timeline = remember(messages) {
         GroupLogic.buildTimeline(
@@ -1983,6 +2274,27 @@ private fun GroupMessageList(
                             message = item.message,
                             mine = item.message.isMine(myId),
                             ownBubblePaint = ownBubblePaint,
+                            pollTally = pollTallies[item.message.id],
+                            chainLines = chainStates[item.message.id],
+                            nameOf = { userId ->
+                                groupNicknames[userId]
+                                    ?: senderProfiles[userId]?.let {
+                                        app.displayName(it)
+                                    }
+                                    ?: if (userId == myId) {
+                                        myName
+                                    } else {
+                                        memberFallbackName
+                                    }
+                            },
+                            onVote = { selection ->
+                                onVote(item.message, selection)
+                            },
+                            onClosePoll = { onClosePoll(item.message) },
+                            onJoinChain = { text ->
+                                onJoinChain(item.message, text)
+                            },
+                            onOpenLocation = onOpenLocation,
                             sender = senderProfiles[item.message.senderId],
                             myName = myName,
                             hasKey = hasKey,
@@ -2065,7 +2377,17 @@ private fun GroupMessageBubble(
     onRemind: (LocalGroupMessage) -> Unit = {},
     groupNicknames: Map<String, String> = emptyMap(),
     mentionNames: Map<String, String> = emptyMap(),
-    myProfile: Profile? = null
+    myProfile: Profile? = null,
+    // §76.3/§76.4: the aggregated card state for a poll/chain
+    // header row, computed by the host from every data row.
+    pollTally: com.tuxunchat.android.data.GroupFunLogic.PollTally? = null,
+    chainLines: List<com.tuxunchat.android.data.GroupFunLogic.ChainLine>? = null,
+    nameOf: (String) -> String = { it },
+    onVote: (List<Int>) -> Unit = {},
+    onClosePoll: () -> Unit = {},
+    onJoinChain: (String) -> Unit = {},
+    // §76.6: tap on a location bubble opens the in-app map page.
+    onOpenLocation: (com.tuxunchat.android.data.LocationData) -> Unit = {}
 ) {
     val clipboard = LocalClipboardManager.current
     val bubbleContext = LocalContext.current
@@ -2099,11 +2421,16 @@ private fun GroupMessageBubble(
         }
     }
     val actionable = !message.pending && !message.failed
+    // §76.3: poll/chain headers are interactive cards — quoting
+    // one shows only its label, but forwarding would re-seal the
+    // structured envelope into another tally, so forward and
+    // favorite stay off for them.
+    val isFunHeader = decoded?.isPoll == true || decoded?.isChain == true
     val canQuote = actionable &&
         (message.isImage() || message.isVoice() || message.isVideo() || decoded != null)
-    val canForward = canQuote
+    val canForward = canQuote && !isFunHeader
     // Favorites have no video kind (§13.1), so video is forward-only.
-    val canFavorite = actionable &&
+    val canFavorite = actionable && !isFunHeader &&
         (message.isImage() || message.isVoice() || decoded != null)
 
     fun quoteData(): com.tuxunchat.android.data.QuoteData =
@@ -2182,49 +2509,55 @@ private fun GroupMessageBubble(
     }
     if (decoded?.isPat == true) {
         val pat = decoded
-        // §29.3: same suffix rendering as the one-to-one bubbles.
-        // (The self-pat branch also gains its missing name argument
-        // here — it previously rendered the raw "%1$s" placeholder.)
-        val suffix = pat.patSuffix?.trim()?.takeIf { it.isNotEmpty() }
+        // §29.3/§76.5: same wording as the one-to-one bubbles via
+        // the shared composer; the variant keeps this page's own
+        // conditions (self-pat = I patted myself).
         Box(
             modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
             contentAlignment = Alignment.Center
         ) {
             com.tuxunchat.android.ui.chats.SystemLine(
-                text = when {
-                    mine && pat.patTargetId == message.senderId && suffix != null ->
-                        stringResource(
-                            com.tuxunchat.android.R.string.chat_pat_self_suffix,
-                            pat.patTo ?: "", suffix
-                        )
-                    mine && pat.patTargetId == message.senderId ->
-                        stringResource(
-                            com.tuxunchat.android.R.string.chat_pat_self,
-                            pat.patTo ?: ""
-                        )
-                    pat.patTargetId != null && pat.patTargetId != message.senderId &&
-                        pat.patTargetId == myProfile?.id && suffix != null ->
-                        stringResource(
-                            com.tuxunchat.android.R.string.chat_pat_you_suffix,
-                            pat.patFrom ?: "", suffix
-                        )
-                    pat.patTargetId != null && pat.patTargetId != message.senderId &&
-                        pat.patTargetId == myProfile?.id ->
-                        stringResource(
-                            com.tuxunchat.android.R.string.chat_pat_you,
-                            pat.patFrom ?: ""
-                        )
-                    suffix != null -> stringResource(
-                        com.tuxunchat.android.R.string.chat_pat_other_suffix,
-                        pat.patFrom ?: "", pat.patTo ?: "", suffix
-                    )
-                    else -> stringResource(
-                        com.tuxunchat.android.R.string.chat_pat_other,
-                        pat.patFrom ?: "", pat.patTo ?: ""
-                    )
-                }
+                text = com.tuxunchat.android.ui.chats.patLineText(
+                    pat,
+                    when {
+                        mine && pat.patTargetId == message.senderId ->
+                            com.tuxunchat.android.ui.chats.PatVariant.SELF
+                        pat.patTargetId != null && pat.patTargetId != message.senderId &&
+                            pat.patTargetId == myProfile?.id ->
+                            com.tuxunchat.android.ui.chats.PatVariant.YOU
+                        else -> com.tuxunchat.android.ui.chats.PatVariant.OTHER
+                    }
+                )
             )
         }
+        return
+    }
+
+    // §76.3/§76.4: poll & chain data rows render nothing (the
+    // header card carries the state); headers render their card.
+    if (decoded?.isGroupDataRow == true) {
+        Box(Modifier.size(0.dp))
+        return
+    }
+    if (decoded?.isPoll == true) {
+        GroupPollCard(
+            decoded = decoded,
+            tally = pollTally,
+            mine = mine,
+            myId = myProfile?.id,
+            onVote = onVote,
+            onClosePoll = onClosePoll
+        )
+        return
+    }
+    if (decoded?.isChain == true) {
+        GroupChainCard(
+            decoded = decoded,
+            lines = chainLines.orEmpty(),
+            myId = myProfile?.id,
+            nameOf = nameOf,
+            onJoinChain = onJoinChain
+        )
         return
     }
 
@@ -2355,19 +2688,7 @@ private fun GroupMessageBubble(
                                 val loc = decoded.location!!
                                 com.tuxunchat.android.ui.chats.LocationContent(
                                     location = loc,
-                                    onClick = {
-                                        val intent = android.content.Intent(
-                                            android.content.Intent.ACTION_VIEW,
-                                            android.net.Uri.parse(
-                                                "geo:${loc.lat},${loc.lng}?q=" +
-                                                    "${loc.lat},${loc.lng}"
-                                            )
-                                        ).addFlags(
-                                            android.content.Intent.FLAG_ACTIVITY_NEW_TASK
-                                        )
-                                        com.tuxunchat.android.util.SafeLaunch
-                                            .startActivity(bubbleContext, intent)
-                                    }
+                                    onClick = { onOpenLocation(loc) }
                                 )
                             } else {
                                 Column(
@@ -3161,5 +3482,376 @@ private fun GroupStickerBubbleContent(
                 modifier = Modifier.fillMaxSize()
             )
         }
+    }
+}
+
+/**
+ * The poll card (§76.3): rendered in place of the header message's
+ * bubble. Options show live counts from the host-computed tally;
+ * single choice votes on tap, multiple choice collects a local
+ * selection behind a submit button. Closed polls (deadline,
+ * initiator close, or a recalled header handled earlier) render
+ * results only. A ticking clock re-checks the deadline locally so
+ * an open page flips to closed on time.
+ */
+@Composable
+private fun GroupPollCard(
+    decoded: com.tuxunchat.android.data.TextEnvelope.Decoded,
+    tally: com.tuxunchat.android.data.GroupFunLogic.PollTally?,
+    mine: Boolean,
+    myId: String?,
+    onVote: (List<Int>) -> Unit,
+    onClosePoll: () -> Unit
+) {
+    val options = decoded.pollOptions
+    val multi = decoded.pollMulti
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(decoded.pollExpiresMs) {
+        while (true) {
+            nowMs = System.currentTimeMillis()
+            delay(30_000)
+        }
+    }
+    val closed = (tally?.closed ?: false) ||
+        (decoded.pollExpiresMs > 0L && nowMs > decoded.pollExpiresMs)
+    val counts = tally?.counts ?: options.map { 0 }
+    val totalVoters = tally?.totalVoters ?: 0
+    val myBallot = tally?.mySelections ?: emptyList()
+    var pendingMulti by remember(decoded.pollId, myBallot) {
+        mutableStateOf(myBallot.toSet())
+    }
+    var confirmClose by remember { mutableStateOf(false) }
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp)
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Filled.HowToVote,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    stringResource(com.tuxunchat.android.R.string.poll_card_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    stringResource(
+                        if (closed) {
+                            com.tuxunchat.android.R.string.poll_state_closed
+                        } else if (multi) {
+                            com.tuxunchat.android.R.string.poll_state_multi
+                        } else {
+                            com.tuxunchat.android.R.string.poll_state_single
+                        }
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                decoded.body,
+                style = MaterialTheme.typography.titleMedium
+            )
+            Spacer(Modifier.height(10.dp))
+            options.forEachIndexed { index, option ->
+                val count = counts.getOrElse(index) { 0 }
+                val fraction = if (totalVoters > 0) {
+                    count.toFloat() / totalVoters.toFloat()
+                } else {
+                    0f
+                }
+                val picked = index in myBallot
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (picked && !closed) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHighest
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 3.dp)
+                        .then(
+                            if (closed) {
+                                Modifier
+                            } else {
+                                Modifier.clickable {
+                                    if (multi) {
+                                        pendingMulti =
+                                            if (index in pendingMulti) {
+                                                pendingMulti - index
+                                            } else {
+                                                pendingMulti + index
+                                            }
+                                    } else if (!picked) {
+                                        onVote(listOf(index))
+                                    }
+                                }
+                            }
+                        )
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (picked) {
+                                Icon(
+                                    Icons.Filled.CheckCircle,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                            }
+                            Text(
+                                option,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                stringResource(
+                                    com.tuxunchat.android.R.string.poll_votes,
+                                    count
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(Modifier.height(5.dp))
+                        androidx.compose.material3.LinearProgressIndicator(
+                            progress = { fraction },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(
+                        com.tuxunchat.android.R.string.poll_total_voters,
+                        totalVoters
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.weight(1f))
+                if (!closed && multi && pendingMulti.isNotEmpty() &&
+                    pendingMulti != myBallot.toSet()
+                ) {
+                    androidx.compose.material3.TextButton(
+                        onClick = { onVote(pendingMulti.sorted()) }
+                    ) {
+                        Text(stringResource(com.tuxunchat.android.R.string.poll_submit))
+                    }
+                }
+                if (!closed && mine) {
+                    androidx.compose.material3.TextButton(
+                        onClick = { confirmClose = true }
+                    ) {
+                        Text(stringResource(com.tuxunchat.android.R.string.poll_close))
+                    }
+                }
+            }
+            if (closed) {
+                Text(
+                    stringResource(com.tuxunchat.android.R.string.poll_closed_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+    if (confirmClose) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmClose = false },
+            title = {
+                Text(stringResource(com.tuxunchat.android.R.string.poll_close))
+            },
+            text = {
+                Text(stringResource(com.tuxunchat.android.R.string.poll_close_confirm))
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        confirmClose = false
+                        onClosePoll()
+                    }
+                ) { Text(stringResource(com.tuxunchat.android.R.string.poll_close)) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { confirmClose = false }
+                ) { Text(stringResource(com.tuxunchat.android.R.string.common_cancel)) }
+            }
+        )
+    }
+}
+
+/**
+ * The chain card (§76.4): the topic, the format line, then one
+ * numbered line per member in first-join order. The join button
+ * opens an editor prefilled with the format; a member who already
+ * has a line edits it in place (the slot never moves).
+ */
+@Composable
+private fun GroupChainCard(
+    decoded: com.tuxunchat.android.data.TextEnvelope.Decoded,
+    lines: List<com.tuxunchat.android.data.GroupFunLogic.ChainLine>,
+    myId: String?,
+    nameOf: (String) -> String,
+    onJoinChain: (String) -> Unit
+) {
+    var editorOpen by remember { mutableStateOf(false) }
+    val myLine = lines.firstOrNull { it.senderId == myId }
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp)
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Filled.FormatListNumbered,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    stringResource(com.tuxunchat.android.R.string.chain_card_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                decoded.body,
+                style = MaterialTheme.typography.titleMedium
+            )
+            if (decoded.chainFormat.isNotBlank()) {
+                Text(
+                    stringResource(
+                        com.tuxunchat.android.R.string.chain_format_show,
+                        decoded.chainFormat
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            if (lines.isEmpty()) {
+                Text(
+                    stringResource(com.tuxunchat.android.R.string.chain_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                lines.forEachIndexed { index, line ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 3.dp)
+                            .then(
+                                if (line.senderId == myId) {
+                                    Modifier.clickable { editorOpen = true }
+                                } else {
+                                    Modifier
+                                }
+                            )
+                    ) {
+                        Text(
+                            "${index + 1}.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.width(28.dp)
+                        )
+                        Text(
+                            nameOf(line.senderId),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(end = 8.dp)
+                        )
+                        Text(
+                            line.text,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Row {
+                Spacer(Modifier.weight(1f))
+                androidx.compose.material3.TextButton(
+                    onClick = { editorOpen = true }
+                ) {
+                    Text(
+                        stringResource(
+                            if (myLine != null) {
+                                com.tuxunchat.android.R.string.chain_edit_mine
+                            } else {
+                                com.tuxunchat.android.R.string.chain_join
+                            }
+                        )
+                    )
+                }
+            }
+        }
+    }
+    if (editorOpen) {
+        var text by remember {
+            mutableStateOf(myLine?.text ?: decoded.chainFormat)
+        }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { editorOpen = false },
+            title = {
+                Text(
+                    stringResource(
+                        if (myLine != null) {
+                            com.tuxunchat.android.R.string.chain_edit_mine
+                        } else {
+                            com.tuxunchat.android.R.string.chain_join
+                        }
+                    )
+                )
+            },
+            text = {
+                androidx.compose.material3.OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    label = {
+                        Text(stringResource(com.tuxunchat.android.R.string.chain_line_label))
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    enabled = text.isNotBlank(),
+                    onClick = {
+                        val value = text.trim()
+                        editorOpen = false
+                        onJoinChain(value)
+                    }
+                ) { Text(stringResource(com.tuxunchat.android.R.string.chain_send)) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { editorOpen = false }
+                ) { Text(stringResource(com.tuxunchat.android.R.string.common_cancel)) }
+            }
+        )
     }
 }

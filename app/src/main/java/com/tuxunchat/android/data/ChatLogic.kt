@@ -93,6 +93,13 @@ data class ConvState(
     /** Do-not-disturb for this conversation only (design card §11.4): unread still counts on the row, but no notification and no share of the nav badge. */
     val muted: Boolean = false,
     /**
+     * Strong reminder for this peer (§76.1): their messages break
+     * through this conversation's mute and the quiet-hours window
+     * on the loudest channel the system allows. Local-only, like
+     * [muted]; wins over [muted] when both are set.
+     */
+    val strongReminder: Boolean = false,
+    /**
      * When the friendship with this peer was established, as first
      * observed on this device (§28.8). Drives the local "you are
      * now friends" system notice and lets an otherwise empty

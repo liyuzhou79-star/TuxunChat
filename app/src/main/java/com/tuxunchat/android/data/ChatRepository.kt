@@ -958,9 +958,13 @@ class ChatRepository(
             permissionGranted = notifier.permissionGranted(),
             conversationMuted = store.convStates.value[row.senderId]?.muted == true,
             quietHoursActive = quiet,
-            inCall = callActiveProvider()
+            inCall = callActiveProvider(),
+            strongReminder =
+                store.convStates.value[row.senderId]?.strongReminder == true
         )
         if (!should) return
+        val strong =
+            store.convStates.value[row.senderId]?.strongReminder == true
         val rawName = senderNames[row.senderId] ?: run {
             val outcome = friends.profileById(row.senderId)
             val shown = (outcome as? RepoOutcome.Ok)?.value?.shownName
@@ -973,7 +977,12 @@ class ChatRepository(
         val name = rawName?.let {
             DisplayNames.resolveName(it, remarksProvider()[row.senderId])
         }
-        notifier.notifyIncoming(row.senderId, name)
+        // §76.1: a strong-reminder peer posts on the loud channel.
+        if (strong) {
+            notifier.notifyStrongIncoming(row.senderId, name)
+        } else {
+            notifier.notifyIncoming(row.senderId, name)
+        }
     }
 
     // ---- opening a conversation ----
@@ -1277,10 +1286,11 @@ class ChatRepository(
         fromName: String,
         toName: String,
         targetId: String,
-        suffix: String? = null
+        suffix: String? = null,
+        verb: String? = null
     ): Boolean = sendEnvelopePlaintext(
         peerId,
-        TextEnvelope.encodePat(fromName, toName, targetId, suffix)
+        TextEnvelope.encodePat(fromName, toName, targetId, suffix, verb)
     )
 
     /** Sends a contact card (§17.6): a text row whose envelope carries the profile snapshot. */

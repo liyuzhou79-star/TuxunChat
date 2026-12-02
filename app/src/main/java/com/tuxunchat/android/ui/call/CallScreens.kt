@@ -6,7 +6,10 @@ import android.media.RingtoneManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -22,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.Cameraswitch
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.ScreenShare
 import androidx.compose.material.icons.filled.StopScreenShare
 import androidx.compose.material.icons.filled.Mic
@@ -49,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -85,6 +91,20 @@ fun CallHost(
     onOpenChat: (String) -> Unit
 ) {
     val state by app.callController.state.collectAsState()
+    val minimized by app.callController.minimized.collectAsState()
+    // §76.2: the mini window only exists mid-call; any other state
+    // restores the full page for the next call.
+    LaunchedEffect(state) {
+        if (state !is CallState.InCall) app.callController.setMinimized(false)
+    }
+    // §76.2: the mini window's drag position (dp), kept here so it
+    // survives the page/mini switches inside this host.
+    var miniX by androidx.compose.runtime.saveable.rememberSaveable {
+        androidx.compose.runtime.mutableFloatStateOf(228f)
+    }
+    var miniY by androidx.compose.runtime.saveable.rememberSaveable {
+        androidx.compose.runtime.mutableFloatStateOf(120f)
+    }
     // §71 F1: call outcomes the page cannot show (the page is
     // already gone when they land) arrive on the controller's
     // notice channel and are spoken here as one honest sentence.
@@ -115,7 +135,178 @@ fun CallHost(
         is CallState.Idle, is CallState.Ended -> Unit
         is CallState.Incoming -> IncomingCallPage(app, current, peerProfile(current.peerId))
         is CallState.Outgoing -> OutgoingCallPage(app, current, peerProfile(current.peerId))
-        is CallState.InCall -> InCallPage(app, current, peerProfile(current.peerId))
+        is CallState.InCall ->
+            if (minimized) {
+                CallMiniWindow(
+                    app = app,
+                    state = current,
+                    peer = peerProfile(current.peerId),
+                    offsetXD = miniX,
+                    offsetYD = miniY,
+                    onMove = { x, y -> miniX = x; miniY = y },
+                    onExpand = { app.callController.setMinimized(false) }
+                )
+            } else {
+                InCallPage(
+                    app,
+                    current,
+                    peerProfile(current.peerId),
+                    onMinimize = { app.callController.setMinimized(true) }
+                )
+            }
+    }
+}
+
+/**
+ * The in-call mini window (§76.2): an in-app floating card shown
+ * while the call page is collapsed, so the rest of the app stays
+ * usable mid-call. Draggable anywhere on screen; tapping it
+ * reopens the full call page; the red button hangs up. Video calls
+ * (and a peer's screen share) show the remote picture — the
+ * renderers rebind through the same attach/detach pair the full
+ * page uses, so expanding hands the surfaces back cleanly. No
+ * system overlay permission is involved: this lives and dies
+ * inside the app's own window.
+ */
+@Composable
+private fun CallMiniWindow(
+    app: TuxunChatApp,
+    state: CallState.InCall,
+    peer: Profile?,
+    offsetXD: Float,
+    offsetYD: Float,
+    onMove: (Float, Float) -> Unit,
+    onExpand: () -> Unit
+) {
+    val controller = app.callController
+    val context = LocalContext.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val remoteSharing by controller.remoteSharing.collectAsState()
+    val showRemote = state.video || remoteSharing
+    val localRenderer = remember { SurfaceViewRenderer(context) }
+    val remoteRenderer = remember { SurfaceViewRenderer(context) }
+    DisposableEffect(showRemote) {
+        if (showRemote) controller.attachSurfaces(localRenderer, remoteRenderer)
+        onDispose { if (showRemote) controller.detachSurfaces() }
+    }
+    var elapsedSec by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(state.startedMs) {
+        while (true) {
+            elapsedSec = (System.currentTimeMillis() - state.startedMs) / 1000
+            delay(500)
+        }
+    }
+    val name = peer?.let { app.displayName(it) }
+        ?: stringResource(R.string.call_friend_fallback)
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val winW = 116.dp
+        val winH = if (showRemote) 168.dp else 148.dp
+        val maxX = (maxWidth - winW).coerceAtLeast(0.dp).value
+        val maxY = (maxHeight - winH).coerceAtLeast(0.dp).value
+        Box(
+            modifier = Modifier
+                .offset(x = offsetXD.dp, y = offsetYD.dp)
+                .size(winW, winH)
+        ) {
+            androidx.compose.material3.Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                shadowElevation = 8.dp,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        detectDragGestures { change, dragAmount ->
+                            change.consume()
+                            with(density) {
+                                onMove(
+                                    (offsetXD + dragAmount.x.toDp().value)
+                                        .coerceIn(0f, maxX),
+                                    (offsetYD + dragAmount.y.toDp().value)
+                                        .coerceIn(0f, maxY)
+                                )
+                            }
+                        }
+                    }
+                    .clickable { onExpand() }
+            ) {
+                if (showRemote) {
+                    AndroidView(
+                        factory = { remoteRenderer },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        AvatarBlock(
+                            displayName = name,
+                            username = peer?.username ?: state.peerId,
+                            size = 44,
+                            avatarPath = peer?.avatarPath
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(CallGreen)
+                            )
+                            Spacer(Modifier.size(5.dp))
+                            Text(
+                                text = formatCallDuration(elapsedSec),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+            if (showRemote) {
+                androidx.compose.material3.Surface(
+                    color = Color.Black.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(8.dp)
+                ) {
+                    Text(
+                        text = formatCallDuration(elapsedSec),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+            FilledIconButton(
+                onClick = { controller.hangup() },
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = CallRed,
+                    contentColor = Color.White
+                ),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(8.dp)
+                    .size(36.dp)
+            ) {
+                Icon(
+                    Icons.Filled.CallEnd,
+                    contentDescription = stringResource(R.string.call_hangup),
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+        }
     }
 }
 
@@ -337,9 +528,17 @@ private fun OutgoingCallPage(app: TuxunChatApp, state: CallState.Outgoing, peer:
 }
 
 @Composable
-private fun InCallPage(app: TuxunChatApp, state: CallState.InCall, peer: Profile?) {
+private fun InCallPage(
+    app: TuxunChatApp,
+    state: CallState.InCall,
+    peer: Profile?,
+    onMinimize: () -> Unit = {}
+) {
     val controller = app.callController
     val context = LocalContext.current
+    // §76.2: back while in a call collapses to the mini window
+    // instead of leaving the call behind an app page.
+    androidx.activity.compose.BackHandler { onMinimize() }
     // §57: the three toggles' truth lives in the controller, not in
     // page memory — this page is recreated on rotation (the activity
     // declares no configChanges), and re-remembered defaults would
@@ -447,6 +646,25 @@ private fun InCallPage(app: TuxunChatApp, state: CallState.InCall, peer: Profile
                 .align(Alignment.TopCenter)
                 .padding(top = 32.dp)
         )
+
+        // §76.2: collapse to the floating mini window.
+        androidx.compose.material3.IconButton(
+            onClick = onMinimize,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(start = 8.dp, top = 24.dp)
+        ) {
+            Icon(
+                Icons.Filled.KeyboardArrowDown,
+                contentDescription = stringResource(R.string.call_minimize),
+                tint = if (showRemote) {
+                    Color.White
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                modifier = Modifier.size(30.dp)
+            )
+        }
 
         // Remote share label (§71 F2): an audio call page that just
         // turned into a screen says why.

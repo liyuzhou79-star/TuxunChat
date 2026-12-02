@@ -16,8 +16,8 @@ android {
         applicationId = "com.tuxunchat.android"
         minSdk = 29
         targetSdk = 36
-        versionCode = 70
-        versionName = "2.3.18"
+        versionCode = 71
+        versionName = "2.3.19"
     }
 
     // §73.7: two editions of the same app. "standard" is the
@@ -137,6 +137,10 @@ dependencies {
 
     // QR codes: ZXing core encodes and decodes; CameraX feeds it frames.
     implementation("com.google.zxing:core:3.5.3")
+    // §76.6: OpenStreetMap via osmdroid — open source, no key, no
+    // account, no commercial SDK. Tiles download from OSM's public
+    // tile servers at view time (the picker/viewer pages say so).
+    implementation("org.osmdroid:osmdroid-android:6.1.20")
 
     // zxing-cpp 3.0.2 (§59.11): the native reader is the scan
     // page's primary engine from 2.3.0, the Java chain above is

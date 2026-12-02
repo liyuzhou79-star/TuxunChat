@@ -194,4 +194,86 @@ class TextEnvelopeTest {
         assertTrue(decoded.isPat)
         assertEquals(null, decoded.patSuffix)
     }
+
+    // ---- §76.5: the pat verb rides the same envelope ----
+
+    @Test
+    fun patVerb_roundtrip_andLegacyHasNone() {
+        val encoded = TextEnvelope.encodePat(
+            "阿明", "阿龙", "user-2", suffix = "肩膀", verb = "hug"
+        )
+        val decoded = TextEnvelope.decode(encoded)
+        assertTrue(decoded.isPat)
+        assertEquals("hug", decoded.patVerb)
+        assertEquals("肩膀", decoded.patSuffix)
+        // A pre-2.3.19 pat has no verb key: null, and the renderers
+        // fall back to the original 拍了拍 wording (§76.5).
+        val legacy = TextEnvelope.PREFIX +
+            """{"b":"","k":"pat","pf":"阿明","pt":"阿龙","pu":"user-2","ps":"肩膀"}"""
+        assertEquals(null, TextEnvelope.decode(legacy).patVerb)
+    }
+
+    // ---- §76.3/§76.4: poll & chain payloads ----
+
+    @Test
+    fun pollHeader_roundtrip() {
+        val encoded = TextEnvelope.encodePoll(
+            question = "周末去哪",
+            pollId = "p-1",
+            options = listOf("爬山", "看电影"),
+            multi = true,
+            expiresMs = 1_700_000_000_000L
+        )
+        val decoded = TextEnvelope.decode(encoded)
+        assertTrue(decoded.isPoll)
+        assertFalse(decoded.isGroupDataRow)
+        assertEquals("周末去哪", decoded.body)
+        assertEquals("p-1", decoded.pollId)
+        assertEquals(listOf("爬山", "看电影"), decoded.pollOptions)
+        assertTrue(decoded.pollMulti)
+        assertEquals(1_700_000_000_000L, decoded.pollExpiresMs)
+    }
+
+    @Test
+    fun pollVoteAndClose_areDataRows() {
+        val vote = TextEnvelope.decode(
+            TextEnvelope.encodePollVote("p-1", listOf(0, 2))
+        )
+        assertTrue(vote.isPollVote)
+        assertTrue(vote.isGroupDataRow)
+        assertEquals(listOf(0, 2), vote.voteSelections)
+        val close = TextEnvelope.decode(TextEnvelope.encodePollClose("p-1"))
+        assertTrue(close.isPollClose)
+        assertTrue(close.isGroupDataRow)
+    }
+
+    @Test
+    fun chainHeaderAndJoin_roundtrip() {
+        val header = TextEnvelope.decode(
+            TextEnvelope.encodeChain("聚餐报名", "c-1", "名字 - 人数")
+        )
+        assertTrue(header.isChain)
+        assertFalse(header.isGroupDataRow)
+        assertEquals("聚餐报名", header.body)
+        assertEquals("名字 - 人数", header.chainFormat)
+        val join = TextEnvelope.decode(
+            TextEnvelope.encodeChainJoin("c-1", "阿明 - 2")
+        )
+        assertTrue(join.isChainJoin)
+        assertTrue(join.isGroupDataRow)
+        assertEquals("阿明 - 2", join.body)
+        assertEquals("c-1", join.chainId)
+    }
+
+    @Test
+    fun pollPayload_decodesOnOldShapeUnknownKeysIgnored() {
+        // An envelope carrying keys this build does not know must
+        // still decode (env2 ignores unknown keys) — the property
+        // that lets new kinds ship without breaking old installs.
+        val wire = TextEnvelope.PREFIX +
+            """{"b":"问题","k":"poll","pi":"p-9","po":["甲","乙"],"zz":"未来字段"}"""
+        val decoded = TextEnvelope.decode(wire)
+        assertTrue(decoded.isPoll)
+        assertEquals(listOf("甲", "乙"), decoded.pollOptions)
+    }
 }

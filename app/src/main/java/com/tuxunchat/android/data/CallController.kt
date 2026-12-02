@@ -113,6 +113,20 @@ class CallController(context: Context) {
     private val _state = MutableStateFlow<CallState>(CallState.Idle)
     val state: StateFlow<CallState> = _state
 
+    /**
+     * §76.2: the in-call page collapsed into the floating mini
+     * window. The truth lives here, not in page memory, for the
+     * same reason as the other toggles (§57): pages are recreated,
+     * the call is not. The host clears it whenever the state leaves
+     * InCall.
+     */
+    private val _minimized = MutableStateFlow(false)
+    val minimized: StateFlow<Boolean> = _minimized
+
+    fun setMinimized(minimized: Boolean) {
+        _minimized.value = minimized
+    }
+
     private val _callLogEvents = MutableSharedFlow<CallLogEvent>(extraBufferCapacity = 16)
     val callLogEvents: SharedFlow<CallLogEvent> = _callLogEvents
 

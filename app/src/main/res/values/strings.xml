@@ -613,7 +613,7 @@
     <string name="validation_pat_newline">拍一拍后缀不能带换行</string>
     <string name="profile_pat_failed">拍一拍没存上，检查一下网络再试</string>
     <string name="me_pat">拍一拍</string>
-    <string name="pat_settings_title">设置拍一拍</string>
+    <string name="pat_settings_title">双击头像设置</string>
     <string name="pat_row_label">朋友拍了拍我</string>
     <string name="pat_hint">朋友拍我的时候将出现</string>
     <string name="pat_count">%1$d/%2$d</string>

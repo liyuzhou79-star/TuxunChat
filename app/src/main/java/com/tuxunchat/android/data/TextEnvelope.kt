@@ -62,7 +62,29 @@ private data class EnvelopeJson(
     /** Burn-timer system line (§59.16): who set it (display-name snapshot). */
     @SerialName("bf") val burnFrom: String? = null,
     /** Burn-timer system line (§59.16): the new timer in seconds (0 = off). */
-    @SerialName("bs") val burnSeconds: Int? = null
+    @SerialName("bs") val burnSeconds: Int? = null,
+    /**
+     * Pat verb key (§76.5): the patted person's chosen action verb
+     * (a [com.tuxunchat.android.util.PatVerbLogic] key), snapshotted
+     * by the sender exactly like the suffix. Absent on every pat
+     * sent before 2.3.19; older builds ignore the key entirely and
+     * render their built-in verb — the documented graceful fallback.
+     */
+    @SerialName("pv") val patVerb: String? = null,
+    /** Poll / poll-vote / poll-close (§76.3): the poll's id (sender-minted UUID). */
+    @SerialName("pi") val pollId: String? = null,
+    /** Poll header: the option labels. */
+    @SerialName("po") val pollOptions: List<String> = emptyList(),
+    /** Poll header: true = multi-choice ballot. */
+    @SerialName("pm") val pollMulti: Boolean = false,
+    /** Poll header: deadline as epoch ms (0 = no deadline). */
+    @SerialName("px") val pollExpiresMs: Long = 0L,
+    /** Poll vote: the selected option indexes. */
+    @SerialName("vs") val voteSelections: List<Int> = emptyList(),
+    /** Chain / chain-join (§76.4): the chain's id (sender-minted UUID). */
+    @SerialName("ci") val chainId: String? = null,
+    /** Chain header: the optional format hint line. */
+    @SerialName("cf") val chainFormat: String? = null
 )
 
 /** A location payload carried by a kind="loc" envelope (§18.11). */
@@ -117,7 +139,18 @@ object TextEnvelope {
         val mentionAll: Boolean = false,
         val spoilerRanges: List<IntRange> = emptyList(),
         val burnFrom: String? = null,
-        val burnSeconds: Int? = null
+        val burnSeconds: Int? = null,
+        /** Pat verb key (§76.5); null on every pat sent before 2.3.19. */
+        val patVerb: String? = null,
+        /** Poll family (§76.3): the poll id shared by header/vote/close rows. */
+        val pollId: String? = null,
+        val pollOptions: List<String> = emptyList(),
+        val pollMulti: Boolean = false,
+        val pollExpiresMs: Long = 0L,
+        val voteSelections: List<Int> = emptyList(),
+        /** Chain family (§76.4): the chain id shared by header/join rows. */
+        val chainId: String? = null,
+        val chainFormat: String? = null
     ) {
         val isPat: Boolean get() = kind == KIND_PAT
         val isCard: Boolean get() = kind == KIND_CARD && card != null
@@ -126,6 +159,19 @@ object TextEnvelope {
         val isBurnSet: Boolean get() = kind == KIND_BURNSET
         val isTempInvite: Boolean get() = kind == KIND_TEMPINVITE
         val hasSpoiler: Boolean get() = spoilerRanges.isNotEmpty()
+        val isPoll: Boolean get() = kind == KIND_POLL && pollId != null
+        val isPollVote: Boolean get() = kind == KIND_POLL_VOTE && pollId != null
+        val isPollClose: Boolean get() = kind == KIND_POLL_CLOSE && pollId != null
+        val isChain: Boolean get() = kind == KIND_CHAIN && chainId != null
+        val isChainJoin: Boolean get() = kind == KIND_CHAIN_JOIN && chainId != null
+
+        /**
+         * §76.3/§76.4: rows that exist only to feed a poll/chain
+         * card's local tally. They never render as bubbles and stay
+         * out of reply/forward/multi-select, exactly like the data
+         * they are.
+         */
+        val isGroupDataRow: Boolean get() = isPollVote || isPollClose || isChainJoin
 
         /**
          * §67 F3: the one-line summary any surface outside the
@@ -144,8 +190,15 @@ object TextEnvelope {
     const val KIND_CALLOG = "callog"
     const val KIND_BURNSET = "burnset"
     const val KIND_TEMPINVITE = "tempinvite"
+    const val KIND_POLL = "poll"
+    const val KIND_POLL_VOTE = "pollvote"
+    const val KIND_POLL_CLOSE = "pollclose"
+    const val KIND_CHAIN = "chain"
+    const val KIND_CHAIN_JOIN = "chainjoin"
     const val LOCATION_SUMMARY = "[位置]"
     const val CALL_SUMMARY = "[通话]"
+    const val POLL_SUMMARY = "[投票]"
+    const val CHAIN_SUMMARY = "[接龙]"
     const val UNDECRYPTABLE_SUMMARY = "这条消息解不开"
     const val SPOILER_SUMMARY = "剧透消息，点开查看"
 
@@ -215,7 +268,8 @@ object TextEnvelope {
         fromName: String,
         toName: String,
         targetId: String,
-        suffix: String? = null
+        suffix: String? = null,
+        verb: String? = null
     ): String =
         PREFIX + json.encodeToString(
             EnvelopeJson.serializer(),
@@ -225,8 +279,71 @@ object TextEnvelope {
                 patFrom = fromName,
                 patTo = toName,
                 patTargetId = targetId,
-                patSuffix = suffix?.trim()?.takeIf { it.isNotEmpty() }
+                patSuffix = suffix?.trim()?.takeIf { it.isNotEmpty() },
+                patVerb = verb?.trim()?.takeIf { it.isNotEmpty() }
             )
+        )
+
+    /**
+     * A group poll header (§76.3): [body] is the question; the id is
+     * minted by the sender and shared by every vote/close row.
+     * [expiresMs] is an epoch deadline, 0 = runs until closed.
+     */
+    fun encodePoll(
+        question: String,
+        pollId: String,
+        options: List<String>,
+        multi: Boolean,
+        expiresMs: Long
+    ): String =
+        PREFIX + json.encodeToString(
+            EnvelopeJson.serializer(),
+            EnvelopeJson(
+                body = question,
+                kind = KIND_POLL,
+                pollId = pollId,
+                pollOptions = options,
+                pollMulti = multi,
+                pollExpiresMs = expiresMs
+            )
+        )
+
+    /** A poll ballot (§76.3): the sender's current selections for [pollId]. */
+    fun encodePollVote(pollId: String, selections: List<Int>): String =
+        PREFIX + json.encodeToString(
+            EnvelopeJson.serializer(),
+            EnvelopeJson(
+                body = "",
+                kind = KIND_POLL_VOTE,
+                pollId = pollId,
+                voteSelections = selections
+            )
+        )
+
+    /** The initiator closing a poll early (§76.3). */
+    fun encodePollClose(pollId: String): String =
+        PREFIX + json.encodeToString(
+            EnvelopeJson.serializer(),
+            EnvelopeJson(body = "", kind = KIND_POLL_CLOSE, pollId = pollId)
+        )
+
+    /** A sign-up chain header (§76.4): [body] is the topic. */
+    fun encodeChain(topic: String, chainId: String, format: String?): String =
+        PREFIX + json.encodeToString(
+            EnvelopeJson.serializer(),
+            EnvelopeJson(
+                body = topic,
+                kind = KIND_CHAIN,
+                chainId = chainId,
+                chainFormat = format?.trim()?.takeIf { it.isNotEmpty() }
+            )
+        )
+
+    /** One member's line in a chain (§76.4): [body] is the line itself. */
+    fun encodeChainJoin(chainId: String, text: String): String =
+        PREFIX + json.encodeToString(
+            EnvelopeJson.serializer(),
+            EnvelopeJson(body = text, kind = KIND_CHAIN_JOIN, chainId = chainId)
         )
 
     /** A contact-card message (§17.6): the profile snapshot rides the envelope. */
@@ -324,7 +441,15 @@ object TextEnvelope {
                     }
                 },
                 burnFrom = parsed.burnFrom,
-                burnSeconds = parsed.burnSeconds
+                burnSeconds = parsed.burnSeconds,
+                patVerb = parsed.patVerb,
+                pollId = parsed.pollId,
+                pollOptions = parsed.pollOptions,
+                pollMulti = parsed.pollMulti,
+                pollExpiresMs = parsed.pollExpiresMs,
+                voteSelections = parsed.voteSelections,
+                chainId = parsed.chainId,
+                chainFormat = parsed.chainFormat
             )
         }
     }

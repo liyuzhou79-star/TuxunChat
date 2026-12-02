@@ -263,6 +263,55 @@ class ProfileLogicTest {
         )
     }
 
+    // ---- strong reminders (§76.1) ----
+
+    private fun notifyStrong(
+        muted: Boolean = false,
+        quiet: Boolean = false,
+        strong: Boolean = true,
+        enabled: Boolean = true,
+        granted: Boolean = true,
+        inCall: Boolean = false,
+        foreground: Boolean = false,
+        openPeer: String? = null
+    ): Boolean = NotifyRules.shouldNotify(
+        appInForeground = foreground,
+        openPeerId = openPeer,
+        senderId = "peer-1",
+        recipientId = "me",
+        myId = "me",
+        alreadyRead = false,
+        createdMs = 1_000_000L,
+        nowMs = 1_000_000L + 30_000L,
+        notificationsEnabled = enabled,
+        permissionGranted = granted,
+        conversationMuted = muted,
+        quietHoursActive = quiet,
+        inCall = inCall,
+        strongReminder = strong
+    )
+
+    @Test
+    fun strong_breaksMuteAndQuietHours() {
+        assertTrue(notifyStrong(muted = true))
+        assertTrue(notifyStrong(quiet = true))
+        assertTrue(notifyStrong(muted = true, quiet = true))
+        // Without the strong flag the same states stay silent.
+        assertFalse(notifyStrong(muted = true, strong = false))
+        assertFalse(notifyStrong(quiet = true, strong = false))
+    }
+
+    @Test
+    fun strong_keepsTheHardGates() {
+        // Master switch, permission, the in-call hold and the
+        // on-screen conversation still suppress even a strong
+        // reminder (§76.1: it breaks soft suppressions only).
+        assertFalse(notifyStrong(enabled = false))
+        assertFalse(notifyStrong(granted = false))
+        assertFalse(notifyStrong(inCall = true))
+        assertFalse(notifyStrong(foreground = true, openPeer = "peer-1"))
+    }
+
     // ---- group notifications (design card §11.5) ----
 
     private fun notifyGroup(

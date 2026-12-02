@@ -33,6 +33,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BrokenImage
+import androidx.compose.material.icons.filled.FormatListNumbered
+import androidx.compose.material.icons.filled.HowToVote
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -176,6 +178,114 @@ fun burnDurationLabel(seconds: Int): String = when {
     else -> androidx.compose.ui.res.stringResource(
         com.tuxunchat.android.R.string.burn_label_days, seconds / 86400
     )
+}
+
+/** Which of the three pat-line shapes applies (§17.6); each call site decides with its own conditions. */
+enum class PatVariant { SELF, YOU, OTHER }
+
+/** The display text for a pat verb key (§76.5); unknown keys fall back to the default verb. */
+@Composable
+fun patVerbDisplay(key: String?): String =
+    androidx.compose.ui.res.stringResource(
+        when (com.tuxunchat.android.util.PatVerbLogic.normalize(key)) {
+            "hug" -> com.tuxunchat.android.R.string.pat_verb_hug
+            "poke" -> com.tuxunchat.android.R.string.pat_verb_poke
+            "pinch" -> com.tuxunchat.android.R.string.pat_verb_pinch
+            "look" -> com.tuxunchat.android.R.string.pat_verb_look
+            else -> com.tuxunchat.android.R.string.pat_verb_pat
+        }
+    )
+
+/**
+ * The full pat line (§17.6/§29.3/§76.5). When the envelope carries
+ * a verb snapshot (pv, 2.3.19+) the line is composed from the
+ * generic formats with the snapshotted verb; without one the
+ * historic strings render byte-for-byte as before. Older builds
+ * receiving a pv envelope ignore the key and render their built-in
+ * verb with the suffix intact — the documented fallback (§76.5).
+ */
+@Composable
+fun patLineText(
+    decoded: com.tuxunchat.android.data.TextEnvelope.Decoded,
+    variant: PatVariant
+): String {
+    val from = decoded.patFrom ?: ""
+    val to = decoded.patTo ?: ""
+    val suffix = decoded.patSuffix?.trim()?.takeIf { it.isNotEmpty() }
+    val verb = decoded.patVerb
+    return if (verb != null) {
+        val verbText = patVerbDisplay(verb)
+        when (variant) {
+            PatVariant.SELF ->
+                if (suffix != null) {
+                    androidx.compose.ui.res.stringResource(
+                        com.tuxunchat.android.R.string.chat_pat2_self_suffix,
+                        verbText, to, suffix
+                    )
+                } else {
+                    androidx.compose.ui.res.stringResource(
+                        com.tuxunchat.android.R.string.chat_pat2_self, verbText, to
+                    )
+                }
+            PatVariant.YOU ->
+                if (suffix != null) {
+                    androidx.compose.ui.res.stringResource(
+                        com.tuxunchat.android.R.string.chat_pat2_you_suffix,
+                        from, verbText, suffix
+                    )
+                } else {
+                    androidx.compose.ui.res.stringResource(
+                        com.tuxunchat.android.R.string.chat_pat2_you, from, verbText
+                    )
+                }
+            PatVariant.OTHER ->
+                if (suffix != null) {
+                    androidx.compose.ui.res.stringResource(
+                        com.tuxunchat.android.R.string.chat_pat2_other_suffix,
+                        from, verbText, to, suffix
+                    )
+                } else {
+                    androidx.compose.ui.res.stringResource(
+                        com.tuxunchat.android.R.string.chat_pat2_other,
+                        from, verbText, to
+                    )
+                }
+        }
+    } else {
+        when (variant) {
+            PatVariant.SELF ->
+                if (suffix != null) {
+                    androidx.compose.ui.res.stringResource(
+                        com.tuxunchat.android.R.string.chat_pat_self_suffix, to, suffix
+                    )
+                } else {
+                    androidx.compose.ui.res.stringResource(
+                        com.tuxunchat.android.R.string.chat_pat_self, to
+                    )
+                }
+            PatVariant.YOU ->
+                if (suffix != null) {
+                    androidx.compose.ui.res.stringResource(
+                        com.tuxunchat.android.R.string.chat_pat_you_suffix, from, suffix
+                    )
+                } else {
+                    androidx.compose.ui.res.stringResource(
+                        com.tuxunchat.android.R.string.chat_pat_you, from
+                    )
+                }
+            PatVariant.OTHER ->
+                if (suffix != null) {
+                    androidx.compose.ui.res.stringResource(
+                        com.tuxunchat.android.R.string.chat_pat_other_suffix,
+                        from, to, suffix
+                    )
+                } else {
+                    androidx.compose.ui.res.stringResource(
+                        com.tuxunchat.android.R.string.chat_pat_other, from, to
+                    )
+                }
+        }
+    }
 }
 
 /** A centred system line in the message list: recalls, pats, call logs (§17.6/§18.16). */
@@ -552,35 +662,19 @@ fun MessageBubble(
         return
     }
     if (decoded?.isPat == true) {
-        val from = decoded.patFrom ?: ""
-        val to = decoded.patTo ?: ""
-        // §29.3: a snapshotted suffix extends the line ("…的<suffix>");
-        // without one the historic strings render untouched.
-        val suffix = decoded.patSuffix?.trim()?.takeIf { it.isNotEmpty() }
+        // §29.3/§76.5: variant decided here, wording composed by
+        // patLineText (verb snapshot when present, historic strings
+        // when not).
         SystemLine(
-            when {
-                mine && suffix != null -> androidx.compose.ui.res.stringResource(
-                    com.tuxunchat.android.R.string.chat_pat_self_suffix, to, suffix
-                )
-                mine -> androidx.compose.ui.res.stringResource(
-                    com.tuxunchat.android.R.string.chat_pat_self, to
-                )
-                decoded.patTargetId != null && decoded.patTargetId == myId &&
-                    suffix != null ->
-                    androidx.compose.ui.res.stringResource(
-                        com.tuxunchat.android.R.string.chat_pat_you_suffix, from, suffix
-                    )
-                decoded.patTargetId != null && decoded.patTargetId == myId ->
-                    androidx.compose.ui.res.stringResource(
-                        com.tuxunchat.android.R.string.chat_pat_you, from
-                    )
-                suffix != null -> androidx.compose.ui.res.stringResource(
-                    com.tuxunchat.android.R.string.chat_pat_other_suffix, from, to, suffix
-                )
-                else -> androidx.compose.ui.res.stringResource(
-                    com.tuxunchat.android.R.string.chat_pat_other, from, to
-                )
-            }
+            patLineText(
+                decoded,
+                when {
+                    mine -> PatVariant.SELF
+                    decoded.patTargetId != null && decoded.patTargetId == myId ->
+                        PatVariant.YOU
+                    else -> PatVariant.OTHER
+                }
+            )
         )
         return
     }
@@ -2017,6 +2111,10 @@ fun ChatInputBar(
     // §59.17: screenshot-blocked temp session entry (attach panel).
     tempCapable: Boolean = false,
     onPickTempSession: () -> Unit = {},
+    // §76.3/§76.4: group poll / chain entries; null hides them
+    // (one-to-one pages and temp rooms never pass these).
+    onStartPoll: (() -> Unit)? = null,
+    onStartChain: (() -> Unit)? = null,
     // §74.8: inside a temp room the attach grid drops the
     // contact-card and location items — a card is a third
     // person's identity and a location is a keepable record;
@@ -2469,7 +2567,15 @@ fun ChatInputBar(
                         // clipped the second row's labels. 202
                         // leaves margin; at 1.0 it is just a bit
                         // of same-colour space at the bottom.
-                        .height(202.dp)
+                        // §76.3: with the group poll/chain items
+                        // the grid grows a third row.
+                        .height(
+                            if (onStartPoll != null || onStartChain != null) {
+                                296.dp
+                            } else {
+                                202.dp
+                            }
+                        )
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -2544,6 +2650,26 @@ fun ChatInputBar(
                                 icon = { Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(28.dp)) },
                                 label = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_attach_temp),
                                 onClick = onPickTempSession
+                            )
+                        }
+                    }
+                    if (!roomRestricted && onStartPoll != null) {
+                        item {
+                            // §76.3: group poll.
+                            AttachItem(
+                                icon = { Icon(Icons.Filled.HowToVote, contentDescription = null, modifier = Modifier.size(28.dp)) },
+                                label = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_attach_poll),
+                                onClick = onStartPoll
+                            )
+                        }
+                    }
+                    if (!roomRestricted && onStartChain != null) {
+                        item {
+                            // §76.4: group chain.
+                            AttachItem(
+                                icon = { Icon(Icons.Filled.FormatListNumbered, contentDescription = null, modifier = Modifier.size(28.dp)) },
+                                label = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_attach_chain),
+                                onClick = onStartChain
                             )
                         }
                     }

@@ -189,18 +189,26 @@ object NotifyRules {
         permissionGranted: Boolean,
         conversationMuted: Boolean = false,
         quietHoursActive: Boolean = false,
-        inCall: Boolean = false
+        inCall: Boolean = false,
+        strongReminder: Boolean = false
     ): Boolean {
         if (!notificationsEnabled || !permissionGranted) return false
         // §71 F3: while a call owns the screen, no message banner
         // may pop over the call page. The row still lands and the
         // unread count still grows — only the system pop is held.
         if (inCall) return false
-        // Quiet hours (§31.3.1): the message still lands, it just
-        // does not pop a notification.
-        if (quietHoursActive) return false
-        // A muted conversation never pops a notification (§11.4).
-        if (conversationMuted) return false
+        // §76.1: a strong reminder for this peer breaks through the
+        // two soft suppressions below — quiet hours and the
+        // per-conversation mute. Every other gate (master switch,
+        // permission, in-call, the on-screen conversation) still
+        // applies exactly as before.
+        if (!strongReminder) {
+            // Quiet hours (§31.3.1): the message still lands, it just
+            // does not pop a notification.
+            if (quietHoursActive) return false
+            // A muted conversation never pops a notification (§11.4).
+            if (conversationMuted) return false
+        }
         if (myId == null || recipientId != myId) return false
         if (senderId == myId) return false
         if (alreadyRead) return false

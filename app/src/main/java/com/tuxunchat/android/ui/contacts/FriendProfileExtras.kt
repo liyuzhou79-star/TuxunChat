@@ -2,6 +2,8 @@ package com.tuxunchat.android.ui.contacts
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,13 +13,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Female
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Male
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -263,6 +268,10 @@ fun FriendMomentsScreen(
     }
     var profiles by remember(userId) { mutableStateOf<Map<String, Profile>>(emptyMap()) }
     var authorProfile by remember(userId) { mutableStateOf<Profile?>(null) }
+    // §76.7: when the friendship row was created (fallback for the
+    // friend-days chip when this device never observed the
+    // establishment itself).
+    var friendshipCreatedMs by remember(userId) { mutableStateOf(0L) }
     var refreshing by remember { mutableStateOf(false) }
     var commentTarget by remember { mutableStateOf<String?>(null) }
     var commentText by remember { mutableStateOf("") }
@@ -285,6 +294,15 @@ fun FriendMomentsScreen(
             val friendships = when (val fr = app.friends.loadFriendships()) {
                 is RepoOutcome.Ok -> fr.value
                 else -> emptyList()
+            }
+            val pair = friendships.firstOrNull { row ->
+                row.status == com.tuxunchat.android.data.Friendship.STATUS_ACCEPTED &&
+                    ((row.requesterId == myProfile.id && row.addresseeId == userId) ||
+                        (row.requesterId == userId && row.addresseeId == myProfile.id))
+            }
+            if (pair != null) {
+                friendshipCreatedMs =
+                    com.tuxunchat.android.data.ChatLogic.parseIsoMs(pair.createdAt) ?: 0L
             }
             if (authorProfile == null) {
                 val loaded = app.friends.profileById(userId)
@@ -443,16 +461,73 @@ fun FriendMomentsScreen(
                     },
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    if (feedItems.isEmpty()) {
-                        // The gate passed and there is simply nothing
-                        // yet — a scrollable full-page empty state.
-                        EmptyState(
-                            icon = Icons.Filled.PhotoLibrary,
-                            title = stringResource(R.string.friend_moments_empty_title)
-                        )
-                    } else {
-                        LazyColumn(modifier = Modifier.fillMaxSize()) {
-                            items(feedItems, key = { it.moment.id }) { item ->
+                    // §76.7: one scroll column — the profile header
+                    // first, then the feed grouped by month (the
+                    // feed's own cards and paths unchanged).
+                    val convStates by app.chatStore.convStates.collectAsState()
+                    val friendDays = remember(convStates, friendshipCreatedMs) {
+                        val since = convStates[userId]?.friendNoticeMs
+                            ?.takeIf { it > 0 } ?: friendshipCreatedMs
+                        if (since > 0) {
+                            ((System.currentTimeMillis() - since) / 86_400_000L)
+                                .toInt() + 1
+                        } else {
+                            null
+                        }
+                    }
+                    val grouped = remember(feedItems, zone) {
+                        feedItems.groupBy { item ->
+                            val ms = com.tuxunchat.android.data.ChatLogic
+                                .parseIsoMs(item.moment.createdAt) ?: 0L
+                            java.time.YearMonth.from(
+                                java.time.Instant.ofEpochMilli(ms).atZone(zone)
+                            )
+                        }
+                    }
+                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                        item(key = "fm-header") {
+                            FriendMomentsHeader(
+                                app = app,
+                                author = authorProfile,
+                                displayName = title,
+                                friendDays = friendDays,
+                                totalCount = feedItems.size,
+                                recentPaths = feedItems
+                                    .flatMap { it.moment.imagePaths }
+                                    .take(4),
+                                onOpenImage = onOpenImage
+                            )
+                        }
+                        if (feedItems.isEmpty()) {
+                            // The gate passed and there is simply
+                            // nothing yet.
+                            item(key = "fm-empty") {
+                                com.tuxunchat.android.ui.common.EmptyStateContent(
+                                    icon = Icons.Filled.PhotoLibrary,
+                                    title = stringResource(
+                                        R.string.friend_moments_empty_title
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 32.dp, vertical = 40.dp)
+                                )
+                            }
+                        }
+                        grouped.forEach { (month, monthItems) ->
+                            item(key = "fm-month-$month") {
+                                Text(
+                                    text = stringResource(
+                                        R.string.friend_moments_month,
+                                        month.year, month.monthValue
+                                    ),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(
+                                        horizontal = 16.dp, vertical = 10.dp
+                                    )
+                                )
+                            }
+                            items(monthItems, key = { it.moment.id }) { item ->
                                 MomentCard(
                                     app = app,
                                     item = item,
@@ -520,11 +595,203 @@ fun FriendMomentsScreen(
                                     modifier = Modifier.animateItem()
                                 )
                             }
-                            item(key = "tail") { Spacer(modifier = Modifier.height(24.dp)) }
                         }
+                        item(key = "tail") { Spacer(modifier = Modifier.height(24.dp)) }
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * The friend-moments header (§76.7). The layout rhythm follows
+ * the only WeChat references the 站长 supplied: the profile
+ * page's header (big avatar left, name with a gender mark, the
+ * TChatID and region as grey lines under the name) and its
+ * moments entry row (up to four recent thumbnails). There is NO
+ * WeChat reference for this feed page itself, so there is no
+ * invented cover-photo header — the chips (friend days, post
+ * count) and the month grouping below are this app's own M3
+ * elements, named as such in the delivery report.
+ */
+@Composable
+private fun FriendMomentsHeader(
+    app: TuxunChatApp,
+    author: Profile?,
+    displayName: String,
+    friendDays: Int?,
+    totalCount: Int,
+    recentPaths: List<String>,
+    onOpenImage: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 16.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            com.tuxunchat.android.ui.common.AvatarBlock(
+                displayName = displayName,
+                username = author?.username ?: "",
+                size = 64,
+                avatarPath = author?.avatarPath
+            )
+            Spacer(Modifier.width(14.dp))
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        displayName,
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                    if (author?.gender == Profile.GENDER_MALE) {
+                        Icon(
+                            Icons.Filled.Male,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .padding(start = 6.dp)
+                                .size(18.dp)
+                        )
+                    }
+                    if (author?.gender == Profile.GENDER_FEMALE) {
+                        Icon(
+                            Icons.Filled.Female,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier
+                                .padding(start = 6.dp)
+                                .size(18.dp)
+                        )
+                    }
+                }
+                Text(
+                    stringResource(
+                        R.string.friend_moments_id_line,
+                        author?.shownTchatId ?: ""
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                author?.region?.takeIf { it.isNotBlank() }?.let { region ->
+                    Text(
+                        stringResource(R.string.friend_moments_region_line, region),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+        author?.bio?.takeIf { it.isNotBlank() }?.let { bio ->
+            Spacer(Modifier.height(10.dp))
+            Text(bio, style = MaterialTheme.typography.bodyMedium)
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (friendDays != null) {
+                androidx.compose.material3.AssistChip(
+                    onClick = {},
+                    label = {
+                        Text(
+                            stringResource(
+                                R.string.friend_moments_friend_days, friendDays
+                            )
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Filled.Groups,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                )
+            }
+            androidx.compose.material3.AssistChip(
+                onClick = {},
+                label = {
+                    Text(
+                        stringResource(R.string.friend_moments_total, totalCount)
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        Icons.Filled.PhotoLibrary,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            )
+        }
+        if (recentPaths.isNotEmpty()) {
+            Spacer(Modifier.height(14.dp))
+            Text(
+                stringResource(R.string.friend_moments_recent),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                recentPaths.forEach { path ->
+                    FriendMomentThumb(app = app, path = path, onOpenImage = onOpenImage)
+                }
+            }
+        }
+    }
+}
+
+/** One recent-photo thumbnail in the header (§76.7). */
+@Composable
+private fun FriendMomentThumb(
+    app: TuxunChatApp,
+    path: String,
+    onOpenImage: () -> Unit
+) {
+    var bitmap by remember(path) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(path) {
+        bitmap = kotlinx.coroutines.withContext(
+            kotlinx.coroutines.Dispatchers.Default
+        ) {
+            RemoteImageCache.load(path)
+        }
+    }
+    Box(
+        modifier = Modifier
+            .size(64.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .clickable(enabled = bitmap != null) {
+                val current = bitmap ?: return@clickable
+                com.tuxunchat.android.ui.chats.ImageViewerState.open(
+                    bitmap = current,
+                    bytes = null,
+                    saveAllowed = true,
+                    title = com.tuxunchat.android.util.Str.get(
+                        R.string.moments_image
+                    ),
+                    secure = false
+                )
+                app.haptics.perform(
+                    com.tuxunchat.android.util.HapticLevel.L1
+                )
+                onOpenImage()
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        val current = bitmap
+        if (current != null) {
+            Image(
+                bitmap = current,
+                contentDescription = stringResource(R.string.moments_image),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Icon(
+                Icons.Filled.PhotoLibrary,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

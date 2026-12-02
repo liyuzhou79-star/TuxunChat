@@ -107,6 +107,37 @@ class ProfileRepository {
     }
 
     /**
+     * Sets my double-tap-avatar verb (§76.5, schema-v17): a
+     * [com.tuxunchat.android.util.PatVerbLogic] key. Same fail-soft
+     * shape as [updatePatSuffix] — on a server that has not run
+     * schema-v17 the column does not exist, which maps to
+     * [MomentsOutcome.NeedsUpgrade] so the editor can say the
+     * server needs one more step instead of pretending it saved.
+     */
+    suspend fun updatePatVerb(value: String?): MomentsOutcome<Unit> {
+        val client = Backend.client ?: return MomentsOutcome.NotConfigured
+        val me = myId() ?: return MomentsOutcome.Failed(Str.get(R.string.profile_session_lost))
+        return try {
+            client.from("profiles").update({
+                set("pat_verb", value)
+            }) {
+                filter { eq("id", me) }
+            }
+            MomentsOutcome.Ok(Unit)
+        } catch (e: Exception) {
+            val rest = e as? RestException
+            val text = ((rest?.description ?: e.message) ?: "").lowercase()
+            when {
+                rest?.error == "PGRST204" || rest?.error == "42703" ||
+                    (text.contains("pat_verb") && text.contains("does not exist")) ||
+                    (text.contains("pat_verb") && text.contains("schema cache")) ->
+                    MomentsOutcome.NeedsUpgrade
+                else -> classify(e, Str.get(R.string.profile_pat_failed))
+            }
+        }
+    }
+
+    /**
      * Sets my gender / region (§59.8, schema-v15). Either may be
      * null (not shown). Pre-v15 the columns do not exist, which
      * maps to [MomentsOutcome.NeedsUpgrade] like the other

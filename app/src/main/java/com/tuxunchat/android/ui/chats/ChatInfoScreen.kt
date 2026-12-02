@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
@@ -70,6 +71,7 @@ fun ChatInfoScreen(
     var peer by remember { mutableStateOf<Profile?>(if (isSelf) myProfile else null) }
     val convStates by app.chatStore.convStates.collectAsState()
     val muted = convStates[peerId]?.muted == true
+    val strongReminder = convStates[peerId]?.strongReminder == true
     val pinned = convStates[peerId]?.pinned == true
     var confirmClear by remember { mutableStateOf(false) }
     var cleared by remember { mutableStateOf(false) }
@@ -229,6 +231,32 @@ fun ChatInfoScreen(
                                     scope.launch {
                                         app.chatStore.updateConvState(peerId) {
                                             it.copy(muted = on)
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                    )
+                    GroupDivider(56.dp)
+                    ListItem(
+                        colors = CardRowColors(),
+                        headlineContent = {
+                            Text(stringResource(R.string.chat_info_strong))
+                        },
+                        supportingContent = {
+                            Text(stringResource(R.string.chat_info_strong_sub))
+                        },
+                        leadingContent = {
+                            Icon(Icons.Filled.NotificationsActive, contentDescription = null)
+                        },
+                        trailingContent = {
+                            Switch(
+                                checked = strongReminder,
+                                onCheckedChange = { on ->
+                                    app.haptics.perform(HapticLevel.L2)
+                                    scope.launch {
+                                        app.chatStore.updateConvState(peerId) {
+                                            it.copy(strongReminder = on)
                                         }
                                     }
                                 }

@@ -4372,4 +4372,134 @@ class StructureGuardTest {
             )
         }
     }
+
+    /**
+     * §76 guards (v2.3.19): the six stationmaster-picked features
+     * stay wired — the strong-reminder channel and its decision
+     * branch, the call mini window state, the poll/chain envelope
+     * kinds, the pat verb, the osmdroid map pages and routes, and
+     * schema-v17 shipping next to the code that needs it.
+     */
+    @Test
+    fun v2319_featureSetStaysWired() {
+        val root = mainSourceRoot()
+        val resDir = File(root, "../../../../res").canonicalFile
+        val allKotlin = mainKotlinFiles().joinToString("\n") { it.readText() }
+
+        // §76.1: the strong channel + the decision branch + the
+        // per-conversation switch.
+        val notifier = File(root, "util/MessageNotifier.kt").readText()
+        assertTrue(
+            "strong channel id (§76.1)",
+            notifier.contains("strong_reminders") &&
+                notifier.contains("notifyStrongIncoming")
+        )
+        assertTrue(
+            "shouldNotify takes the strong flag (§76.1)",
+            File(root, "util/ProfileLogic.kt").readText()
+                .contains("strongReminder: Boolean = false")
+        )
+        assertTrue(
+            "chat info carries the strong switch (§76.1)",
+            File(root, "ui/chats/ChatInfoScreen.kt").readText()
+                .contains("chat_info_strong")
+        )
+
+        // §76.2: mini-window truth in the controller, rendered by
+        // the host.
+        val controller = File(root, "data/CallController.kt").readText()
+        assertTrue(
+            "minimized state in CallController (§76.2)",
+            controller.contains("fun setMinimized(") &&
+                controller.contains("val minimized: StateFlow<Boolean>")
+        )
+        assertTrue(
+            "CallHost renders the mini window (§76.2)",
+            File(root, "ui/call/CallScreens.kt").readText()
+                .contains("CallMiniWindow(")
+        )
+
+        // §76.3/§76.4: envelope kinds + the pure tally + repository
+        // send paths.
+        val envelope = File(root, "data/TextEnvelope.kt").readText()
+        assertTrue(
+            "poll/chain kinds (§76.3/§76.4)",
+            envelope.contains("KIND_POLL = \"poll\"") &&
+                envelope.contains("KIND_POLL_VOTE = \"pollvote\"") &&
+                envelope.contains("KIND_POLL_CLOSE = \"pollclose\"") &&
+                envelope.contains("KIND_CHAIN = \"chain\"") &&
+                envelope.contains("KIND_CHAIN_JOIN = \"chainjoin\"")
+        )
+        assertTrue(
+            "tally logic exists (§76.3)",
+            File(root, "data/GroupFunLogic.kt").readText()
+                .contains("fun tallyPoll(")
+        )
+        val groups = File(root, "data/GroupRepository.kt").readText()
+        assertTrue(
+            "group fun send paths (§76.3/§76.4)",
+            groups.contains("fun sendPoll(") &&
+                groups.contains("fun sendPollVote(") &&
+                groups.contains("fun sendChain(") &&
+                groups.contains("fun sendChainJoin(")
+        )
+
+        // §76.5: the verb templates + the envelope field.
+        assertTrue(
+            "five verb templates (§76.5)",
+            File(root, "util/PatVerbLogic.kt").readText()
+                .contains("listOf(\"pat\", \"hug\", \"poke\", \"pinch\", \"look\")")
+        )
+        assertTrue(
+            "pat verb envelope key (§76.5)",
+            envelope.contains("@SerialName(\"pv\")")
+        )
+
+        // §76.6: osmdroid dependency + the two map routes.
+        val gradle = File(resDir, "../../../build.gradle.kts").readText()
+        assertTrue(
+            "osmdroid dependency (§76.6)",
+            gradle.contains("org.osmdroid:osmdroid-android")
+        )
+        val mainActivity = File(root, "MainActivity.kt").readText()
+        assertTrue(
+            "map routes registered (§76.6)",
+            mainActivity.contains("composable(\"location_picker\")") &&
+                mainActivity.contains("composable(\"location_view\")")
+        )
+
+        // §76.5's schema ships at the repo root with its grant.
+        var dir: File? = root
+        var schema: File? = null
+        repeat(9) {
+            val current = dir ?: return@repeat
+            val candidate = File(current, "schema-v17.sql")
+            if (schema == null && candidate.isFile) schema = candidate
+            dir = current.parentFile
+        }
+        assertTrue("schema-v17.sql must exist at the repo root", schema != null)
+        val sql = schema!!.readText()
+        assertTrue(
+            "schema-v17 adds pat_verb with its column grant",
+            sql.contains("pat_verb") &&
+                sql.contains("grant update (pat_verb)")
+        )
+
+        // This version's strings exist in both languages.
+        for (dirName in listOf("values", "values-en")) {
+            val text = File(resDir, "$dirName/strings_v2319.xml").readText()
+            assertTrue(
+                "strings_v2319 carries the §76 keys in $dirName",
+                text.contains("name=\"chat_info_strong\"") &&
+                    text.contains("name=\"poll_card_title\"") &&
+                    text.contains("name=\"chain_card_title\"") &&
+                    text.contains("name=\"loc_pick_title\"") &&
+                    text.contains("name=\"pat_verb_hug\"")
+            )
+        }
+        assertTrue(
+            "the settings entry is the double-tap page now (§76.5)",
+            allKotlin.contains("PatSettingsScreen(")
+        )
+    }
 }

@@ -49,6 +49,15 @@ data class Profile(
      */
     @SerialName("pat_suffix") val patSuffix: String? = null,
     /**
+     * The double-tap-avatar action verb (schema-v17, §76.5): a
+     * [com.tuxunchat.android.util.PatVerbLogic] key choosing the
+     * verb in "X <verb> Y" — the target's setting, like the suffix.
+     * NULL — or the key absent entirely on a server that has not
+     * run schema-v17 yet — means the default verb. Must stay
+     * nullable for the same reason as [patSuffix].
+     */
+    @SerialName("pat_verb") val patVerb: String? = null,
+    /**
      * Deactivated by the admin (schema-v11, §30.4): the gate keeps
      * the account out of the app until the admin restores it. The
      * key is absent entirely on a server that has not run
@@ -96,6 +105,10 @@ data class Profile(
     /** The pat suffix to use (§29.3): null when unset or blank — pats render plain then. */
     val shownPatSuffix: String?
         get() = patSuffix?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** The pat verb key to snapshot (§76.5): always a known key, defaulting to "pat". */
+    val shownPatVerb: String
+        get() = com.tuxunchat.android.util.PatVerbLogic.normalize(patVerb)
 
     /**
      * True while the current TChatID still counts as "not formally

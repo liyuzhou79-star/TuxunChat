@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.19 (§76): English mirror of strings_v2319.xml. -->
+<resources>
+    <!-- Strong reminders (§76.1) -->
+    <string name="notif_strong_channel_name">Strong reminders</string>
+    <string name="notif_strong_channel_desc">Used for friends with strong reminders on — the loudest sound and vibration</string>
+    <string name="chat_info_strong">Strong reminder</string>
+    <string name="chat_info_strong_sub">When on, this friend\'s messages ignore this page\'s mute and the quiet hours, and arrive on the loudest channel</string>
+    <string name="notif_strong_title">Strong reminders and Do Not Disturb</string>
+    <string name="notif_strong_desc">For strong reminders to ring while your phone is in Do Not Disturb, first grant this app Do Not Disturb access in system settings. Without it, the system still holds strong reminders back during Do Not Disturb.</string>
+
+    <!-- Double-tap avatar verbs (§76.5) -->
+    <string name="pat_verb_label">Double-tap action</string>
+    <string name="pat_suffix_label">Custom suffix</string>
+    <string name="pat_preview">A friend %1$s you</string>
+    <string name="pat_verb_pat">patted</string>
+    <string name="pat_verb_hug">hugged</string>
+    <string name="pat_verb_poke">poked</string>
+    <string name="pat_verb_pinch">pinched</string>
+    <string name="pat_verb_look">looked at</string>
+    <string name="chat_pat2_self">You %1$s %2$s</string>
+    <string name="chat_pat2_self_suffix">You %1$s %2$s\'s %3$s</string>
+    <string name="chat_pat2_you">%1$s %2$s you</string>
+    <string name="chat_pat2_you_suffix">%1$s %2$s your %3$s</string>
+    <string name="chat_pat2_other">%1$s %2$s %3$s</string>
+    <string name="chat_pat2_other_suffix">%1$s %2$s %3$s\'s %4$s</string>
+
+    <!-- Call mini window (§76.2) -->
+    <string name="call_minimize">Minimize call</string>
+
+    <!-- Group polls (§76.3) -->
+    <string name="chat_attach_poll">Poll</string>
+    <string name="poll_create_title">Start a poll</string>
+    <string name="poll_question_label">Poll question</string>
+    <string name="poll_option_label">Option %1$d</string>
+    <string name="poll_add_option">Add option</string>
+    <string name="poll_multi_label">Allow multiple choices</string>
+    <string name="poll_duration_label">Closes after</string>
+    <string name="poll_dur_1h">1 hour</string>
+    <string name="poll_dur_24h">24 hours</string>
+    <string name="poll_dur_3d">3 days</string>
+    <string name="poll_dur_7d">7 days</string>
+    <string name="poll_create_send">Start</string>
+    <string name="poll_card_title">Poll</string>
+    <string name="poll_state_closed">Closed</string>
+    <string name="poll_state_multi">Multiple choice</string>
+    <string name="poll_state_single">Single choice</string>
+    <string name="poll_votes">%1$d votes</string>
+    <string name="poll_total_voters">%1$d people voted</string>
+    <string name="poll_submit">Vote</string>
+    <string name="poll_close">End poll</string>
+    <string name="poll_close_confirm">Once ended, no more votes can be cast and the results stand as they are.</string>
+    <string name="poll_closed_note">This poll has ended</string>
+
+    <!-- Group chains (§76.4) -->
+    <string name="chat_attach_chain">Chain</string>
+    <string name="chain_create_title">Start a chain</string>
+    <string name="chain_topic_label">Chain topic</string>
+    <string name="chain_format_label">Format (optional)</string>
+    <string name="chain_format_hint">e.g. Name - phone</string>
+    <string name="chain_create_send">Start</string>
+    <string name="chain_card_title">Chain</string>
+    <string name="chain_format_show">Format: %1$s</string>
+    <string name="chain_empty">No one has joined yet</string>
+    <string name="chain_join">Join</string>
+    <string name="chain_edit_mine">Edit my line</string>
+    <string name="chain_line_label">My line</string>
+    <string name="chain_send">Submit</string>
+
+    <!-- Conversation-list summaries (§76.3/§76.4) -->
+    <string name="main_summary_poll">[Poll]</string>
+    <string name="main_summary_chain">[Chain]</string>
+
+    <!-- Map locations (§76.6) -->
+    <string name="loc_pick_title">Choose a location</string>
+    <string name="loc_search_hint">Search for a place</string>
+    <string name="loc_search_not_found">That place was not found — you can drag the map instead</string>
+    <string name="loc_pick_no_address">No address for this spot yet</string>
+    <string name="loc_tiles_note">Map by OpenStreetMap; map images load over the network while this page is open</string>
+    <string name="loc_my_location">Back to my location</string>
+    <string name="loc_send">Send this location</string>
+    <string name="loc_view_title">Location</string>
+    <string name="loc_view_missing">This location can no longer be opened</string>
+
+    <!-- About page log (§76.8) -->
+    <string name="about_log_2319">New: group polls and sign-up chains; calls can shrink into a floating mini window while you use the rest of the app; a per-friend Strong Reminder that breaks through mute and quiet hours; double-tap avatar actions — hug, poke, pinch and look, on top of the classic pat; locations are picked on a real map and open on a map page; and a redesigned friend moments page. The double-tap action setting needs one more server script before it can save; everything else works right away.</string>
+
+    <!-- Friend moments header (§76.7) -->
+    <string name="friend_moments_id_line">TChatID: %1$s</string>
+    <string name="friend_moments_region_line">Region: %1$s</string>
+    <string name="friend_moments_friend_days">Friends for %1$d days</string>
+    <string name="friend_moments_total">%1$d posts</string>
+    <string name="friend_moments_recent">Recent photos</string>
+    <string name="friend_moments_month">%1$d-%2$d</string>
+</resources>

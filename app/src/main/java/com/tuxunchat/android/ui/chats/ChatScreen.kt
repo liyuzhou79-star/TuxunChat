@@ -127,7 +127,10 @@ fun ChatScreen(
     onOpenForward: () -> Unit,
     onBack: () -> Unit,
     // §59.17: opens the screenshot-blocked temp room by id.
-    onOpenTempRoom: (String) -> Unit = {}
+    onOpenTempRoom: (String) -> Unit = {},
+    // §76.6: the map picker (send) and map viewer (tap a bubble).
+    onOpenLocationPicker: () -> Unit = {},
+    onOpenLocationView: () -> Unit = {}
 ) {
     // Self-chat (§17.6): the peer is myself — the conversation runs
     // through the same encrypted pipeline with my own key.
@@ -794,27 +797,15 @@ fun ChatScreen(
 
     // ---- location (§18.11) ----
 
+    // §76.6: sending a location now opens the map picker — the
+    // point is chosen on the map, not taken from wherever the
+    // phone happens to be. The permission ask stays here; the
+    // picker itself only reads the fix for its opening centre.
     fun fetchAndSendLocation() {
-        scope.launch {
-            val fix = com.tuxunchat.android.util.LocationHelper
-                .currentFix(context)
-            if (fix == null) {
-                app.haptics.perform(HapticLevel.L4)
-                snackbar.showSnackbar(locationFailedText)
-            } else {
-                val ok = app.chat.sendLocation(
-                    peerId,
-                    com.tuxunchat.android.data.LocationData(
-                        fix.lat, fix.lng, fix.address
-                    )
-                )
-                if (ok) {
-                    app.haptics.perform(HapticLevel.L2)
-                } else {
-                    reportSendFailure()
-                }
-            }
-        }
+        com.tuxunchat.android.data.LocationPickBus.set(
+            com.tuxunchat.android.data.LocationPickBus.Target.Peer(peerId)
+        )
+        onOpenLocationPicker()
     }
 
     val locationPermission = rememberLauncherForActivityResult(
@@ -1578,12 +1569,20 @@ fun ChatScreen(
                             } else {
                                 peer?.shownPatSuffix
                             }
+                            // §76.5: the target's verb rides along
+                            // with the suffix snapshot.
+                            val verb = if (targetId == myProfile.id) {
+                                myProfile.shownPatVerb
+                            } else {
+                                peer?.shownPatVerb
+                            }
                             app.chat.sendPat(
                                 peerId,
                                 myProfile.shownName,
                                 targetName,
                                 targetId,
-                                suffix
+                                suffix,
+                                verb
                             )
                         }
                     },
@@ -2381,29 +2380,11 @@ private fun MessageList(
                             onOpenCardProfile(card.userId)
                         },
                         onOpenLocation = { location ->
-                            val uri = android.net.Uri.parse(
-                                "geo:${location.lat},${location.lng}" +
-                                    "?q=${location.lat},${location.lng}"
-                            )
-                            val intent = android.content.Intent(
-                                android.content.Intent.ACTION_VIEW, uri
-                            )
-                            com.tuxunchat.android.util.SafeLaunch.startActivity(
-                                app.applicationContext,
-                                intent.addFlags(
-                                    android.content.Intent
-                                        .FLAG_ACTIVITY_NEW_TASK
-                                )
-                            ) {
-                                android.widget.Toast.makeText(
-                                    app.applicationContext,
-                                    com.tuxunchat.android.util.Str.get(
-                                        com.tuxunchat.android.R.string
-                                            .ext_open_failed
-                                    ),
-                                    android.widget.Toast.LENGTH_SHORT
-                                ).show()
-                            }
+                            // §76.6: the in-app map page (this used
+                            // to fire an external geo: intent at
+                            // whatever app answered it).
+                            com.tuxunchat.android.data.LocationViewBus.set(location)
+                            onOpenLocationView()
                         }
                     )
                 }

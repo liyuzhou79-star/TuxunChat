@@ -567,7 +567,7 @@
     <string name="validation_pat_newline">The pat suffix cannot contain line breaks</string>
     <string name="profile_pat_failed">The pat suffix wasn\'t saved. Check your connection and try again.</string>
     <string name="me_pat">Pat-a-pat</string>
-    <string name="pat_settings_title">Set pat-a-pat</string>
+    <string name="pat_settings_title">Double-tap avatar</string>
     <string name="pat_row_label">A friend pats me</string>
     <string name="pat_hint">Shown when a friend pats you</string>
     <string name="pat_count">%1$d/%2$d</string>

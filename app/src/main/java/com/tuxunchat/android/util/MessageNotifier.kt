@@ -94,6 +94,80 @@ class MessageNotifier(private val context: Context) {
         }
     }
 
+    private fun ensureStrongChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = appContext.getSystemService(NotificationManager::class.java)
+            if (manager.getNotificationChannel(STRONG_CHANNEL_ID) == null) {
+                manager.createNotificationChannel(
+                    NotificationChannel(
+                        STRONG_CHANNEL_ID,
+                        Str.get(com.tuxunchat.android.R.string.notif_strong_channel_name),
+                        NotificationManager.IMPORTANCE_HIGH
+                    ).apply {
+                        description =
+                            Str.get(com.tuxunchat.android.R.string.notif_strong_channel_desc)
+                        enableVibration(true)
+                        vibrationPattern = STRONG_VIBRATION
+                        setSound(
+                            android.media.RingtoneManager.getDefaultUri(
+                                android.media.RingtoneManager.TYPE_NOTIFICATION
+                            ),
+                            android.media.AudioAttributes.Builder()
+                                .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                                .setContentType(
+                                    android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION
+                                )
+                                .build()
+                        )
+                        // §76.1: the channel ASKS to bypass Do Not
+                        // Disturb; Android only honours the ask when
+                        // the user has granted this app notification
+                        // policy access in system settings. Without
+                        // the grant the channel is simply the loudest
+                        // ordinary channel — the settings page says
+                        // exactly this, in plain words.
+                        setBypassDnd(true)
+                    }
+                )
+            }
+        }
+    }
+
+    /**
+     * The strong-reminder twin of [notifyIncoming] (§76.1): same
+     * privacy rule (sender name only, never content), same
+     * notification id so the two replace rather than stack, but
+     * posted on the loud channel with the long vibration pattern.
+     */
+    fun notifyStrongIncoming(peerId: String, senderShownName: String?) {
+        if (!permissionGranted()) return
+        ensureStrongChannel()
+        val intent = Intent(appContext, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(MainActivity.EXTRA_OPEN_PEER, peerId)
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            appContext,
+            peerId.hashCode(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(appContext, STRONG_CHANNEL_ID)
+            .setSmallIcon(appContext.applicationInfo.icon)
+            .setContentTitle(NotifyRules.titleFor(senderShownName))
+            .setContentText(NotifyRules.bodyText())
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVibrate(STRONG_VIBRATION)
+            .build()
+        runCatching {
+            NotificationManagerCompat.from(appContext)
+                .notify(peerId.hashCode(), notification)
+        }
+    }
+
     /** Clears a conversation's notification once it is on screen. */
     fun cancelFor(peerId: String) {
         runCatching {
@@ -165,5 +239,9 @@ class MessageNotifier(private val context: Context) {
 
     companion object {
         const val CHANNEL_ID = "messages"
+        const val STRONG_CHANNEL_ID = "strong_reminders"
+
+        /** §76.1: the strong reminder's vibration — three long pulses. */
+        val STRONG_VIBRATION = longArrayOf(0, 800, 200, 800, 200, 800)
     }
 }

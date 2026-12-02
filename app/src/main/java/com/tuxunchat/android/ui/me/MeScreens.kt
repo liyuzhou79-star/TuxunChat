@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
@@ -1319,6 +1320,35 @@ fun SettingsNotificationsScreen(app: TuxunChatApp, onBack: () -> Unit) {
                             }
                         )
                     }
+                }
+            }
+            Card {
+                Column {
+                    ListItem(
+                        headlineContent = {
+                            Text(stringResource(R.string.notif_strong_title))
+                        },
+                        supportingContent = {
+                            Text(stringResource(R.string.notif_strong_desc))
+                        },
+                        leadingContent = {
+                            Icon(Icons.Filled.NotificationsActive, contentDescription = null)
+                        },
+                        trailingContent = {
+                            TextButton(onClick = {
+                                app.haptics.perform(HapticLevel.L1)
+                                com.tuxunchat.android.util.SafeLaunch.startActivity(
+                                    context,
+                                    Intent(
+                                        Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS
+                                    )
+                                )
+                            }) {
+                                Text(stringResource(R.string.settings_notif_open))
+                            }
+                        },
+                        colors = CardRowColors()
+                    )
                 }
             }
             Card {
@@ -2676,7 +2706,8 @@ private fun ChangelogEntry(
 @Composable
 fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
     val entries = listOf(
-        Triple("v2.3.18", true, R.string.about_log_2318),
+        Triple("v2.3.19", true, R.string.about_log_2319),
+        Triple("v2.3.18", false, R.string.about_log_2318),
         Triple("v2.3.17", false, R.string.about_log_2317),
         Triple("v2.3.16", false, R.string.about_log_2316),
         Triple("v2.3.15", false, R.string.about_log_2315),

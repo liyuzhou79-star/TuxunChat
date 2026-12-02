@@ -56,6 +56,31 @@ object LocationHelper {
         return Fix(loc.latitude, loc.longitude, address)
     }
 
+    /** Public wrapper for the map picker (§76.6). */
+    suspend fun addressFor(context: Context, lat: Double, lng: Double): String =
+        reverseGeocode(context, lat, lng)
+
+    /**
+     * Forward geocoding for the picker's search box (§76.6):
+     * the system's geocoder, first hit only. Null when the device
+     * has no geocoder backend or the name resolves to nothing —
+     * the picker says so honestly and the map stays draggable.
+     */
+    suspend fun searchPlace(context: Context, query: String): Fix? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val geocoder = Geocoder(context, Locale.getDefault())
+                @Suppress("DEPRECATION")
+                val results = geocoder.getFromLocationName(query, 1)
+                val first = results?.firstOrNull() ?: return@runCatching null
+                Fix(
+                    first.latitude,
+                    first.longitude,
+                    first.getAddressLine(0)?.takeIf { it.isNotBlank() } ?: ""
+                )
+            }.getOrNull()
+        }
+
     /** Best-effort address text; empty when the geocoder has nothing. */
     private suspend fun reverseGeocode(
         context: Context,

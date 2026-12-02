@@ -1410,10 +1410,11 @@ class GroupRepository(
         fromName: String,
         toName: String,
         targetId: String,
-        suffix: String? = null
+        suffix: String? = null,
+        verb: String? = null
     ): Boolean = sendGroupEnvelope(
         groupId,
-        TextEnvelope.encodePat(fromName, toName, targetId, suffix)
+        TextEnvelope.encodePat(fromName, toName, targetId, suffix, verb)
     )
 
     /** Sends a contact card in a group (§17.6). */
@@ -1425,6 +1426,68 @@ class GroupRepository(
         sendGroupEnvelope(groupId, TextEnvelope.encodeLocation(location))
 
     /** Shared body of every group text-row send: seal [plaintext] under the current group key. */
+    // ---- polls & chains (§76.3/§76.4) ----
+    // Structured rows on the same sealed envelope road as pats and
+    // burn-sets: zero schema, tallies computed locally from the
+    // decrypted rows (GroupFunLogic), identical on every device
+    // holding the same rows.
+
+    /** Opens a poll; returns the poll id on success. */
+    suspend fun sendPoll(
+        groupId: String,
+        question: String,
+        options: List<String>,
+        multi: Boolean,
+        expiresMs: Long?
+    ): String? {
+        val pollId = java.util.UUID.randomUUID().toString()
+        val sent = sendGroupEnvelope(
+            groupId,
+            TextEnvelope.encodePoll(
+                question, pollId, options, multi, expiresMs ?: 0L
+            )
+        )
+        return if (sent) pollId else null
+    }
+
+    /** Casts or replaces my ballot (the tally keeps the latest). */
+    suspend fun sendPollVote(
+        groupId: String,
+        pollId: String,
+        selection: List<Int>
+    ): Boolean = sendGroupEnvelope(
+        groupId,
+        TextEnvelope.encodePollVote(pollId, selection)
+    )
+
+    /** The initiator ends the poll early. */
+    suspend fun sendPollClose(groupId: String, pollId: String): Boolean =
+        sendGroupEnvelope(groupId, TextEnvelope.encodePollClose(pollId))
+
+    /** Opens a chain; returns the chain id on success. */
+    suspend fun sendChain(
+        groupId: String,
+        topic: String,
+        format: String
+    ): String? {
+        val chainId = java.util.UUID.randomUUID().toString()
+        val sent = sendGroupEnvelope(
+            groupId,
+            TextEnvelope.encodeChain(topic, chainId, format)
+        )
+        return if (sent) chainId else null
+    }
+
+    /** Adds or replaces my line in a chain. */
+    suspend fun sendChainJoin(
+        groupId: String,
+        chainId: String,
+        text: String
+    ): Boolean = sendGroupEnvelope(
+        groupId,
+        TextEnvelope.encodeChainJoin(chainId, text)
+    )
+
     private suspend fun sendGroupEnvelope(groupId: String, plaintext: String): Boolean {
         val client = Backend.client ?: return false
         val me = myId() ?: return false
