@@ -138,7 +138,9 @@ fun ChatHistoryScreen(
         }
         val mine = myProfile.shownName
         items = withContext(Dispatchers.Default) {
-            allMessages.filter { it.peerId(myProfile.id) == peerId }
+            // §60 F5: temp-room rows (§59.17) are not part of the
+            // ordinary conversation's history either.
+            allMessages.filter { it.peerId(myProfile.id) == peerId && it.tempId == null }
                 .mapNotNull { message ->
                     peerHistoryItem(app, message, key, myProfile.id, mine, peerName)
                 }
@@ -146,7 +148,7 @@ fun ChatHistoryScreen(
         built = true
     }
     val byId = remember(allMessages, peerId) {
-        allMessages.filter { it.peerId(myProfile.id) == peerId }
+        allMessages.filter { it.peerId(myProfile.id) == peerId && it.tempId == null }
             .associateBy { it.id }
     }
     HistoryBody(

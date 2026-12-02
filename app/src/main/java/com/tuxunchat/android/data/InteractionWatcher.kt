@@ -22,14 +22,17 @@ import kotlinx.coroutines.launch
  * and comments on my moments, likes and comments on my status.
  *
  * The subscriptions ride their own realtime channel (the chat
- * inbox channel belongs to ChatRepository's lifecycle). RLS does
- * the targeting: moment_likes / moment_comments rows are only
- * readable by the actor and the moment's author, so an INSERT I
- * can see with actor != me is an interaction on MY content; the
- * status tables mirror that. Rows I authored myself are skipped,
- * backlog older than the freshness window is skipped, and the
- * NotifyRules gates (master switch, permission, quiet hours)
- * apply exactly as for message notifications.
+ * inbox channel belongs to ChatRepository's lifecycle). Targeting
+ * is NOT left to RLS alone (§60 F14): like/comment rows under a
+ * friend's moment or status are readable by me too (that is how
+ * the like lists render), so realtime can deliver interactions
+ * on OTHER people's content — every event is therefore checked
+ * against the parent row's author before it may notify, and a
+ * check that cannot be completed fails closed (no notification;
+ * the in-app badges still work). Rows I authored myself are
+ * skipped, backlog older than the freshness window is skipped,
+ * and the NotifyRules gates (master switch, permission, quiet
+ * hours) apply exactly as for message notifications.
  */
 class InteractionWatcher(
     private val notifier: InteractionNotifier,
@@ -93,6 +96,7 @@ class InteractionWatcher(
                             val row = action.decodeRecordOrNull<MomentLike>() ?: return@collect
                             if (row.userId == me) return@collect
                             if (!fresh(row.createdAt)) return@collect
+                            if (!parentIsMine("moments", row.momentId, me)) return@collect
                             if (!gatesPass()) return@collect
                             notifier.notify(
                                 InteractionNotifier.Kind.MOMENT_LIKE,
@@ -106,6 +110,7 @@ class InteractionWatcher(
                             val row = action.decodeRecordOrNull<MomentComment>() ?: return@collect
                             if (row.authorId == me) return@collect
                             if (!fresh(row.createdAt)) return@collect
+                            if (!parentIsMine("moments", row.momentId, me)) return@collect
                             if (!gatesPass()) return@collect
                             notifier.notify(
                                 InteractionNotifier.Kind.MOMENT_COMMENT,
@@ -119,6 +124,7 @@ class InteractionWatcher(
                             val row = action.decodeRecordOrNull<StatusLike>() ?: return@collect
                             if (row.userId == me) return@collect
                             if (!fresh(row.createdAt)) return@collect
+                            if (!parentIsMine("statuses", row.statusId, me)) return@collect
                             if (!gatesPass()) return@collect
                             notifier.notify(
                                 InteractionNotifier.Kind.STATUS_LIKE,
@@ -132,6 +138,7 @@ class InteractionWatcher(
                             val row = action.decodeRecordOrNull<StatusComment>() ?: return@collect
                             if (row.authorId == me) return@collect
                             if (!fresh(row.createdAt)) return@collect
+                            if (!parentIsMine("statuses", row.statusId, me)) return@collect
                             if (!gatesPass()) return@collect
                             notifier.notify(
                                 InteractionNotifier.Kind.STATUS_COMMENT,
@@ -176,6 +183,34 @@ class InteractionWatcher(
         ) {
             return false
         }
+        return true
+    }
+
+    /** Parent ids already proven to be mine this session (§60 F14). */
+    private val myParentIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    /**
+     * True only when the parent row ([table] = moments/statuses,
+     * [id]) is authored by [me] (§60 F14). Positive answers are
+     * cached (authorship never changes); anything else — not
+     * mine, missing, unreadable — fails closed.
+     */
+    private suspend fun parentIsMine(table: String, id: String, me: String): Boolean {
+        val key = "$table:$id"
+        if (key in myParentIds) return true
+        val client = Backend.client ?: return false
+        val authorId = runCatching {
+            when (table) {
+                "moments" -> client.from("moments").select {
+                    filter { eq("id", id) }
+                }.decodeList<Moment>().firstOrNull()?.authorId
+                else -> client.from("statuses").select {
+                    filter { eq("id", id) }
+                }.decodeList<StatusRow>().firstOrNull()?.authorId
+            }
+        }.getOrNull() ?: return false
+        if (authorId != me) return false
+        myParentIds += key
         return true
     }
 

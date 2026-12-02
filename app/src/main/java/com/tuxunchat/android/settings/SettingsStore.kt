@@ -69,6 +69,7 @@ class SettingsStore(context: Context) {
                 adopt(prefs, KEY_CHAT_BACKGROUND, stringPreferencesKey("chat_background_path_$uid"))
                 adopt(prefs, KEY_RECENT_SEARCHES, stringPreferencesKey("recent_searches_$uid"))
                 adopt(prefs, KEY_CALL_RINGTONE, stringPreferencesKey("call_ringtone_uri_$uid"))
+                adopt(prefs, KEY_MEDIA_AUTOCLEAN, longPreferencesKey("media_autoclean_stamp_$uid"))
             }
         }
     }
@@ -87,6 +88,7 @@ class SettingsStore(context: Context) {
                 prefs.remove(stringPreferencesKey("chat_background_path_$uid"))
                 prefs.remove(stringPreferencesKey("recent_searches_$uid"))
                 prefs.remove(stringPreferencesKey("call_ringtone_uri_$uid"))
+                prefs.remove(longPreferencesKey("media_autoclean_stamp_$uid"))
             }
         }
     }
@@ -120,6 +122,26 @@ class SettingsStore(context: Context) {
 
     private fun callRingtoneKey(): Preferences.Key<String> =
         boundUid?.let { stringPreferencesKey("call_ringtone_uri_$it") } ?: KEY_CALL_RINGTONE
+
+    private fun mediaAutocleanKey(): Preferences.Key<Long> =
+        boundUid?.let { longPreferencesKey("media_autoclean_stamp_$it") } ?: KEY_MEDIA_AUTOCLEAN
+
+    /**
+     * When the media-quota auto-clean last ran for the bound
+     * account, epoch ms (§60 F9 — the quota grace month must
+     * survive restarts). 0 = never.
+     */
+    val mediaAutocleanStamp: Flow<Long> =
+        store.data.map { it[mediaAutocleanKey()] ?: 0L }
+
+    suspend fun setMediaAutocleanStamp(stampMs: Long) {
+        store.edit { it[mediaAutocleanKey()] = stampMs }
+    }
+
+    /** Fire-and-forget variant for non-suspend callbacks (§60 F9). */
+    fun persistMediaAutocleanStamp(stampMs: Long) {
+        scope.launch { setMediaAutocleanStamp(stampMs) }
+    }
 
     val vibrationEnabled: Flow<Boolean> =
         store.data.map { it[KEY_VIBRATION] ?: true }
@@ -399,6 +421,7 @@ class SettingsStore(context: Context) {
         val KEY_CHAT_BACKGROUND = stringPreferencesKey("chat_background_path")
         val KEY_RECENT_SEARCHES = stringPreferencesKey("recent_searches")
         val KEY_CALL_RINGTONE = stringPreferencesKey("call_ringtone_uri")
+        val KEY_MEDIA_AUTOCLEAN = longPreferencesKey("media_autoclean_stamp")
         val KEY_ANNOUNCEMENT_DISMISSED = stringPreferencesKey("announcement_dismissed")
         val KEY_RECALL_PREFIX = stringPreferencesKey("recall_note_prefix")
         val KEY_RECALL_SUFFIX = stringPreferencesKey("recall_note_suffix")

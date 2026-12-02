@@ -89,16 +89,15 @@ fun TempChatScreen(
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
 
-    // FLAG_SECURE for exactly the room's lifetime on screen.
+    // Screenshot protection for exactly the room's lifetime on
+    // screen — held through SecureWindowFlag (§60 F3):
+    // MainActivity is the window flag's only writer, so leaving
+    // the room can never clear the user's own "hide in recents"
+    // protection by accident.
     DisposableEffect(Unit) {
-        val activity = context as? android.app.Activity
-        activity?.window?.addFlags(
-            android.view.WindowManager.LayoutParams.FLAG_SECURE
-        )
+        com.tuxunchat.android.util.SecureWindowFlag.acquire("temp-room")
         onDispose {
-            activity?.window?.clearFlags(
-                android.view.WindowManager.LayoutParams.FLAG_SECURE
-            )
+            com.tuxunchat.android.util.SecureWindowFlag.release("temp-room")
         }
     }
 
@@ -357,6 +356,7 @@ fun TempChatScreen(
                                         }
                                     },
                                     onOpenImage = onOpenImage,
+                                    tempRoom = true,
                                     imageSaveAllowed = if (
                                         item.message.isMine(myProfile.id)
                                     ) {

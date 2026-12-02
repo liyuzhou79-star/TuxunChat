@@ -404,7 +404,10 @@ private fun VideoFeed(
                 text = stringResource(R.string.videos_not_open)
             )
             is FeedState.Failed -> BlockedFeedNote(
-                text = stringResource(R.string.videos_load_failed)
+                text = stringResource(R.string.videos_load_failed),
+                // §60 F11: a failed feed must offer its way back —
+                // the retry the blocked page has always had.
+                onRetry = { reloadTick++ }
             )
             is FeedState.Loaded -> {
                 // The merged feed (§59.25): shared videos and
@@ -559,15 +562,25 @@ private fun VideoFeed(
 }
 
 @Composable
-private fun BlockedFeedNote(text: String) {
+private fun BlockedFeedNote(text: String, onRetry: (() -> Unit)? = null) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(
-            text,
-            color = Color.White.copy(alpha = 0.8f),
-            style = MaterialTheme.typography.bodyMedium,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(32.dp)
-        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text,
+                color = Color.White.copy(alpha = 0.8f),
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(32.dp)
+            )
+            if (onRetry != null) {
+                androidx.compose.material3.OutlinedButton(onClick = onRetry) {
+                    Text(
+                        stringResource(R.string.videos_retry),
+                        color = Color.White
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -661,7 +674,8 @@ private fun VideoPage(
                             color = Color.White,
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.padding(start = 8.dp),
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                         )
                         Box(
                             modifier = Modifier

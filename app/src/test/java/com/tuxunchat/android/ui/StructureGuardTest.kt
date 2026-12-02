@@ -2911,4 +2911,75 @@ class StructureGuardTest {
                 mainActivity.contains("SubscriptionsScreen")
         )
     }
+
+    @Test
+    fun v233_patrolFixesStayWired() {
+        // F1: group burn counts from when I read, never from creation.
+        assertTrue(
+            "Group burn anchor + read stamp (§60 F1)",
+            File(root, "data/GroupLogic.kt").readText()
+                .contains("fun burnAnchorMs") &&
+                File(root, "data/GroupStore.kt").readText()
+                    .contains("burnSeenMs = atMs") &&
+                File(root, "data/GroupRepository.kt").readText()
+                    .contains("GroupLogic.burnExpired")
+        )
+        // F3: FLAG_SECURE has exactly one writer.
+        assertTrue(
+            "FLAG_SECURE single ownership (§60 F3)",
+            File(root, "util/SecureWindowFlag.kt").exists() &&
+                File(root, "MainActivity.kt").readText()
+                    .contains("SecureWindowFlag.held") &&
+                !File(root, "ui/chats/TempChatScreen.kt").readText()
+                    .contains("FLAG_SECURE")
+        )
+        // F4/F5: temp rows stay out of ordinary surfaces and expire.
+        assertTrue(
+            "Temp rows contained and swept (§60 F4/F5)",
+            File(root, "data/ChatLogic.kt").readText()
+                .contains("it.tempId == null") &&
+                File(root, "data/LocalChatStore.kt").readText()
+                    .contains("sweepExpiredTempMessages") &&
+                File(root, "ui/chats/SearchScreen.kt").readText()
+                    .contains("message.tempId != null")
+        )
+        // F6: the temp room's menu is delete-only.
+        assertTrue(
+            "Temp room menu gating (§60 F6)",
+            File(root, "ui/chats/ChatBubbles.kt").readText()
+                .contains("tempRoom: Boolean") &&
+                File(root, "ui/chats/TempChatScreen.kt").readText()
+                    .contains("tempRoom = true")
+        )
+        // F9: the quota stamp is durable.
+        assertTrue(
+            "Quota auto-clean stamp persisted (§60 F9)",
+            File(root, "data/MediaPolicyRepository.kt").readText()
+                .contains("seedAutoCleanedStamp") &&
+                File(root, "settings/SettingsStore.kt").readText()
+                    .contains("media_autoclean_stamp_")
+        )
+        // F10: the media gate is shared by moments and broadcast.
+        assertTrue(
+            "Media gate shared (§60 F10)",
+            File(root, "ui/discover/MomentsComposeScreen.kt").readText()
+                .contains("mediaSendAllowed") &&
+                File(root, "ui/contacts/BroadcastScreen.kt").readText()
+                    .contains("mediaSendAllowed")
+        )
+        // F14: interaction notifications verify the parent is mine.
+        assertTrue(
+            "Interaction watcher checks parent authorship (§60 F14)",
+            File(root, "data/InteractionWatcher.kt").readText()
+                .contains("parentIsMine")
+        )
+        // F2: a wipe clears the pair's draft.
+        assertTrue(
+            "Wipe clears draft hook (§60 F2)",
+            File(root, "data/ChatRepository.kt").readText()
+                .contains("onConversationWiped") &&
+                File(root, "TuxunChatApp.kt").readText()
+                    .contains("chat.onConversationWiped")
+        )
+    }
 }

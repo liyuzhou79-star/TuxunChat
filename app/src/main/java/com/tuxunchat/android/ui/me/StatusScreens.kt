@@ -132,6 +132,7 @@ fun StatusEditorSheet(
     var publishing by remember { mutableStateOf(false) }
     val publishedText = stringResource(R.string.status_published)
     val failedText = stringResource(R.string.status_publish_failed)
+    val mediaBlockedText = stringResource(R.string.media_blocked_notice)
     val pickImage = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
@@ -260,26 +261,40 @@ fun StatusEditorSheet(
             }
             Button(
                 onClick = {
-                    publishing = true
-                    scope.launch {
-                        val outcome = app.statuses.publish(
-                            emoji = emoji,
-                            body = body.trim(),
-                            imageJpeg = imageBytes,
-                            hours = hours,
-                            spoiler = spoiler && body.isNotBlank()
+                    // §60 F10: a status background image is media
+                    // too — the quota BLOCKED state (§59.19②)
+                    // refuses it like everywhere else. (The >10 MB
+                    // confirm does not apply: the picker pipeline
+                    // shrinks status images far below that line.)
+                    if (imageBytes != null && !app.mediaPolicy.mediaSendAllowed()) {
+                        app.haptics.perform(
+                            com.tuxunchat.android.util.HapticLevel.L4
                         )
-                        publishing = false
-                        if (outcome is StatusRepository.StatusOutcome.Ok) {
-                            Toast.makeText(
-                                context, publishedText, Toast.LENGTH_SHORT
-                            ).show()
-                            onChanged()
-                            onDismiss()
-                        } else {
-                            Toast.makeText(
-                                context, failedText, Toast.LENGTH_SHORT
-                            ).show()
+                        Toast.makeText(
+                            context, mediaBlockedText, Toast.LENGTH_SHORT
+                        ).show()
+                    } else {
+                        publishing = true
+                        scope.launch {
+                            val outcome = app.statuses.publish(
+                                emoji = emoji,
+                                body = body.trim(),
+                                imageJpeg = imageBytes,
+                                hours = hours,
+                                spoiler = spoiler && body.isNotBlank()
+                            )
+                            publishing = false
+                            if (outcome is StatusRepository.StatusOutcome.Ok) {
+                                Toast.makeText(
+                                    context, publishedText, Toast.LENGTH_SHORT
+                                ).show()
+                                onChanged()
+                                onDismiss()
+                            } else {
+                                Toast.makeText(
+                                    context, failedText, Toast.LENGTH_SHORT
+                                ).show()
+                            }
                         }
                     }
                 },
@@ -324,10 +339,27 @@ fun StatusViewSheet(
     var comments by remember { mutableStateOf<List<StatusComment>>(emptyList()) }
     var commentInput by remember { mutableStateOf("") }
     var imageBytes by remember { mutableStateOf<ByteArray?>(null) }
+    // §60 F8: a comment list that cannot say WHO commented is
+    // half a feature — resolve each commenter's profile (page-
+    // local cache; the status author is seeded by the caller).
+    var commenters by remember {
+        mutableStateOf<Map<String, Profile>>(emptyMap())
+    }
     LaunchedEffect(status.id) {
         likes = app.statuses.likesOf(status.id)
         comments = app.statuses.commentsOf(status.id)
         status.imagePath?.let { imageBytes = app.statuses.downloadImage(it) }
+    }
+    LaunchedEffect(comments) {
+        val missing = comments.map { it.authorId }
+            .distinct()
+            .filter { it !in commenters }
+        for (id in missing) {
+            val outcome = app.friends.profileById(id)
+            if (outcome is com.tuxunchat.android.data.RepoOutcome.Ok) {
+                commenters = commenters + (id to outcome.value)
+            }
+        }
     }
     val likedByMe = myId != null && likes.any { it.userId == myId }
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -409,6 +441,13 @@ fun StatusViewSheet(
             for (comment in comments) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
+                        commenters[comment.authorId]?.let {
+                            app.displayProfile(it).shownName
+                        } ?: stringResource(R.string.chat_peer_fallback),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
                         comment.body,
                         style = MaterialTheme.typography.bodyLarge
                     )
@@ -426,7 +465,14 @@ fun StatusViewSheet(
             ) {
                 OutlinedTextField(
                     value = commentInput,
-                    onValueChange = { commentInput = it },
+                    onValueChange = { next ->
+                        // §59.13: status comments cap at 100
+                        // code points (§60 F8 — the cap was in
+                        // the design card but never landed here).
+                        if (next.codePointCount(0, next.length) <= 100) {
+                            commentInput = next
+                        }
+                    },
                     label = { Text(stringResource(R.string.status_comment_label)) },
                     singleLine = true,
                     modifier = Modifier.weight(1f)

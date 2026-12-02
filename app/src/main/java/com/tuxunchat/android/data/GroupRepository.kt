@@ -1212,6 +1212,9 @@ class GroupRepository(
     suspend fun markRead(groupId: String) {
         store.markRead(groupId)
         notifier?.cancelForGroup(groupId)
+        // §60 F1: the read stamp was just laid down — anything it
+        // made due burns now, not at some later page entry.
+        runCatching { sweepGroupBurns() }
     }
 
     /** Opens a group chat: pull history, fetch keys, heal wrap gaps, mark read. */
@@ -1409,16 +1412,20 @@ class GroupRepository(
     }
 
     /**
-     * Group burn sweep (§59.16): groups have no read receipts, so
-     * the countdown runs from each message's creation — the
-     * approximation stated in the design card. Deletes locally
-     * and asks the server to drop the row.
+     * Group burn sweep (§59.16, anchor corrected by §60 F1):
+     * groups have no per-reader server receipts, so each device
+     * counts down from when *I* read the message — my own from
+     * creation, other people's from the burnSeenMs stamp that
+     * GroupStore.markRead leaves (an unread message never
+     * burns). Deletes locally and asks the server to drop the
+     * row (the RPC keeps its own creation-based check, which is
+     * the sender-side deletion rule).
      */
     suspend fun sweepGroupBurns() {
+        val me = myId() ?: return
         val now = System.currentTimeMillis()
         val doomed = store.messages.value.filter { message ->
-            val burn = message.burnSeconds ?: return@filter false
-            message.createdMs > 0L && message.createdMs + burn * 1000L <= now
+            GroupLogic.burnExpired(message, me, now)
         }
         if (doomed.isEmpty()) return
         val client = Backend.client

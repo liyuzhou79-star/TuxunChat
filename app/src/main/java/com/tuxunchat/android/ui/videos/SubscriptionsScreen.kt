@@ -211,7 +211,8 @@ fun SubscriptionsScreen(
                                 Text(
                                     channel.name,
                                     style = MaterialTheme.typography.titleSmall,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                 )
                                 Text(
                                     when {

@@ -210,6 +210,9 @@ fun SearchScreen(
             var scanned = 0
             for (message in messages) {
                 if (++scanned % 64 == 0) currentCoroutineContext().ensureActive()
+                // §60 F5: temp-room rows (§59.17) are not ordinary
+                // chat records — they never surface in search.
+                if (message.tempId != null) continue
                 if (message.isImage() || message.isVoice() || message.pending || message.failed) continue
                 // §56 F1: a recalled message's text is gone — it must
                 // not surface here either (the history pages already

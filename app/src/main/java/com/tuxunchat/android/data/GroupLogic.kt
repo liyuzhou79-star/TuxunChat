@@ -40,6 +40,14 @@ data class LocalGroupMessage(
     val recallNote: String? = null,
     /** Burn-after-reading seconds snapshot (schema-v15, §59.16); null = no burn. */
     val burnSeconds: Int? = null,
+    /**
+     * When *I* first had this burn message in front of me (the
+     * group was marked read with it present), stamped by
+     * GroupStore.markRead (§60 F1). Local-only: never sent to the
+     * server, preserved across merges. Null = I have not read it
+     * yet, and an unread burn message never burns.
+     */
+    val burnSeenMs: Long? = null,
     val pending: Boolean = false,
     val failed: Boolean = false
 ) {
@@ -102,9 +110,32 @@ object GroupLogic {
             recalledAt = local.recalledAt ?: server.recalledAt,
             recallNote = local.recallNote ?: server.recallNote,
             burnSeconds = local.burnSeconds ?: server.burnSeconds,
+            burnSeenMs = local.burnSeenMs,
             pending = false,
             failed = false
         )
+    }
+
+    /**
+     * The moment a group burn message's countdown starts FOR ME
+     * (§59.16 as corrected by §60 F1): my own messages count from
+     * creation (I saw them when I sent them); other people's
+     * count from when I first read them ([LocalGroupMessage
+     * .burnSeenMs]). Null = no countdown yet — an unread message
+     * never burns unseen.
+     */
+    fun burnAnchorMs(message: LocalGroupMessage, myId: String): Long? =
+        if (message.senderId == myId) {
+            message.createdMs.takeIf { it > 0L }
+        } else {
+            message.burnSeenMs
+        }
+
+    /** True when [message]'s burn countdown (see [burnAnchorMs]) has run out by [nowMs]. */
+    fun burnExpired(message: LocalGroupMessage, myId: String, nowMs: Long): Boolean {
+        val burn = message.burnSeconds ?: return false
+        val anchor = burnAnchorMs(message, myId) ?: return false
+        return anchor + burn * 1000L <= nowMs
     }
 
     // ---- permission matrix (design card §10, mirrored by RLS) ----

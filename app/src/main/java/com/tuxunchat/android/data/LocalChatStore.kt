@@ -230,6 +230,33 @@ class LocalChatStore(context: Context) {
     }
 
     /**
+     * Local half of the temp-room expiry (§59.17, §60 F4): rows of
+     * a screenshot-blocked room live at most [ChatLogic
+     * .TEMP_LOCAL_LIFE_MS] on this device. The server deletes the
+     * room and its rows on its own schedule; this sweep keeps the
+     * local store from keeping invisible orphans forever. Server
+     * ids join the deleted set so a late sync cannot resurrect
+     * them. Returns how many rows went.
+     */
+    suspend fun sweepExpiredTempMessages(nowMs: Long): Int {
+        return mutex.withLock {
+            val doomed = data.messages.filter {
+                ChatLogic.isExpiredTempMessage(it, nowMs)
+            }
+            if (doomed.isEmpty()) return@withLock 0
+            val doomedIds = doomed.mapTo(HashSet()) { it.id }
+            val serverIds = doomed.map { it.id }
+                .filterNot { it.startsWith(LOCAL_ID_PREFIX) }
+            data = data.copy(
+                messages = data.messages.filterNot { it.id in doomedIds },
+                deletedIds = data.deletedIds + serverIds
+            )
+            persist()
+            doomed.size
+        }
+    }
+
+    /**
      * Bulk removal for export-and-destroy (§31.4): every row whose
      * id is in [ids] goes, and the server ids join the deleted set
      * so a later sync cannot resurrect them (the peer's rows still

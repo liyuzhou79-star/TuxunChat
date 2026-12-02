@@ -1100,15 +1100,22 @@ private fun MakeQrPane(app: TuxunChatApp) {
     val scope = rememberCoroutineScope()
     var text by remember { mutableStateOf("") }
     var bitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    // §60 F13: a null bitmap used to mean both "nothing typed
+    // yet" and "too much for one code" — the placeholder text
+    // lied in the second case. Track the failure apart.
+    var generateFailed by remember { mutableStateOf(false) }
     val savedText = stringResource(R.string.qr_make_saved)
     val saveFailedText = stringResource(R.string.qr_save_failed)
     LaunchedEffect(text) {
-        bitmap = if (text.isBlank()) {
-            null
+        if (text.isBlank()) {
+            bitmap = null
+            generateFailed = false
         } else {
-            withContext(Dispatchers.Default) {
+            val made = withContext(Dispatchers.Default) {
                 com.tuxunchat.android.data.qr.QrEngine.generate(text, 720)
             }
+            bitmap = made
+            generateFailed = made == null
         }
     }
     Surface(
@@ -1144,7 +1151,13 @@ private fun MakeQrPane(app: TuxunChatApp) {
                     )
                 } else {
                     Text(
-                        stringResource(R.string.qr_make_empty),
+                        stringResource(
+                            if (generateFailed) {
+                                R.string.qr_make_too_long
+                            } else {
+                                R.string.qr_make_empty
+                            }
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 100.dp)

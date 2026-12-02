@@ -105,6 +105,17 @@ class ChatRepository(
     @Volatile
     var onReconnected: (suspend () -> Unit)? = null
 
+    /**
+     * Fired with a peer id whenever a two-way wipe (§59.14) is
+     * newly applied for that pair — by me or observed from the
+     * peer (§60 F2: a wipe also clears the pair's draft, which
+     * lives in a store this repository does not own). Wired by
+     * the app container, same pattern as GroupRepository's
+     * onGroupCleared; null in tests.
+     */
+    @Volatile
+    var onConversationWiped: ((String) -> Unit)? = null
+
     init {
         scope.launch {
             kotlinx.coroutines.flow.combine(store.messages, store.convStates) { list, states ->
@@ -1064,6 +1075,7 @@ class ChatRepository(
         wipeCapable = true
         convBurnCache.remove(peerId)
         store.applyWipe(peerId, me, System.currentTimeMillis(), byMe = true)
+        onConversationWiped?.let { hook -> runCatching { hook(peerId) } }
         return true
     }
 
@@ -1084,7 +1096,13 @@ class ChatRepository(
             val peer = if (row.lowId == me) row.highId else row.lowId
             val atMs = ChatLogic.parseIsoMs(row.wipedAt)
             if (atMs <= 0L) continue
+            // §60 F2: only a wipe newer than the barrier already
+            // applied counts as new (and clears the draft).
+            val isNew = atMs > (store.convStates.value[peer]?.wipedBeforeMs ?: 0L)
             store.applyWipe(peer, me, atMs, byMe = row.wipedBy == me)
+            if (isNew) {
+                onConversationWiped?.let { hook -> runCatching { hook(peer) } }
+            }
         }
     }
 

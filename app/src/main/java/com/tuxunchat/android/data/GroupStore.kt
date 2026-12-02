@@ -153,13 +153,38 @@ class GroupStore(context: Context) {
         }
     }
 
-    /** Marks a group read up to now (opening the group page calls this). */
+    /**
+     * Marks a group read up to now (opening the group page calls
+     * this). §60 F1: this is also the moment burn messages of the
+     * group are first *seen* by me, so every unstamped burn row
+     * gets its burnSeenMs here — the sweep counts other people's
+     * burn messages down from this stamp, never from creation,
+     * so an unread burn message cannot burn unseen. Stamping runs
+     * even when the watermark itself does not advance (a late-
+     * synced older row can arrive after the watermark passed it).
+     */
     suspend fun markRead(groupId: String, atMs: Long = System.currentTimeMillis()) {
         mutex.withLock {
-            val current = data.lastReadMs[groupId] ?: 0L
-            if (atMs <= current) return
-            data = data.copy(lastReadMs = data.lastReadMs + (groupId to atMs))
-            persist()
+            var next = data
+            val unstamped = next.messages.filter {
+                it.groupId == groupId && it.burnSeconds != null && it.burnSeenMs == null
+            }
+            if (unstamped.isNotEmpty()) {
+                val ids = unstamped.mapTo(HashSet()) { it.id }
+                next = next.copy(
+                    messages = next.messages.map {
+                        if (it.id in ids) it.copy(burnSeenMs = atMs) else it
+                    }
+                )
+            }
+            val current = next.lastReadMs[groupId] ?: 0L
+            if (atMs > current) {
+                next = next.copy(lastReadMs = next.lastReadMs + (groupId to atMs))
+            }
+            if (next != data) {
+                data = next
+                persist()
+            }
         }
     }
 

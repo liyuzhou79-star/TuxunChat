@@ -434,4 +434,34 @@ class ChatLogicTest {
         )
         assertTrue(!textRow.isVideo())
     }
+
+    // ---- temp rows (§60 F4/F5) ----
+
+    @Test
+    fun tempRows_neverEnterOrdinaryConversations() {
+        val ordinary = msg("t1", peer, me, 1000)
+        val temp = msg("t2", peer, me, 2000).copy(tempId = "room-1")
+        val convs = ChatLogic.buildConversations(
+            listOf(ordinary, temp), me, emptyMap()
+        )
+        assertEquals(1, convs.size)
+        assertEquals("t1", convs.single().lastMessage.id)
+        assertEquals(0, convs.single().unread)
+        // A peer with ONLY temp rows has no ordinary conversation.
+        val onlyTemp = ChatLogic.buildConversations(
+            listOf(temp), me, emptyMap()
+        )
+        assertTrue(onlyTemp.isEmpty())
+    }
+
+    @Test
+    fun expiredTempMessage_onlyPastLocalLifetime() {
+        val now = ChatLogic.TEMP_LOCAL_LIFE_MS + 10_000L
+        val old = msg("t3", peer, me, 5_000).copy(tempId = "room-1")
+        assertTrue(ChatLogic.isExpiredTempMessage(old, now))
+        val young = msg("t4", peer, me, now - 1_000).copy(tempId = "room-1")
+        assertTrue(!ChatLogic.isExpiredTempMessage(young, now))
+        val ordinaryOld = msg("t5", peer, me, 5_000)
+        assertTrue(!ChatLogic.isExpiredTempMessage(ordinaryOld, now))
+    }
 }

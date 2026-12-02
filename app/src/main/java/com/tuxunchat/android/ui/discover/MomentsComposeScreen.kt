@@ -159,18 +159,16 @@ fun MomentsComposeScreen(
     val canPublish = !publishing &&
         (text.isNotBlank() || images.isNotEmpty() || video != null)
 
-    fun publish() {
-        if (!canPublish) return
-        // §55.3 F6: the post body has a cap like every other text
-        // surface — refused before anything uploads, text kept.
-        if (com.tuxunchat.android.util.TextLimits.overLimit(
-                text.trim(), com.tuxunchat.android.util.TextLimits.MOMENT_MAX
-            )
-        ) {
-            app.haptics.perform(HapticLevel.L4)
-            error = tooLongText
-            return
-        }
+    // §60 F10: moments media passes the same shared media gate
+    // as chat (§59.19②) — quota block first, then the >10 MB
+    // warning. Declared before publish() (local-fun ordering).
+    var pendingBigSend by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var pendingBigSize by remember { mutableStateOf(0) }
+    val mediaBlockedText = stringResource(
+        com.tuxunchat.android.R.string.media_blocked_notice
+    )
+
+    fun publishNow() {
         publishing = true
         error = null
         scope.launch {
@@ -228,6 +226,40 @@ fun MomentsComposeScreen(
             error = failure
             app.haptics.perform(HapticLevel.L4)
         }
+    }
+
+    fun publish() {
+        if (!canPublish) return
+        // §55.3 F6: the post body has a cap like every other text
+        // surface — refused before anything uploads, text kept.
+        if (com.tuxunchat.android.util.TextLimits.overLimit(
+                text.trim(), com.tuxunchat.android.util.TextLimits.MOMENT_MAX
+            )
+        ) {
+            app.haptics.perform(HapticLevel.L4)
+            error = tooLongText
+            return
+        }
+        // §60 F10: the shared media gate (§59.19②) — text-only
+        // posts skip it entirely.
+        val mediaSizes = images.map { it.size } +
+            listOfNotNull(video?.bytes?.size)
+        if (mediaSizes.isNotEmpty()) {
+            if (!app.mediaPolicy.mediaSendAllowed()) {
+                app.haptics.perform(HapticLevel.L4)
+                error = mediaBlockedText
+                return
+            }
+            val big = mediaSizes.firstOrNull {
+                it > com.tuxunchat.android.data.MediaPolicyRepository.BIG_FILE_BYTES
+            }
+            if (big != null) {
+                pendingBigSize = big
+                pendingBigSend = { publishNow() }
+                return
+            }
+        }
+        publishNow()
     }
 
     Scaffold(
@@ -470,6 +502,43 @@ fun MomentsComposeScreen(
                 }
             }
         }
+    if (pendingBigSend != null) {
+        // §59.19② / §60 F10: the >10 MB warning, same copy and
+        // shape as the chat gate's — nothing uploaded yet.
+        val sizeLabel = com.tuxunchat.android.util.ByteSize.label(pendingBigSize.toLong())
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pendingBigSend = null },
+            title = {
+                Text(stringResource(com.tuxunchat.android.R.string.media_big_title))
+            },
+            text = {
+                Text(
+                    stringResource(
+                        com.tuxunchat.android.R.string.media_big_body, sizeLabel
+                    )
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        val action = pendingBigSend
+                        pendingBigSend = null
+                        action?.invoke()
+                    }
+                ) {
+                    Text(stringResource(com.tuxunchat.android.R.string.media_big_send))
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { pendingBigSend = null }
+                ) {
+                    Text(stringResource(com.tuxunchat.android.R.string.common_cancel))
+                }
+            }
+        )
+    }
+
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { remindPickerOpen = false },
             title = { Text(stringResource(com.tuxunchat.android.R.string.moments_remind)) },

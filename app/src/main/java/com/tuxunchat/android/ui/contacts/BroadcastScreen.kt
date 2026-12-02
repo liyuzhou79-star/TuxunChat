@@ -105,6 +105,12 @@ fun BroadcastScreen(
     )
     val imageFailedText = stringResource(R.string.broadcast_image_read_failed)
     val emptyContentText = stringResource(R.string.broadcast_empty_content)
+    // §60 F10: broadcast images pass the same shared media gate
+    // as chat (§59.19②) — asked once for the whole broadcast.
+    var bigConfirmOpen by remember { mutableStateOf(false) }
+    var bigSendConfirmed by remember { mutableStateOf(false) }
+    var pendingBigSize by remember { mutableStateOf(0) }
+    val mediaBlockedText = stringResource(R.string.media_blocked_notice)
 
     fun toast(message: String) {
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
@@ -118,6 +124,7 @@ fun BroadcastScreen(
                 val bytes = ImageShrink.readAndShrink(context, uri)
                 if (bytes != null) {
                     imageBytes = bytes
+                    bigSendConfirmed = false
                 } else {
                     app.haptics.perform(HapticLevel.L4)
                     toast(imageFailedText)
@@ -169,6 +176,25 @@ fun BroadcastScreen(
             toast(tooLongText)
             return
         }
+        // §60 F10: the shared media gate (§59.19②) for the image
+        // snapshot — blocked means nobody is sent to; over 10 MB
+        // asks once, then sends to everyone.
+        val gateImage = imageBytes
+        if (gateImage != null) {
+            if (!app.mediaPolicy.mediaSendAllowed()) {
+                app.haptics.perform(HapticLevel.L4)
+                toast(mediaBlockedText)
+                return
+            }
+            if (gateImage.size >
+                com.tuxunchat.android.data.MediaPolicyRepository.BIG_FILE_BYTES &&
+                !bigSendConfirmed
+            ) {
+                pendingBigSize = gateImage.size
+                bigConfirmOpen = true
+                return
+            }
+        }
         sending = true
         finished = false
         statuses = recipients.associate { it.id to BroadcastStatus.WAITING }
@@ -204,6 +230,37 @@ fun BroadcastScreen(
     val sendingBackHint = stringResource(R.string.broadcast_sending_back_hint)
     androidx.activity.compose.BackHandler(enabled = sending) {
         Toast.makeText(context, sendingBackHint, Toast.LENGTH_SHORT).show()
+    }
+
+    if (bigConfirmOpen) {
+        // §59.19② / §60 F10: the >10 MB warning, same copy as the
+        // chat gate's — nothing has been sent to anyone yet.
+        val sizeLabel = com.tuxunchat.android.util.ByteSize.label(pendingBigSize.toLong())
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { bigConfirmOpen = false },
+            title = { Text(stringResource(R.string.media_big_title)) },
+            text = {
+                Text(stringResource(R.string.media_big_body, sizeLabel))
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        bigConfirmOpen = false
+                        bigSendConfirmed = true
+                        startSending()
+                    }
+                ) {
+                    Text(stringResource(R.string.media_big_send))
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { bigConfirmOpen = false }
+                ) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            }
+        )
     }
 
     Scaffold(

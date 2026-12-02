@@ -269,6 +269,17 @@ object ChatLogic {
         val pinned: Boolean
     )
 
+    /** Local lifetime of a temp-room message (§60 F4): the room itself
+     * lives 30 days from ITS creation, which precedes every message
+     * in it, so a message older than 31 days belongs to a dead room
+     * for certain. */
+    const val TEMP_LOCAL_LIFE_MS = 31L * 24 * 60 * 60 * 1000
+
+    /** True when [message] is a temp-room row past its local lifetime. */
+    fun isExpiredTempMessage(message: LocalMessage, nowMs: Long): Boolean =
+        message.tempId != null && message.createdMs > 0L &&
+            message.createdMs + TEMP_LOCAL_LIFE_MS <= nowMs
+
     /**
      * Groups messages into conversations: pinned first, then newest
      * first. A conversation hidden with "delete" only comes back when
@@ -279,7 +290,10 @@ object ChatLogic {
         myId: String,
         convStates: Map<String, ConvState>
     ): List<ConversationSummary> {
-        val byPeer = messages.groupBy { it.peerId(myId) }
+        // §60 F5: temp-room rows (§59.17) never surface in the
+        // ordinary conversation list — not as preview, not in the
+        // unread count, not for ordering. They have their own rows.
+        val byPeer = messages.filter { it.tempId == null }.groupBy { it.peerId(myId) }
         val summaries = byPeer.mapNotNull { (peerId, msgs) ->
             val state = convStates[peerId] ?: ConvState()
             val visible = msgs.filter { it.createdMs > state.hiddenUntilMs }

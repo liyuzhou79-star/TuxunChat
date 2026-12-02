@@ -229,6 +229,14 @@ fun MessageBubble(
     onRemind: (LocalMessage) -> Unit = {},
     /** Temp rooms (§59.17): may the viewer's save button appear for this message's images. */
     imageSaveAllowed: Boolean = true,
+    /**
+     * Temp rooms (§59.17, §60 F6): the room is for things that
+     * must not be kept — its long-press menu keeps only local
+     * delete. Copy (a real clipboard write), forward, favorite,
+     * quote, recall, remind and multi-select are all suppressed,
+     * whether or not the host screen wired those callbacks.
+     */
+    tempRoom: Boolean = false,
     /** Temp-session invite capsule (§59.17): opens the room by id. */
     onOpenTemp: (String) -> Unit = {}
 ) {
@@ -277,7 +285,9 @@ fun MessageBubble(
     // Quote/forward need a settled message whose content is readable;
     // media quote by fixed summaries, text needs a successful decode.
     // Favorites have no video kind (§13.1), so video is forward-only.
-    val actionable = !message.pending && !message.failed
+    // §60 F6: in a temp room nothing is actionable — see the
+    // tempRoom parameter. Local delete below is not gated by this.
+    val actionable = !message.pending && !message.failed && !tempRoom
     val canQuote = actionable &&
         (message.isImage() || message.isVoice() || message.isVideo() || decoded != null)
     val canForward = actionable &&
@@ -687,7 +697,7 @@ fun MessageBubble(
                 // (sticker, transcribe) / multi-select / delete.
                 // Items that cannot apply simply do not appear.
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    if (!message.isImage() && !message.isVoice() && !message.isVideo() && plain != null) {
+                    if (!tempRoom && !message.isImage() && !message.isVoice() && !message.isVideo() && plain != null) {
                         DropdownMenuItem(
                             text = {
                                 Text(

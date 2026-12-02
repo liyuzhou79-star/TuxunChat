@@ -279,6 +279,16 @@ class TuxunChatApp : Application() {
                 )
             }
         }
+        // §60 F2: a two-way wipe (§59.14) clears the pair's draft
+        // too — the design card lists it as part of applying a
+        // wipe. Same lazy-lambda wiring as onGroupCleared above.
+        chat.onConversationWiped = { peerId ->
+            runCatching {
+                drafts.setDraft(
+                    com.tuxunchat.android.data.DraftLogic.peerKey(peerId), ""
+                )
+            }
+        }
         // §28.8: every friendships load observes the accepted set
         // for the local new-friend conversation. Guarded by the
         // account scope so a load racing an account switch can
@@ -308,6 +318,12 @@ class TuxunChatApp : Application() {
             com.tuxunchat.android.data.ServerFilesRepository(),
             profileRepo
         )
+        // §60 F9: persist the quota auto-clean stamp per account
+        // so the grace month survives restarts (see the
+        // repository's seedAutoCleanedStamp).
+        mediaPolicy.onAutoCleanedStamp = { stampMs ->
+            settings.persistMediaAutocleanStamp(stampMs)
+        }
         videos = com.tuxunchat.android.data.VideosRepository()
         videoSubs = com.tuxunchat.android.data.VideoSubscriptionsStore(this)
         subscriptions = com.tuxunchat.android.data.SubscriptionsRepository(videoSubs)

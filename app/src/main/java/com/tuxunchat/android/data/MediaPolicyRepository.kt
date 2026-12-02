@@ -41,9 +41,31 @@ class MediaPolicyRepository(
     private val _quota = MutableStateFlow(QuotaSnapshot())
     val quota: StateFlow<QuotaSnapshot> = _quota
 
-    /** In-memory "an auto-clean already ran for this crossing" marker. */
+    /**
+     * "An auto-clean already ran for this crossing" marker.
+     * Seeded from the per-account settings key at startup and
+     * persisted through [onAutoCleanedStamp] on every change
+     * (§60 F9 — the grace month must survive process death: an
+     * in-memory-only stamp reset at every cold start, so a user
+     * still over the line after an auto-clean just got cleaned
+     * again forever and the BLOCKED state was unreachable).
+     */
     @Volatile
     private var autoCleanedForStamp: Long = 0
+
+    /** Wired by the app container to persist the stamp. */
+    @Volatile
+    var onAutoCleanedStamp: ((Long) -> Unit)? = null
+
+    /** Seeds the stamp from durable storage before a policy pass. */
+    fun seedAutoCleanedStamp(stampMs: Long) {
+        if (stampMs > 0L) autoCleanedForStamp = stampMs
+    }
+
+    private fun setAutoCleanedStamp(stampMs: Long) {
+        autoCleanedForStamp = stampMs
+        onAutoCleanedStamp?.let { hook -> runCatching { hook(stampMs) } }
+    }
 
     fun mediaSendAllowed(): Boolean =
         MediaQuotaLogic.mediaSendAllowed(_quota.value.state)
@@ -89,7 +111,7 @@ class MediaPolicyRepository(
         if (!wasOver && overSinceMs > 0L && usage < warnBytes) {
             // Cleaned well below the line: the crossing is over.
             overSinceMs = 0
-            autoCleanedForStamp = 0
+            setAutoCleanedStamp(0)
             profiles.setMediaOverSince(null)
         }
 
@@ -116,7 +138,7 @@ class MediaPolicyRepository(
                 val outcome = serverFiles.deleteFiles(victimEntries, me)
                 cleanedCount = outcome.deleted.size
             }
-            autoCleanedForStamp = overSinceMs
+            setAutoCleanedStamp(overSinceMs)
             val newUsage = usage - remaining
                 .filter { it.path in victims }
                 .sumOf { maxOf(0L, it.sizeBytes) }

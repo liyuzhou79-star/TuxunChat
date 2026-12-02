@@ -57,7 +57,16 @@ class StatusRepository(context: Context) {
                 limit(1)
             }.decodeList<StatusRow>()
             capable = true
-            rows.firstOrNull()
+            // §60 F7: an expired status is not a current status —
+            // for friends the RLS already hides expired rows, but
+            // the author's own rows are all readable, so without
+            // this check my long-dead status kept posing as live
+            // on my own Me page. A row whose stamp cannot be
+            // parsed keeps the benefit of the doubt.
+            rows.firstOrNull()?.takeIf { row ->
+                val expiresMs = ChatLogic.parseIsoMs(row.expiresAt)
+                expiresMs <= 0L || expiresMs > System.currentTimeMillis()
+            }
         }.getOrNull()
     }
 

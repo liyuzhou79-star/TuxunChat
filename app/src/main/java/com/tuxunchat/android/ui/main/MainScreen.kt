@@ -181,7 +181,19 @@ fun MainScreen(
     LaunchedEffect(Unit) {
         app.interactionWatcher.start(profile.id)
         app.tempConvs.refresh()
+        // §60 F4: temp-room rows past their local lifetime go —
+        // the local half of the §59.17 expiry.
+        runCatching {
+            app.chatStore.sweepExpiredTempMessages(System.currentTimeMillis())
+        }
         runCatching { app.statuses.sweepExpiredStatusImages() }
+        // §60 F9: seed the persisted auto-clean stamp before the
+        // pass — the quota grace month spans restarts.
+        runCatching {
+            app.mediaPolicy.seedAutoCleanedStamp(
+                app.settings.mediaAutocleanStamp.first()
+            )
+        }
         val cfg = app.siteConfig.state.value
         app.mediaPolicy.runPolicyPass(
             profile.id,

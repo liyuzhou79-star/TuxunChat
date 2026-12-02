@@ -337,4 +337,42 @@ class GroupLogicTest {
         assertTrue(!image.isVideo())
         assertTrue(!image.isVoice())
     }
+
+    // ---- burn anchor (§60 F1) ----
+
+    @Test
+    fun burnAnchor_mineCountsFromCreation_othersFromSeenStamp() {
+        val mine = msg("b1", sender = "me", ms = 1000).copy(burnSeconds = 60)
+        assertEquals(1000L, GroupLogic.burnAnchorMs(mine, "me"))
+        val theirs = msg("b2", sender = "alice", ms = 1000).copy(burnSeconds = 60)
+        assertNull(GroupLogic.burnAnchorMs(theirs, "me"))
+        val seen = theirs.copy(burnSeenMs = 5000)
+        assertEquals(5000L, GroupLogic.burnAnchorMs(seen, "me"))
+    }
+
+    @Test
+    fun burnExpired_unreadNeverBurns_seenBurnsAfterLifetime() {
+        val theirs = msg("b3", sender = "alice", ms = 1000).copy(burnSeconds = 60)
+        assertFalse(GroupLogic.burnExpired(theirs, "me", Long.MAX_VALUE / 2))
+        val seen = theirs.copy(burnSeenMs = 5000)
+        assertFalse(GroupLogic.burnExpired(seen, "me", 5000 + 59_999))
+        assertTrue(GroupLogic.burnExpired(seen, "me", 5000 + 60_000))
+        val mine = msg("b4", sender = "me", ms = 1000).copy(burnSeconds = 60)
+        assertTrue(GroupLogic.burnExpired(mine, "me", 61_000))
+        val noBurn = msg("b5", sender = "alice", ms = 1000).copy(burnSeenMs = 1)
+        assertFalse(GroupLogic.burnExpired(noBurn, "me", Long.MAX_VALUE / 2))
+    }
+
+    @Test
+    fun mergeRow_preservesBurnSeenStamp() {
+        val local = msg("b6", sender = "alice", ms = 1000)
+            .copy(burnSeconds = 60, burnSeenMs = 777)
+        val row = GroupMessageRow(
+            id = "b6", groupId = "g1", senderId = "alice",
+            ciphertext = "gv1:1:x:y", burnSeconds = 60
+        )
+        val merged = GroupLogic.mergeRow(local, row)
+        assertEquals(777L, merged.burnSeenMs)
+        assertEquals(60, merged.burnSeconds)
+    }
 }

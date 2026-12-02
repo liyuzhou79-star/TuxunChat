@@ -234,8 +234,13 @@ class MainActivity : ComponentActivity() {
             SideEffect { app.haptics.enabled = vibration }
             // §31.3.3: hide chats from the recents screen and
             // screenshots while the privacy switch is on.
+            // §60 F3: this is the ONLY writer of FLAG_SECURE —
+            // screens that need it (the temp room) hold it through
+            // SecureWindowFlag instead of touching the window.
+            val secureHeld by com.tuxunchat.android.util.SecureWindowFlag.held
+                .collectAsState()
             SideEffect {
-                if (hideInRecents) {
+                if (hideInRecents || secureHeld) {
                     window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
                 } else {
                     window.clearFlags(
