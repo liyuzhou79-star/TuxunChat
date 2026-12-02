@@ -4217,7 +4217,7 @@ class StructureGuardTest {
             "history locate pops to the stacked conversation (§74.2 P1)",
             mainActivity.contains("popToConversation(") &&
                 mainActivity.contains("\"chat/{userId}\"") &&
-                !mainActivity.contains("popBackStack(\"chat/$userId\"")
+                !mainActivity.contains("popBackStack(\"chat/\$userId\"")
         )
         // §74.2 P3: the dormant open-profile chain is gone.
         assertTrue(
