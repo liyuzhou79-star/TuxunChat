@@ -18,7 +18,7 @@
     <string name="tcpay_admin_overview_escrow">托管中：%1$d 金币</string>
     <string name="tcpay_admin_grant_title">发币给用户</string>
     <string name="tcpay_admin_grant_search_hint">输入昵称或 TChatID 搜索</string>
-    <string name="tcpay_admin_grant_no_match">没有找到这个人</string>
+    <string name="tcpay_admin_grant_no_match">没找到这个人</string>
     <string name="tcpay_admin_grant_selected">已选</string>
     <string name="tcpay_admin_grant_amount_label">金额（金币）</string>
     <string name="tcpay_admin_grant_note_label">备注（选填）</string>

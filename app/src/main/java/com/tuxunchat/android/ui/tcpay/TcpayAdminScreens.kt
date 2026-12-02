@@ -347,12 +347,14 @@ fun TcpayAdminScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            if (grantResult != null && selected != null && grantedAmount != null) {
+                            val granted = grantedAmount
+                            val grantedTo = selected
+                            if (grantResult != null && grantedTo != null && granted != null) {
                                 Text(
                                     stringResource(
                                         R.string.tcpay_admin_grant_success,
-                                        grantedAmount!!,
-                                        selected!!.shownName
+                                        granted,
+                                        grantedTo.shownName
                                     ),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.primary
