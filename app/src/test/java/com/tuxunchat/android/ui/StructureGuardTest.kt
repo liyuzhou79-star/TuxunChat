@@ -3115,8 +3115,8 @@ class StructureGuardTest {
         assertTrue(
             "Retry reads back before inserting (§62 F5)",
             retryRegion.contains("findLandedRow(client, local)") &&
-                retryRegion.indexOf("findLandedRow") <
-                retryRegion.indexOf("insertAndSwap")
+                retryRegion.indexOf("findLandedRow(client, local)") <
+                retryRegion.indexOf("insertAndSwap(client")
         )
         // F6: the forward picker remembers landed pairs.
         assertTrue(
