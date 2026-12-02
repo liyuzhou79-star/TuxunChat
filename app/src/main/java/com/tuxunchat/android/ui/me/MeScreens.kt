@@ -2308,6 +2308,10 @@ fun SwitchAccountScreen(
                     removeTarget = null
                     scope.launch {
                         app.auth.removeSavedAccount(target.uid)
+                        // §65 F2: the web store is per-app, not
+                        // per-account — an account leaving the
+                        // device takes the player's residue with it.
+                        com.tuxunchat.android.util.PlayerDataCleaner.clear(app)
                         // §51 F3: the scoped settings keys go too.
                         app.settings.forgetAccount(target.uid)
                         // §63 F4: and its cloud-backup bookkeeping.
@@ -2507,7 +2511,8 @@ private fun ChangelogEntry(
 @Composable
 fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
     val entries = listOf(
-        Triple("v2.3.7", true, R.string.about_log_237),
+        Triple("v2.3.8", true, R.string.about_log_238),
+        Triple("v2.3.7", false, R.string.about_log_237),
         Triple("v2.3.6", false, R.string.about_log_236),
         Triple("v2.3.5", false, R.string.about_log_235),
         Triple("v2.3.4", false, R.string.about_log_234),

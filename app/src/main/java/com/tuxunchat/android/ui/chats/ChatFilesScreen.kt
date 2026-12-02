@@ -98,7 +98,13 @@ fun ChatFilesScreen(
     val zone = remember { ZoneId.systemDefault() }
     val messages = remember(allMessages, peerId) {
         allMessages.filter {
-            it.peerId(myProfile.id) == peerId &&
+            // §65 F1: temp-room rows never surface here — the room's
+            // media lives and dies inside the room (§59.17); this
+            // list's viewer opens with saveAllowed=true, so a room
+            // image listed here would bypass the sender's
+            // allow_save choice entirely. Same filter as the
+            // history screen.
+            it.peerId(myProfile.id) == peerId && it.tempId == null &&
                 (it.isImage() || it.isVideo() || it.isVoice() || it.isSticker())
         }.sortedByDescending { it.createdMs }
     }

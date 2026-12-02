@@ -135,9 +135,15 @@ object VideoLinkLogic {
             java.net.URLEncoder.encode(sourceUrl, "UTF-8") +
             "&format=json"
 
-    /** The embed page URL the controlled WebView iframe points at. */
+    /**
+     * The embed page URL the controlled WebView iframe points at.
+     * Privacy-enhanced mode (§65 F2): the youtube-nocookie host,
+     * so the embed does not plant YouTube tracking cookies for
+     * merely being displayed; the player itself also runs with
+     * cookies disabled (see VideosScreen).
+     */
     fun embedUrl(videoId: String): String =
-        "https://www.youtube.com/embed/$videoId" +
+        "https://www.youtube-nocookie.com/embed/$videoId" +
             "?autoplay=1&playsinline=1&rel=0"
 
     /**

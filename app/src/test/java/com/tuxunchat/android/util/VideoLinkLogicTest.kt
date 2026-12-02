@@ -158,12 +158,14 @@ class VideoLinkLogicTest {
             VideoLinkLogic.thumbUrl("dQw4w9WgXcQ")
         )
         assertTrue(
+            // §65 F2: the embed runs on the privacy-enhanced
+            // nocookie host, never the tracking host.
             VideoLinkLogic.embedUrl("dQw4w9WgXcQ")
-                .startsWith("https://www.youtube.com/embed/dQw4w9WgXcQ?")
+                .startsWith("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?")
         )
         assertTrue(
             VideoLinkLogic.embedHtml("dQw4w9WgXcQ")
-                .contains("https://www.youtube.com/embed/dQw4w9WgXcQ")
+                .contains("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ")
         )
     }
 

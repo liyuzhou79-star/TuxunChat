@@ -184,7 +184,9 @@ class ScreenShareService : Service() {
             while (true) {
                 delay(1000)
                 val foreground = foregroundPackage()
-                val isPayment = foreground != null && foreground in PAYMENT_PACKAGES
+                val isPayment =
+                    com.tuxunchat.android.util.PaymentForegroundLogic
+                        .isPaymentApp(foreground)
                 if (isPayment && !paused) {
                     paused = true
                     onPaymentForeground?.invoke(true)
@@ -225,13 +227,11 @@ class ScreenShareService : Service() {
         @Volatile
         var onPaymentForeground: ((Boolean) -> Unit)? = null
 
-        /** Payment apps whose screens must never be shared (§59.12). */
-        val PAYMENT_PACKAGES = setOf(
-            "com.eg.android.AlipayGphone", // 支付宝
-            "com.unionpay", // 云闪付
-            "com.tencent.mm", // 微信（含微信支付）
-            "com.tencent.mobileqq" // QQ（含 QQ 钱包）
-        )
+        // The payment/banking foreground table lives in
+        // util/PaymentForegroundLogic (§65 F3): exact names plus
+        // the banks' namespaces, unit-tested. It used to be a
+        // four-entry set here, which silently missed every
+        // banking app the design card promised to cover.
 
         fun start(context: Context) {
             val intent = Intent(context, ScreenShareService::class.java)

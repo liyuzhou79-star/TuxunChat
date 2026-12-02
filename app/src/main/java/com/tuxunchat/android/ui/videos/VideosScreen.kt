@@ -762,6 +762,10 @@ internal fun ChannelAvatar(channel: SubChannel?, size: Int) {
  * embed iframe. JavaScript is on for this view only, file access
  * stays off, main-frame navigation is refused, and the view is
  * destroyed with the page — its lifecycle is the feed's.
+ * §65 F2: the iframe points at the privacy-enhanced nocookie
+ * host, cookies are refused outright, mixed content is refused
+ * explicitly, and whatever DOM storage playback wrote is wiped
+ * when the player is destroyed (PlayerDataCleaner).
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -774,6 +778,20 @@ private fun YoutubePlayer(videoId: String) {
             settings.mediaPlaybackRequiresUserGesture = false
             settings.allowFileAccess = false
             settings.allowContentAccess = false
+            // §65 F2: no cookies, ever — the embed runs in
+            // privacy-enhanced mode (youtube-nocookie host, see
+            // VideoLinkLogic.embedUrl) and the platform cookie
+            // store stays empty, so no video-site tracking
+            // residue accumulates inside the chat app. Mixed
+            // content is refused explicitly instead of relying
+            // on the platform default.
+            runCatching {
+                val cookieManager = android.webkit.CookieManager.getInstance()
+                cookieManager.setAcceptCookie(false)
+                cookieManager.setAcceptThirdPartyCookies(this, false)
+            }
+            settings.mixedContentMode =
+                android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
             setBackgroundColor(android.graphics.Color.BLACK)
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(
@@ -796,6 +814,9 @@ private fun YoutubePlayer(videoId: String) {
                 webView.loadUrl("about:blank")
                 webView.destroy()
             }
+            // §65 F2: DOM storage written during playback goes
+            // with the player; nothing web-shaped outlives it.
+            com.tuxunchat.android.util.PlayerDataCleaner.clear(context)
         }
     }
     AndroidView(

@@ -3260,4 +3260,81 @@ class StructureGuardTest {
                     .contains("inSampleSize = 4")
         )
     }
+
+    /**
+     * §65 (v2.3.8, security & privacy patrol II): the temp-room
+     * media stay out of the chat-files list, the video player's
+     * web store cannot accumulate tracking residue, and the
+     * screen-share auto-pause table covers the banks the design
+     * card promised — all wired, none regressable.
+     */
+    @Test
+    fun v238_securityPatrolTwoFixesStayWired() {
+        val root = mainSourceRoot()
+        // F1: the 1:1 chat-files list filters temp rows at the
+        // data entry, like the history screen always did — a
+        // room image must never reach this list's save-friendly
+        // viewer.
+        assertTrue(
+            "Chat files: temp rows filtered (§65 F1)",
+            File(root, "ui/chats/ChatFilesScreen.kt").readText()
+                .contains("it.tempId == null")
+        )
+        // F2: the embed is the privacy-enhanced host, cookies
+        // are refused at the player, mixed content is refused
+        // explicitly, and the residue cleaner is real and
+        // called from the player, the sign-in gate and the
+        // saved-account removal.
+        val videoLinkLogic = File(root, "util/VideoLinkLogic.kt").readText()
+        assertTrue(
+            "Embed URL: nocookie host only (§65 F2)",
+            videoLinkLogic.contains(
+                "\"https://www.youtube-nocookie.com/embed/\$videoId\""
+            ) &&
+                !videoLinkLogic.contains(
+                    "\"https://www.youtube.com/embed/\$videoId\""
+                )
+        )
+        val videos = File(root, "ui/videos/VideosScreen.kt").readText()
+        assertTrue(
+            "Player: cookies refused + mixed content refused (§65 F2)",
+            videos.contains("setAcceptCookie(false)") &&
+                videos.contains("setAcceptThirdPartyCookies(this, false)") &&
+                videos.contains("MIXED_CONTENT_NEVER_ALLOW") &&
+                videos.contains("PlayerDataCleaner.clear(context)")
+        )
+        val cleaner = File(root, "util/PlayerDataCleaner.kt").readText()
+        assertTrue(
+            "Player residue cleaner: cookies + DOM storage (§65 F2)",
+            cleaner.contains("removeAllCookies") &&
+                cleaner.contains("deleteAllData")
+        )
+        assertTrue(
+            "Residue swept at the gate and at account removal (§65 F2)",
+            File(root, "MainActivity.kt").readText()
+                .contains("PlayerDataCleaner.clear(context)") &&
+                File(root, "ui/me/MeScreens.kt").readText()
+                    .contains("PlayerDataCleaner.clear(app)")
+        )
+        // F3: the share service delegates foreground matching
+        // to the tested logic table (exact names + bank
+        // namespaces); the old four-entry set is gone.
+        val shareService = File(root, "data/ScreenShareService.kt").readText()
+        assertTrue(
+            "Screen share: payment matching delegated (§65 F3)",
+            shareService.contains("PaymentForegroundLogic") &&
+                shareService.contains(".isPaymentApp(foreground)") &&
+                !shareService.contains("PAYMENT_PACKAGES")
+        )
+        val paymentLogic =
+            File(root, "util/PaymentForegroundLogic.kt").readText()
+        assertTrue(
+            "Payment table: originals + bank namespaces (§65 F3)",
+            paymentLogic.contains("com.eg.android.AlipayGphone") &&
+                paymentLogic.contains("com.tencent.mm") &&
+                paymentLogic.contains("\"cmb.pb\"") &&
+                paymentLogic.contains("\"com.bankcomm.\"") &&
+                paymentLogic.contains("\"com.chinamworld.\"")
+        )
+    }
 }

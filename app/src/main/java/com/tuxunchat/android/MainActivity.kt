@@ -412,6 +412,17 @@ private fun AppRoot(app: TuxunChatApp) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
+    // §65 F2: every sign-out path ends here, on the auth gate —
+    // the video player's web residue (cookies are refused at
+    // the player, DOM storage is wiped with each player) gets a
+    // final sweep so nothing web-shaped follows the next
+    // account into the app.
+    LaunchedEffect(gate) {
+        if (gate == Gate.Auth) {
+            com.tuxunchat.android.util.PlayerDataCleaner.clear(context)
+        }
+    }
+
     // ---- app lock (§18.2): locked over the main UI until unlocked ----
     var locked by remember { mutableStateOf(false) }
     var backgroundMs by remember { mutableStateOf<Long?>(null) }
