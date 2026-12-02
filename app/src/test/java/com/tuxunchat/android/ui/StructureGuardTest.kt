@@ -5028,7 +5028,7 @@ class StructureGuardTest {
         )
         assertTrue(
             "transfer rows are excluded from copy/forward/favorite/translate/recall (§85.3)",
-            bubbles.count("decoded?.isTransfer != true") >= 5
+            bubbles.split("decoded?.isTransfer != true").size - 1 >= 5
         )
 
         // The chat screen collects card states, claims and retries.
