@@ -201,6 +201,21 @@ class MainActivity : ComponentActivity() {
                 runCatching {
                     java.io.File(cacheDir, "videoplay").deleteRecursively()
                 }
+                // §52 F1: the data-management export builds a
+                // plaintext zip (decrypted records) as a cache temp
+                // file and deletes it after the copy — unless the
+                // process died in between. Sweep any leftovers so
+                // decrypted records never linger in the cache.
+                runCatching {
+                    cacheDir.listFiles()?.forEach { file ->
+                        if (file.isFile &&
+                            file.name.startsWith("wipe-export-") &&
+                            file.name.endsWith(".zip")
+                        ) {
+                            file.delete()
+                        }
+                    }
+                }
             }
         }
         setContent {
@@ -239,11 +254,18 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntentExtras(intent: android.content.Intent?) {
+        // §52 F2: this activity is exported, so the extras are
+        // external input — only plausible id shapes reach the
+        // navigation buses; anything else is dropped silently.
         intent?.getStringExtra(EXTRA_OPEN_PEER)?.let {
-            com.tuxunchat.android.util.OpenPeerBus.pending.value = it
+            if (com.tuxunchat.android.util.IntentIds.isPlausibleId(it)) {
+                com.tuxunchat.android.util.OpenPeerBus.pending.value = it
+            }
         }
         intent?.getStringExtra(EXTRA_OPEN_GROUP)?.let {
-            com.tuxunchat.android.util.OpenGroupBus.pending.value = it
+            if (com.tuxunchat.android.util.IntentIds.isPlausibleId(it)) {
+                com.tuxunchat.android.util.OpenGroupBus.pending.value = it
+            }
         }
         intent?.getStringExtra(EXTRA_SHORTCUT)?.let {
             ShortcutBus.pending.value = it

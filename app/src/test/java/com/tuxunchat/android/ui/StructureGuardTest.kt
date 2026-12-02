@@ -2027,4 +2027,64 @@ class StructureGuardTest {
             me.contains("settings.forgetAccount")
         )
     }
+
+    /**
+     * §52 guard: the security/privacy fixes stay wired — leftover
+     * plaintext export temps are swept at cold start, intent-extra
+     * ids are shape-checked before they reach navigation, and the
+     * standing invariants hold: no logging calls and no service-role
+     * material anywhere in the main sources.
+     */
+    @Test
+    fun securityFixesStayWired() {
+        val root = mainSourceRoot()
+
+        val mainRaw = File(root, "MainActivity.kt").readText()
+        val main = stripCommentsAndStrings(mainRaw)
+        assertTrue(
+            "MainActivity: leftover wipe-export temps are swept at startup (§52 F1)",
+            mainRaw.contains("wipe-export-") && main.contains("cacheDir.listFiles()")
+        )
+        assertTrue(
+            "MainActivity: intent-extra ids are shape-checked (§52 F2)",
+            main.contains("IntentIds.isPlausibleId")
+        )
+
+        val intentIds = File(root, "util/IntentIds.kt")
+        assertTrue("IntentIds exists (§52 F2)", intentIds.exists())
+        val intentIdsText = stripCommentsAndStrings(intentIds.readText())
+        assertTrue(
+            "IntentIds: the shape rule is the conservative charset (§52 F2)",
+            intentIdsText.contains("isLetterOrDigit") &&
+                intentIdsText.contains("MAX_LENGTH")
+        )
+
+        // Standing invariants over the whole main source tree.
+        val allSources = root.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .toList()
+        assertTrue("main sources exist", allSources.isNotEmpty())
+        for (file in allSources) {
+            val raw = file.readText()
+            val text = stripCommentsAndStrings(raw)
+            assertTrue(
+                "${file.name}: no stack-trace printing anywhere (§52)",
+                !text.contains("printStackTrace")
+            )
+            assertTrue(
+                "${file.name}: no android.util.Log anywhere (§52)",
+                !Regex("""android\.util\.Log\b""").containsMatchIn(text)
+            )
+            assertTrue(
+                "${file.name}: no service-role material anywhere (§52)",
+                !raw.contains("service_role") && !raw.contains("serviceRole")
+            )
+        }
+
+        val config = File(root, "data/SupabaseConfig.kt").readText()
+        assertTrue(
+            "SupabaseConfig: only the publishable key ships in the binary (§52)",
+            config.contains("sb_publishable")
+        )
+    }
 }
