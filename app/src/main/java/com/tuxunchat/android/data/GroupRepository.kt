@@ -267,11 +267,22 @@ class GroupRepository(
 
     // ---- keys: fetch mine, unwrap, heal gaps ----
 
-    private suspend fun loadKeyRows(groupId: String): List<GroupKeyRow> {
+    /**
+     * Key rows of one group. [userId] narrows the read server-side
+     * (§46 F3): [ensureMyKeys] only ever uses my own rows, and in a
+     * large group the unfiltered read pulls every member's copy of
+     * every version just to drop all but a few client-side. Callers
+     * that genuinely need the whole set (heal / version discovery)
+     * keep passing null.
+     */
+    private suspend fun loadKeyRows(groupId: String, userId: String? = null): List<GroupKeyRow> {
         val client = Backend.client ?: return emptyList()
         return try {
             client.from("group_keys").select {
-                filter { eq("group_id", groupId) }
+                filter {
+                    eq("group_id", groupId)
+                    if (userId != null) eq("user_id", userId)
+                }
             }.decodeList<GroupKeyRow>()
         } catch (e: Exception) {
             emptyList()
@@ -283,7 +294,9 @@ class GroupRepository(
         val me = myId() ?: return emptySet()
         val mySecret = vault.loadKeyPair()?.secretKey ?: return emptySet()
         val held = keyVault.keysFor(groupId).keys.toMutableSet()
-        val rows = loadKeyRows(groupId).filter { it.userId == me }
+        // §46 F3: only my rows are used here — ask the server for
+        // just those instead of filtering the group's whole set.
+        val rows = loadKeyRows(groupId, me)
         for (row in rows) {
             if (row.keyVersion in held) continue
             var wrapperKey = publicKeyOf(row.wrappedBy) ?: continue

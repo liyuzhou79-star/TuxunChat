@@ -378,8 +378,9 @@ class ChatRepository(
         }
         store.mergeServerRows(ownedRows)
         // Anything that reached this device gets its delivered stamp.
-        ownedRows.filter { it.recipientId == me && it.deliveredAt == null }
-            .forEach { markDelivered(it) }
+        markDeliveredBatch(
+            ownedRows.filter { it.recipientId == me && it.deliveredAt == null }
+        )
         // If a conversation is open, its messages are read by definition.
         openPeerId?.let { markRead(it) }
     }
@@ -618,8 +619,9 @@ class ChatRepository(
             SyncOwnership.ownsDirectRow(me, AccountScope.currentUid, it.senderId, it.recipientId)
         }
         store.mergeServerRows(ownedRows)
-        ownedRows.filter { it.recipientId == me && it.deliveredAt == null }
-            .forEach { markDelivered(it) }
+        markDeliveredBatch(
+            ownedRows.filter { it.recipientId == me && it.deliveredAt == null }
+        )
         markRead(peerId)
     }
 
@@ -651,6 +653,36 @@ class ChatRepository(
         }
     }
 
+    /**
+     * Batch delivered stamps for a set of freshly merged rows
+     * (§46 F4): one local batch write and one server update per
+     * chunk, instead of a full-store rewrite and a round trip per
+     * row. The IS-null filter keeps audit D18's rule — a stamp
+     * another device already wrote is never overwritten. Single
+     * realtime arrivals still use [markDelivered].
+     */
+    private suspend fun markDeliveredBatch(rows: List<MessageRow>) {
+        if (rows.isEmpty()) return
+        val client = Backend.client ?: return
+        val stamp = ChatLogic.nowIso()
+        val ids = rows.map { it.id }
+        store.updateLocalMany(ids.toSet()) {
+            it.copy(deliveredAt = it.deliveredAt ?: stamp)
+        }
+        for (chunk in ReceiptStampPlan.chunked(ids)) {
+            runCatching {
+                client.from("messages").update({
+                    set("delivered_at", stamp)
+                }) {
+                    filter {
+                        isIn("id", chunk)
+                        filter("delivered_at", FilterOperator.IS, "null")
+                    }
+                }
+            }
+        }
+    }
+
     /** Stamps every unread incoming message from [peerId] as read, locally first. */
     suspend fun markRead(peerId: String) {
         val client = Backend.client ?: return
@@ -668,25 +700,43 @@ class ChatRepository(
             it.senderId == peerId && it.recipientId == me && it.readAt == null &&
                 !it.id.startsWith(LocalChatStore.LOCAL_ID_PREFIX)
         }
-        for (target in targets) {
-            store.updateLocal(target.id) {
-                it.copy(
-                    readAt = it.readAt ?: stamp,
-                    deliveredAt = it.deliveredAt ?: stamp
-                )
+        if (targets.isEmpty()) return
+        // §46 F4: the stamps land as a batch — ONE local write for
+        // all targets and ONE server update per stamp kind per
+        // chunk. The old per-row loop rewrote the whole store file
+        // and made a round trip for every unread row, so opening a
+        // conversation with a few hundred unread cost hundreds of
+        // both. The end state per row is unchanged, and the IS-null
+        // filters keep audit D18's rule per stamp kind.
+        store.updateLocalMany(targets.map { it.id }.toSet()) {
+            it.copy(
+                readAt = it.readAt ?: stamp,
+                deliveredAt = it.deliveredAt ?: stamp
+            )
+        }
+        val plan = ReceiptStampPlan.plan(targets)
+        if (receiptsOn) {
+            for (chunk in ReceiptStampPlan.chunked(plan.needsReadStamp)) {
+                runCatching {
+                    client.from("messages").update({
+                        set("read_at", stamp)
+                    }) {
+                        filter {
+                            isIn("id", chunk)
+                            filter("read_at", FilterOperator.IS, "null")
+                        }
+                    }
+                }
             }
+        }
+        for (chunk in ReceiptStampPlan.chunked(plan.needsDeliveredStamp)) {
             runCatching {
                 client.from("messages").update({
-                    if (receiptsOn) set("read_at", stamp)
-                    if (target.deliveredAt == null) set("delivered_at", stamp)
+                    set("delivered_at", stamp)
                 }) {
                     filter {
-                        eq("id", target.id)
-                        // Audit D18 (same rule as markDelivered):
-                        // never overwrite a stamp another device
-                        // already wrote.
-                        if (receiptsOn) filter("read_at", FilterOperator.IS, "null")
-                        if (target.deliveredAt == null) filter("delivered_at", FilterOperator.IS, "null")
+                        isIn("id", chunk)
+                        filter("delivered_at", FilterOperator.IS, "null")
                     }
                 }
             }

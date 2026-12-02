@@ -196,15 +196,18 @@ fun ChatScreen(
     // opens nothing they sent since. When incoming text rows exist
     // but none of them decrypt, fetch the peer's current key once
     // and swap it in instead of showing "cannot decrypt" forever.
+    // §46 F2: the probe set is the peer's NEWEST text rows only
+    // (KeyProbeLogic) — old rows still open with the old key, so
+    // scanning from the oldest could never detect a mid-history
+    // rotation, and a failing scan used to decrypt the whole
+    // conversation on the main thread.
     var keyRefreshed by remember { mutableStateOf(false) }
     LaunchedEffect(messages, peerKey) {
         val key = peerKey ?: return@LaunchedEffect
         if (keyRefreshed) return@LaunchedEffect
-        val incoming = messages.filter {
-            it.senderId == peerId && it.msgType == MessageRow.TYPE_TEXT
-        }
-        if (incoming.isEmpty()) return@LaunchedEffect
-        val anyOpens = incoming.any { app.chat.decryptText(it, key) != null }
+        val probe = com.tuxunchat.android.data.KeyProbeLogic.probeSlice(messages, peerId)
+        if (probe.isEmpty()) return@LaunchedEffect
+        val anyOpens = probe.any { app.chat.decryptText(it, key) != null }
         if (!anyOpens) {
             keyRefreshed = true
             app.chat.peerPublicKey(peerId, forceRefresh = true)?.let { peerKey = it }

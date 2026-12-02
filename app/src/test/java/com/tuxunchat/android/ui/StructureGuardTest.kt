@@ -1473,4 +1473,78 @@ class StructureGuardTest {
             )
         }
     }
+
+    /**
+     * §46 large-volume fixes: the four pressure points the v2.2.15
+     * audit repaired must not regress — the identity vault serves
+     * its unwrapped pair from memory (not one Keystore unwrap per
+     * decrypted message), the C2 stale-key probe reads only the
+     * peer's newest text rows, ensureMyKeys asks the server for
+     * only my key rows, and receipt stamping is batched locally
+     * and on the server (never a per-row loop again).
+     */
+    @Test
+    fun pressureFixesStayInPlace() {
+        val root = mainSourceRoot()
+        val vault = stripCommentsAndStrings(
+            File(root, "crypto/KeyVault.kt").readText()
+        )
+        assertTrue(
+            "KeyVault: the unwrapped pair must be cached in memory (§46 F1)",
+            vault.contains("cachedPair") && vault.contains("cachedForUid == uid")
+        )
+        assertTrue(
+            "KeyVault: bindAccount must drop the cache and store() " +
+                "must re-seed it (§46 F1)",
+            vault.contains("cachedPair = null") &&
+                vault.contains("cachedPair = keyPair")
+        )
+        val chat = stripCommentsAndStrings(
+            File(root, "ui/chats/ChatScreen.kt").readText()
+        )
+        assertTrue(
+            "ChatScreen: the C2 probe must use the bounded probe " +
+                "slice (§46 F2)",
+            chat.contains("KeyProbeLogic.probeSlice(messages, peerId)")
+        )
+        assertTrue(
+            "ChatScreen: the old whole-history probe scan must not " +
+                "come back (§46 F2)",
+            !chat.contains("incoming.any")
+        )
+        val groups = stripCommentsAndStrings(
+            File(root, "data/GroupRepository.kt").readText()
+        )
+        assertTrue(
+            "GroupRepository: ensureMyKeys must fetch only my key " +
+                "rows, server-filtered (§46 F3)",
+            groups.contains("loadKeyRows(groupId, me)")
+        )
+        val store = stripCommentsAndStrings(
+            File(root, "data/LocalChatStore.kt").readText()
+        )
+        assertTrue(
+            "LocalChatStore: the batch update must exist (§46 F4)",
+            store.contains("suspend fun updateLocalMany")
+        )
+        val chatRepo = stripCommentsAndStrings(
+            File(root, "data/ChatRepository.kt").readText()
+        )
+        assertTrue(
+            "ChatRepository: markRead must stamp via the batch " +
+                "plan (§46 F4)",
+            chatRepo.contains("ReceiptStampPlan.plan(targets)") &&
+                chatRepo.contains("updateLocalMany")
+        )
+        assertTrue(
+            "ChatRepository: the per-row receipt loop must not " +
+                "come back (§46 F4)",
+            !chatRepo.contains("for (target in targets)")
+        )
+        assertTrue(
+            "ChatRepository: merged rows must get their delivered " +
+                "stamps via the batch path (§46 F4)",
+            chatRepo.contains("markDeliveredBatch(")
+        )
+    }
 }

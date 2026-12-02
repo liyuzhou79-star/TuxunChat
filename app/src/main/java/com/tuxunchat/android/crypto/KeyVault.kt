@@ -30,8 +30,28 @@ class KeyVault(context: Context) {
     @Volatile
     private var boundUid: String? = null
 
+    /**
+     * In-memory cache of the unwrapped pair (§46 F1): loading used
+     * to re-read the identity file and run a Keystore AES-GCM
+     * unwrap on EVERY call, and decryption calls it once per
+     * message — the cost grew with the message count for no reason.
+     * Same pattern GroupKeyVault already uses. Memory only, never
+     * persisted; dropped whenever the binding changes, and
+     * [store] re-seeds it with the pair it just wrote (every
+     * identity write in the app goes through [store]).
+     */
+    @Volatile
+    private var cachedPair: IdentityKeyPair? = null
+
+    @Volatile
+    private var cachedForUid: String? = null
+
     /** Switches the vault to [uid]'s files (null = no account). */
     fun bindAccount(uid: String?) {
+        if (uid != boundUid) {
+            cachedPair = null
+            cachedForUid = null
+        }
         boundUid = uid
     }
 
@@ -86,6 +106,10 @@ class KeyVault(context: Context) {
         ).joinToString("\n")
         // Audit D11: temp file + rename, never a half-written vault.
         com.tuxunchat.android.util.AtomicFiles.writeTextAtomic(file, text)
+        // §46 F1: the pair just written is the identity now — seed
+        // the cache with it so the next load does not unwrap again.
+        cachedPair = keyPair
+        cachedForUid = boundUid
     }
 
     fun loadSecretKey(): ByteArray? {
@@ -104,6 +128,14 @@ class KeyVault(context: Context) {
     }
 
     fun loadKeyPair(): IdentityKeyPair? {
+        // §46 F1: serve the unwrapped pair from memory while the
+        // binding is unchanged; only a miss pays the file read and
+        // the Keystore unwrap.
+        val uid = boundUid
+        val cached = cachedPair
+        if (cached != null && uid != null && cachedForUid == uid) {
+            return cached
+        }
         val publicB64 = publicKeyBase64() ?: return null
         val secret = loadSecretKey() ?: return null
         val public = try {
@@ -111,7 +143,12 @@ class KeyVault(context: Context) {
         } catch (e: IllegalArgumentException) {
             return null
         }
-        return IdentityKeyPair(public, secret)
+        val pair = IdentityKeyPair(public, secret)
+        if (uid != null) {
+            cachedPair = pair
+            cachedForUid = uid
+        }
+        return pair
     }
 
     // ---- recovery-password backup blob (stored locally in v1) ----

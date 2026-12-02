@@ -126,6 +126,33 @@ class LocalChatStore(context: Context) {
         }
     }
 
+    /**
+     * Batch form of [updateLocal] (§46 F4): every row whose id is
+     * in [ids] is transformed inside ONE lock pass and the store is
+     * persisted ONCE — the per-row form rewrites the whole JSON
+     * file per row, so stamping receipts for a few hundred unread
+     * rows used to mean a few hundred full-file writes. Nothing is
+     * written when no target row actually changes.
+     */
+    suspend fun updateLocalMany(ids: Set<String>, transform: (LocalMessage) -> LocalMessage) {
+        if (ids.isEmpty()) return
+        mutex.withLock {
+            var changed = false
+            val next = data.messages.map { message ->
+                if (message.id in ids) {
+                    val updated = transform(message)
+                    if (updated != message) changed = true
+                    updated
+                } else {
+                    message
+                }
+            }
+            if (!changed) return
+            data = data.copy(messages = sorted(next))
+            persist()
+        }
+    }
+
     /** Merges server rows in; locally deleted ids stay deleted. */
     suspend fun mergeServerRows(rows: List<MessageRow>) {
         if (rows.isEmpty()) return

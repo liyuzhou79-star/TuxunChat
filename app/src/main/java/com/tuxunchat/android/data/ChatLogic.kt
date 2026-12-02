@@ -421,3 +421,42 @@ object FriendEstablishLogic {
     fun newlyEstablished(seen: Set<String>?, acceptedNow: Set<String>): Set<String> =
         if (seen == null) emptySet() else acceptedNow - seen
 }
+
+/**
+ * The receipt-stamping plan for a batch of rows (§46 F4): which
+ * ids still need their read stamp and which still need their
+ * delivered stamp. Purely a function of the rows' current stamps —
+ * the repository turns each set into ONE batched server update
+ * (guarded by the matching IS-null filter, audit D18) and one
+ * local batch write, instead of a round trip and a full-store
+ * rewrite per row. Local-only rows never appear in either set:
+ * they have no server copy to stamp.
+ */
+object ReceiptStampPlan {
+
+    /** Ids per server update, so a huge backlog stays well inside URL limits. */
+    const val CHUNK_SIZE = 200
+
+    data class Plan(
+        val needsReadStamp: List<String>,
+        val needsDeliveredStamp: List<String>
+    )
+
+    fun plan(targets: List<LocalMessage>): Plan {
+        val serverRows = targets.filterNot {
+            it.id.startsWith(LocalChatStore.LOCAL_ID_PREFIX)
+        }
+        return Plan(
+            needsReadStamp = serverRows
+                .filter { it.readAt == null }
+                .map { it.id },
+            needsDeliveredStamp = serverRows
+                .filter { it.deliveredAt == null }
+                .map { it.id }
+        )
+    }
+
+    /** [ids] split into update-sized chunks (order preserved). */
+    fun chunked(ids: List<String>): List<List<String>> =
+        ids.chunked(CHUNK_SIZE)
+}
