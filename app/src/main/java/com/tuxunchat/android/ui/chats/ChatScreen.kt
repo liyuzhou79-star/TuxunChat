@@ -2549,10 +2549,8 @@ private fun MessageList(
                         transferStates = transferStates,
                         claimingTransferIds = claimingTransferIds,
                         claimErrorByTransfer = claimErrorByTransfer,
-                        onClaimTransfer = { transferId -> claimTransfer(transferId) },
-                        onRetryTransferStatus = { transferId ->
-                            retryTransferStatus(transferId)
-                        },
+                        onClaimTransfer = onClaimTransfer,
+                        onRetryTransferStatus = onRetryTransferStatus,
                         onOpenWallet = onOpenWallet,
                         onOpenCard = { card ->
                             onOpenCardProfile(card.userId)
