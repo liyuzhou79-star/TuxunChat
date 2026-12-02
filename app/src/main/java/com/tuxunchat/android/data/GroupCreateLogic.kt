@@ -1,0 +1,46 @@
+package com.tuxunchat.android.data
+
+/**
+ * How a failed group creation explains itself (§83, from the
+ * owner's real-device report of 2026-12-03: picking two
+ * members and tapping create produced only "try again later"
+ * with no cause). The create chain has three server legs —
+ * group row, member rows, wrapped key rows — and the shared
+ * [WriteErrorLogic] ruler says WHAT the server answered; this
+ * object pairs that with WHERE the chain stopped, so the
+ * failure line can carry both. Before §83 the repository's
+ * generic classify() collapsed REFUSED and UNKNOWN into the
+ * bare fallback string and threw the server code away, which
+ * is exactly the causeless failure the report showed.
+ * Pure JVM, unit-tested.
+ */
+object GroupCreateLogic {
+
+    /** The leg of the create chain a failure died on. */
+    enum class Step { GROUP_ROW, MEMBER_ROWS, KEY_ROWS }
+
+    /** Which user-facing explanation a classified failure gets. */
+    enum class Explanation { PERMISSION, NEEDS_UPGRADE, NETWORK, REFUSED, UNKNOWN }
+
+    fun explanationOf(kind: WriteErrorKind): Explanation = when (kind) {
+        WriteErrorKind.PERMISSION_DENIED -> Explanation.PERMISSION
+        WriteErrorKind.SCHEMA_MISSING -> Explanation.NEEDS_UPGRADE
+        WriteErrorKind.NETWORK -> Explanation.NETWORK
+        WriteErrorKind.REFUSED -> Explanation.REFUSED
+        WriteErrorKind.UNKNOWN -> Explanation.UNKNOWN
+    }
+
+    /**
+     * The diagnostic detail carried in the REFUSED / UNKNOWN
+     * lines: the server's error code when the failure came
+     * from the backend (a Postgres code names the refusal
+     * precisely — 23503 a dangling member id, 42501 a missing
+     * grant, and so on), else the exception's own short
+     * message (a local crypto failure names itself there),
+     * else a plain dash rather than an empty bracket.
+     */
+    fun detailOf(serverCode: String?, errorMessage: String?): String =
+        serverCode?.takeIf { it.isNotBlank() }
+            ?: errorMessage?.trim()?.takeIf { it.isNotEmpty() }
+            ?: "—"
+}

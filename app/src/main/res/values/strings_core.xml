@@ -497,6 +497,11 @@
     <string name="group_members_load_failed">成员名单没加载出来，稍后再试</string>
     <string name="group_create_min_members">再选至少 2 位好友才能建群</string>
     <string name="group_create_failed">群没建起来，稍后再试</string>
+    <string name="group_create_step_group">写群资料</string>
+    <string name="group_create_step_members">写成员名单</string>
+    <string name="group_create_step_keys">发群密钥</string>
+    <string name="group_create_refused">群没建起来：%1$s这一步被服务器拒绝了（%2$s）。重试一般没用，把这条提示告诉站长，让他看一下服务器。</string>
+    <string name="group_create_unknown">群没建起来：%1$s这一步出了问题（%2$s），稍后再试；一直不行就把括号里的内容告诉站长。</string>
     <string name="group_not_member_anymore">你已经不在这个群里了</string>
     <string name="group_invite_failed">没邀请成功，稍后再试</string>
     <string name="group_not_found">这个群找不到了</string>

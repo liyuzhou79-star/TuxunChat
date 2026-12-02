@@ -496,6 +496,11 @@
     <string name="group_members_load_failed">The member list couldn\'t be loaded — try again later</string>
     <string name="group_create_min_members">Select at least 2 friends to create a group</string>
     <string name="group_create_failed">The group couldn\'t be created — try again later</string>
+    <string name="group_create_step_group">saving the group</string>
+    <string name="group_create_step_members">saving the member list</string>
+    <string name="group_create_step_keys">handing out the group key</string>
+    <string name="group_create_refused">The group could not be created: the server refused while %1$s (%2$s). Retrying usually does not help — show this message to the admin so they can check the server.</string>
+    <string name="group_create_unknown">The group could not be created: something went wrong while %1$s (%2$s). Try again later; if it keeps happening, tell the admin what is in the brackets.</string>
     <string name="group_not_member_anymore">You\'re no longer in this group</string>
     <string name="group_invite_failed">The invite didn\'t go through — try again later</string>
     <string name="group_not_found">This group can\'t be found anymore</string>

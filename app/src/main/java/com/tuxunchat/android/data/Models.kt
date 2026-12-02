@@ -439,6 +439,33 @@ data class GroupKeyRow(
     @SerialName("created_at") val createdAt: String? = null
 )
 
+/**
+ * Insert body for a `group_members` row (§83.2). The create /
+ * invite paths used to insert the full [GroupMemberRow] — its
+ * server-assigned fields (joined_at, nickname, muted_until)
+ * rode along as null/default values and only stayed harmless
+ * as long as the serializer omitted them. An insert body names
+ * exactly the columns the client means to write; the rest is
+ * the server's defaults (and the v13 insert trigger) to fill.
+ */
+@Serializable
+data class GroupMemberInsert(
+    @SerialName("group_id") val groupId: String,
+    @SerialName("user_id") val userId: String,
+    val role: String = GroupMemberRow.ROLE_MEMBER
+)
+
+/** Insert body for a `group_keys` row (§83.2); same reasoning
+ *  as [GroupMemberInsert] — no created_at on the wire. */
+@Serializable
+data class GroupKeyInsert(
+    @SerialName("group_id") val groupId: String,
+    @SerialName("user_id") val userId: String,
+    @SerialName("key_version") val keyVersion: Int,
+    @SerialName("wrapped_key") val wrappedKey: String,
+    @SerialName("wrapped_by") val wrappedBy: String
+)
+
 /** Row of the `group_messages` table. The body is always ciphertext. Id is client-generated. */
 @Serializable
 data class GroupMessageRow(

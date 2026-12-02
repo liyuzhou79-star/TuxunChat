@@ -4797,4 +4797,47 @@ class StructureGuardTest {
                 scriptText.contains("ZXING_ENABLE_1D=OFF")
         )
     }
+
+    /**
+     * §83 guards: a failed group creation must explain itself
+     * (step tracking + per-kind wording in createGroup, never
+     * the bare fallback), and the group write paths insert
+     * dedicated insert bodies instead of full row DTOs whose
+     * server-assigned fields ride along as nulls/defaults.
+     */
+    @Test
+    fun v83_groupCreateExplainsItself() {
+        val root = mainSourceRoot()
+        val repo = File(root, "data/GroupRepository.kt").readText()
+        assertTrue(
+            "create tracks its step and classifies with it (§83.1)",
+            repo.contains("GroupCreateLogic.Step.MEMBER_ROWS") &&
+                repo.contains("classifyCreateFailure(e, step)") &&
+                repo.contains("R.string.group_create_refused") &&
+                repo.contains("R.string.group_create_unknown")
+        )
+        assertTrue(
+            "group writes use insert bodies, not row DTOs (§83.2)",
+            repo.contains("GroupMemberInsert(") &&
+                repo.contains("GroupKeyInsert(") &&
+                !repo.contains("client.from(\"group_members\").insert(memberRows)") &&
+                !repo.contains("GroupKeyRow(")
+        )
+        val models = File(root, "data/Models.kt").readText()
+        assertTrue(
+            "the insert bodies exist (§83.2)",
+            models.contains("data class GroupMemberInsert(") &&
+                models.contains("data class GroupKeyInsert(")
+        )
+        val resDir = File(root, "../../../../res").canonicalFile
+        for (dirName in listOf("values", "values-en")) {
+            val text = File(resDir, "$dirName/strings_core.xml").readText()
+            assertTrue(
+                "strings_core carries the §83 keys in $dirName",
+                text.contains("name=\"group_create_refused\"") &&
+                    text.contains("name=\"group_create_unknown\"") &&
+                    text.contains("name=\"group_create_step_members\"")
+            )
+        }
+    }
 }

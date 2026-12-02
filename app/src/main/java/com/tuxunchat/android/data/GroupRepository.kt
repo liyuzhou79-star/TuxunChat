@@ -380,7 +380,7 @@ class GroupRepository(
         if (held.isEmpty()) return
         val members = (loadMembers(groupId) as? GroupsOutcome.Ok)?.value ?: return
         val rows = loadKeyRows(groupId)
-        val inserts = mutableListOf<GroupKeyRow>()
+        val inserts = mutableListOf<GroupKeyInsert>()
         for (version in held.sorted()) {
             val key = keyVault.keyFor(groupId, version) ?: continue
             val missing = GroupLogic.membersMissingWrap(
@@ -393,7 +393,7 @@ class GroupRepository(
                 } catch (e: Exception) {
                     continue
                 }
-                inserts += GroupKeyRow(
+                inserts += GroupKeyInsert(
                     groupId = groupId,
                     userId = memberId,
                     keyVersion = version,
@@ -429,25 +429,36 @@ class GroupRepository(
         if (invitees.size < 2) return GroupsOutcome.Failed(Str.get(R.string.group_create_min_members))
         val groupId = UUID.randomUUID().toString()
         val groupKey = crypto.generateGroupKey()
+        // §83: remember which leg of the chain we are on, so a
+        // failure can say WHERE it stopped as well as why — the
+        // generic classify() used to flatten every refusal into
+        // a causeless "try again later".
+        var step = GroupCreateLogic.Step.GROUP_ROW
         return try {
             client.from("groups").insert(
                 GroupInsert(id = groupId, name = Str.get(R.string.group_title_default), ownerId = me)
             )
+            step = GroupCreateLogic.Step.MEMBER_ROWS
             val memberRows = listOf(
                 GroupMemberRow(groupId = groupId, userId = me, role = GroupMemberRow.ROLE_OWNER)
             ) + invitees.map {
                 GroupMemberRow(groupId = groupId, userId = it, role = GroupMemberRow.ROLE_MEMBER)
             }
-            client.from("group_members").insert(memberRows)
+            client.from("group_members").insert(
+                memberRows.map {
+                    GroupMemberInsert(groupId = it.groupId, userId = it.userId, role = it.role)
+                }
+            )
+            step = GroupCreateLogic.Step.KEY_ROWS
             keyVault.putKey(groupId, 1, groupKey)
-            val keyRows = mutableListOf<GroupKeyRow>()
+            val keyRows = mutableListOf<GroupKeyInsert>()
             for (memberId in memberRows.map { it.userId }) {
                 val pub = if (memberId == me) {
                     keys.publicKey
                 } else {
                     publicKeyOf(memberId, forceRefresh = true)
                 } ?: continue
-                keyRows += GroupKeyRow(
+                keyRows += GroupKeyInsert(
                     groupId = groupId,
                     userId = memberId,
                     keyVersion = 1,
@@ -462,8 +473,56 @@ class GroupRepository(
             refreshMyGroups()
             GroupsOutcome.Ok(groupId)
         } catch (e: Exception) {
-            classify(e, Str.get(R.string.group_create_failed))
+            classifyCreateFailure(e, step)
         }
+    }
+
+    /**
+     * §83: create failures get the full classification — the
+     * shared [WriteErrorLogic] kind, the leg of the chain from
+     * [GroupCreateLogic], and the server's error code whenever
+     * there is one. REFUSED in particular must never again
+     * collapse into the bare fallback: a refusal is the server
+     * stating a fact about the data (a member id that dangles,
+     * a policy that says no), and retrying cannot change it.
+     */
+    private fun classifyCreateFailure(
+        e: Exception,
+        step: GroupCreateLogic.Step
+    ): GroupsOutcome<String> {
+        val rest = e as? RestException
+        val code = rest?.error
+        val text = ((rest?.description ?: e.message) ?: "")
+        val kind = WriteErrorLogic.kind(code, text, NetErrorLogic.isNetworkError(e))
+        return when (GroupCreateLogic.explanationOf(kind)) {
+            GroupCreateLogic.Explanation.PERMISSION ->
+                GroupsOutcome.Failed(Str.get(R.string.write_permission_denied))
+            GroupCreateLogic.Explanation.NEEDS_UPGRADE -> GroupsOutcome.NeedsUpgrade
+            GroupCreateLogic.Explanation.NETWORK ->
+                GroupsOutcome.Failed(Str.get(R.string.common_network_error))
+            GroupCreateLogic.Explanation.REFUSED ->
+                GroupsOutcome.Failed(
+                    Str.get(
+                        R.string.group_create_refused,
+                        createStepText(step),
+                        GroupCreateLogic.detailOf(code, text)
+                    )
+                )
+            GroupCreateLogic.Explanation.UNKNOWN ->
+                GroupsOutcome.Failed(
+                    Str.get(
+                        R.string.group_create_unknown,
+                        createStepText(step),
+                        GroupCreateLogic.detailOf(code, e.message)
+                    )
+                )
+        }
+    }
+
+    private fun createStepText(step: GroupCreateLogic.Step): String = when (step) {
+        GroupCreateLogic.Step.GROUP_ROW -> Str.get(R.string.group_create_step_group)
+        GroupCreateLogic.Step.MEMBER_ROWS -> Str.get(R.string.group_create_step_members)
+        GroupCreateLogic.Step.KEY_ROWS -> Str.get(R.string.group_create_step_keys)
     }
 
     /**
@@ -486,18 +545,18 @@ class GroupRepository(
         return try {
             client.from("group_members").insert(
                 fresh.map {
-                    GroupMemberRow(
+                    GroupMemberInsert(
                         groupId = groupId, userId = it, role = GroupMemberRow.ROLE_MEMBER
                     )
                 }
             )
             val held = ensureMyKeys(groupId)
-            val keyRows = mutableListOf<GroupKeyRow>()
+            val keyRows = mutableListOf<GroupKeyInsert>()
             for (version in GroupLogic.versionsToWrapForNewMember(held)) {
                 val key = keyVault.keyFor(groupId, version) ?: continue
                 for (memberId in fresh) {
                     val pub = publicKeyOf(memberId, forceRefresh = true) ?: continue
-                    keyRows += GroupKeyRow(
+                    keyRows += GroupKeyInsert(
                         groupId = groupId,
                         userId = memberId,
                         keyVersion = version,
@@ -568,7 +627,7 @@ class GroupRepository(
                     keyVault.keysFor(groupId).keys
                 val newVersion = GroupLogic.nextRotationVersion(known)
                 val newKey = crypto.generateGroupKey()
-                val keyRows = mutableListOf<GroupKeyRow>()
+                val keyRows = mutableListOf<GroupKeyInsert>()
                 var wrapFailed = false
                 for (member in remaining) {
                     val pub = publicKeyOf(member.userId, forceRefresh = true)
@@ -582,7 +641,7 @@ class GroupRepository(
                         wrapFailed = true
                         break
                     }
-                    keyRows += GroupKeyRow(
+                    keyRows += GroupKeyInsert(
                         groupId = groupId,
                         userId = member.userId,
                         keyVersion = newVersion,
