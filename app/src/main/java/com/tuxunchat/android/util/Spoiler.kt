@@ -71,7 +71,7 @@ fun SpoilerText(
             delay(66)
         }
     }
-    val annotated = remember(text, safeRanges, progress.entries.toMap()) {
+    val annotated = remember(text, safeRanges, progress.entries.associate { it.key to it.value }) {
         buildAnnotatedString {
             var cursor = 0
             safeRanges.sortedBy { it.first }.forEachIndexed { index, range ->

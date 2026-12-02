@@ -58,7 +58,7 @@ object MediaQuotaLogic {
         // Over the red line.
         if (overSinceMs <= 0L) return State.OVER_GRACE // stamp not written yet
         if (autoCleaned) return State.BLOCKED
-        return if (nowMs - overSinceMs >= GRACE_MS) {
+        return if (nowMs - overSinceMs >= Defaults.GRACE_MS) {
             State.AUTO_CLEAN_DUE
         } else {
             State.OVER_GRACE

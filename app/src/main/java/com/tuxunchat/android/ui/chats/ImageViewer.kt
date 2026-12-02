@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -153,7 +155,7 @@ fun ImageViewerScreen(onBack: () -> Unit) {
                     .padding(8.dp)
             ) {
                 Icon(
-                    androidx.compose.material.icons.Icons.Filled.Download,
+                    Icons.Filled.Download,
                     contentDescription = stringResource(R.string.viewer_save),
                     tint = Color.White
                 )

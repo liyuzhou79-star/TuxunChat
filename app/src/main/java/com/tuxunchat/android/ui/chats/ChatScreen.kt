@@ -255,7 +255,7 @@ fun ChatScreen(
         if (spoilerOn) {
             val from = spoilerFrom
             if (from != null && input.text.length > from) {
-                spoilerSegs = spoilerSegs + (from until input.text.length)
+                spoilerSegs = spoilerSegs + listOf(from until input.text.length)
             }
             spoilerFrom = null
             spoilerOn = false
@@ -592,17 +592,17 @@ fun ChatScreen(
         }
     }
 
-    fun sendImageBytes(bytes: ByteArray) {
-        // §59.19: quota block + the >10 MB warning gate every send.
-        if (!mediaGate(bytes.size) { sendImageBytesDirect(bytes) }) return
-        sendImageBytesDirect(bytes)
-    }
-
     fun sendImageBytesDirect(bytes: ByteArray) {
         app.haptics.perform(HapticLevel.L2)
         scope.launch {
             if (!app.chat.sendImage(peerId, bytes)) reportSendFailure()
         }
+    }
+
+    fun sendImageBytes(bytes: ByteArray) {
+        // §59.19: quota block + the >10 MB warning gate every send.
+        if (!mediaGate(bytes.size) { sendImageBytesDirect(bytes) }) return
+        sendImageBytesDirect(bytes)
     }
 
     // ---- stickers (§17.6) ----
@@ -852,17 +852,6 @@ fun ChatScreen(
 
     // ---- video (§13.1): pick from album or record with the system camera ----
 
-    fun sendVideoBytes(bytes: ByteArray, thumbBytes: ByteArray, durationSec: Int) {
-        // §59.19: the same media gates as images.
-        if (!mediaGate(bytes.size) {
-                sendVideoBytesDirect(bytes, thumbBytes, durationSec)
-            }
-        ) {
-            return
-        }
-        sendVideoBytesDirect(bytes, thumbBytes, durationSec)
-    }
-
     fun sendVideoBytesDirect(
         bytes: ByteArray, thumbBytes: ByteArray, durationSec: Int
     ) {
@@ -872,6 +861,17 @@ fun ChatScreen(
                 reportSendFailure()
             }
         }
+    }
+
+    fun sendVideoBytes(bytes: ByteArray, thumbBytes: ByteArray, durationSec: Int) {
+        // §59.19: the same media gates as images.
+        if (!mediaGate(bytes.size) {
+                sendVideoBytesDirect(bytes, thumbBytes, durationSec)
+            }
+        ) {
+            return
+        }
+        sendVideoBytesDirect(bytes, thumbBytes, durationSec)
     }
 
     fun handleVideoUri(uri: android.net.Uri, deleteAfter: File? = null) {

@@ -125,7 +125,7 @@ fun TempChatScreen(
     val allMessages by app.chatStore.messages.collectAsState()
     val messages = remember(allMessages, roomId) {
         allMessages.filter { it.tempId == roomId }
-            .sortedWith(compareBy { it.createdMs }.thenBy { it.id })
+            .sortedWith(compareBy<com.tuxunchat.android.data.LocalMessage> { it.createdMs }.thenBy { it.id })
     }
 
     var input by remember { mutableStateOf(TextFieldValue("")) }

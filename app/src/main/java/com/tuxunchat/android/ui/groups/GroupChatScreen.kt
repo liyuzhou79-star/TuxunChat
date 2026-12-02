@@ -242,7 +242,7 @@ fun GroupChatScreen(
         if (spoilerOn) {
             val from = spoilerFrom
             if (from != null && input.text.length > from) {
-                spoilerSegs = spoilerSegs + (from until input.text.length)
+                spoilerSegs = spoilerSegs + listOf(from until input.text.length)
             }
             spoilerFrom = null
             spoilerOn = false
@@ -529,16 +529,16 @@ fun GroupChatScreen(
         return true
     }
 
-    fun sendImageBytes(bytes: ByteArray) {
-        app.haptics.perform(HapticLevel.L2)
-        if (!mediaGate(bytes.size) { sendImageBytesDirect(bytes) }) return
-        sendImageBytesDirect(bytes)
-    }
-
     fun sendImageBytesDirect(bytes: ByteArray) {
         scope.launch {
             if (!app.groups.sendImage(groupId, bytes)) reportSendFailure()
         }
+    }
+
+    fun sendImageBytes(bytes: ByteArray) {
+        app.haptics.perform(HapticLevel.L2)
+        if (!mediaGate(bytes.size) { sendImageBytesDirect(bytes) }) return
+        sendImageBytesDirect(bytes)
     }
 
     fun sendGroupStickerBytes(bytes: ByteArray) {
@@ -736,6 +736,14 @@ fun GroupChatScreen(
 
     // ---- video (§13.1): pick from album or record with the system camera ----
 
+    fun sendVideoBytesDirect(bytes: ByteArray, thumbBytes: ByteArray, durationSec: Int) {
+        scope.launch {
+            if (!app.groups.sendVideo(groupId, bytes, thumbBytes, durationSec)) {
+                reportSendFailure()
+            }
+        }
+    }
+
     fun sendVideoBytes(bytes: ByteArray, thumbBytes: ByteArray, durationSec: Int) {
         app.haptics.perform(HapticLevel.L2)
         if (!mediaGate(bytes.size) {
@@ -745,14 +753,6 @@ fun GroupChatScreen(
             return
         }
         sendVideoBytesDirect(bytes, thumbBytes, durationSec)
-    }
-
-    fun sendVideoBytesDirect(bytes: ByteArray, thumbBytes: ByteArray, durationSec: Int) {
-        scope.launch {
-            if (!app.groups.sendVideo(groupId, bytes, thumbBytes, durationSec)) {
-                reportSendFailure()
-            }
-        }
     }
 
     fun handleVideoUri(uri: android.net.Uri, deleteAfter: File? = null) {
