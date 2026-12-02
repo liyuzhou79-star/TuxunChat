@@ -2719,15 +2719,6 @@ fun ChatInputBar(
                 // order and their conditions; they are collected
                 // first, then dealt into pages of eight.
                 val attachItems = mutableListOf<@Composable () -> Unit>()
-                                296.dp
-                            } else {
-                                202.dp
-                            }
-                        )
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
                     attachItems += {
                         AttachItem(
                             icon = { Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(28.dp)) },
