@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -871,108 +870,105 @@ fun StatusFeedScreen(
             }
             else -> {
                 val groups = remember(loaded) { StatusFeedLogic.groups(loaded) }
-                LazyColumn(
+                Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(padding)
+                        .verticalScroll(rememberScrollState())
                         .background(MaterialTheme.colorScheme.surfaceContainerLow)
                 ) {
                     // Circle row: post-new first, then friends.
-                    item(key = "circles") {
-                        Surface(color = MaterialTheme.colorScheme.surface) {
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(18.dp),
-                                contentPadding = androidx.compose.foundation.layout
-                                    .PaddingValues(horizontal = 16.dp, vertical = 14.dp)
-                            ) {
-                                item(key = "post") {
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(56.dp)
-                                                .border(
-                                                    1.5.dp,
-                                                    MaterialTheme.colorScheme
-                                                        .onSurfaceVariant,
-                                                    CircleShape
-                                                )
-                                                .clip(CircleShape)
-                                                .clickable {
-                                                    app.haptics.perform(
-                                                        com.tuxunchat.android.util
-                                                            .HapticLevel.L1
-                                                    )
-                                                    editorOpen = true
-                                                },
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                Icons.Filled.Add,
-                                                contentDescription = stringResource(
-                                                    R.string.status_feed_post
-                                                ),
-                                                tint = MaterialTheme.colorScheme
-                                                    .onSurfaceVariant
+                    Surface(color = MaterialTheme.colorScheme.surface) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(18.dp),
+                            contentPadding = androidx.compose.foundation.layout
+                                .PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+                        ) {
+                            item(key = "post") {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(56.dp)
+                                            .border(
+                                                1.5.dp,
+                                                MaterialTheme.colorScheme
+                                                    .onSurfaceVariant,
+                                                CircleShape
                                             )
-                                        }
-                                        Text(
-                                            stringResource(R.string.status_feed_post),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme
-                                                .onSurfaceVariant,
-                                            modifier = Modifier.padding(top = 6.dp)
-                                        )
-                                    }
-                                }
-                                items(loaded, key = { it.profile.id }) { entry ->
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(56.dp)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    statusDiscColor(entry.profile.id)
+                                            .clip(CircleShape)
+                                            .clickable {
+                                                app.haptics.perform(
+                                                    com.tuxunchat.android.util
+                                                        .HapticLevel.L1
                                                 )
-                                                .clickable {
-                                                    app.haptics.perform(
-                                                        com.tuxunchat.android.util
-                                                            .HapticLevel.L1
-                                                    )
-                                                    viewing = entry
-                                                },
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            StatusDiscGlyph(entry.status, 56)
-                                        }
-                                        val dayLabel = statusDayLabel(entry.status)
-                                        Text(
-                                            dayLabel ?: "",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme
-                                                .onSurfaceVariant,
-                                            modifier = Modifier.padding(top = 6.dp)
+                                                editorOpen = true
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.Add,
+                                            contentDescription = stringResource(
+                                                R.string.status_feed_post
+                                            ),
+                                            tint = MaterialTheme.colorScheme
+                                                .onSurfaceVariant
                                         )
                                     }
+                                    Text(
+                                        stringResource(R.string.status_feed_post),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme
+                                            .onSurfaceVariant,
+                                        modifier = Modifier.padding(top = 6.dp)
+                                    )
+                                }
+                            }
+                            items(loaded, key = { it.profile.id }) { entry ->
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(56.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                statusDiscColor(entry.profile.id)
+                                            )
+                                            .clickable {
+                                                app.haptics.perform(
+                                                    com.tuxunchat.android.util
+                                                        .HapticLevel.L1
+                                                )
+                                                viewing = entry
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        StatusDiscGlyph(entry.status, 56)
+                                    }
+                                    val dayLabel = statusDayLabel(entry.status)
+                                    Text(
+                                        dayLabel ?: "",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme
+                                            .onSurfaceVariant,
+                                        modifier = Modifier.padding(top = 6.dp)
+                                    )
                                 }
                             }
                         }
                     }
                     if (loaded.isEmpty()) {
-                        item(key = "empty") {
-                            EmptyStateContent(
-                                icon = Icons.Filled.Image,
-                                title = stringResource(R.string.status_feed_empty_title),
-                                subtitle = stringResource(R.string.status_feed_empty_sub),
-                                modifier = Modifier.padding(top = 48.dp)
-                            )
-                        }
+                        EmptyStateContent(
+                            icon = Icons.Filled.Image,
+                            title = stringResource(R.string.status_feed_empty_title),
+                            subtitle = stringResource(R.string.status_feed_empty_sub),
+                            modifier = Modifier.padding(top = 48.dp)
+                        )
                     }
                     // Same-status groups.
-                    items(groups, key = { StatusFeedLogic.groupKey(it.members.first().status) }) { group ->
+                    groups.forEach { group ->
                         Surface(
                             color = MaterialTheme.colorScheme.surface,
                             modifier = Modifier.padding(top = 10.dp)
