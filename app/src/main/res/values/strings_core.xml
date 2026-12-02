@@ -304,7 +304,7 @@
     <string name="moments_video_too_long">视频太长了，动态视频最长 30 秒</string>
     <string name="moments_video_failed">视频没读出来，换一个试试</string>
     <string name="moments_video_remove">移除视频</string>
-    <string name="moments_privacy_note">发给谁看：动态只有你和你的好友能看见。动态存在服务器上，没有像私聊那样的端到端加密，这一点和聊天不一样，先跟你说清楚。</string>
+    <string name="moments_privacy_note">发给谁看：动态只有你和你的好友能看见。动态存在服务器上，没有像私聊那样的端到端加密，这一点和聊天不一样，先跟你说清楚。还有一件：动态里的图片和视频在服务器上只留 7 天，到期自动删除——看过的手机本地还留着副本，没看过的手机之后就加载不出来了；文字会一直留着。</string>
     <string name="moments_private_label">仅自己可见</string>
     <string name="moments_remind_label">%1$s 提醒你看</string>
     <string name="moments_friend_fallback">好友</string>

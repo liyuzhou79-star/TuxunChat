@@ -197,7 +197,16 @@ fun MomentsInteractionsScreen(
                                         // person's post, not mine (§23.1).
                                         val isRemind =
                                             item.kind == MomentsLogic.Interaction.Kind.REMIND
-                                        if (item.momentBody.isNotBlank()) {
+                                        if (item.momentSpoiler) {
+                                            // §70 F2: a spoiler post's body
+                                            // stays covered in the inbox too —
+                                            // the snippet never prints it.
+                                            Text(
+                                                stringResource(
+                                                    R.string.moments_spoiler_preview
+                                                )
+                                            )
+                                        } else if (item.momentBody.isNotBlank()) {
                                             Text(
                                                 stringResource(
                                                     if (isRemind) {

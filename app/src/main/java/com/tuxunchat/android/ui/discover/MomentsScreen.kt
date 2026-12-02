@@ -210,6 +210,14 @@ fun MomentsScreen(
                         com.tuxunchat.android.R.string.moments_summary_liked,
                         com.tuxunchat.android.data.DisplayNames.resolveOrUnknown(data.profiles[latest.actorId], remarksMap[latest.actorId])
                     )
+                // §70 F3: a reminder is not a comment — the
+                // summary used to fall into the commented branch
+                // and misreport it.
+                latest.kind == MomentsLogic.Interaction.Kind.REMIND ->
+                    com.tuxunchat.android.util.Str.get(
+                        com.tuxunchat.android.R.string.moments_summary_reminded,
+                        com.tuxunchat.android.data.DisplayNames.resolveOrUnknown(data.profiles[latest.actorId], remarksMap[latest.actorId])
+                    )
                 else ->
                     com.tuxunchat.android.util.Str.get(
                         com.tuxunchat.android.R.string.moments_summary_commented,

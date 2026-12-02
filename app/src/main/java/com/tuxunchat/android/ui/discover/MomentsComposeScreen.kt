@@ -56,6 +56,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.tuxunchat.android.TuxunChatApp
+import com.tuxunchat.android.data.Friendship
 import com.tuxunchat.android.data.MomentsOutcome
 import com.tuxunchat.android.data.Moment
 import com.tuxunchat.android.data.Profile
@@ -494,8 +495,15 @@ fun MomentsComposeScreen(
         androidx.compose.runtime.LaunchedEffect(remindPickerOpen) {
             val friendships = app.friends.loadFriendships()
             if (friendships is RepoOutcome.Ok) {
+                // §70 F6: only accepted friends can be reminded —
+                // the raw rows include pending/rejected relations,
+                // who cannot see the post in-app anyway (the
+                // inbox gate needs an accepted row), and every
+                // other people-picker lists accepted friends only.
                 val loaded = app.friends.loadProfiles(
-                    friendships.value.map { it.otherId(profile.id) }
+                    friendships.value
+                        .filter { it.status == Friendship.STATUS_ACCEPTED }
+                        .map { it.otherId(profile.id) }
                 )
                 if (loaded is RepoOutcome.Ok) {
                     remindFriends = loaded.value.values.map { app.displayProfile(it) }

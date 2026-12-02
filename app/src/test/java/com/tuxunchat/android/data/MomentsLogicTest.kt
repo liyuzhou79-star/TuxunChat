@@ -328,6 +328,69 @@ class MomentsLogicTest {
         assertEquals(0, MomentsLogic.unreadInteractions(items, 300L))
     }
 
+    // ---- spoiler flag reaches the inbox (§70 F2) ----
+
+    @Test
+    fun interactions_carryTheSpoilerFlag() {
+        val items = MomentsLogic.buildInteractions(
+            myId = me,
+            myMoments = listOf(
+                Moment(
+                    id = "m1", authorId = me, body = "结局是……",
+                    spoiler = true
+                ),
+                myMoment("m2")
+            ),
+            likes = listOf(
+                MomentLike(
+                    momentId = "m1", userId = friend,
+                    createdAt = "2026-12-01T02:00:00Z"
+                ),
+                MomentLike(
+                    momentId = "m2", userId = friend,
+                    createdAt = "2026-12-01T03:00:00Z"
+                )
+            ),
+            comments = listOf(
+                MomentComment(
+                    id = "c1", momentId = "m1", authorId = friend,
+                    body = "我猜到了", createdAt = "2026-12-01T04:00:00Z"
+                )
+            )
+        )
+        assertEquals(3, items.size)
+        val byMoment = items.associateBy { it.momentId to it.kind }
+        assertTrue(
+            byMoment.getValue("m1" to MomentsLogic.Interaction.Kind.LIKE)
+                .momentSpoiler
+        )
+        assertTrue(
+            byMoment.getValue("m1" to MomentsLogic.Interaction.Kind.COMMENT)
+                .momentSpoiler
+        )
+        assertFalse(
+            byMoment.getValue("m2" to MomentsLogic.Interaction.Kind.LIKE)
+                .momentSpoiler
+        )
+    }
+
+    @Test
+    fun reminders_carryTheSpoilerFlag() {
+        val items = MomentsLogic.buildReminders(
+            myId = me,
+            remindedMoments = listOf(
+                Moment(
+                    id = "r1", authorId = friend, body = "别点开",
+                    createdAt = "2026-12-01T04:00:00Z",
+                    remindUserIds = listOf(me),
+                    spoiler = true
+                )
+            )
+        )
+        assertEquals(1, items.size)
+        assertTrue(items[0].momentSpoiler)
+    }
+
     // ---- permission-denied classification (audit C4) ----
 
     @Test

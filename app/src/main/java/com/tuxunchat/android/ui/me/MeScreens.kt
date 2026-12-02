@@ -1904,11 +1904,19 @@ fun SettingsPrivacyScreen(
                                 .fillMaxWidth()
                                 .clickableRow {
                                     if (rangeLoaded && myRange != value) {
+                                        // §70 F8: the radio follows the
+                                        // optimistic pick only while the
+                                        // save is in flight — a failed
+                                        // save rolls it back, so the page
+                                        // never claims a range the
+                                        // server did not take.
+                                        val previousRange = myRange
                                         myRange = value
                                         scope.launch {
                                             val outcome =
                                                 app.profileRepo.updateMomentsRange(value)
                                             if (outcome !is MomentsOutcome.Ok) {
+                                                myRange = previousRange
                                                 android.widget.Toast.makeText(
                                                     context, rangeFailedText,
                                                     android.widget.Toast.LENGTH_SHORT
@@ -2511,7 +2519,8 @@ private fun ChangelogEntry(
 @Composable
 fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
     val entries = listOf(
-        Triple("v2.3.12", true, R.string.about_log_2312),
+        Triple("v2.3.13", true, R.string.about_log_2313),
+        Triple("v2.3.12", false, R.string.about_log_2312),
         Triple("v2.3.11", false, R.string.about_log_2311),
         Triple("v2.3.10", false, R.string.about_log_2310),
         Triple("v2.3.9", false, R.string.about_log_239),

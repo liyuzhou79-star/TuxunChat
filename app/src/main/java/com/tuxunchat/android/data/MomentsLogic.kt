@@ -115,7 +115,14 @@ object MomentsLogic {
         val momentBody: String,
         /** The comment text for COMMENT entries; null for likes and reminders. */
         val commentBody: String?,
-        val createdMs: Long
+        val createdMs: Long,
+        /**
+         * True when the quoted moment is a whole-body spoiler
+         * (§59.18): the inbox must mask its body snippet exactly
+         * like the feed does (§70 F2) — a spoiler post's text may
+         * not lie in plaintext in the interaction inbox.
+         */
+        val momentSpoiler: Boolean = false
     ) {
         enum class Kind { LIKE, COMMENT, REMIND }
     }
@@ -141,6 +148,7 @@ object MomentsLogic {
         comments: List<MomentComment>
     ): List<Interaction> {
         val bodies = myMoments.associate { it.id to it.body }
+        val spoilers = myMoments.associate { it.id to it.spoiler }
         val out = mutableListOf<Interaction>()
         for (like in likes) {
             if (like.userId == myId) continue
@@ -151,7 +159,8 @@ object MomentsLogic {
                 momentId = like.momentId,
                 momentBody = body,
                 commentBody = null,
-                createdMs = ChatLogic.parseIsoMs(like.createdAt)
+                createdMs = ChatLogic.parseIsoMs(like.createdAt),
+                momentSpoiler = spoilers[like.momentId] == true
             )
         }
         for (comment in comments) {
@@ -163,7 +172,8 @@ object MomentsLogic {
                 momentId = comment.momentId,
                 momentBody = body,
                 commentBody = comment.body,
-                createdMs = ChatLogic.parseIsoMs(comment.createdAt)
+                createdMs = ChatLogic.parseIsoMs(comment.createdAt),
+                momentSpoiler = spoilers[comment.momentId] == true
             )
         }
         return sortInteractions(out)
@@ -189,7 +199,8 @@ object MomentsLogic {
                 momentId = moment.id,
                 momentBody = moment.body,
                 commentBody = null,
-                createdMs = ChatLogic.parseIsoMs(moment.createdAt)
+                createdMs = ChatLogic.parseIsoMs(moment.createdAt),
+                momentSpoiler = moment.spoiler
             )
         }
         return sortInteractions(out)

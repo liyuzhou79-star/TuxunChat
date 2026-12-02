@@ -288,7 +288,32 @@ class MomentsRepository {
                 order("created_at", Order.DESCENDING)
                 limit(limit.toLong())
             }.decodeList<Moment>()
-            moments.flatMap { it.imagePaths }.take(limit)
+            // §70 F5: the same client-side range layer the feed
+            // and the author page apply (§59.7) — this row used
+            // to ride on RLS alone, so on a pre-v15 server it
+            // would show thumbnails the author page then hides.
+            // Newest-first + limit-first loses nothing: out-of-
+            // range moments are always the oldest, at the tail.
+            // An unreadable profile degrades to 'all' (no
+            // filtering), the feed's fail-soft shape.
+            val authorRange = if (authorId == me) {
+                null
+            } else {
+                runCatching {
+                    client.from("profiles").select {
+                        filter { eq("id", authorId) }
+                    }.decodeList<Profile>().firstOrNull()?.momentsRange
+                }.getOrNull()
+            }
+            val nowMs = System.currentTimeMillis()
+            val rangedMoments = moments.filter { moment ->
+                moment.authorId == me || MomentsRangeLogic.visible(
+                    ChatLogic.parseIsoMs(moment.createdAt),
+                    authorRange,
+                    nowMs
+                )
+            }
+            rangedMoments.flatMap { it.imagePaths }.take(limit)
         } catch (e: Exception) {
             emptyList()
         }
@@ -374,11 +399,24 @@ class MomentsRepository {
         }
     }
 
-    /** The newest visible moment, for the Discover tab preview. */
+    /**
+     * The newest visible moment BY SOMEONE ELSE, for the Discover
+     * dot and the entry-row avatar (§11.6: the dot means "someone
+     * else posted", decided over other people's newest — §70 F4).
+     * The old shape took the single newest row overall, so my own
+     * fresh post sat on top and hid a friend's slightly older
+     * unseen post beneath it: the dot never lit. When there is no
+     * session the unfiltered newest is returned and the callers'
+     * own author checks apply, exactly as before.
+     */
     suspend fun latestMoment(): MomentsOutcome<Moment?> {
         val client = Backend.client ?: return MomentsOutcome.NotConfigured
+        val me = myId()
         return try {
             val rows = client.from("moments").select {
+                if (me != null) {
+                    filter { neq("author_id", me) }
+                }
                 order("created_at", Order.DESCENDING)
                 limit(1)
             }.decodeList<Moment>()

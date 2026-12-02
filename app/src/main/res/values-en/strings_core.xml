@@ -303,7 +303,7 @@
     <string name="moments_video_too_long">Too long — moment videos are capped at 30 seconds</string>
     <string name="moments_video_failed">Couldn\'t read that video — try another</string>
     <string name="moments_video_remove">Remove video</string>
-    <string name="moments_privacy_note">Moments are visible to you and your friends only. They are stored on the server without the end-to-end encryption private chats have — saying it plainly so nobody confuses the two.</string>
+    <string name="moments_privacy_note">Moments are visible to you and your friends only. They are stored on the server without the end-to-end encryption private chats have — saying it plainly so nobody confuses the two. One more thing: photos and videos in a moment stay on the server for 7 days and are then deleted automatically — phones that already viewed them keep a local copy, phones that never did will no longer be able to load them; the text stays.</string>
     <string name="moments_private_label">Only me</string>
     <string name="moments_remind_label">%1$s reminded you</string>
     <string name="moments_friend_fallback">Friend</string>

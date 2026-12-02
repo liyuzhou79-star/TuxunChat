@@ -3706,4 +3706,69 @@ class StructureGuardTest {
                     .contains("R.string.videos_invalid_link")
         )
     }
+
+    /**
+     * §70 (v2.3.13, moments patrol II): the range mirror uses the
+     * server's own calendar arithmetic, a spoiler post stays
+     * covered in the interaction inbox, a reminder is summarised
+     * as a reminder, the Discover dot counts other people's
+     * newest, profile thumbnails get the client range layer too,
+     * the remind picker lists accepted friends only, a failed
+     * range save rolls back, and the compose page discloses the
+     * 7-day media stay.
+     */
+    @Test
+    fun v2313_momentsPatrolStaysWired() {
+        val root = mainSourceRoot()
+        val rangeLogic = File(root, "data/MomentsRangeLogic.kt").readText()
+        assertTrue(
+            "Range: calendar-month cutoff, strict like the server (§70 F1)",
+            rangeLogic.contains("minusMonthsUtc") &&
+                rangeLogic.contains("createdMs > cutoff")
+        )
+        val momentsLogic = File(root, "data/MomentsLogic.kt").readText()
+        assertTrue(
+            "Inbox: spoiler flag carried from the moment rows (§70 F2)",
+            momentsLogic.contains("spoilers[like.momentId] == true") &&
+                momentsLogic.contains("spoilers[comment.momentId] == true") &&
+                momentsLogic.contains("momentSpoiler = moment.spoiler")
+        )
+        assertTrue(
+            "Inbox: spoiler bodies masked (§70 F2)",
+            File(root, "ui/discover/MomentsInteractionsScreen.kt").readText()
+                .contains("R.string.moments_spoiler_preview")
+        )
+        assertTrue(
+            "Feed summary: a reminder is a reminder (§70 F3)",
+            File(root, "ui/discover/MomentsScreen.kt").readText()
+                .contains("R.string.moments_summary_reminded")
+        )
+        val momentsRepo = File(root, "data/MomentsRepository.kt").readText()
+        assertTrue(
+            "Dot: latest means someone else's latest (§70 F4)",
+            momentsRepo.contains("neq(\"author_id\"")
+        )
+        assertTrue(
+            "Thumbnails: client range layer too (§70 F5)",
+            momentsRepo.substringAfter("fun authorThumbPaths")
+                .contains("MomentsRangeLogic.visible")
+        )
+        assertTrue(
+            "Remind picker: accepted friends only (§70 F6)",
+            File(root, "ui/discover/MomentsComposeScreen.kt").readText()
+                .contains("Friendship.STATUS_ACCEPTED")
+        )
+        assertTrue(
+            "Range setting: a failed save rolls back (§70 F8)",
+            File(root, "ui/me/MeScreens.kt").readText()
+                .contains("myRange = previousRange")
+        )
+        val resDir = File(root, "../../../../res").canonicalFile
+        val zhCore = File(resDir, "values/strings_core.xml").readText()
+        val enCore = File(resDir, "values-en/strings_core.xml").readText()
+        assertTrue(
+            "Compose note: the 7-day media stay is disclosed (§70 F7)",
+            zhCore.contains("只留 7 天") && enCore.contains("for 7 days")
+        )
+    }
 }
