@@ -1110,9 +1110,12 @@ class StructureGuardTest {
         assertTrue("ChatBubbles: the attach panel must exist", attachAt >= 0)
         assertTrue(
             "ChatBubbles: the attach grid must keep the §39.3 height " +
-                "so the second row's labels are not clipped at fontScale 1.3",
+                "so the second row's labels are not clipped at fontScale 1.3 " +
+                "(§76.3: the group poll/chain items grow a third row, 296.dp)",
             bubbles.substring(attachAt, minOf(attachAt + 2400, bubbles.length))
-                .contains(".height(202.dp)")
+                .contains("202.dp") &&
+                bubbles.substring(attachAt, minOf(attachAt + 2400, bubbles.length))
+                    .contains("296.dp")
         )
         val destroy = stripCommentsAndStrings(
             File(root, "ui/me/DataExportDestroyScreen.kt").readText()
@@ -1195,9 +1198,9 @@ class StructureGuardTest {
             Regex("""CallPageMetrics\.forHeight\(""").findAll(calls).count() == 3
         )
         assertTrue(
-            "CallScreens: all three pages must measure themselves " +
-                "with BoxWithConstraints",
-            Regex("""BoxWithConstraints\(""").findAll(calls).count() == 3
+            "CallScreens: all three pages plus the §76.2 mini " +
+                "window must measure themselves with BoxWithConstraints",
+            Regex("""BoxWithConstraints\(""").findAll(calls).count() == 4
         )
         // Inside InCallPage no button may go back to a hardcoded
         // size; every size comes from the chosen tier. (The
