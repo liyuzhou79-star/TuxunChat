@@ -188,6 +188,18 @@ fun ChatScreen(
                 peerId, myProfile.id, state.keyRotationMs
             )
         }
+        // §75.6: the key-gate authorization cards — one synthetic
+        // row per stamped card moment (first sighting, then one
+        // per five further held messages).
+        if (state != null && peerId != myProfile.id) {
+            for (cardMs in state.keyGateCardMs) {
+                if (cardMs > state.hiddenUntilMs && cardMs > 0) {
+                    rows = rows + ChatLogic.keyGateMessage(
+                        peerId, myProfile.id, cardMs
+                    )
+                }
+            }
+        }
         rows.sortedWith(compareBy<LocalMessage> { it.createdMs }.thenBy { it.id })
     }
 
@@ -246,6 +258,84 @@ fun ChatScreen(
             app.chat.peerPublicKey(peerId, forceRefresh = true)?.let { peerKey = it }
         }
     }
+    // §75.6: while the key gate is open, count the peer's frozen
+    // rows (newest window only — classification costs a trial
+    // open per row) and feed the count into the card cadence:
+    // every five further held messages stamp one more card.
+    LaunchedEffect(messages, peerKey) {
+        val key = peerKey ?: return@LaunchedEffect
+        if (isSelfChat || !app.chat.gatePending(peerId)) return@LaunchedEffect
+        val held = kotlinx.coroutines.withContext(
+            kotlinx.coroutines.Dispatchers.Default
+        ) {
+            app.chat.countFrozen(peerId, messages.takeLast(120), key)
+        }
+        app.chat.noteGateHeld(peerId, held)
+    }
+
+    // §75.6: the gate card's authorize action — adopt the new
+    // key, unfreeze, and re-share this conversation's history;
+    // the report is read back to the user exactly as it came out.
+    fun authorizeKeyGate() {
+        scope.launch {
+            val report = app.chat.authorizePeerKey(peerId)
+            app.chat.peerPublicKey(peerId, forceRefresh = true)?.let { peerKey = it }
+            val message = when {
+                report.rpcMissing -> com.tuxunchat.android.util.Str.get(
+                    com.tuxunchat.android.R.string.gate_done_rpc_missing
+                )
+                report.failed > 0 -> com.tuxunchat.android.util.Str.get(
+                    com.tuxunchat.android.R.string.gate_done_partial, report.failed
+                )
+                else -> com.tuxunchat.android.util.Str.get(
+                    com.tuxunchat.android.R.string.gate_done, report.updated
+                )
+            }
+            snackbar.showSnackbar(message)
+        }
+    }
+
+    // §75.8: when rows in this conversation fail because MY key
+    // is missing (the determinable MY_KEY_CHANGED cause), offer
+    // the code restore once — at most once per conversation per
+    // 24 hours, stamped when shown.
+    var showRecoveryPrompt by remember { mutableStateOf(false) }
+    var showRecoveryRestore by remember { mutableStateOf(false) }
+    var recoveryPromptChecked by remember { mutableStateOf(false) }
+    var recoveryScanning by remember { mutableStateOf(false) }
+    LaunchedEffect(messages, peerKey) {
+        if (recoveryPromptChecked || isSelfChat) return@LaunchedEffect
+        val key = peerKey ?: return@LaunchedEffect
+        val state = convStates[peerId] ?: return@LaunchedEffect
+        val now = System.currentTimeMillis()
+        if (now - state.recoveryPromptMs <= 24L * 60 * 60 * 1000) {
+            recoveryPromptChecked = true
+            return@LaunchedEffect
+        }
+        val bornMs = app.chat.myKeyBornMs()
+        val hasMine = kotlinx.coroutines.withContext(
+            kotlinx.coroutines.Dispatchers.Default
+        ) {
+            messages.any { row ->
+                row.ciphertext.isNotBlank() && !row.isRecalled &&
+                    app.chat.decryptText(row, key) == null &&
+                    com.tuxunchat.android.data.UndecryptableLogic.cause(
+                        mine = row.isMine(myProfile.id),
+                        messageCreatedMs = row.createdMs,
+                        myKeyBornMs = bornMs
+                    ) == com.tuxunchat.android.data.UndecryptableLogic
+                        .Cause.MY_KEY_CHANGED
+            }
+        }
+        recoveryPromptChecked = true
+        if (hasMine) {
+            app.chatStore.updateConvState(peerId) {
+                it.copy(recoveryPromptMs = now)
+            }
+            showRecoveryPrompt = true
+        }
+    }
+
     // Anything arriving while this page is open counts as read.
     LaunchedEffect(messages) {
         if (messages.any {
@@ -1008,7 +1098,8 @@ fun ChatScreen(
     val selectableIds = remember(messages, systemTextIds) {
         messages.filter { message ->
             !message.isRecalled && !message.isFriendNotice() &&
-                !message.isWipeNotice() &&
+                !message.isWipeNotice() && !message.isKeyGateCard() &&
+                !message.isKeyRotationNotice() &&
                 !message.pending && !message.failed &&
                 message.id !in systemTextIds
         }.map { it.id }.toSet()
@@ -1515,6 +1606,7 @@ fun ChatScreen(
                     onOpenCardProfile = onOpenCardProfile,
                     onRemind = { message -> remindTarget = message },
                     onOpenTemp = { roomId -> onOpenTempRoom(roomId) },
+                    onAuthorizeKeyGate = { authorizeKeyGate() },
                     selfProfile = myProfile,
                     onQuoteMissing = {
                         app.haptics.perform(HapticLevel.L4)
@@ -1531,6 +1623,126 @@ fun ChatScreen(
                 )
             }
         }
+    }
+
+    // §75.8: the missing-my-key recovery prompt — first the
+    // explanation with its three entries, then the shared
+    // restore dialog (type/paste) or the scanner (scan/album).
+    if (showRecoveryPrompt) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showRecoveryPrompt = false },
+            title = {
+                Text(stringResource(
+                    com.tuxunchat.android.R.string.recover_prompt_title
+                ))
+            },
+            text = {
+                Text(stringResource(
+                    com.tuxunchat.android.R.string.recover_prompt_body
+                ))
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    showRecoveryPrompt = false
+                    showRecoveryRestore = true
+                }) {
+                    Text(stringResource(
+                        com.tuxunchat.android.R.string.restore_submit
+                    ))
+                }
+            },
+            dismissButton = {
+                Row {
+                    androidx.compose.material3.TextButton(onClick = {
+                        showRecoveryPrompt = false
+                        recoveryScanning = true
+                    }) {
+                        Text(stringResource(
+                            com.tuxunchat.android.R.string.recover_prompt_scan
+                        ))
+                    }
+                    androidx.compose.material3.TextButton(
+                        onClick = { showRecoveryPrompt = false }
+                    ) {
+                        Text(stringResource(
+                            com.tuxunchat.android.R.string.recover_prompt_later
+                        ))
+                    }
+                }
+            }
+        )
+    }
+    if (showRecoveryRestore) {
+        com.tuxunchat.android.ui.me.CodeRestoreDialog(
+            app = app,
+            profile = myProfile,
+            onDismiss = { showRecoveryRestore = false },
+            onScanRequest = {
+                showRecoveryRestore = false
+                recoveryScanning = true
+            },
+            onResult = { result ->
+                showRecoveryRestore = false
+                val message = when (result) {
+                    com.tuxunchat.android.data.AuthRepository
+                        .CodeRestoreResult.RestoredCurrent ->
+                        com.tuxunchat.android.R.string.restore_done_current
+                    com.tuxunchat.android.data.AuthRepository
+                        .CodeRestoreResult.RestoredArchived ->
+                        com.tuxunchat.android.R.string.restore_done_archived
+                    com.tuxunchat.android.data.AuthRepository
+                        .CodeRestoreResult.AlreadyHeld ->
+                        com.tuxunchat.android.R.string.restore_done_held
+                    com.tuxunchat.android.data.AuthRepository
+                        .CodeRestoreResult.WrongCode ->
+                        com.tuxunchat.android.R.string.restore_wrong
+                }
+                scope.launch {
+                    snackbar.showSnackbar(
+                        com.tuxunchat.android.util.Str.get(message)
+                    )
+                }
+            }
+        )
+    }
+    if (recoveryScanning) {
+        com.tuxunchat.android.ui.common.CodeScannerScreen(
+            app = app,
+            title = stringResource(
+                com.tuxunchat.android.R.string.restore_title
+            ),
+            onBack = { recoveryScanning = false },
+            onDecoded = { content ->
+                recoveryScanning = false
+                val scanned =
+                    com.tuxunchat.android.util.KeyQrContent.parseCode(content)
+                scope.launch {
+                    val message = if (scanned == null) {
+                        com.tuxunchat.android.R.string.auth_login_qr_not_key
+                    } else {
+                        when (app.auth.restoreWithCode(myProfile, scanned)) {
+                            com.tuxunchat.android.data.AuthRepository
+                                .CodeRestoreResult.RestoredCurrent ->
+                                com.tuxunchat.android.R.string
+                                    .restore_done_current
+                            com.tuxunchat.android.data.AuthRepository
+                                .CodeRestoreResult.RestoredArchived ->
+                                com.tuxunchat.android.R.string
+                                    .restore_done_archived
+                            com.tuxunchat.android.data.AuthRepository
+                                .CodeRestoreResult.AlreadyHeld ->
+                                com.tuxunchat.android.R.string.restore_done_held
+                            com.tuxunchat.android.data.AuthRepository
+                                .CodeRestoreResult.WrongCode ->
+                                com.tuxunchat.android.R.string.restore_wrong
+                        }
+                    }
+                    snackbar.showSnackbar(
+                        com.tuxunchat.android.util.Str.get(message)
+                    )
+                }
+            }
+        )
     }
 
     if (cardPickerOpen) {
@@ -2003,6 +2215,7 @@ private fun MessageList(
     onOpenCardProfile: (String) -> Unit,
     onRemind: (LocalMessage) -> Unit = {},
     onOpenTemp: (String) -> Unit = {},
+    onAuthorizeKeyGate: () -> Unit = {},
     selfProfile: Profile? = null,
     onQuoteMissing: () -> Unit,
     jumpMessageId: String? = null,
@@ -2162,6 +2375,7 @@ private fun MessageList(
                         onAddSticker = onAddSticker,
                         onRemind = onRemind,
                         onOpenTemp = onOpenTemp,
+                        onAuthorizeKeyGate = onAuthorizeKeyGate,
                         onOpenCard = { card ->
                             onOpenCardProfile(card.userId)
                         },

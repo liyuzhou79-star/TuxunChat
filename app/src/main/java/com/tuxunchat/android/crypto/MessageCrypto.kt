@@ -443,6 +443,93 @@ class MessageCrypto(private val sodium: Sodium) {
         return if (rc == 0) plain else null
     }
 
+    // ---- key-era classification & re-sealing (design card §75) ----
+    //
+    // The authorization gate (§75.6) must tell "opens under an
+    // authorized key" from "opens only under the peer's new,
+    // not-yet-authorized key" without surfacing plaintext, and the
+    // authorization action re-seals history rows to the new key.
+    // Both work at the box layer: for text the open attempt is the
+    // decryption itself; for media the one-time file key's wrap is
+    // the only part tied to the identity keys — the file bytes
+    // never change when a row is re-sealed, only the pointer's
+    // wrapped key is re-boxed for the new pair.
+
+    /** True when [payload] (text or any media pointer) opens under this pair. */
+    fun canOpenPayload(payload: String, mySecret: ByteArray, theirPublic: ByteArray): Boolean {
+        if (isTextPayload(payload)) {
+            return decryptText(payload, mySecret, theirPublic) != null
+        }
+        val pointer = parseImagePayload(payload) ?: parseVoicePayload(payload)?.let {
+            ImagePointer(it.boxNonce, it.wrappedKey, it.path, it.forwarded)
+        } ?: parseVideoPayload(payload)?.let {
+            ImagePointer(it.boxNonce, it.wrappedKey, it.videoPath, it.forwarded)
+        } ?: parseStickerPayload(payload) ?: return false
+        val key = openBox(pointer.wrappedKey, pointer.boxNonce, theirPublic, mySecret)
+            ?: return false
+        return key.size == SECRETBOX_KEY_BYTES
+    }
+
+    /**
+     * Re-boxes a media pointer's one-time key from the old pair to
+     * the new pair, preserving prefix, paths and duration. Null
+     * when the payload is not a media pointer or does not open
+     * under the old pair. Text rows are re-sealed by decrypting
+     * and re-encrypting instead (the envelope rides along).
+     */
+    fun rewrapMediaPayload(
+        payload: String,
+        oldSecret: ByteArray,
+        oldPublic: ByteArray,
+        newSecret: ByteArray,
+        newPublic: ByteArray
+    ): String? {
+        val image = parseImagePayload(payload)
+        val voice = if (image == null) parseVoicePayload(payload) else null
+        val video = if (image == null && voice == null) parseVideoPayload(payload) else null
+        val sticker = if (image == null && voice == null && video == null) {
+            parseStickerPayload(payload)
+        } else {
+            null
+        }
+        val nonce: ByteArray
+        val wrapped: ByteArray
+        val tail: String
+        val prefix: String
+        when {
+            image != null -> {
+                nonce = image.boxNonce; wrapped = image.wrappedKey
+                prefix = if (image.forwarded) PREFIX_IMAGE_FORWARDED else PREFIX_IMAGE
+                tail = image.path
+            }
+            voice != null -> {
+                nonce = voice.boxNonce; wrapped = voice.wrappedKey
+                prefix = if (voice.forwarded) PREFIX_VOICE_FORWARDED else PREFIX_VOICE
+                tail = voice.path + ":" + voice.durationSec
+            }
+            video != null -> {
+                nonce = video.boxNonce; wrapped = video.wrappedKey
+                prefix = if (video.forwarded) PREFIX_VIDEO_FORWARDED else PREFIX_VIDEO
+                tail = video.videoPath + ":" + video.durationSec + ":" + video.thumbPath
+            }
+            sticker != null -> {
+                nonce = sticker.boxNonce; wrapped = sticker.wrappedKey
+                prefix = PREFIX_STICKER
+                tail = sticker.path
+            }
+            else -> return null
+        }
+        val key = openBox(wrapped, nonce, oldPublic, oldSecret) ?: return null
+        if (key.size != SECRETBOX_KEY_BYTES) return null
+        val boxNonce = randomBytes(NONCE_BYTES)
+        val reboxed = ByteArray(key.size + MAC_BYTES)
+        val rc = sodium.crypto_box_easy(
+            reboxed, key, key.size.toLong(), boxNonce, newPublic, newSecret
+        )
+        if (rc != 0) return null
+        return prefix + encode(boxNonce) + ":" + encode(reboxed) + ":" + tail
+    }
+
     // ---- groups (design card §10) ----
     //
     // A group has one random secretbox key per key_version. The key

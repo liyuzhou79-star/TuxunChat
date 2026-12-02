@@ -76,6 +76,27 @@ class KeyVault(context: Context) {
             )
         } ?: unboundPath("identity_born.txt")
 
+    private val ringFile: File
+        get() = boundUid?.let {
+            com.tuxunchat.android.data.AccountScope.scopedFile(
+                appContext.filesDir, "identity_ring.txt", "identity_ring_$it.txt"
+            )
+        } ?: unboundPath("identity_ring.txt")
+
+    private val codeFile: File
+        get() = boundUid?.let {
+            com.tuxunchat.android.data.AccountScope.scopedFile(
+                appContext.filesDir, "identity_code.txt", "identity_code_$it.txt"
+            )
+        } ?: unboundPath("identity_code.txt")
+
+    private val loginQrFile: File
+        get() = boundUid?.let {
+            com.tuxunchat.android.data.AccountScope.scopedFile(
+                appContext.filesDir, "identity_loginqr.txt", "identity_loginqr_$it.txt"
+            )
+        } ?: unboundPath("identity_loginqr.txt")
+
     /**
      * The key-birth stamp (§74.9): when the CURRENT keypair was
      * freshly generated on this device, epoch ms. 0 (or no file)
@@ -190,6 +211,145 @@ class KeyVault(context: Context) {
             cachedForUid = uid
         }
         return pair
+    }
+
+    // ---- keyring: archived pairs of previous key eras (§75.3) ----
+    //
+    // Refreshing the identity key must not orphan the history the
+    // old key still opens: the retired pair moves here, and every
+    // decrypt path tries current + ring. On-disk lines mirror the
+    // main file's treatment — public key in the clear (it is not
+    // secret), secret wrapped by the same Keystore key:
+    //   pubB64 : ivB64 : wrappedB64
+
+    private fun wrapBytes(plain: ByteArray): Pair<String, String> {
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, wrapKey())
+        val wrapped = cipher.doFinal(plain)
+        val encoder = Base64.getEncoder()
+        return encoder.encodeToString(cipher.iv) to encoder.encodeToString(wrapped)
+    }
+
+    private fun unwrapBytes(ivB64: String, wrappedB64: String): ByteArray? = try {
+        val decoder = Base64.getDecoder()
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(
+            Cipher.DECRYPT_MODE, wrapKey(),
+            GCMParameterSpec(128, decoder.decode(ivB64))
+        )
+        cipher.doFinal(decoder.decode(wrappedB64))
+    } catch (e: Exception) {
+        null
+    }
+
+    /** All archived pairs (never includes the current pair). */
+    fun archivedPairs(): List<IdentityKeyPair> {
+        if (boundUid == null || !ringFile.exists()) return emptyList()
+        val currentPub = publicKeyBase64()
+        return ringFile.readText().split("\n").mapNotNull { line ->
+            val parts = line.trim().split(":")
+            if (parts.size != 3) return@mapNotNull null
+            if (parts[0] == currentPub) return@mapNotNull null
+            val secret = unwrapBytes(parts[1], parts[2]) ?: return@mapNotNull null
+            val public = try {
+                Base64.getDecoder().decode(parts[0])
+            } catch (e: IllegalArgumentException) {
+                return@mapNotNull null
+            }
+            IdentityKeyPair(public, secret)
+        }
+    }
+
+    /** Current pair first, then the ring, deduplicated by public key. */
+    fun allPairs(): List<IdentityKeyPair> {
+        val out = mutableListOf<IdentityKeyPair>()
+        loadKeyPair()?.let { out += it }
+        for (pair in archivedPairs()) {
+            if (out.none { it.publicKeyBase64 == pair.publicKeyBase64 }) out += pair
+        }
+        return out
+    }
+
+    /** Moves [pair] into the ring (idempotent per public key). */
+    fun archivePair(pair: IdentityKeyPair) {
+        check(boundUid != null) { "KeyVault.archivePair called with no account bound" }
+        val existing = archivedPairs().filterNot {
+            it.publicKeyBase64 == pair.publicKeyBase64
+        }
+        val all = existing + pair
+        val text = all.joinToString("\n") { p ->
+            val (iv, wrapped) = wrapBytes(p.secretKey)
+            listOf(p.publicKeyBase64, iv, wrapped).joinToString(":")
+        }
+        com.tuxunchat.android.util.AtomicFiles.writeTextAtomic(ringFile, text)
+    }
+
+    /** How many retired eras this device still holds keys for. */
+    fun archivedCount(): Int = archivedPairs().size
+
+    // ---- the 32-digit account code of the CURRENT pair (§75.1) ----
+    //
+    // The code is a bearer credential for the identity key, so it
+    // is stored with the same Keystore wrapping as the secret key
+    // itself — never in the clear, never in preferences.
+
+    fun saveAccountCode(code: String) {
+        check(boundUid != null) { "KeyVault.saveAccountCode called with no account bound" }
+        val (iv, wrapped) = wrapBytes(code.toByteArray(Charsets.UTF_8))
+        com.tuxunchat.android.util.AtomicFiles.writeTextAtomic(
+            codeFile, "$iv:$wrapped"
+        )
+    }
+
+    fun accountCode(): String? {
+        if (boundUid == null || !codeFile.exists()) return null
+        val parts = codeFile.readText().trim().split(":")
+        if (parts.size != 2) return null
+        val plain = unwrapBytes(parts[0], parts[1]) ?: return null
+        return String(plain, Charsets.UTF_8).takeIf { AccountCodeLogic.isCode(it) }
+    }
+
+    fun clearAccountCode() {
+        if (boundUid == null) return
+        runCatching { codeFile.delete() }
+    }
+
+    // ---- the two-in-one login code (§75.5) ----
+    //
+    // Only the SEALED payload is stored (it is ciphertext under
+    // the user's code password; the plaintext credential exists
+    // only in memory while a login runs). Line 2 flags staleness:
+    // after a key refresh the payload still carries the OLD code
+    // until the user re-saves the login code.
+
+    fun saveLoginQr(sealedPayload: String) {
+        check(boundUid != null) { "KeyVault.saveLoginQr called with no account bound" }
+        com.tuxunchat.android.util.AtomicFiles.writeTextAtomic(
+            loginQrFile, sealedPayload + "\nOK"
+        )
+    }
+
+    fun loginQrPayload(): String? {
+        if (boundUid == null || !loginQrFile.exists()) return null
+        return loginQrFile.readText().split("\n").firstOrNull()?.trim()
+            ?.takeIf { it.isNotEmpty() }
+    }
+
+    fun loginQrStale(): Boolean {
+        if (boundUid == null || !loginQrFile.exists()) return false
+        return loginQrFile.readText().split("\n").getOrNull(1)?.trim() == "STALE"
+    }
+
+    fun markLoginQrStale() {
+        val payload = loginQrPayload() ?: return
+        com.tuxunchat.android.util.AtomicFiles.writeTextAtomic(
+            loginQrFile, payload + "\nSTALE"
+        )
+    }
+
+    fun clearLoginQr() {
+        if (boundUid == null) return
+        runCatching { loginQrFile.delete() }
     }
 
     // ---- recovery-password backup blob (stored locally in v1) ----

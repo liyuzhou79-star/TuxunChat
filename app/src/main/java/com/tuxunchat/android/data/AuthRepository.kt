@@ -483,7 +483,11 @@ class AuthRepository(
                 Str.get(R.string.auth_key_sync_failed)
             )
         }
-        return AuthOutcome.Success(fetchProfile(uid) ?: profile)
+        val settledLogin = fetchProfile(uid) ?: profile
+        // §75.10 migration: mint the account code for the existing
+        // key, best-effort and off the login path.
+        sessionScope.launch { runCatching { ensureAccountCode(settledLogin) } }
+        return AuthOutcome.Success(settledLogin)
     }
 
     /** True when [profile]'s account should go through key recovery on this device. */
@@ -515,9 +519,18 @@ class AuthRepository(
      * backup does not belong to this account's public key.
      */
     suspend fun tryRestoreFromBackup(profile: Profile, recoveryPassword: String): Boolean {
-        val blob = profile.keyBackup?.takeIf { it.isNotBlank() } ?: return false
+        // §75.10: the column may now hold the TCKL1 list form; the
+        // legacy password only ever opens the metadata-less legacy
+        // entry (a bare pre-v2.3.18 blob). Code-sealed entries are
+        // for restoreWithCode, never for this path.
+        val raw = profile.keyBackup?.takeIf { it.isNotBlank() } ?: return false
+        val legacyBlob = if (KeyBackupList.isListForm(raw)) {
+            KeyBackupList.parse(raw).firstOrNull { it.pub == null }?.blob
+        } else {
+            raw
+        } ?: return false
         val pair = try {
-            KeyRecoveryFactory.create().restore(blob, recoveryPassword, profile.publicKey)
+            KeyRecoveryFactory.create().restore(legacyBlob, recoveryPassword, profile.publicKey)
         } catch (e: Exception) {
             null
         } ?: return false
@@ -526,8 +539,212 @@ class AuthRepository(
         // its birth stamp is 0, so old messages are never blamed
         // on "this device changed keys".
         vault.markKeyBornOriginal()
-        vault.saveBackupBlob(blob)
+        vault.saveBackupBlob(raw)
         return true
+    }
+
+    // ---- §75: the 32-digit account code ----
+
+    /** What restoring one account code did (design card §75.1/§75.3). */
+    sealed interface CodeRestoreResult {
+        /** The code's key is the account's current key; it is now this device's identity. */
+        data object RestoredCurrent : CodeRestoreResult
+
+        /** The code's key is a retired era; it joined the keyring and its history opens again. */
+        data object RestoredArchived : CodeRestoreResult
+
+        /** This device already holds that key. */
+        data object AlreadyHeld : CodeRestoreResult
+
+        /** The code opens nothing stored for this account. */
+        data object WrongCode : CodeRestoreResult
+    }
+
+    /**
+     * Migration + upkeep (§75.10): when this device holds an
+     * identity but no account code yet, mint the code for the
+     * CURRENT pair, seal its backup into the server list (legacy
+     * entries preserved) and keep the code in the vault. Returns
+     * the code (existing or new), null when there is no identity.
+     * Best-effort by contract: callers never fail a login over it.
+     */
+    suspend fun ensureAccountCode(profile: Profile): String? {
+        if (!vault.hasIdentity()) return null
+        vault.accountCode()?.let { return it }
+        val pair = vault.loadKeyPair() ?: return null
+        val fresh = fetchProfile(profile.id) ?: profile
+        val code = com.tuxunchat.android.crypto.AccountCodeLogic.generate()
+        val blob = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            com.tuxunchat.android.crypto.KeyBackup.encrypt(pair.secretKey, code)
+        }
+        val entries = com.tuxunchat.android.crypto.KeyBackupList.parse(fresh.keyBackup)
+        val next = com.tuxunchat.android.crypto.KeyBackupList.upsert(
+            entries,
+            com.tuxunchat.android.crypto.KeyBackupList.Entry(
+                pub = pair.publicKeyBase64,
+                tag = com.tuxunchat.android.crypto.AccountCodeLogic.tag(code),
+                blob = blob
+            ),
+            keepPub = pair.publicKeyBase64
+        )
+        val serialized = com.tuxunchat.android.crypto.KeyBackupList.serialize(next)
+        vault.saveAccountCode(code)
+        vault.saveBackupBlob(serialized)
+        uploadKeyBackup(serialized)
+        return code
+    }
+
+    /**
+     * Restores a key from its 32-digit code (§75.1): finds the
+     * backup entry the code selects, unseals it, and either makes
+     * it this device's identity (when it is the account's current
+     * key — any different local pair is archived first, never
+     * dropped) or adds it to the keyring as a retired era.
+     */
+    suspend fun restoreWithCode(profile: Profile, rawCode: String): CodeRestoreResult {
+        val code = com.tuxunchat.android.crypto.AccountCodeLogic.normalize(rawCode)
+            ?: return CodeRestoreResult.WrongCode
+        val fresh = fetchProfile(profile.id) ?: profile
+        val entries = com.tuxunchat.android.crypto.KeyBackupList.parse(fresh.keyBackup)
+        if (entries.isEmpty()) return CodeRestoreResult.WrongCode
+        val tag = com.tuxunchat.android.crypto.AccountCodeLogic.tag(code)
+        val entry = com.tuxunchat.android.crypto.KeyBackupList.findByTag(entries, tag)
+            ?: return CodeRestoreResult.WrongCode
+        val expectedPub = entry.pub ?: fresh.publicKey
+        val pair = try {
+            KeyRecoveryFactory.create().restore(entry.blob, code, expectedPub)
+        } catch (e: Exception) {
+            null
+        } ?: return CodeRestoreResult.WrongCode
+        if (vault.allPairs().any { it.publicKeyBase64 == pair.publicKeyBase64 }) {
+            return CodeRestoreResult.AlreadyHeld
+        }
+        return if (pair.publicKeyBase64 == fresh.publicKey) {
+            vault.loadKeyPair()?.let { vault.archivePair(it) }
+            vault.store(pair)
+            vault.markKeyBornOriginal()
+            vault.saveAccountCode(code)
+            vault.saveBackupBlob(
+                com.tuxunchat.android.crypto.KeyBackupList.serialize(entries)
+            )
+            CodeRestoreResult.RestoredCurrent
+        } else {
+            vault.archivePair(pair)
+            CodeRestoreResult.RestoredArchived
+        }
+    }
+
+    /**
+     * Refreshes the identity key (§75.4): the current pair retires
+     * into the keyring, a fresh pair is generated and published
+     * FIRST (the §74.9 order — a failed publish changes nothing),
+     * and a NEW account code seals the new key into the server
+     * list alongside the old eras. The caller (settings UI) is
+     * responsible for showing the old code to the user before
+     * invoking this.
+     */
+    suspend fun refreshIdentity(profile: Profile): AuthOutcome {
+        val client = Backend.client ?: return AuthOutcome.ServerNotConfigured
+        val oldPair = vault.loadKeyPair()
+            ?: return AuthOutcome.Failure(Str.get(R.string.auth_keygen_failed))
+        val newPair = try {
+            identityKeys.generate()
+        } catch (e: Exception) {
+            return AuthOutcome.Failure(Str.get(R.string.auth_keygen_failed))
+        }
+        val published = try {
+            client.from("profiles").update({
+                set("public_key", newPair.publicKeyBase64)
+            }) {
+                filter { eq("id", profile.id) }
+            }
+            true
+        } catch (e: Exception) {
+            false
+        }
+        if (!published) {
+            return AuthOutcome.Failure(Str.get(R.string.auth_key_sync_failed))
+        }
+        vault.archivePair(oldPair)
+        vault.store(newPair)
+        vault.markKeyBornNow()
+        val code = com.tuxunchat.android.crypto.AccountCodeLogic.generate()
+        val blob = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            com.tuxunchat.android.crypto.KeyBackup.encrypt(newPair.secretKey, code)
+        }
+        val fresh = fetchProfile(profile.id) ?: profile
+        val entries = com.tuxunchat.android.crypto.KeyBackupList.parse(fresh.keyBackup)
+        val next = com.tuxunchat.android.crypto.KeyBackupList.upsert(
+            entries,
+            com.tuxunchat.android.crypto.KeyBackupList.Entry(
+                pub = newPair.publicKeyBase64,
+                tag = com.tuxunchat.android.crypto.AccountCodeLogic.tag(code),
+                blob = blob
+            ),
+            keepPub = newPair.publicKeyBase64
+        )
+        val serialized = com.tuxunchat.android.crypto.KeyBackupList.serialize(next)
+        vault.saveAccountCode(code)
+        vault.saveBackupBlob(serialized)
+        uploadKeyBackup(serialized)
+        if (vault.loginQrPayload() != null) vault.markLoginQrStale()
+        return AuthOutcome.Success(
+            profile.copy(publicKey = newPair.publicKeyBase64, keyBackup = serialized)
+        )
+    }
+
+    /** The mailbox the current session actually signs in with (either domain era). */
+    fun currentLoginEmail(): String? {
+        val client = Backend.client ?: return null
+        return client.auth.currentUserOrNull()?.email
+    }
+
+    /**
+     * Login with a raw synthetic email + password — the login
+     * code's door (§75.5). Runs the same post-sign-in chain as the
+     * account-id login; when the code carried a key code, the key
+     * restore is attempted before the recovery gate is consulted,
+     * so a two-in-one code lands fully synced in one pass.
+     */
+    suspend fun loginWithEmail(
+        email: String,
+        password: String,
+        keyCode: String?
+    ): AuthOutcome {
+        val client = Backend.client ?: return AuthOutcome.ServerNotConfigured
+        try {
+            client.auth.signInWith(Email) {
+                this.email = email
+                this.password = password
+            }
+        } catch (e: Exception) {
+            return AuthOutcome.Failure(loginErrorMessage(e))
+        }
+        val uid = client.auth.currentUserOrNull()?.id
+            ?: return AuthOutcome.Failure(Str.get(R.string.auth_login_failed))
+        vault.bindAccount(uid)
+        val profile = when (val lookup = fetchProfileOutcome(uid)) {
+            is ProfileLookup.Found -> lookup.profile
+            is ProfileLookup.Failed -> return AuthOutcome.Failure(lookup.message)
+            ProfileLookup.NotFound ->
+                return AuthOutcome.Failure(Str.get(R.string.auth_login_failed))
+        }
+        if (keyCode != null) {
+            runCatching { restoreWithCode(profile, keyCode) }
+        }
+        if (RecoveryLogic.needsRecovery(vault.hasIdentity(), profile.keyBackup)) {
+            return AuthOutcome.NeedsRecovery(profile)
+        }
+        when (ensureLocalIdentity(profile)) {
+            EnsureResult.OK -> Unit
+            EnsureResult.RECOVERY -> return AuthOutcome.NeedsRecovery(profile)
+            EnsureResult.PUBLISH_FAILED -> return AuthOutcome.Failure(
+                Str.get(R.string.auth_key_sync_failed)
+            )
+        }
+        val settled = fetchProfile(uid) ?: profile
+        sessionScope.launch { runCatching { ensureAccountCode(settled) } }
+        return AuthOutcome.Success(settled)
     }
 
     /**
@@ -720,10 +937,24 @@ class AuthRepository(
         private set
 
     /** Redeems an invite code through the RPC; true when the account got activated. */
-    suspend fun redeemInviteCode(code: String): Boolean {
-        val client = Backend.client ?: return false
+    suspend fun redeemInviteCode(code: String): Boolean =
+        redeemInviteCodeOutcome(code) == RedeemLogic.CallResult.ACTIVATED
+
+    /**
+     * Typed redemption (§75.13): an exception is UNKNOWN, never a
+     * refusal — the RPC is one POST, and a response lost after
+     * the server committed reads exactly like a failure here
+     * while the code is in fact consumed and the account
+     * activated. Callers that gate a flow on redemption must
+     * re-read the server's activated flag and combine both
+     * through [RedeemLogic.verdict]; the Boolean wrapper above
+     * stays for the registration flow, whose §24.1 handling
+     * already carries the outcome explicitly.
+     */
+    suspend fun redeemInviteCodeOutcome(code: String): RedeemLogic.CallResult {
+        val client = Backend.client ?: return RedeemLogic.CallResult.UNKNOWN
         val normalized = Validation.normalizeInviteCode(code)
-        if (normalized.isEmpty()) return false
+        if (normalized.isEmpty()) return RedeemLogic.CallResult.REFUSED
         return try {
             val result = client.postgrest.rpc(
                 "redeem_invite_code",
@@ -734,12 +965,20 @@ class AuthRepository(
             lastRedeemOk = ok
             lastRedeemError = null
             lastRedeemLimited = false
-            ok
+            if (ok) {
+                RedeemLogic.CallResult.ACTIVATED
+            } else {
+                RedeemLogic.CallResult.REFUSED
+            }
         } catch (e: Exception) {
             lastRedeemOk = false
             lastRedeemLimited = RedeemLogic.isRateLimited(rawMessage(e))
             lastRedeemError = redeemErrorMessage(e)
-            false
+            if (lastRedeemLimited) {
+                RedeemLogic.CallResult.LIMITED
+            } else {
+                RedeemLogic.CallResult.UNKNOWN
+            }
         }
     }
 

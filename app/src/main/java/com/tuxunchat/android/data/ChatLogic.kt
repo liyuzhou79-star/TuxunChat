@@ -78,6 +78,10 @@ data class LocalMessage(
     /** The peer-key-rotation system line (§74.13). */
     fun isKeyRotationNotice(): Boolean =
         id.startsWith(ChatLogic.KEY_ROTATION_ID_PREFIX)
+
+    /** The key-authorization gate card (§75.6). */
+    fun isKeyGateCard(): Boolean =
+        id.startsWith(ChatLogic.KEY_GATE_ID_PREFIX)
 }
 
 /** Per-conversation local preferences. */
@@ -115,7 +119,28 @@ data class ConvState(
      * local "peer changed their key" system line. Local-only
      * knowledge — the other side gets no such line from this.
      */
-    val keyRotationMs: Long = 0L
+    val keyRotationMs: Long = 0L,
+    /**
+     * When the key-authorization gate (§75.6) opened for this
+     * peer — they appeared under a public key this device has
+     * never seen. 0 = no gate pending. While non-zero, their
+     * new-era messages render frozen and sends keep sealing to
+     * the last authorized key.
+     */
+    val pendingKeyMs: Long = 0L,
+    /**
+     * Timeline stamps of the gate's authorization cards: one at
+     * the moment the gate opened, then one per five further held
+     * messages (§75.6). Cleared when the key is authorized.
+     */
+    val keyGateCardMs: List<Long> = emptyList(),
+    /** Held-message count at the moment the last gate card was stamped. */
+    val keyGateHeldAtLastCard: Int = 0,
+    /**
+     * When the missing-own-key recovery prompt (§75.8) last
+     * showed for this conversation; it re-arms after 24 hours.
+     */
+    val recoveryPromptMs: Long = 0L
 )
 
 /** Send-state of one of my bubbles (design card §3). */
@@ -164,6 +189,27 @@ object ChatLogic {
             id = WIPE_NOTICE_ID_PREFIX + peerId + "-" + atMs,
             senderId = if (byMe) myId else peerId,
             recipientId = if (byMe) peerId else myId,
+            msgType = MessageRow.TYPE_TEXT,
+            ciphertext = "",
+            createdAt = isoOf(atMs),
+            createdMs = atMs,
+            readAt = isoOf(atMs)
+        )
+
+    const val KEY_GATE_ID_PREFIX = "key-gate-"
+
+    /**
+     * One showing of the key-authorization card (§75.6): a
+     * synthetic local row at the moment the card was stamped —
+     * the gate opening, then every five further held messages.
+     * Pre-read and empty-ciphertext like the other synthetic rows;
+     * the chat screen renders it as the authorization card.
+     */
+    fun keyGateMessage(peerId: String, myId: String, atMs: Long): LocalMessage =
+        LocalMessage(
+            id = KEY_GATE_ID_PREFIX + peerId + "-" + atMs,
+            senderId = peerId,
+            recipientId = myId,
             msgType = MessageRow.TYPE_TEXT,
             ciphertext = "",
             createdAt = isoOf(atMs),

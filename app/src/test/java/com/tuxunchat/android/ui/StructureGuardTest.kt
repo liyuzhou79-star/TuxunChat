@@ -4288,5 +4288,87 @@ class StructureGuardTest {
             )
         }
     }
-}
+    @Test
+    fun v2318_accountKeyOverhaulStaysWired() {
+        val root = mainSourceRoot()
+        val resDir = File(root, "../../../../res").canonicalFile
 
+        // §75.1: the code logic exists with the 32-digit shape and
+        // the TCKL1 list magic.
+        val accountCode = File(root, "crypto/AccountCode.kt").readText()
+        assertTrue(
+            "account code is 32 digits (§75.1)",
+            accountCode.contains("const val LENGTH = 32")
+        )
+        assertTrue(
+            "backup list magic (§75.1)",
+            File(root, "crypto/KeyBackupList.kt").readText()
+                .contains("TCKL1:")
+        )
+
+        // §75.2/§75.5: the three QR prefixes are distinct literals.
+        val qrShapes = File(root, "util/AccountQrContent.kt").readText()
+        assertTrue(
+            "key/login QR prefixes (§75.2/§75.5)",
+            qrShapes.contains("tuxunchat://key/") &&
+                qrShapes.contains("tuxunchat://login/")
+        )
+
+        // §75.3/§75.6: ConvState carries the gate fields and the
+        // repository calls the reshare RPC by its exact name.
+        val chatLogic = File(root, "data/ChatLogic.kt").readText()
+        assertTrue(
+            "gate state fields (§75.6)",
+            chatLogic.contains("keyGateCardMs") &&
+                chatLogic.contains("recoveryPromptMs")
+        )
+        val chatRepo = File(root, "data/ChatRepository.kt").readText()
+        assertTrue(
+            "reshare RPC + authorize entry (§75.6/§75.7)",
+            chatRepo.contains("reshare_message") &&
+                chatRepo.contains("fun authorizePeerKey(")
+        )
+
+        // §75.9: the hub route exists, the retired backup route
+        // and step are gone.
+        val main = File(root, "MainActivity.kt").readText()
+        assertTrue(
+            "account_security route (§75.9)",
+            main.contains("composable(\"account_security\")")
+        )
+        assertFalse(
+            "backup_key route retired (§75.9)",
+            main.contains("composable(\"backup_key\")")
+        )
+        val allKotlin = mainKotlinFiles().joinToString("\n") { it.readText() }
+        assertFalse(
+            "BackupStep retired (§75.9)",
+            allKotlin.contains("fun BackupStep(")
+        )
+        assertTrue(
+            "CodeRevealStep replaced it (§75.9)",
+            allKotlin.contains("fun CodeRevealStep(")
+        )
+
+        // §75.13: the activation page re-reads the server flag
+        // and decides through the pure verdict.
+        val activation = File(root, "ui/auth/ActivationScreen.kt").readText()
+        assertTrue(
+            "activation verdict wiring (§75.13)",
+            activation.contains("redeemInviteCodeOutcome") &&
+                activation.contains("RedeemLogic.verdict")
+        )
+
+        // This version's strings exist in both languages.
+        for (dirName in listOf("values", "values-en")) {
+            val text = File(resDir, "$dirName/strings_v2318.xml").readText()
+            assertTrue(
+                "strings_v2318 carries the §75 keys in $dirName",
+                text.contains("name=\"sec_title\"") &&
+                    text.contains("name=\"gate_card_title\"") &&
+                    text.contains("name=\"auth_activation_retry\"") &&
+                    text.contains("name=\"about_log_2318\"")
+            )
+        }
+    }
+}

@@ -182,6 +182,7 @@ class TuxunChatApp : Application() {
         // avatar flag, chat background) to this account.
         settings.bindAccount(uid)
         keyVault.bindAccount(uid)
+        runCatching { chat.peerArchive.bindAccount(uid) }
         groupKeyVault.bindAccount(uid)
         chatStore.bindAccount(uid)
         destroySchedule.bindAccount(uid)

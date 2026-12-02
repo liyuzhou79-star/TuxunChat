@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.18 account & key overhaul: account code, key code, login code, key gate, settings merge, activation authority re-read. -->
+<resources>
+    <!-- §75.9 account & security hub -->
+    <string name="sec_title">Account &amp; security</string>
+    <string name="sec_entry_sub">Account code, login code, password and chat records in one place</string>
+    <string name="sec_code_card_title">Account code &amp; key</string>
+    <string name="sec_code_desc">The account code is the pass to this account\'s key: enter it after signing in on any device and the whole chat history opens.</string>
+    <string name="sec_code_why_random">The code is generated randomly by the app and cannot be chosen — self-picked codes tend to be birthdays or repeated digits: long-looking, but easy to guess.</string>
+    <string name="sec_code_none">No account code yet</string>
+    <string name="sec_code_copy">Copy code</string>
+    <string name="sec_code_copied">Account code copied</string>
+    <string name="sec_view_key_qr">View key code</string>
+    <string name="sec_restore_by_code">Restore with a code</string>
+    <string name="sec_refresh_key">Refresh key</string>
+    <string name="sec_login_card_title">Login code</string>
+    <string name="sec_login_desc">The login code packs your sign-in and your account code into one picture: on a new device, scan it, enter the code password, and you are signed in with your key synced — history readable right away.</string>
+    <string name="sec_login_qr_password_role">The code password guards both the sign-in and the key. Pick one that differs from your account password; the picture alone, without it, opens nothing.</string>
+    <string name="sec_login_enable">Turn on login code</string>
+    <string name="sec_login_view">View login code</string>
+    <string name="sec_login_change_password">Change code password</string>
+    <string name="sec_login_disable">Turn off login code</string>
+    <string name="sec_login_stale">This login code still carries the old account code. Please save it again.</string>
+    <string name="sec_password_card_title">Account password</string>
+    <string name="sec_records_export">Export / import chat records</string>
+    <string name="sec_records_data">Chat data &amp; cloud files</string>
+    <string name="sec_status_card_title">Key status</string>
+    <string name="sec_status_fingerprint">Current key fingerprint</string>
+    <string name="sec_status_ring">Old keys in this device\'s keyring: %1$d</string>
+    <string name="sec_status_backup">Key backups on the server: %1$d</string>
+    <string name="sec_status_info">How encryption works</string>
+    <!-- §75.2 key code -->
+    <string name="keyqr_title">Key code</string>
+    <string name="keyqr_warning">This picture IS the key itself — anyone who photographs it can open your chat history. Keep it safe and never send it to anyone.</string>
+    <string name="keyqr_save_album">Save to album</string>
+    <string name="keyqr_saved">Saved to album</string>
+    <string name="keyqr_save_failed">Save failed, try again</string>
+    <!-- §75.1 restore by code -->
+    <string name="restore_title">Restore key</string>
+    <string name="restore_code_label">32-digit account code</string>
+    <string name="restore_hint">Type it or paste it; spaces are ignored.</string>
+    <string name="restore_scan">Scan key code / pick from album</string>
+    <string name="restore_submit">Restore</string>
+    <string name="restore_wrong">This code opens none of this account\'s key backups. Check it and try again.</string>
+    <string name="restore_done_current">Key restored — this account\'s records all open now.</string>
+    <string name="restore_done_archived">That old key joined the keyring; records from its era open again.</string>
+    <string name="restore_done_held">This device already holds that key.</string>
+    <!-- §75.4 refresh key -->
+    <string name="refresh_title">Refresh key</string>
+    <string name="refresh_old_first">Save the current code first: after a refresh, old records open only with the old code and this device\'s keyring.</string>
+    <string name="refresh_saved_check">I have saved the old code</string>
+    <string name="refresh_confirm">Refresh</string>
+    <string name="refresh_done">Key refreshed. This is the new code — save it.</string>
+    <string name="refresh_failed">Refresh failed; the key did not change.</string>
+    <!-- §75.5 login code -->
+    <string name="loginqr_setup_title">Set up login code</string>
+    <string name="loginqr_change_title">Change code password</string>
+    <string name="loginqr_account_password">Account password</string>
+    <string name="loginqr_qr_password">Code password</string>
+    <string name="loginqr_qr_password_again">Code password again</string>
+    <string name="loginqr_verify_failed">The account password is wrong, or it could not be verified right now.</string>
+    <string name="loginqr_passwords_differ">The two code passwords do not match.</string>
+    <string name="loginqr_done">Login code saved.</string>
+    <string name="loginqr_view_title">Login code</string>
+    <string name="loginqr_save_album">Save to album</string>
+    <string name="loginqr_disable_confirm">Once turned off, this login code can no longer sign you in.</string>
+    <!-- §75.5 login-page scan -->
+    <string name="auth_login_qr">Sign in with a login code</string>
+    <string name="auth_login_qr_password_title">Enter the code password</string>
+    <string name="auth_login_qr_wrong">The code password is wrong, or this code is damaged.</string>
+    <string name="auth_login_qr_not_login">This is not a login code.</string>
+    <string name="auth_login_qr_not_key">This is not a key code.</string>
+    <!-- §75.9 post-registration reveal -->
+    <string name="auth_code_title">This is your account code — save it</string>
+    <string name="auth_code_desc">When you sign in to this account on another device, entering this code opens the whole chat history. It is generated randomly by the app and cannot be chosen — self-picked codes tend to be birthdays or repeated digits: long-looking, but easy to guess.</string>
+    <string name="auth_code_saved_check">I have saved the code</string>
+    <string name="auth_code_finish">Enter TuxunChat</string>
+    <!-- §75.9 recovery rework -->
+    <string name="recovery_code_title">Restore with the account code</string>
+    <string name="recovery_code_desc">On your old device, open Settings → Account &amp; security to see this account\'s 32-digit code (or its key code). Enter or scan it here and this account\'s records all open again.</string>
+    <string name="recovery_legacy_title">Restore with the old recovery password</string>
+    <string name="recovery_archived_note">That old key joined the keyring, but this account\'s current key is not restored yet — some records may still not open.</string>
+    <!-- §75.6 key gate -->
+    <string name="gate_card_title">This contact has a new key. Authorize them to access this conversation?</string>
+    <string name="gate_card_body">Until you authorize, their new messages stay frozen and unreadable, and messages you send meanwhile stay invisible to them; authorizing hands those over too.</string>
+    <string name="gate_authorize">Authorize</string>
+    <string name="gate_working">Authorizing…</string>
+    <string name="gate_done">Authorized. %1$d history messages re-sent.</string>
+    <string name="gate_done_partial">Authorized — new messages work again. History re-send did not finish (%1$d messages not sent).</string>
+    <string name="gate_done_rpc_missing">Authorized — new messages work again. History re-send needs a server feature that is not on yet, so it has not been sent.</string>
+    <!-- §75.8 recovery prompt -->
+    <string name="recover_prompt_title">Some records will not open</string>
+    <string name="recover_prompt_body">This conversation holds records sealed with one of your earlier keys. Enter that era\'s account code (or scan its key code) to open them.</string>
+    <string name="recover_prompt_later">Later</string>
+    <string name="recover_prompt_scan">Scan</string>
+    <!-- §75.2 shared scanner -->
+    <string name="codescan_no_permission">No camera permission — you can pick a code picture from the album instead.</string>
+    <string name="codescan_from_album">Pick from album</string>
+    <!-- §75.13 activation authority re-read -->
+    <string name="auth_activation_retry">The activation result could not be confirmed just now. Tap Activate once more — if it already went through, you will go straight in.</string>
+    <!-- About-page changelog -->
+    <string name="about_log_2318">Account &amp; security overhaul: a new 32-digit account code and key code restore your key on a new device and open the whole history; a new login code signs in and syncs the key in one scan; security settings are merged into one Account &amp; security menu; a contact\'s key change now asks for authorization and re-sends history after it; fixed an invite code that reported an error after it had already been redeemed.</string>
+    <string name="about_log_2317">Fixed several spoiler-text, bubble-colour and temp-room issues; long-press copy covers more message types; key-change notices are more accurate; video playback configuration errors say so plainly.</string>
+    <string name="about_log_2316">Fixed the dark-mode switch not applying at once, temp-room screenshot protection not engaging, and status publishing reporting false failures; added the twin-package build.</string>
+</resources>

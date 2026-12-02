@@ -80,6 +80,9 @@ class ChatRepository(
 
     private val peerKeys = ConcurrentHashMap<String, ByteArray>()
     private val plainCache = ConcurrentHashMap<String, String>()
+
+    /** Every public key ever seen per peer + authorization state (§75.3). */
+    val peerArchive = PeerKeyArchive(context)
     private val pendingImageBytes = ConcurrentHashMap<String, ByteArray>()
     private val pendingVoiceBytes = ConcurrentHashMap<String, ByteArray>()
     private val pendingVideoBytes = ConcurrentHashMap<String, ByteArray>()
@@ -208,11 +211,63 @@ class ChatRepository(
             return cached
         }
         if (decoded.size != 32) return cached
+        val now = System.currentTimeMillis()
+        peerKeyFetchedAt[peerId] = now
+        // §75.3/§75.6: every observed key is archived. The SEND key
+        // (what this function returns) is the last AUTHORIZED key:
+        // a never-seen key opens the authorization gate instead of
+        // being silently adopted, and a roll-back to a known
+        // authorized key is adopted at once with no gate at all.
+        val pubB64 = Base64.getEncoder().encodeToString(decoded)
         val rotation = PeerKeyLogic.isRotation(cached, decoded)
-        peerKeys[peerId] = decoded
-        peerKeyFetchedAt[peerId] = System.currentTimeMillis()
-        if (rotation) {
-            val now = System.currentTimeMillis()
+        when (peerArchive.record(peerId, pubB64, now)) {
+            PeerKeyArchive.RecordOutcome.BASELINE -> {
+                peerKeys[peerId] = decoded
+            }
+            PeerKeyArchive.RecordOutcome.KNOWN -> {
+                if (peerArchive.isAuthorized(peerId, pubB64)) {
+                    peerKeys[peerId] = decoded
+                    if (rotation) {
+                        scope.launch {
+                            runCatching {
+                                store.updateConvState(peerId) {
+                                    it.copy(pendingKeyMs = 0L)
+                                }
+                            }
+                        }
+                    }
+                }
+                // Known but still unauthorized: the gate is already
+                // open for this era; the send key stays where it was.
+            }
+            PeerKeyArchive.RecordOutcome.NEW_UNAUTHORIZED -> {
+                scope.launch {
+                    runCatching {
+                        store.updateConvState(peerId) { state ->
+                            state.copy(
+                                keyRotationMs = now,
+                                pendingKeyMs = if (state.pendingKeyMs == 0L) {
+                                    now
+                                } else {
+                                    state.pendingKeyMs
+                                },
+                                keyGateCardMs = if (state.pendingKeyMs == 0L) {
+                                    state.keyGateCardMs + now
+                                } else {
+                                    state.keyGateCardMs
+                                },
+                                keyGateHeldAtLastCard = if (state.pendingKeyMs == 0L) {
+                                    0
+                                } else {
+                                    state.keyGateHeldAtLastCard
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        if (rotation && peerArchive.isAuthorized(peerId, pubB64)) {
             scope.launch {
                 runCatching {
                     store.updateConvState(peerId) {
@@ -221,22 +276,152 @@ class ChatRepository(
                 }
             }
         }
-        return decoded
+        return peerKeys[peerId]
     }
 
     /** When the identity key this device holds was born here (§74.9); 0 = original/unknown. */
     fun myKeyBornMs(): Long = vault.keyBornMs()
 
+    // ---- keyring-era decryption (§75.3/§75.6) ----
+
+    /**
+     * (mySecret, theirPublic) candidate pairs in try order,
+     * AUTHORIZED eras only: the passed [peerKey] (the send key)
+     * first, then every authorized archived public, crossed with
+     * my current secret first and my ring secrets after. Frozen
+     * (pending-era) pairs are never in this list — that is what
+     * keeps unauthorized-era content sealed in the UI.
+     */
+    private fun authorizedCandidates(
+        peerId: String,
+        peerKey: ByteArray
+    ): List<Pair<ByteArray, ByteArray>> {
+        val myPairs = vault.allPairs()
+        if (myPairs.isEmpty()) return emptyList()
+        val pubs = mutableListOf<ByteArray>()
+        fun addPub(bytes: ByteArray) {
+            if (pubs.none { it.contentEquals(bytes) }) pubs += bytes
+        }
+        addPub(peerKey)
+        for (pubB64 in peerArchive.authorizedPubs(peerId)) {
+            PeerKeyArchive.decodeKey(pubB64)?.let { addPub(it) }
+        }
+        val out = mutableListOf<Pair<ByteArray, ByteArray>>()
+        for (pair in myPairs) {
+            for (pub in pubs) {
+                out += pair.secretKey to pub
+            }
+        }
+        return out
+    }
+
+    /** Candidate pairs under the peer's not-yet-authorized keys (frozen check only). */
+    private fun pendingCandidates(peerId: String): List<Pair<ByteArray, ByteArray>> {
+        val pend = peerArchive.pendingPubs(peerId)
+        if (pend.isEmpty()) return emptyList()
+        val myPairs = vault.allPairs()
+        val out = mutableListOf<Pair<ByteArray, ByteArray>>()
+        for (pubB64 in pend) {
+            val pub = PeerKeyArchive.decodeKey(pubB64) ?: continue
+            for (pair in myPairs) {
+                out += pair.secretKey to pub
+            }
+        }
+        return out
+    }
+
+    /** Whether this conversation's key gate is open (§75.6). */
+    fun gatePending(peerId: String): Boolean =
+        peerArchive.pendingPubs(peerId).isNotEmpty()
+
+    enum class OpenState { OPEN, FROZEN, LOCKED }
+
+    /**
+     * Classifies one row without surfacing plaintext: OPEN under
+     * an authorized era, FROZEN when only the peer's unauthorized
+     * new key opens it, LOCKED otherwise.
+     */
+    fun openState(message: LocalMessage, peerKey: ByteArray): OpenState {
+        val me = myId() ?: return OpenState.LOCKED
+        val peerId = message.peerId(me)
+        for ((secret, pub) in authorizedCandidates(peerId, peerKey)) {
+            if (crypto.canOpenPayload(message.ciphertext, secret, pub)) {
+                return OpenState.OPEN
+            }
+        }
+        for ((secret, pub) in pendingCandidates(peerId)) {
+            if (crypto.canOpenPayload(message.ciphertext, secret, pub)) {
+                return OpenState.FROZEN
+            }
+        }
+        return OpenState.LOCKED
+    }
+
+    /** Counts this peer's incoming rows currently held by the gate. */
+    fun countFrozen(peerId: String, messages: List<LocalMessage>, peerKey: ByteArray): Int =
+        messages.count {
+            it.senderId == peerId && it.ciphertext.isNotBlank() &&
+                openState(it, peerKey) == OpenState.FROZEN
+        }
+
+    /**
+     * Feeds the latest held count into the gate's card cadence
+     * (§75.6): every five further held messages stamp one more
+     * authorization card into the timeline.
+     */
+    suspend fun noteGateHeld(peerId: String, heldCount: Int) {
+        store.updateConvState(peerId) { state ->
+            if (state.pendingKeyMs == 0L) {
+                state
+            } else if (KeyGateLogic.shouldStampCard(
+                    heldCount, state.keyGateHeldAtLastCard,
+                    state.keyGateCardMs.isNotEmpty()
+                )
+            ) {
+                state.copy(
+                    keyGateCardMs = state.keyGateCardMs + System.currentTimeMillis(),
+                    keyGateHeldAtLastCard = heldCount
+                )
+            } else {
+                state
+            }
+        }
+    }
+
     /** Plaintext for a text row, or null when it cannot be opened. Memory-cached only. */
     fun decryptText(message: LocalMessage, peerKey: ByteArray): String? {
         plainCache[message.id]?.let { return it }
-        val secret = myKeyPair()?.secretKey ?: return null
-        val plain = crypto.decryptText(message.ciphertext, secret, peerKey) ?: return null
+        val me = myId()
+        val candidates = if (me != null) {
+            authorizedCandidates(message.peerId(me), peerKey)
+        } else {
+            val secret = myKeyPair()?.secretKey ?: return null
+            listOf(secret to peerKey)
+        }
+        var plain: String? = null
+        for ((secret, pub) in candidates) {
+            plain = crypto.decryptText(message.ciphertext, secret, pub)
+            if (plain != null) break
+        }
+        plain ?: return null
         // C10: the cache is memory-only convenience; cap it so a long
         // session cannot grow it without bound.
         if (plainCache.size >= PLAIN_CACHE_MAX) plainCache.clear()
         plainCache[message.id] = plain
         return plain
+    }
+
+    /** Media open under the authorized candidate pairs; null when none fits. */
+    private fun openMediaWithCandidates(
+        message: LocalMessage,
+        peerKey: ByteArray,
+        open: (secret: ByteArray, pub: ByteArray) -> ByteArray?
+    ): ByteArray? {
+        val me = myId() ?: return null
+        for ((secret, pub) in authorizedCandidates(message.peerId(me), peerKey)) {
+            open(secret, pub)?.let { return it }
+        }
+        return null
     }
 
     /**
@@ -246,6 +431,115 @@ class ChatRepository(
      */
     fun decryptEnvelope(message: LocalMessage, peerKey: ByteArray): TextEnvelope.Decoded? =
         decryptText(message, peerKey)?.let { TextEnvelope.decode(it) }
+
+    // ---- the authorization gate's approval + history re-share (§75.6/§75.7) ----
+
+    /** Outcome of one history re-share sweep; counts are reported to the user as-is. */
+    data class ReshareReport(
+        val updated: Int,
+        val failed: Int,
+        /** True when the reshare RPC is not on the server yet (schema-v16 not run). */
+        val rpcMissing: Boolean
+    )
+
+    /**
+     * Authorizes every pending-era key of [peerId] and re-shares
+     * this conversation's history to the peer's current key:
+     * each row I can open is re-sealed under (their new public,
+     * my current secret) and its ciphertext replaced through the
+     * reshare_message RPC (schema-v16 — the messages guard makes
+     * ciphertext immutable to direct updates, RPC included in the
+     * count when it is missing). Rows in temp rooms, recalled
+     * rows and synthetic rows are never re-shared. Local rows are
+     * updated only for rows the server confirmed.
+     */
+    suspend fun authorizePeerKey(peerId: String): ReshareReport {
+        val client = Backend.client ?: return ReshareReport(0, 0, rpcMissing = true)
+        val me = myId() ?: return ReshareReport(0, 0, rpcMissing = false)
+        peerArchive.authorizeAll(peerId)
+        // Adopt the server's current key as the send key now that
+        // every era of this peer is authorized.
+        val newPub = peerPublicKey(peerId, forceRefresh = true)
+            ?: peerArchive.authorizedPubs(peerId).lastOrNull()
+                ?.let { PeerKeyArchive.decodeKey(it) }
+            ?: return ReshareReport(0, 0, rpcMissing = false)
+        store.updateConvState(peerId) {
+            it.copy(pendingKeyMs = 0L, keyGateCardMs = emptyList(), keyGateHeldAtLastCard = 0)
+        }
+        val myPair = vault.loadKeyPair() ?: return ReshareReport(0, 0, rpcMissing = false)
+        plainCache.clear()
+        var updated = 0
+        var failed = 0
+        var rpcMissing = false
+        val rows = store.messages.value.filter {
+            it.peerId(me) == peerId && it.tempId == null &&
+                it.recalledAt == null && it.ciphertext.isNotBlank() &&
+                !it.isFriendNotice() && !it.isWipeNotice() &&
+                !it.isKeyRotationNotice() && !it.isKeyGateCard() &&
+                !it.id.startsWith(LocalChatStore.LOCAL_ID_PREFIX)
+        }
+        for (row in rows) {
+            val sealed = resealRow(row, newPub, myPair) ?: continue
+            if (sealed == row.ciphertext) continue
+            val result = runCatching {
+                val response = client.postgrest.rpc(
+                    "reshare_message",
+                    kotlinx.serialization.json.buildJsonObject {
+                        put("p_message_id", row.id)
+                        put("p_ciphertext", sealed)
+                    }
+                )
+                response.decodeAsOrNull<Boolean>()
+                    ?: (response.data.trim().trim('"') == "true")
+            }
+            when {
+                result.getOrNull() == true -> {
+                    store.updateLocal(row.id) { it.copy(ciphertext = sealed) }
+                    updated++
+                }
+                result.isFailure -> {
+                    failed++
+                    val text = result.exceptionOrNull()?.message.orEmpty()
+                    if (text.contains("reshare_message") &&
+                        (text.contains("404") || text.contains("PGRST202"))
+                    ) {
+                        rpcMissing = true
+                    }
+                }
+                else -> failed++
+            }
+        }
+        return ReshareReport(updated, failed, rpcMissing)
+    }
+
+    /**
+     * Re-seals one row under (peer's new public, my current pair):
+     * text rows re-encrypt their decrypted envelope string; media
+     * rows re-wrap their one-time key. Null when no authorized
+     * candidate pair opens the row (its era is not ours to give).
+     */
+    private fun resealRow(
+        row: LocalMessage,
+        newPub: ByteArray,
+        myPair: IdentityKeyPair
+    ): String? {
+        val me = myId() ?: return null
+        val peerId = row.peerId(me)
+        val sendKey = peerKeys[peerId] ?: newPub
+        if (MessageCrypto.isTextPayload(row.ciphertext)) {
+            val plain = decryptText(row, sendKey) ?: return null
+            return runCatching {
+                crypto.encryptText(plain, myPair.secretKey, newPub)
+            }.getOrNull()
+        }
+        for ((secret, pub) in authorizedCandidates(peerId, sendKey)) {
+            val rewrapped = crypto.rewrapMediaPayload(
+                row.ciphertext, secret, pub, myPair.secretKey, newPub
+            )
+            if (rewrapped != null) return rewrapped
+        }
+        return null
+    }
 
     // ---- sync ----
 
@@ -1361,9 +1655,11 @@ class ChatRepository(
     suspend fun stickerPlainBytes(message: LocalMessage, peerKey: ByteArray): ByteArray? = withContext(Dispatchers.Default) plainBytes@{
         pendingImageBytes[message.id]?.let { return@plainBytes it }
         val pointer = crypto.parseStickerPayload(message.ciphertext) ?: return@plainBytes null
-        val secret = myKeyPair()?.secretKey ?: return@plainBytes null
+        if (myKeyPair() == null) return@plainBytes null
         val sealedBytes = loadSealedFile(pointer.path) ?: return@plainBytes null
-        return@plainBytes crypto.decryptSticker(sealedBytes, message.ciphertext, secret, peerKey)
+        return@plainBytes openMediaWithCandidates(message, peerKey) { secret, pub ->
+            crypto.decryptSticker(sealedBytes, message.ciphertext, secret, pub)
+        }
     }
 
     suspend fun sendImage(
@@ -1728,7 +2024,7 @@ class ChatRepository(
     suspend fun imagePlainBytes(message: LocalMessage, peerKey: ByteArray): ByteArray? = withContext(Dispatchers.Default) plainBytes@{
         pendingImageBytes[message.id]?.let { return@plainBytes it }
         val pointer = crypto.parseImagePayload(message.ciphertext) ?: return@plainBytes null
-        val secret = myKeyPair()?.secretKey ?: return@plainBytes null
+        if (myKeyPair() == null) return@plainBytes null
         val fileName = pointer.path.substringAfterLast('/')
         val cacheFile = File(imageCacheDir, fileName)
         val fileBytes: ByteArray = if (cacheFile.exists()) {
@@ -1743,7 +2039,9 @@ class ChatRepository(
             runCatching { cacheFile.writeBytes(downloaded) }
             downloaded
         }
-        return@plainBytes crypto.decryptImage(fileBytes, message.ciphertext, secret, peerKey)
+        return@plainBytes openMediaWithCandidates(message, peerKey) { secret, pub ->
+            crypto.decryptImage(fileBytes, message.ciphertext, secret, pub)
+        }
     }
 
     /**
@@ -1754,7 +2052,7 @@ class ChatRepository(
     suspend fun voicePlainBytes(message: LocalMessage, peerKey: ByteArray): ByteArray? = withContext(Dispatchers.Default) plainBytes@{
         pendingVoiceBytes[message.id]?.let { return@plainBytes it }
         val pointer = crypto.parseVoicePayload(message.ciphertext) ?: return@plainBytes null
-        val secret = myKeyPair()?.secretKey ?: return@plainBytes null
+        if (myKeyPair() == null) return@plainBytes null
         val fileName = pointer.path.substringAfterLast('/')
         val cacheFile = File(imageCacheDir, fileName)
         val fileBytes: ByteArray = if (cacheFile.exists()) {
@@ -1769,7 +2067,9 @@ class ChatRepository(
             runCatching { cacheFile.writeBytes(downloaded) }
             downloaded
         }
-        return@plainBytes crypto.decryptVoice(fileBytes, message.ciphertext, secret, peerKey)
+        return@plainBytes openMediaWithCandidates(message, peerKey) { secret, pub ->
+            crypto.decryptVoice(fileBytes, message.ciphertext, secret, pub)
+        }
     }
 
     /**
@@ -1780,9 +2080,11 @@ class ChatRepository(
     suspend fun videoPlainBytes(message: LocalMessage, peerKey: ByteArray): ByteArray? = withContext(Dispatchers.Default) plainBytes@{
         pendingVideoBytes[message.id]?.let { return@plainBytes it }
         val pointer = crypto.parseVideoPayload(message.ciphertext) ?: return@plainBytes null
-        val secret = myKeyPair()?.secretKey ?: return@plainBytes null
+        if (myKeyPair() == null) return@plainBytes null
         val sealedBytes = loadSealedFile(pointer.videoPath) ?: return@plainBytes null
-        return@plainBytes crypto.decryptVideoFile(sealedBytes, message.ciphertext, secret, peerKey)
+        return@plainBytes openMediaWithCandidates(message, peerKey) { secret, pub ->
+            crypto.decryptVideoFile(sealedBytes, message.ciphertext, secret, pub)
+        }
     }
 
     /**
@@ -1793,9 +2095,11 @@ class ChatRepository(
     suspend fun videoThumbBytes(message: LocalMessage, peerKey: ByteArray): ByteArray? = withContext(Dispatchers.Default) plainBytes@{
         pendingVideoThumbBytes[message.id]?.let { return@plainBytes it }
         val pointer = crypto.parseVideoPayload(message.ciphertext) ?: return@plainBytes null
-        val secret = myKeyPair()?.secretKey ?: return@plainBytes null
+        if (myKeyPair() == null) return@plainBytes null
         val sealedBytes = loadSealedFile(pointer.thumbPath) ?: return@plainBytes null
-        return@plainBytes crypto.decryptVideoFile(sealedBytes, message.ciphertext, secret, peerKey)
+        return@plainBytes openMediaWithCandidates(message, peerKey) { secret, pub ->
+            crypto.decryptVideoFile(sealedBytes, message.ciphertext, secret, pub)
+        }
     }
 
     /** A sealed attachment file: cipher cache first, then the bucket (cached on the way). */

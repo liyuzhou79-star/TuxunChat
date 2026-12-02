@@ -339,7 +339,10 @@ class GroupRepository(
     /** Unwraps every server copy addressed to me that I have not stored yet. */
     suspend fun ensureMyKeys(groupId: String): Set<Int> {
         val me = myId() ?: return emptySet()
-        val mySecret = vault.loadKeyPair()?.secretKey ?: return emptySet()
+        // §75.3: my current secret first, then every ring secret —
+        // copies wrapped for a retired key of mine still open.
+        val mySecrets = vault.allPairs().map { it.secretKey }
+        if (mySecrets.isEmpty()) return emptySet()
         val held = keyVault.keysFor(groupId).keys.toMutableSet()
         // §46 F3: only my rows are used here — ask the server for
         // just those instead of filtering the group's whole set.
@@ -347,12 +350,16 @@ class GroupRepository(
         for (row in rows) {
             if (row.keyVersion in held) continue
             var wrapperKey = publicKeyOf(row.wrappedBy) ?: continue
-            var key = crypto.unwrapGroupKey(row.wrappedKey, mySecret, wrapperKey)
+            var key = mySecrets.firstNotNullOfOrNull {
+                crypto.unwrapGroupKey(row.wrappedKey, it, wrapperKey)
+            }
             if (key == null) {
                 // C2: the wrapper may have rotated keys since the
                 // cache filled — one fresh fetch before giving up.
                 wrapperKey = publicKeyOf(row.wrappedBy, forceRefresh = true) ?: continue
-                key = crypto.unwrapGroupKey(row.wrappedKey, mySecret, wrapperKey) ?: continue
+                key = mySecrets.firstNotNullOfOrNull {
+                    crypto.unwrapGroupKey(row.wrappedKey, it, wrapperKey)
+                } ?: continue
             }
             keyVault.putKey(groupId, row.keyVersion, key)
             held += row.keyVersion

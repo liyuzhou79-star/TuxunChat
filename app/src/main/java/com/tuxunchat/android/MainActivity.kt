@@ -92,7 +92,6 @@ import com.tuxunchat.android.ui.me.AboutScreen
 import com.tuxunchat.android.ui.me.AdminToolsScreen
 import com.tuxunchat.android.ui.me.AppLockSettingsScreen
 import com.tuxunchat.android.ui.me.AppLockUnlockScreen
-import com.tuxunchat.android.ui.me.BackupKeyScreen
 import com.tuxunchat.android.ui.me.ChangePasswordScreen
 import com.tuxunchat.android.ui.me.ChatBackgroundScreen
 import com.tuxunchat.android.ui.me.DeleteAccountScreen
@@ -1752,15 +1751,13 @@ private fun AppRoot(app: TuxunChatApp) {
                         profile = current,
                         onOpenProfile = { navController.navigate("profile") },
                         onOpenMyQr = { navController.navigate("my_qr") },
-                        onOpenFingerprint = { navController.navigate("fingerprint") },
-                        onOpenBackup = { navController.navigate("backup_key") },
+                        onOpenAccountSecurity = {
+                            navController.navigate("account_security")
+                        },
                         onOpenEncryptionInfo = {
                             navController.navigate("encryption_info")
                         },
                         onOpenAppLock = { navController.navigate("app_lock") },
-                        onOpenChangePassword = {
-                            navController.navigate("change_password")
-                        },
                         onOpenAdminTools = { navController.navigate("admin_tools") },
                         onOpenDeleteAccount = {
                             navController.navigate("delete_account")
@@ -2045,8 +2042,35 @@ private fun AppRoot(app: TuxunChatApp) {
                     )
                 }
             }
-            composable("backup_key") {
-                BackupKeyScreen(app = app, onBack = { navController.popBackStack() })
+            composable("account_security") {
+                val current = profile
+                if (current != null) {
+                    com.tuxunchat.android.ui.me.AccountSecurityScreen(
+                        app = app,
+                        profile = current,
+                        onOpenKeyQr = { navController.navigate("key_qr") },
+                        onOpenChangePassword = {
+                            navController.navigate("change_password")
+                        },
+                        onOpenDataExport = {
+                            navController.navigate("data_export_destroy")
+                        },
+                        onOpenDataSettings = {
+                            navController.navigate("settings_data")
+                        },
+                        onOpenEncryptionInfo = {
+                            navController.navigate("encryption_info")
+                        },
+                        onProfileUpdated = { profile = it },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable("key_qr") {
+                com.tuxunchat.android.ui.me.KeyQrScreen(
+                    app = app,
+                    onBack = { navController.popBackStack() }
+                )
             }
             composable("encryption_info") {
                 EncryptionInfoScreen(onBack = { navController.popBackStack() })

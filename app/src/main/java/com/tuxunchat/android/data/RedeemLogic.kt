@@ -19,4 +19,28 @@ object RedeemLogic {
     /** True when a raw RPC error text carries the rate-limit marker. */
     fun isRateLimited(raw: String?): Boolean =
         raw?.lowercase()?.contains(RATE_LIMITED_MARKER) == true
+
+    /** What the redeem RPC call itself reported (design card §75.13). */
+    enum class CallResult { ACTIVATED, REFUSED, LIMITED, UNKNOWN }
+
+    /** What the activation page does with a submit (design card §75.13). */
+    enum class Verdict { PASS, BAD_CODE, LIMITED, RETRY }
+
+    /**
+     * The activation verdict (§75.13, the yz case): the server's
+     * activated flag is the ONLY authority. A call that reported
+     * ACTIVATED passes; ANY call result passes when the re-read
+     * says the account is activated — including a REFUSED re-tap
+     * of a code the user's own earlier tap already consumed, and
+     * an UNKNOWN result whose response was lost after the server
+     * committed. Only a not-activated re-read may show an error:
+     * LIMITED says wait, UNKNOWN says tap again (the re-read on
+     * the next tap settles it), REFUSED is the genuine bad code.
+     */
+    fun verdict(call: CallResult, serverActivated: Boolean): Verdict = when {
+        serverActivated || call == CallResult.ACTIVATED -> Verdict.PASS
+        call == CallResult.LIMITED -> Verdict.LIMITED
+        call == CallResult.UNKNOWN -> Verdict.RETRY
+        else -> Verdict.BAD_CODE
+    }
 }

@@ -97,7 +97,6 @@ import com.tuxunchat.android.data.MomentsOutcome
 import com.tuxunchat.android.data.Profile
 import com.tuxunchat.android.data.SavedAccount
 import com.tuxunchat.android.data.SwitchResult
-import com.tuxunchat.android.ui.auth.BackupStep
 import com.tuxunchat.android.ui.common.AvatarBlock
 import com.tuxunchat.android.ui.common.CardRowColors
 import com.tuxunchat.android.ui.common.DetailScaffold
@@ -952,11 +951,9 @@ fun SettingsAccountScreen(
     profile: Profile,
     onOpenProfile: () -> Unit,
     onOpenMyQr: () -> Unit,
-    onOpenFingerprint: () -> Unit,
-    onOpenBackup: () -> Unit,
+    onOpenAccountSecurity: () -> Unit,
     onOpenEncryptionInfo: () -> Unit,
     onOpenAppLock: () -> Unit,
-    onOpenChangePassword: () -> Unit,
     onOpenAdminTools: () -> Unit,
     onOpenDeleteAccount: () -> Unit,
     onBack: () -> Unit
@@ -995,26 +992,17 @@ fun SettingsAccountScreen(
                     }
                     GroupDivider(56.dp)
                     SettingsRow(
-                        icon = Icons.Filled.Fingerprint,
-                        title = stringResource(R.string.me_fingerprint_title)
-                    ) {
-                        app.haptics.perform(HapticLevel.L1)
-                        onOpenFingerprint()
-                    }
-                    GroupDivider(56.dp)
-                    SettingsRow(
                         icon = Icons.Filled.Key,
-                        title = stringResource(R.string.me_backup_title),
-                        // §74.12: name what this entry is FOR, so
-                        // it is never again mistaken for the
-                        // chat-history export (the owner's field
-                        // report: he exported TCEX1 believing it
-                        // was the key backup; the account had no
-                        // key backup at all).
-                        subtitle = stringResource(R.string.me_backup_sub)
+                        title = stringResource(R.string.sec_title),
+                        // §75.9: code & key code, login code,
+                        // password, records and key status live
+                        // behind this one door now — the scattered
+                        // backup / fingerprint / change-password
+                        // entries are retired.
+                        subtitle = stringResource(R.string.sec_entry_sub)
                     ) {
                         app.haptics.perform(HapticLevel.L1)
-                        onOpenBackup()
+                        onOpenAccountSecurity()
                     }
                     GroupDivider(56.dp)
                     SettingsRow(
@@ -1041,41 +1029,40 @@ fun SettingsAccountScreen(
                     }
                 }
             }
-            Card {
-                Column {
-                    SettingsRow(
-                        icon = Icons.Filled.Lock,
-                        title = stringResource(R.string.account_change_password)
-                    ) {
-                        app.haptics.perform(HapticLevel.L1)
-                        onOpenChangePassword()
-                    }
-                    when (adminCheck) {
-                        com.tuxunchat.android.data.AdminCheck.Admin -> {
-                            GroupDivider(56.dp)
-                            SettingsRow(
-                                icon = Icons.Filled.Key,
-                                title = stringResource(R.string.admin_tools_title)
-                            ) {
-                                app.haptics.perform(HapticLevel.L1)
-                                onOpenAdminTools()
+            // §75.9: this card held the change-password row until
+            // the security hub took it over; what remains is the
+            // admin entry alone, so the card only renders when
+            // there is an admin row to show.
+            if (adminCheck is com.tuxunchat.android.data.AdminCheck.Admin ||
+                adminCheck is com.tuxunchat.android.data.AdminCheck.Failed
+            ) {
+                Card {
+                    Column {
+                        when (adminCheck) {
+                            com.tuxunchat.android.data.AdminCheck.Admin -> {
+                                SettingsRow(
+                                    icon = Icons.Filled.Key,
+                                    title = stringResource(R.string.admin_tools_title)
+                                ) {
+                                    app.haptics.perform(HapticLevel.L1)
+                                    onOpenAdminTools()
+                                }
                             }
-                        }
-                        is com.tuxunchat.android.data.AdminCheck.Failed -> {
-                            GroupDivider(56.dp)
-                            SettingsRow(
-                                icon = Icons.Filled.Key,
-                                title = stringResource(R.string.admin_check_failed_row)
-                            ) {
-                                // Retry only: the row turns into the
-                                // real entry once a check confirms
-                                // admin — it never navigates directly.
-                                app.haptics.perform(HapticLevel.L1)
-                                adminCheck = null
-                                adminAttempt++
+                            is com.tuxunchat.android.data.AdminCheck.Failed -> {
+                                SettingsRow(
+                                    icon = Icons.Filled.Key,
+                                    title = stringResource(R.string.admin_check_failed_row)
+                                ) {
+                                    // Retry only: the row turns into the
+                                    // real entry once a check confirms
+                                    // admin — it never navigates directly.
+                                    app.haptics.perform(HapticLevel.L1)
+                                    adminCheck = null
+                                    adminAttempt++
+                                }
                             }
+                            else -> Unit
                         }
-                        else -> Unit
                     }
                 }
             }
@@ -2598,18 +2585,6 @@ fun FingerprintScreen(app: TuxunChatApp, profile: Profile, onBack: () -> Unit) {
 }
 
 @Composable
-fun BackupKeyScreen(app: TuxunChatApp, onBack: () -> Unit) {
-    DetailScaffold(title = stringResource(R.string.me_backup_title), onBack = onBack) { padding ->
-        Column(modifier = Modifier.padding(padding)) {
-            BackupStep(
-                app = app,
-                finishLabel = stringResource(R.string.me_backup_finish)
-            ) { onBack() }
-        }
-    }
-}
-
-@Composable
 fun EncryptionInfoScreen(onBack: () -> Unit) {
     DetailScaffold(
         title = stringResource(R.string.me_encryption_title),
@@ -2701,7 +2676,10 @@ private fun ChangelogEntry(
 @Composable
 fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
     val entries = listOf(
-        Triple("v2.3.15", true, R.string.about_log_2315),
+        Triple("v2.3.18", true, R.string.about_log_2318),
+        Triple("v2.3.17", false, R.string.about_log_2317),
+        Triple("v2.3.16", false, R.string.about_log_2316),
+        Triple("v2.3.15", false, R.string.about_log_2315),
         Triple("v2.3.14", false, R.string.about_log_2314),
         Triple("v2.3.13", false, R.string.about_log_2313),
         Triple("v2.3.12", false, R.string.about_log_2312),

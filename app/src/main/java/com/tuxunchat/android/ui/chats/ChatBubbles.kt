@@ -50,6 +50,8 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -199,6 +201,76 @@ fun SystemLine(text: String) {
     }
 }
 
+/**
+ * The key-gate authorization card (§75.6): sits in the timeline
+ * where the peer's key change was observed. The button runs the
+ * host's authorize flow (adopt the new key + re-share history);
+ * while it runs, the card shows progress and cannot double-fire.
+ */
+@Composable
+fun KeyGateCard(app: TuxunChatApp, onAuthorize: () -> Unit) {
+    var working by remember { mutableStateOf(false) }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp, horizontal = 24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Card(shape = RoundedCornerShape(24.dp)) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = androidx.compose.ui.res.stringResource(
+                        com.tuxunchat.android.R.string.gate_card_title
+                    ),
+                    style = MaterialTheme.typography.titleSmall
+                )
+                Text(
+                    text = androidx.compose.ui.res.stringResource(
+                        com.tuxunchat.android.R.string.gate_card_body
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Button(
+                    onClick = {
+                        if (!working) {
+                            working = true
+                            app.haptics.perform(
+                                com.tuxunchat.android.util.HapticLevel.L2
+                            )
+                            onAuthorize()
+                        }
+                    },
+                    enabled = !working
+                ) {
+                    if (working) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Text(
+                            text = androidx.compose.ui.res.stringResource(
+                                com.tuxunchat.android.R.string.gate_working
+                            ),
+                            modifier = Modifier.padding(start = 8.dp)
+                        )
+                    } else {
+                        Text(
+                            androidx.compose.ui.res.stringResource(
+                                com.tuxunchat.android.R.string.gate_authorize
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MessageBubble(
@@ -240,6 +312,8 @@ fun MessageBubble(
     tempRoom: Boolean = false,
     /** Temp-session invite capsule (§59.17): opens the room by id. */
     onOpenTemp: (String) -> Unit = {},
+    /** §75.6: the key-gate card's authorize button (1:1 chats only). */
+    onAuthorizeKeyGate: () -> Unit = {},
     /**
      * §74.7: the user's own-bubble colour paint, resolved by the
      * host screen from the setting + the theme in force. Null =
@@ -336,6 +410,14 @@ fun MessageBubble(
                 com.tuxunchat.android.R.string.chat_friend_notice
             )
         )
+        return
+    }
+    if (message.isKeyGateCard()) {
+        // §75.6: the authorization gate card — the peer appeared
+        // under a never-seen key; their new-era rows stay frozen
+        // until the user authorizes, which also re-shares this
+        // conversation's history to the new key.
+        KeyGateCard(app = app, onAuthorize = onAuthorizeKeyGate)
         return
     }
     if (message.isKeyRotationNotice()) {

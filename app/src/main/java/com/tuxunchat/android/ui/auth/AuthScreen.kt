@@ -99,6 +99,11 @@ fun AuthScreen(
     // and the system back key walks FORM ⇄ ACCOUNTS instead of
     // dropping out of the app (AuthLandingLogic decides).
     val accounts by app.auth.savedAccounts.collectAsState()
+    // §75.5: the two-in-one login code — scan state and the
+    // sealed payload waiting for its code password live here so
+    // the scanner can cover the whole login page.
+    var qrScanning by remember { mutableStateOf(false) }
+    var qrSealed by remember { mutableStateOf<String?>(null) }
     var landingView by remember {
         mutableStateOf(com.tuxunchat.android.data.AuthLandingLogic.View.FORM)
     }
@@ -176,10 +181,12 @@ fun AuthScreen(
                                 localExpired = false
                                 viewModel.setUsername("")
                                 viewModel.setPassword("")
-                            }
+                            },
+                            onScanLoginQr = { qrScanning = true }
                         )
-                        AuthPhase.Backup -> BackupStep(
+                        AuthPhase.Backup -> CodeRevealStep(
                             app = app,
+                            profile = state.pendingProfile,
                             notice = state.notice,
                             onDone = { viewModel.backupDone(onRegistered) }
                         )
@@ -190,7 +197,149 @@ fun AuthScreen(
             hostState = snackbar,
             modifier = Modifier.align(Alignment.BottomCenter)
         )
+        if (qrScanning) {
+            com.tuxunchat.android.ui.common.CodeScannerScreen(
+                app = app,
+                title = stringResource(R.string.auth_login_qr),
+                onBack = { qrScanning = false },
+                onDecoded = { content ->
+                    qrScanning = false
+                    val sealed =
+                        com.tuxunchat.android.util.LoginQrContent.parseSealed(content)
+                    if (sealed != null) {
+                        qrSealed = sealed
+                    } else {
+                        scope.launch {
+                            snackbar.showSnackbar(
+                                com.tuxunchat.android.util.Str.get(
+                                    R.string.auth_login_qr_not_login
+                                )
+                            )
+                        }
+                    }
+                }
+            )
+        }
+        if (qrSealed != null) {
+            LoginQrPasswordDialog(
+                app = app,
+                sealed = qrSealed!!,
+                onDismiss = { qrSealed = null },
+                onLoggedIn = { profile ->
+                    qrSealed = null
+                    onLoggedIn(profile)
+                },
+                onNeedsRecovery = { profile ->
+                    qrSealed = null
+                    onNeedsRecovery(profile)
+                },
+                onFailed = { message ->
+                    qrSealed = null
+                    scope.launch { snackbar.showSnackbar(message) }
+                }
+            )
+        }
     }
+}
+
+/**
+ * The code-password prompt for a scanned login code (§75.5):
+ * opens the sealed payload, then runs the ordinary post-sign-in
+ * chain with the embedded key code riding along, so a fresh
+ * device lands logged in AND key-synced in one pass.
+ */
+@Composable
+private fun LoginQrPasswordDialog(
+    app: TuxunChatApp,
+    sealed: String,
+    onDismiss: () -> Unit,
+    onLoggedIn: (Profile) -> Unit,
+    onNeedsRecovery: (Profile) -> Unit,
+    onFailed: (String) -> Unit
+) {
+    var qrPassword by remember { mutableStateOf("") }
+    var working by remember { mutableStateOf(false) }
+    var wrong by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { if (!working) onDismiss() },
+        title = { Text(stringResource(R.string.auth_login_qr_password_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = qrPassword,
+                    onValueChange = { qrPassword = it; wrong = false },
+                    label = { Text(stringResource(R.string.loginqr_qr_password)) },
+                    singleLine = true,
+                    isError = wrong,
+                    supportingText = if (wrong) {
+                        { Text(stringResource(R.string.auth_login_qr_wrong)) }
+                    } else {
+                        null
+                    },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password
+                    ),
+                    shape = RoundedCornerShape(24.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !working && qrPassword.isNotEmpty(),
+                onClick = {
+                    working = true
+                    scope.launch {
+                        val payload = withContext(Dispatchers.Default) {
+                            com.tuxunchat.android.data.LoginQrLogic
+                                .open(sealed, qrPassword)
+                        }
+                        if (payload == null) {
+                            working = false
+                            wrong = true
+                            app.haptics.perform(HapticLevel.L4)
+                            return@launch
+                        }
+                        when (
+                            val outcome = app.auth.loginWithEmail(
+                                payload.email, payload.password, payload.code
+                            )
+                        ) {
+                            is com.tuxunchat.android.data.AuthOutcome.Success ->
+                                onLoggedIn(outcome.profile)
+                            is com.tuxunchat.android.data.AuthOutcome.NeedsRecovery ->
+                                onNeedsRecovery(outcome.profile)
+                            is com.tuxunchat.android.data.AuthOutcome.Failure ->
+                                onFailed(outcome.message)
+                            com.tuxunchat.android.data.AuthOutcome
+                                .ServerNotConfigured ->
+                                onFailed(
+                                    com.tuxunchat.android.util.Str.get(
+                                        R.string.auth_recovery_not_configured
+                                    )
+                                )
+                        }
+                    }
+                }
+            ) {
+                if (working) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Text(stringResource(R.string.auth_login))
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !working) {
+                Text(stringResource(R.string.common_cancel))
+            }
+        }
+    )
 }
 
 /**
@@ -314,7 +463,9 @@ private fun AuthForm(
     // §59.21: the accounts-view exits (see AuthScreen).
     accountsAvailable: Boolean = false,
     onShowAccounts: () -> Unit = {},
-    onClearPrefill: () -> Unit = {}
+    onClearPrefill: () -> Unit = {},
+    // §75.5: the two-in-one login code entry (login mode only).
+    onScanLoginQr: () -> Unit = {}
 ) {
     var passwordVisible by remember { mutableStateOf(false) }
     val isRegister = state.mode == AuthMode.Register
@@ -650,6 +801,13 @@ private fun AuthForm(
         ) {
             Text(if (isRegister) stringResource(R.string.auth_to_login) else stringResource(R.string.auth_to_register))
         }
+        // §75.5: scan a login code instead of typing — login
+        // mode only; registration has nothing to scan into.
+        if (!isRegister) {
+            TextButton(onClick = onScanLoginQr) {
+                Text(stringResource(R.string.auth_login_qr))
+            }
+        }
         // §59.21: the two remaining exits — the saved-accounts
         // view, and (while a prefill is showing) a blank form for
         // a different account. Neither strands the user here.
@@ -668,39 +826,31 @@ private fun AuthForm(
 }
 
 /**
- * Recovery-password backup step, shown right after registration and
- * reused from Settings. The user sets a recovery password, we seal the
- * identity secret key with it and keep the blob on this device.
+ * Post-registration code reveal (§75.9): the recovery-password
+ * step is retired — the account's 32-digit code is generated for
+ * the key the registration just created, shown big with its key
+ * code, and the finish button stays gated on the saved-it
+ * checkbox, exactly the discipline the old step taught.
  */
 @Composable
-fun BackupStep(
+fun CodeRevealStep(
     app: TuxunChatApp,
-    finishLabel: String? = null,
+    profile: Profile?,
     notice: String? = null,
     onDone: () -> Unit
 ) {
-    var recoveryPassword by remember { mutableStateOf("") }
-    var recoveryConfirm by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf(app.keyVault.accountCode()) }
     var savedChecked by remember { mutableStateOf(false) }
-    var working by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var uploadNote by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    val noKeyText = stringResource(R.string.auth_backup_no_key)
-    val uploadFailedText = stringResource(R.string.auth_backup_upload_failed)
 
-    val passwordError = if (recoveryPassword.isNotEmpty()) {
-        Validation.passwordError(recoveryPassword)
-    } else {
-        null
+    LaunchedEffect(Unit) {
+        if (code == null) {
+            val fresh = profile ?: app.auth.currentProfile()
+            if (fresh != null) {
+                code = runCatching { app.auth.ensureAccountCode(fresh) }.getOrNull()
+            }
+        }
     }
-    val confirmError = if (recoveryConfirm.isNotEmpty() && recoveryConfirm != recoveryPassword) {
-        stringResource(R.string.auth_passwords_differ)
-    } else {
-        null
-    }
-    val canContinue = passwordError == null && recoveryPassword.isNotEmpty() &&
-        recoveryConfirm == recoveryPassword && savedChecked && !working
 
     Column(
         modifier = Modifier
@@ -708,10 +858,11 @@ fun BackupStep(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 32.dp)
     ) {
-        Text(text = stringResource(R.string.auth_backup_title), style = MaterialTheme.typography.headlineSmall)
+        Text(
+            text = stringResource(R.string.auth_code_title),
+            style = MaterialTheme.typography.headlineSmall
+        )
         if (notice != null) {
-            // C6: registration succeeded but something non-fatal needs
-            // saying out loud (e.g. the invite code did not redeem).
             Card(
                 shape = RoundedCornerShape(28.dp),
                 colors = CardDefaults.cardColors(
@@ -730,7 +881,7 @@ fun BackupStep(
             }
         }
         Text(
-            text = stringResource(R.string.auth_backup_desc),
+            text = stringResource(R.string.auth_code_desc),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 8.dp)
@@ -743,33 +894,28 @@ fun BackupStep(
         ) {
             Column(
                 modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                OutlinedTextField(
-                    value = recoveryPassword,
-                    onValueChange = { recoveryPassword = it },
-                    label = { Text(stringResource(R.string.auth_recovery_password_label)) },
-                    leadingIcon = { Icon(Icons.Filled.Key, contentDescription = null) },
-                    singleLine = true,
-                    isError = passwordError != null,
-                    supportingText = passwordError?.let { err -> { Text(err) } },
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    shape = RoundedCornerShape(24.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = recoveryConfirm,
-                    onValueChange = { recoveryConfirm = it },
-                    label = { Text(stringResource(R.string.auth_recovery_password_again)) },
-                    singleLine = true,
-                    isError = confirmError != null,
-                    supportingText = confirmError?.let { err -> { Text(err) } },
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    shape = RoundedCornerShape(24.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                if (code != null) {
+                    val bitmap = remember(code) {
+                        com.tuxunchat.android.util.QrBitmap.encode(
+                            com.tuxunchat.android.util.KeyQrContent.build(code!!), 720
+                        )
+                    }
+                    if (bitmap != null) {
+                        androidx.compose.foundation.Image(
+                            bitmap = bitmap.asImageBitmap(),
+                            contentDescription = stringResource(R.string.keyqr_title),
+                            modifier = Modifier.size(220.dp)
+                        )
+                    }
+                    Text(
+                        text = com.tuxunchat.android.crypto.AccountCodeLogic
+                            .grouped(code!!),
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -783,78 +929,25 @@ fun BackupStep(
                 ) {
                     Checkbox(checked = savedChecked, onCheckedChange = { savedChecked = it })
                     Text(
-                        text = stringResource(R.string.auth_saved_checkbox),
+                        text = stringResource(R.string.auth_code_saved_check),
                         style = MaterialTheme.typography.bodyLarge,
                         modifier = Modifier.padding(start = 4.dp)
                     )
                 }
-                if (error != null) {
-                    Text(
-                        text = error!!,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
             }
-        }
-        if (uploadNote != null) {
-            Text(
-                text = uploadNote!!,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(top = 16.dp)
-            )
         }
         Button(
             onClick = {
-                if (uploadNote != null) {
-                    onDone()
-                    return@Button
-                }
-                working = true
-                error = null
-                scope.launch {
-                    val secret = app.keyVault.loadSecretKey()
-                    if (secret == null) {
-                        error = noKeyText
-                        working = false
-                        app.haptics.perform(HapticLevel.L4)
-                        return@launch
-                    }
-                    val blob = withContext(Dispatchers.Default) {
-                        KeyBackup.encrypt(secret, recoveryPassword)
-                    }
-                    app.keyVault.saveBackupBlob(blob)
-                    // Mirror the blob to the server profile so a new
-                    // device can restore from it. Best-effort: when the
-                    // server has no key_backup column yet (schema-v2
-                    // not run) the local copy still stands, and we say
-                    // so instead of pretending it uploaded.
-                    val uploaded = app.auth.uploadKeyBackup(blob)
-                    app.haptics.perform(HapticLevel.L3)
-                    working = false
-                    if (uploaded) {
-                        onDone()
-                    } else {
-                        uploadNote = uploadFailedText
-                    }
-                }
+                app.haptics.perform(HapticLevel.L3)
+                onDone()
             },
-            enabled = canContinue || uploadNote != null,
+            enabled = savedChecked && code != null,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 24.dp)
                 .heightIn(min = 56.dp)
         ) {
-            if (working) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    strokeWidth = 2.dp
-                )
-            } else {
-                Text(if (uploadNote != null) stringResource(R.string.auth_got_it) else (finishLabel ?: stringResource(R.string.auth_backup_finish_default)))
-            }
+            Text(stringResource(R.string.auth_code_finish))
         }
     }
 }

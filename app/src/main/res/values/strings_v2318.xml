@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.18 账号与密钥大整合：秘码、钥匙码、登录码、授权门、设置合并、激活权威回读。 -->
+<resources>
+    <!-- §75.9 账号与安全总菜单 -->
+    <string name="sec_title">账号与安全</string>
+    <string name="sec_entry_sub">秘码、登录码、改密码、聊天记录都在这里</string>
+    <string name="sec_code_card_title">秘码与钥匙</string>
+    <string name="sec_code_desc">秘码是这个账号钥匙的通行证：在任何设备上登录后填入它，就能打开全部聊天记录。</string>
+    <string name="sec_code_why_random">秘码由 App 随机生成，不能自己选——自选的多是生日或重复数字，看着长，其实一猜就破。</string>
+    <string name="sec_code_none">还没有生成秘码</string>
+    <string name="sec_code_copy">复制秘码</string>
+    <string name="sec_code_copied">秘码已复制</string>
+    <string name="sec_view_key_qr">查看钥匙码</string>
+    <string name="sec_restore_by_code">填入秘码还原</string>
+    <string name="sec_refresh_key">刷新钥匙</string>
+    <string name="sec_login_card_title">登录码</string>
+    <string name="sec_login_desc">登录码把登录信息和秘码装在一张码里：新设备扫码、输入码密码，就能登录并同步钥匙，历史当场可看。</string>
+    <string name="sec_login_qr_password_role">码密码身兼两职：既管登录、又管钥匙。建议设一个和账号密码不同的码密码；光有码图、没有码密码，打不开。</string>
+    <string name="sec_login_enable">开启登录码</string>
+    <string name="sec_login_view">查看登录码</string>
+    <string name="sec_login_change_password">修改码密码</string>
+    <string name="sec_login_disable">关闭登录码</string>
+    <string name="sec_login_stale">登录码里装的还是旧秘码，请重新保存登录码。</string>
+    <string name="sec_password_card_title">账号密码</string>
+    <string name="sec_records_export">导出 / 导入聊天记录</string>
+    <string name="sec_records_data">聊天数据与云端文件</string>
+    <string name="sec_status_card_title">密钥状态</string>
+    <string name="sec_status_fingerprint">当前钥匙指纹</string>
+    <string name="sec_status_ring">本机钥匙圈里的旧钥匙：%1$d 把</string>
+    <string name="sec_status_backup">服务器上的钥匙备份：%1$d 份</string>
+    <string name="sec_status_info">加密说明</string>
+    <!-- §75.2 钥匙码 -->
+    <string name="keyqr_title">钥匙码</string>
+    <string name="keyqr_warning">这张码就是钥匙本身，谁拍到谁就能打开你的聊天记录。收好，不要发给任何人。</string>
+    <string name="keyqr_save_album">保存到相册</string>
+    <string name="keyqr_saved">已保存到相册</string>
+    <string name="keyqr_save_failed">保存失败，再试一次</string>
+    <!-- §75.1 填码还原 -->
+    <string name="restore_title">还原钥匙</string>
+    <string name="restore_code_label">32 位秘码</string>
+    <string name="restore_hint">可以手动输入，也可以粘贴；空格不用管。</string>
+    <string name="restore_scan">扫钥匙码 / 从相册选</string>
+    <string name="restore_submit">还原</string>
+    <string name="restore_wrong">这个秘码打不开这个账号的任何钥匙备份，请核对后重试。</string>
+    <string name="restore_done_current">钥匙已还原，这个账号的记录都能打开了。</string>
+    <string name="restore_done_archived">这把旧钥匙已加入钥匙圈，它那个时期的记录能打开了。</string>
+    <string name="restore_done_held">这把钥匙本机已经有了。</string>
+    <!-- §75.4 刷新钥匙 -->
+    <string name="refresh_title">刷新钥匙</string>
+    <string name="refresh_old_first">先存好现在的秘码：刷新之后，旧记录只能靠旧秘码和本机钥匙圈打开。</string>
+    <string name="refresh_saved_check">我已存好旧秘码</string>
+    <string name="refresh_confirm">刷新</string>
+    <string name="refresh_done">钥匙已刷新，这是新秘码，请存好。</string>
+    <string name="refresh_failed">刷新失败，钥匙没有变。</string>
+    <!-- §75.5 登录码 -->
+    <string name="loginqr_setup_title">设置登录码</string>
+    <string name="loginqr_change_title">修改码密码</string>
+    <string name="loginqr_account_password">账号密码</string>
+    <string name="loginqr_qr_password">码密码</string>
+    <string name="loginqr_qr_password_again">再输一次码密码</string>
+    <string name="loginqr_verify_failed">账号密码不对，或暂时没法验证。</string>
+    <string name="loginqr_passwords_differ">两次输入的码密码不一样。</string>
+    <string name="loginqr_done">登录码已保存。</string>
+    <string name="loginqr_view_title">登录码</string>
+    <string name="loginqr_save_album">保存到相册</string>
+    <string name="loginqr_disable_confirm">关闭后，这张登录码就不能再用来登录了。</string>
+    <!-- §75.5 登录页扫码 -->
+    <string name="auth_login_qr">扫登录码登录</string>
+    <string name="auth_login_qr_password_title">输入码密码</string>
+    <string name="auth_login_qr_wrong">码密码不对，或者这张码已经损坏。</string>
+    <string name="auth_login_qr_not_login">这不是登录码。</string>
+    <string name="auth_login_qr_not_key">这不是钥匙码。</string>
+    <!-- §75.9 注册后示码 -->
+    <string name="auth_code_title">这是你的秘码，存好它</string>
+    <string name="auth_code_desc">在别的设备上登录这个账号时，填入这串秘码就能打开全部聊天记录。它由 App 随机生成，不能自己选——自选的多是生日或重复数字，看着长，其实一猜就破。</string>
+    <string name="auth_code_saved_check">我已存好秘码</string>
+    <string name="auth_code_finish">进入 TuxunChat</string>
+    <!-- §75.9 恢复页改版 -->
+    <string name="recovery_code_title">用秘码还原</string>
+    <string name="recovery_code_desc">在旧设备上打开「设置 → 账号与安全」，就能看到这个账号的 32 位秘码（或钥匙码）。填入或扫码后，这个账号的记录就都能打开了。</string>
+    <string name="recovery_legacy_title">用旧恢复密码还原</string>
+    <string name="recovery_archived_note">这把旧钥匙已加入钥匙圈；但这个账号现在的钥匙还没还原，可能仍有记录打不开。</string>
+    <!-- §75.6 授权门 -->
+    <string name="gate_card_title">对方更换了新的密钥，是否授权他访问本次对话？</string>
+    <string name="gate_card_body">未授权期间，对方的新消息会先冻住、看不到内容；你这段时间发出的消息对方也暂时看不到，授权后会一并补给他。</string>
+    <string name="gate_authorize">授权</string>
+    <string name="gate_working">授权中…</string>
+    <string name="gate_done">已授权，历史已补发 %1$d 条。</string>
+    <string name="gate_done_partial">已授权，新消息恢复正常；历史补发未完成（%1$d 条没发成）。</string>
+    <string name="gate_done_rpc_missing">已授权，新消息恢复正常；历史补发要等服务器先开通重封功能，暂时没发成。</string>
+    <!-- §75.8 解不开自动弹恢复 -->
+    <string name="recover_prompt_title">有些记录打不开</string>
+    <string name="recover_prompt_body">检测到这个对话里有记录是被你以前的钥匙锁住的。填入那个时期的秘码（或扫钥匙码），就能把它们打开。</string>
+    <string name="recover_prompt_later">以后再说</string>
+    <string name="recover_prompt_scan">扫码</string>
+    <!-- §75.2 共享扫码面 -->
+    <string name="codescan_no_permission">没有相机权限，可以从相册选一张码图。</string>
+    <string name="codescan_from_album">从相册选码</string>
+    <!-- §75.13 激活权威回读 -->
+    <string name="auth_activation_retry">暂时没确认到激活结果，请再点一次激活。如果刚才已经激活成功，会直接进入。</string>
+    <!-- 关于页更新记录 -->
+    <string name="about_log_2318">账号与安全大整合：新增 32 位秘码与钥匙码，换设备填码或扫码即可还原钥匙、打开全部记录；新增登录码，新设备扫码一步登录并同步钥匙；设置里的安全项合并成一个「账号与安全」菜单；对方更换密钥时新增授权确认，授权后历史消息会自动补发；修了邀请码已核销成功却提示错误的问题。</string>
+    <string name="about_log_2317">修复剧透文字、气泡颜色与临时会话的若干问题；长按复制覆盖更多消息类型；密钥变化的提示更准确；短视频播放的配置错误有了明确提示。</string>
+    <string name="about_log_2316">修复深色模式开关不立即生效、临时会话防截屏不生效、状态发布误报失败等问题；新增同包名的双开版本。</string>
+</resources>

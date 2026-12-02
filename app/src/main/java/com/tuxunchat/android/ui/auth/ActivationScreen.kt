@@ -59,6 +59,7 @@ fun ActivationScreen(
     val emptyCodeText = stringResource(R.string.auth_activation_empty)
     val badCodeText = stringResource(R.string.auth_activation_bad)
     val limitedText = stringResource(R.string.auth_activation_limited)
+    val retryText = stringResource(R.string.auth_activation_retry)
 
     LaunchedEffect(Unit) {
         val fresh = app.auth.currentProfile()
@@ -125,16 +126,47 @@ fun ActivationScreen(
                 working = true
                 error = null
                 scope.launch {
-                    val ok = app.auth.redeemInviteCode(code)
+                    val call = app.auth.redeemInviteCodeOutcome(code)
+                    // §75.13 (the yz case, §24.1's authority rule
+                    // applied to the submit path): whatever the
+                    // local call reported, the server's activated
+                    // flag decides. A response lost after the
+                    // server committed — or a re-tap of the code
+                    // the user's own first tap consumed — must
+                    // walk straight through, never show "wrong or
+                    // already used". One delayed second re-read
+                    // covers commit-visibility lag on the UNKNOWN
+                    // path before any message is shown.
+                    var fresh = app.auth.currentProfile()
+                    if (fresh?.activated != true &&
+                        call == com.tuxunchat.android.data.RedeemLogic.CallResult.UNKNOWN
+                    ) {
+                        kotlinx.coroutines.delay(700)
+                        fresh = app.auth.currentProfile()
+                    }
                     working = false
-                    if (ok) {
-                        app.haptics.perform(HapticLevel.L3)
-                        onActivated()
-                    } else {
-                        // §34.1: a rate-limit lockout is not a bad
-                        // code — say "wait a bit", not "wrong code".
-                        error = if (app.auth.lastRedeemLimited) limitedText else badCodeText
-                        app.haptics.perform(HapticLevel.L4)
+                    when (
+                        com.tuxunchat.android.data.RedeemLogic.verdict(
+                            call, fresh?.activated == true
+                        )
+                    ) {
+                        com.tuxunchat.android.data.RedeemLogic.Verdict.PASS -> {
+                            app.haptics.perform(HapticLevel.L3)
+                            onActivated()
+                        }
+                        com.tuxunchat.android.data.RedeemLogic.Verdict.LIMITED -> {
+                            // §34.1: a lockout is not a bad code.
+                            error = limitedText
+                            app.haptics.perform(HapticLevel.L4)
+                        }
+                        com.tuxunchat.android.data.RedeemLogic.Verdict.RETRY -> {
+                            error = retryText
+                            app.haptics.perform(HapticLevel.L4)
+                        }
+                        com.tuxunchat.android.data.RedeemLogic.Verdict.BAD_CODE -> {
+                            error = badCodeText
+                            app.haptics.perform(HapticLevel.L4)
+                        }
                     }
                 }
             },
