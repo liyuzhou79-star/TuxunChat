@@ -404,9 +404,7 @@ private fun FavoriteVoiceContent(app: TuxunChatApp, entry: FavoriteEntry) {
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .clickable {
                 failed = false
-                app.voicePlayer.toggle(entry.id) {
-                    app.favorites.attachmentBytes(entry)
-                }
+                app.voicePlayer.toggle(entry.id, bytesProvider = { app.favorites.attachmentBytes(entry) })
                 if (app.favorites.attachmentBytes(entry) == null) failed = true
             }
             .padding(horizontal = 12.dp, vertical = 10.dp)

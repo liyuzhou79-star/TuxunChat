@@ -204,7 +204,7 @@ fun ChatFilesScreen(
                         FileEntry.Kind.VOICE -> {
                             val bytes = app.chat.voicePlainBytes(message, key)
                             if (bytes != null) {
-                                app.voicePlayer.toggle(message.id) { bytes }
+                                app.voicePlayer.toggle(message.id, bytesProvider = { bytes })
                                 true
                             } else {
                                 false
@@ -330,7 +330,7 @@ fun GroupChatFilesScreen(
                         FileEntry.Kind.VOICE -> {
                             val bytes = app.groups.voicePlainBytes(message)
                             if (bytes != null) {
-                                app.voicePlayer.toggle(message.id) { bytes }
+                                app.voicePlayer.toggle(message.id, bytesProvider = { bytes })
                                 true
                             } else {
                                 false

@@ -2200,12 +2200,12 @@ fun VoiceBubbleContent(
 
     fun onTap() {
         if (isCurrent) {
-            app.voicePlayer.toggle(message.id, conversationKey = conversationKey) { bytes }
+            app.voicePlayer.toggle(message.id, bytesProvider = { bytes }, conversationKey = conversationKey)
             return
         }
         val ready = bytes
         if (ready != null) {
-            app.voicePlayer.toggle(message.id, conversationKey = conversationKey) { ready }
+            app.voicePlayer.toggle(message.id, bytesProvider = { ready }, conversationKey = conversationKey)
             return
         }
         if (loading) return
@@ -2223,7 +2223,7 @@ fun VoiceBubbleContent(
                 failed = true
             } else {
                 bytes = loaded
-                app.voicePlayer.toggle(message.id, conversationKey = conversationKey) { loaded }
+                app.voicePlayer.toggle(message.id, bytesProvider = { loaded }, conversationKey = conversationKey)
                 // §94.3: tapping no longer marks the clip listened
                 // — only playing it to the end does (the completion
                 // callback wired in TuxunChatApp).

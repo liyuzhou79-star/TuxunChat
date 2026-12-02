@@ -366,7 +366,7 @@ private suspend fun openPeerMedia(
         }
         message.isVoice() -> {
             val bytes = app.chat.voicePlainBytes(message, peerKey)
-            if (bytes != null) app.voicePlayer.toggle(message.id) { bytes }
+            if (bytes != null) app.voicePlayer.toggle(message.id, bytesProvider = { bytes })
         }
         else -> {
             val bytes = if (message.isSticker()) {
@@ -407,7 +407,7 @@ private suspend fun openGroupMedia(
         }
         message.isVoice() -> {
             val bytes = app.groups.voicePlainBytes(message)
-            if (bytes != null) app.voicePlayer.toggle(message.id) { bytes }
+            if (bytes != null) app.voicePlayer.toggle(message.id, bytesProvider = { bytes })
         }
         else -> {
             val bytes = if (message.isSticker()) {
