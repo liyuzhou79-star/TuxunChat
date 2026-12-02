@@ -443,7 +443,7 @@ fun StatusViewSheet(
                         }
                     }
                 ) {
-                    Text(stringResource(R.string.common_send))
+                    Text(stringResource(R.string.chat_send))
                 }
             }
             // Keep the sheet's bottom clear of the gesture bar.

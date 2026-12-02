@@ -161,7 +161,6 @@
     <!-- Common additions -->
     <string name="common_got_it">知道了</string>
     <string name="common_later">稍后再说</string>
-    <string name="common_send">发送</string>
     <!-- Moments spoiler (§59.18) -->
     <string name="moments_spoiler_on_hint">这条的文字会被打码，点开才能看</string>
 </resources>

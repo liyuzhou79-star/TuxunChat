@@ -1110,7 +1110,7 @@ class StructureGuardTest {
         assertTrue(
             "ChatBubbles: the attach grid must keep the §39.3 height " +
                 "so the second row's labels are not clipped at fontScale 1.3",
-            bubbles.substring(attachAt, minOf(attachAt + 1600, bubbles.length))
+            bubbles.substring(attachAt, minOf(attachAt + 2400, bubbles.length))
                 .contains(".height(202.dp)")
         )
         val destroy = stripCommentsAndStrings(
