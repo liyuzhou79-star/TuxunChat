@@ -137,6 +137,12 @@ class TuxunChatApp : Application() {
         val previousUid = com.tuxunchat.android.data.AccountScope.currentUid
         if (previousUid != null && previousUid != uid) {
             runCatching { RemoteImageCache.clearAll() }
+            // §53 F3: the outgoing account's posted notifications go
+            // too — they name no account, and a tap after the switch
+            // would land in the new account's conversation with the
+            // same person. (Same-account rebinds at process start
+            // keep theirs: previousUid == uid is excluded above.)
+            runCatching { notifier.cancelAllMessages() }
         }
         com.tuxunchat.android.data.AccountScope.set(uid)
         // Audit D7 (§33.2): the settings store scopes its five

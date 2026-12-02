@@ -700,6 +700,12 @@ class ChatRepository(
             it.senderId == peerId && it.recipientId == me && it.readAt == null &&
                 !it.id.startsWith(LocalChatStore.LOCAL_ID_PREFIX)
         }
+        // §53 F1: being marked read drops the conversation's posted
+        // notification in the same breath — the badge and the shade
+        // must never disagree about this conversation being read.
+        // (Runs even when targets is empty: a notification posted
+        // for already-stamped rows is stale by definition.)
+        notifier?.cancelFor(peerId)
         if (targets.isEmpty()) return
         // §46 F4: the stamps land as a batch — ONE local write for
         // all targets and ONE server update per stamp kind per

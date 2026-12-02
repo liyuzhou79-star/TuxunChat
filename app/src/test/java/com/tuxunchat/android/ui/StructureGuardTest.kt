@@ -2088,4 +2088,80 @@ class StructureGuardTest {
             config.contains("sb_publishable")
         )
     }
+
+    @Test
+    fun notificationFixesStayWired() {
+        val root = mainSourceRoot()
+        fun occurrences(text: String, needle: String): Int =
+            text.split(needle).size - 1
+
+        // F1: marking read drops the conversation's notification.
+        val chatRepo = stripCommentsAndStrings(
+            File(root, "data/ChatRepository.kt").readText()
+        )
+        assertTrue(
+            "ChatRepository.markRead cancels the peer notification (§53 F1)",
+            chatRepo.contains("notifier?.cancelFor(peerId)")
+        )
+        val groupRepo = stripCommentsAndStrings(
+            File(root, "data/GroupRepository.kt").readText()
+        )
+        assertTrue(
+            "GroupRepository has the markRead wrapper (§53 F1)",
+            groupRepo.contains("fun markRead(groupId: String)")
+        )
+        assertTrue(
+            "GroupRepository cancels the group notification in markRead and clearLocalGroup (§53 F1/F4)",
+            occurrences(groupRepo, "notifier?.cancelForGroup(groupId)") >= 2
+        )
+
+        // F2: hiding a conversation drops its notification (four row actions).
+        val mainScreen = stripCommentsAndStrings(
+            File(root, "ui/main/MainScreen.kt").readText()
+        )
+        assertTrue(
+            "MainScreen: peer hide actions cancel the peer notification (§53 F2)",
+            occurrences(mainScreen, "app.notifier.cancelFor(summary.peerId)") >= 2
+        )
+        assertTrue(
+            "MainScreen: group hide actions cancel the group notification (§53 F2)",
+            occurrences(mainScreen, "app.notifier.cancelForGroup(groupId)") >= 2
+        )
+        assertTrue(
+            "MainScreen: group mark-read goes through the repository (§53 F1)",
+            occurrences(mainScreen, "app.groups.markRead(groupId)") >= 2 &&
+                !mainScreen.contains("app.groupStore.markRead(groupId)")
+        )
+
+        // F3: an actual account change clears the outgoing account's notifications.
+        val notifier = stripCommentsAndStrings(
+            File(root, "util/MessageNotifier.kt").readText()
+        )
+        assertTrue(
+            "MessageNotifier.cancelAllMessages exists (§53 F3)",
+            notifier.contains("fun cancelAllMessages()") && notifier.contains("cancelAll()")
+        )
+        val app = stripCommentsAndStrings(
+            File(root, "TuxunChatApp.kt").readText()
+        )
+        assertTrue(
+            "TuxunChatApp.bindAccount clears notifications on a real account change (§53 F3)",
+            app.contains("notifier.cancelAllMessages()")
+        )
+
+        // F5: a mention breaks a group's mute at the gate, fed per-row.
+        val notifyRules = stripCommentsAndStrings(
+            File(root, "util/ProfileLogic.kt").readText()
+        )
+        assertTrue(
+            "NotifyRules.shouldNotifyGroup has the mention exception (§53 F5)",
+            notifyRules.contains("mentionsMe") &&
+                notifyRules.contains("groupMuted && !mentionsMe")
+        )
+        assertTrue(
+            "GroupRepository feeds the per-row mention into the gate (§53 F5)",
+            groupRepo.contains("mentionsMe = detectMention(row, me)") &&
+                groupRepo.contains("mentionsMe = mentionsMe")
+        )
+    }
 }

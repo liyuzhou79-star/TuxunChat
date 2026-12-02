@@ -227,6 +227,12 @@ object NotifyRules {
      * permission, mute, my own messages, the group page being on
      * screen in the foreground, stale backlog), minus the per-row
      * read receipts groups do not have.
+     *
+     * §53 F5: a muted group still notifies when THIS row @-mentions
+     * me — mute is "don't chase me for chatter", not "make me miss
+     * being summoned" (the WeChat rule). The exception breaks the
+     * mute gate only: the master switch, permission and quiet hours
+     * all stay above it.
      */
     fun shouldNotifyGroup(
         appInForeground: Boolean,
@@ -239,11 +245,12 @@ object NotifyRules {
         notificationsEnabled: Boolean,
         permissionGranted: Boolean,
         groupMuted: Boolean = false,
-        quietHoursActive: Boolean = false
+        quietHoursActive: Boolean = false,
+        mentionsMe: Boolean = false
     ): Boolean {
         if (!notificationsEnabled || !permissionGranted) return false
         if (quietHoursActive) return false
-        if (groupMuted) return false
+        if (groupMuted && !mentionsMe) return false
         if (myId == null) return false
         if (senderId == myId) return false
         if (appInForeground && openGroupId == groupId) return false

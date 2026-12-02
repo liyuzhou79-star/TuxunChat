@@ -900,6 +900,8 @@ private fun ConversationRow(
                 app.chatStore.updateConvState(summary.peerId) {
                     it.copy(hiddenUntilMs = System.currentTimeMillis())
                 }
+                // §53 F2: a deleted conversation's notification goes too.
+                app.notifier.cancelFor(summary.peerId)
                 dismissState.reset()
             }
             SwipeToDismissBoxValue.Settled -> Unit
@@ -1086,6 +1088,8 @@ private fun ConversationRow(
                                 app.chatStore.updateConvState(summary.peerId) {
                                     it.copy(hiddenUntilMs = System.currentTimeMillis())
                                 }
+                                // §53 F2: a deleted conversation's notification goes too.
+                                app.notifier.cancelFor(summary.peerId)
                             }
                         }
                     )
@@ -1162,13 +1166,16 @@ private fun GroupConversationRow(
     LaunchedEffect(dismissState.currentValue) {
         when (dismissState.currentValue) {
             SwipeToDismissBoxValue.StartToEnd -> {
-                app.groupStore.markRead(groupId)
+                // §53 F1: via the repository so the notification drops too.
+                app.groups.markRead(groupId)
                 dismissState.reset()
             }
             SwipeToDismissBoxValue.EndToStart -> {
                 app.groupStore.updateConvState(groupId) {
                     it.copy(hiddenUntilMs = System.currentTimeMillis())
                 }
+                // §53 F2: a deleted conversation's notification goes too.
+                app.notifier.cancelForGroup(groupId)
                 dismissState.reset()
             }
             SwipeToDismissBoxValue.Settled -> Unit
@@ -1329,7 +1336,7 @@ private fun GroupConversationRow(
                         onClick = {
                             menuOpen = false
                             app.haptics.perform(HapticLevel.L1)
-                            scope.launch { app.groupStore.markRead(groupId) }
+                            scope.launch { app.groups.markRead(groupId) }
                         }
                     )
                     DropdownMenuItem(
@@ -1341,6 +1348,8 @@ private fun GroupConversationRow(
                                 app.groupStore.updateConvState(groupId) {
                                     it.copy(hiddenUntilMs = System.currentTimeMillis())
                                 }
+                                // §53 F2: a deleted conversation's notification goes too.
+                                app.notifier.cancelForGroup(groupId)
                             }
                         }
                     )

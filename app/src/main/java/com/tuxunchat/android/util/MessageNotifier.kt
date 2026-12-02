@@ -141,6 +141,20 @@ class MessageNotifier(private val context: Context) {
         }
     }
 
+    /**
+     * Drops every notification this app has posted (§53 F3).
+     * Message notifications are the only kind this app ever posts,
+     * so a full clear is exactly "the outgoing account's message
+     * notifications" — they carry no account identity, and after an
+     * account switch their taps would land in the wrong account's
+     * conversations.
+     */
+    fun cancelAllMessages() {
+        runCatching {
+            NotificationManagerCompat.from(appContext).cancelAll()
+        }
+    }
+
     /** Group ids live in their own notification-id space so they never collide with peer ids. */
     private fun groupNotificationId(groupId: String): Int = ("group:" + groupId).hashCode()
 

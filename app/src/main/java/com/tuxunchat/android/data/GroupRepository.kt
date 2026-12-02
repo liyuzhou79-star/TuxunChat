@@ -1022,13 +1022,14 @@ class GroupRepository(
                 val row = action.decodeRecordOrNull<GroupMessageRow>() ?: return@collect
                 if (_myGroups.value.none { it.id == row.groupId }) return@collect
                 store.mergeServerRows(listOf(row))
+                var mentionsMe = false
                 if (openGroupId == row.groupId) {
                     store.markRead(row.groupId)
                 } else if (row.senderId != me) {
-                    detectMention(row, me)
+                    mentionsMe = detectMention(row, me)
                 }
                 recomputeUnread()
-                maybeNotifyGroup(row, me)
+                maybeNotifyGroup(row, me, mentionsMe)
             }
             }
             realtimeJobs += scope.launch {
@@ -1073,6 +1074,9 @@ class GroupRepository(
      * event; safe to run twice.
      */
     private suspend fun clearLocalGroup(groupId: String) {
+        // §53 F4: the group's posted notification goes with it —
+        // tapping it would land in a group I no longer belong to.
+        notifier?.cancelForGroup(groupId)
         keyVault.removeGroup(groupId)
         store.clearGroup(groupId)
         membersCache.remove(groupId)
@@ -1086,7 +1090,11 @@ class GroupRepository(
      * Group twin of the one-to-one notification path (§11.5): same
      * NotifyRules gates, text names the group and the sender only.
      */
-    private suspend fun maybeNotifyGroup(row: GroupMessageRow, me: String) {
+    private suspend fun maybeNotifyGroup(
+        row: GroupMessageRow,
+        me: String,
+        mentionsMe: Boolean = false
+    ) {
         val notifier = notifier ?: return
         val enabled = settings?.let {
             runCatching { it.notificationsEnabled.first() }.getOrDefault(true)
@@ -1110,7 +1118,8 @@ class GroupRepository(
             notificationsEnabled = enabled,
             permissionGranted = notifier.permissionGranted(),
             groupMuted = store.convStates.value[row.groupId]?.muted == true,
-            quietHoursActive = quiet
+            quietHoursActive = quiet,
+            mentionsMe = mentionsMe
         )
         if (!should) return
         val rawSenderName = senderNames[row.senderId] ?: run {
@@ -1150,22 +1159,41 @@ class GroupRepository(
      * conversation row grows the red "[有人@我]" tag until I open
      * the group. Rows I cannot decrypt yet (key still in flight)
      * are skipped — the tag is a hint, never a guarantee.
+     *
+     * §53 F5: also returns whether THIS row mentions me, so the
+     * notification gate can let a mention break a group's mute for
+     * this one message (the sticky mentionAlert flag cannot be the
+     * gate input — it stays set until the group is opened and
+     * would un-mute every later message too).
      */
-    private suspend fun detectMention(row: GroupMessageRow, me: String) {
-        if (row.msgType != MessageRow.TYPE_TEXT || row.recalledAt != null) return
+    private suspend fun detectMention(row: GroupMessageRow, me: String): Boolean {
+        if (row.msgType != MessageRow.TYPE_TEXT || row.recalledAt != null) return false
         runCatching { ensureMyKeys(row.groupId) }
-        val envelope = decryptEnvelope(GroupLogic.toLocal(row)) ?: return
+        val envelope = decryptEnvelope(GroupLogic.toLocal(row)) ?: return false
         if (me in envelope.mentions) {
             store.updateConvState(row.groupId) { it.copy(mentionAlert = true) }
+            return true
         }
+        return false
+    }
+
+    /**
+     * Marks a group read AND drops its posted notification (§53
+     * F1): the conversation-list "mark read" actions call this, so
+     * the tab badge and the notification shade can never disagree
+     * about a group being read. (The 1:1 twin lives in
+     * ChatRepository.markRead.)
+     */
+    suspend fun markRead(groupId: String) {
+        store.markRead(groupId)
+        notifier?.cancelForGroup(groupId)
     }
 
     /** Opens a group chat: pull history, fetch keys, heal wrap gaps, mark read. */
     suspend fun openGroup(groupId: String) {
         openGroupId = groupId
-        notifier?.cancelForGroup(groupId)
         fetchAndMergeMessages(groupId)
-        store.markRead(groupId)
+        markRead(groupId)
         store.updateConvState(groupId) { it.copy(mentionAlert = false) }
         recomputeUnread()
         scope.launch {

@@ -275,7 +275,9 @@ class ProfileLogicTest {
         nowMs: Long = 1_000_000L + 30_000L,
         enabled: Boolean = true,
         granted: Boolean = true,
-        muted: Boolean = false
+        muted: Boolean = false,
+        quiet: Boolean = false,
+        mentions: Boolean = false
     ): Boolean = NotifyRules.shouldNotifyGroup(
         appInForeground = foreground,
         openGroupId = openGroup,
@@ -286,7 +288,9 @@ class ProfileLogicTest {
         nowMs = nowMs,
         notificationsEnabled = enabled,
         permissionGranted = granted,
-        groupMuted = muted
+        groupMuted = muted,
+        quietHoursActive = quiet,
+        mentionsMe = mentions
     )
 
     @Test
@@ -309,6 +313,21 @@ class ProfileLogicTest {
         assertFalse(notifyGroup(enabled = false))
         assertFalse(notifyGroup(granted = false))
         assertFalse(notifyGroup(nowMs = 1_000_000L + NotifyRules.FRESH_WINDOW_MS + 1))
+    }
+
+    @Test
+    fun notifyGroup_mentionBreaksMute_butNothingElseDoes() {
+        // §53 F5: muted + this row @-mentions me -> fires.
+        assertTrue(notifyGroup(muted = true, mentions = true))
+        // Muted + no mention -> still suppressed.
+        assertFalse(notifyGroup(muted = true, mentions = false))
+        // The exception breaks mute ONLY: quiet hours stay above it.
+        assertFalse(notifyGroup(muted = true, mentions = true, quiet = true))
+        // And the master switch / permission stay above it too.
+        assertFalse(notifyGroup(muted = true, mentions = true, enabled = false))
+        assertFalse(notifyGroup(muted = true, mentions = true, granted = false))
+        // A mention changes nothing for an unmuted group.
+        assertTrue(notifyGroup(muted = false, mentions = true))
     }
 
     @Test
