@@ -280,11 +280,13 @@ fun FriendProfileScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            Text(
-                                stringResource(R.string.me_username_line, profile.shownTChatId),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            // §67 F9: exactly one TChatID line.
+                            // The de-username pass (§59.22) had
+                            // re-labelled the legacy username line
+                            // to "TChatID: …" instead of removing
+                            // it, and the dedicated TChatID line
+                            // was added right below — the identity
+                            // card showed the same line twice.
                             Text(
                                 stringResource(
                                     R.string.me_tchatid_line, profile.shownTChatId

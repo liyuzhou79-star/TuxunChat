@@ -3429,4 +3429,131 @@ class StructureGuardTest {
                     .contains("Kind.STATUS_COMMENT")
         )
     }
+
+    /**
+     * §67 (v2.3.10, owner-reported deep-dive): the 42501
+     * classification reaches the status/profile/video writers,
+     * spoiler bodies are masked on every outside surface, the
+     * shimmer math is continuous, the video probe demands a
+     * real 204, the tab survives disposal, undecryptable is
+     * only claimed after a completed fetch, the pop pair
+     * springs and scales, and the TChatID prints once.
+     */
+    @Test
+    fun v2310_ownerReportFixesStayWired() {
+        val root = mainSourceRoot()
+        // F1/F2/F5: permission-denied is classified by code on
+        // all three writers the grants gap hit.
+        assertTrue(
+            "Status publish: 42501 classified (§67 F1)",
+            File(root, "data/StatusRepository.kt").readText()
+                .contains("MomentsLogic.isPermissionDenied(rest?.error, text)") &&
+                File(root, "data/StatusRepository.kt").readText()
+                    .contains("R.string.status_publish_permission")
+        )
+        assertTrue(
+            "Profile saves: 42501 classified (§67 F2)",
+            File(root, "data/ProfileRepository.kt").readText()
+                .contains("MomentsLogic.isPermissionDenied(rest?.error, text)") &&
+                File(root, "data/ProfileRepository.kt").readText()
+                    .contains("R.string.profile_save_permission")
+        )
+        val videosRepo = File(root, "data/VideosRepository.kt").readText()
+        assertTrue(
+            "Video feed: 42501 is server-not-ready (§67 F5)",
+            videosRepo.contains("MomentsLogic.isPermissionDenied(rest?.error, text)")
+        )
+        assertTrue(
+            "Video probe: only a real 204 passes (§67 F5)",
+            File(root, "util/VideoLinkLogic.kt").readText()
+                .contains("httpCode == 204")
+        )
+        assertTrue(
+            "Video top bar: actions only over a loaded feed (§67 F5)",
+            File(root, "ui/videos/VideosScreen.kt").readText()
+                .contains("gate == GateState.FEED && feedLoaded")
+        )
+        // F3: the mask on every outside surface.
+        val mainScreen = File(root, "ui/main/MainScreen.kt").readText()
+        assertTrue(
+            "List preview: spoiler branch (§67 F3)",
+            mainScreen.contains("decoded?.hasSpoiler == true") &&
+                mainScreen.contains("R.string.chat_spoiler_preview")
+        )
+        val envelope = File(root, "data/TextEnvelope.kt").readText()
+        assertTrue(
+            "Envelope: masked summary + range codec (§67 F3)",
+            envelope.contains("fun previewSummary(mask: String)") &&
+                envelope.contains("fun encodeRangeList(") &&
+                envelope.contains("fun parseRangeList(")
+        )
+        assertTrue(
+            "Quotes: spoiler snapshots masked (§67 F3)",
+            File(root, "ui/chats/ChatBubbles.kt").readText()
+                .contains("hasSpoiler = decoded?.hasSpoiler == true") &&
+                File(root, "ui/groups/GroupChatScreen.kt").readText()
+                    .contains("hasSpoiler = decoded?.hasSpoiler == true")
+        )
+        assertTrue(
+            "Search: hits carry the masked summary (§67 F3)",
+            File(root, "ui/chats/SearchScreen.kt").readText()
+                .contains("previewSummary(spoilerMask)")
+        )
+        assertTrue(
+            "Forwarding: ranges ride along (§67 F3)",
+            File(root, "data/Forwarder.kt").readText()
+                .contains("decoded.spoilerRanges")
+        )
+        assertTrue(
+            "Favorites: ranges stored + covered render (§67 F3)",
+            File(root, "data/Favorites.kt").readText()
+                .contains("val spoiler: String = \"\"") &&
+                File(root, "ui/me/FavoritesScreen.kt").readText()
+                    .contains("parseRangeList(entry.spoiler)")
+        )
+        // F4: continuous shimmer math, no stepped clock.
+        val spoiler = File(root, "util/Spoiler.kt").readText()
+        assertTrue(
+            "Spoiler motion: continuous phase (§67 F4)",
+            spoiler.contains("object SpoilerMath") &&
+                spoiler.contains("SpoilerMath.phase(tick)") &&
+                !spoiler.contains("tick / 90") &&
+                !spoiler.contains("frameMs / 66")
+        )
+        // F6: the tab survives the destination being disposed.
+        assertTrue(
+            "Main tabs: saveable state (§67 F6)",
+            mainScreen.contains(
+                "var tab by androidx.compose.runtime.saveable.rememberSaveable"
+            )
+        )
+        // F7: attempted-fetch bookkeeping + honest pending.
+        assertTrue(
+            "Conversation rows: pending until attempted (§67 F7)",
+            mainScreen.contains("attemptedProfileIds") &&
+                mainScreen.contains("(peerKey != null || !peerAttempted)")
+        )
+        // F8: the shared pop pair springs and scales.
+        val mainActivity = File(root, "MainActivity.kt").readText()
+        assertTrue(
+            "Nav motion: spring pop + scale + scrim (§67 F8)",
+            mainActivity.contains("scaleOut(") &&
+                mainActivity.contains("StiffnessMediumLow") &&
+                mainActivity.contains("targetScale = 0.93f") &&
+                mainActivity.contains("targetAlpha = 0.88f")
+        )
+        // F9: one TChatID line; cards snapshot the TChatID.
+        assertTrue(
+            "Friend profile: single TChatID line (§67 F9)",
+            !File(root, "ui/contacts/FriendProfileScreen.kt").readText()
+                .contains("me_username_line")
+        )
+        assertTrue(
+            "Contact cards: TChatID snapshot (§67 F9)",
+            File(root, "ui/chats/ChatScreen.kt").readText()
+                .contains("username = target.shownTChatId") &&
+                File(root, "ui/groups/GroupChatScreen.kt").readText()
+                    .contains("username = friend.shownTChatId")
+        )
+    }
 }

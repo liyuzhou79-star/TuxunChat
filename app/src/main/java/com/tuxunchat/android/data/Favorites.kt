@@ -20,6 +20,14 @@ data class FavoriteEntry(
     val kind: String,
     /** Decoded body for text favorites; empty otherwise. */
     val body: String = "",
+    /**
+     * §67 F3: the body's spoiler ranges, flattened with
+     * [TextEnvelope.encodeRangeList]; empty for non-spoiler
+     * favorites and for every entry saved before this field
+     * existed. The favorites page renders ranged bodies through
+     * the spoiler cover, never as plain text.
+     */
+    val spoiler: String = "",
     /** Attachment file name inside the favorites dir (image/voice). */
     val fileName: String? = null,
     /** Voice duration in seconds; 0 for non-voice. */

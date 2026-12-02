@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.10 strings (§67): truthful server-setup wording + the spoiler preview mask. -->
+<resources>
+    <string name="status_publish_permission">服务器还差一步设置，弄好之后状态就能发了</string>
+    <string name="status_needs_upgrade">服务器还差一步升级，弄好之后状态就能用了</string>
+    <string name="profile_save_permission">服务器还差一步设置，弄好之后这一项就能存了</string>
+    <string name="chat_spoiler_preview">剧透消息，点开查看</string>
+    <string name="about_log_2310">这一版修的都是真机上撞见的问题。先说最重要的一处：状态发布、性别和地区保存以前会失败，还报一句不实的话——根源是服务器有一项设置没补齐，这一版已经补上，这些功能现在都能正常存了；App 里的报错也改成说实话，是网络问题就说网络，是服务器没设置好就明说，不再拿「还没开通」糊弄人。剧透消息以前在会话列表预览里会直接露出原文，现在列表预览、引用、转发、搜索、聊天记录和收藏里都只显示「剧透消息，点开查看」，转发的剧透到对方那里也仍然盖着；剧透的遮盖动画重做了，粒子缓慢漂移、明暗呼吸，点开时柔和化开，不再僵硬。侧滑返回的动画也重调了：跟手更顺，松手后弹簧收尾、页面微微缩小，返回后会回到你出发的那个页面，不再永远跳回「聊天」。没有梯子时点短视频，以前会落到报「列表没加载出来」的黑页，现在会停在「连不上 YouTube」的说明页，不再两种失败混在一起。会话列表的加载快了：聊天对象的资料改成一次性批量获取，没加载完时预览留空等待，不会再误报「这条消息解不开」；好友资料页里 TChatID 重复显示两遍的问题也修了。覆盖安装即可，聊天记录、密钥和设置都不受影响。</string>
+</resources>

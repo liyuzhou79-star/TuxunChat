@@ -1,6 +1,9 @@
 package com.tuxunchat.android.data
 
 import android.content.Context
+import com.tuxunchat.android.R
+import com.tuxunchat.android.util.Str
+import io.github.jan.supabase.exceptions.RestException
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.query.Order
@@ -95,8 +98,10 @@ class StatusRepository(context: Context) {
         hours: Int,
         spoiler: Boolean = false
     ): StatusOutcome<StatusRow> {
-        val client = Backend.client ?: return StatusOutcome.Failed("backend")
-        val me = myId() ?: return StatusOutcome.Failed("session")
+        val client = Backend.client
+            ?: return StatusOutcome.Failed(Str.get(R.string.common_network_error))
+        val me = myId()
+            ?: return StatusOutcome.Failed(Str.get(R.string.profile_session_lost))
         var imagePath: String? = null
         if (imageJpeg != null) {
             val name = java.util.UUID.randomUUID().toString() + ".jpg"
@@ -105,7 +110,11 @@ class StatusRepository(context: Context) {
                 client.storage.from(MomentsRepository.BUCKET).upload(imagePath, imageJpeg)
                 true
             }.getOrDefault(false)
-            if (!uploaded) return StatusOutcome.Failed("upload")
+            if (!uploaded) {
+                return StatusOutcome.Failed(
+                    Str.get(R.string.status_publish_failed)
+                )
+            }
             // The local copy is what survives the 3-month server
             // deletion (§59.13): saved under the same file name.
             runCatching { File(localDirFor(me), name).writeBytes(imageJpeg) }
@@ -132,13 +141,34 @@ class StatusRepository(context: Context) {
                     client.storage.from(MomentsRepository.BUCKET).delete(listOf(imagePath))
                 }
             }
-            val text = (e.message ?: "").lowercase()
-            if (text.contains("statuses") || text.contains("does not exist") ||
-                text.contains("schema cache") || text.contains("pgrst")
-            ) {
-                StatusOutcome.NeedsUpgrade
-            } else {
-                StatusOutcome.Failed(e.message ?: "publish")
+            // §67 F1: classify by the error's shape, not by loose
+            // text matching. A 42501 means the table exists but
+            // this role has no privilege on it (schema-v15 shipped
+            // without GRANTs) — the server needs a setup step, and
+            // the copy says so. Only a genuinely missing table or
+            // column earns NeedsUpgrade; anything else is a plain
+            // failure with the honest generic wording.
+            val rest = e as? RestException
+            val text = ((rest?.description ?: e.message) ?: "").lowercase()
+            when {
+                MomentsLogic.isPermissionDenied(rest?.error, text) ->
+                    StatusOutcome.Failed(
+                        Str.get(R.string.status_publish_permission)
+                    )
+                rest?.error == "PGRST204" || rest?.error == "PGRST205" ||
+                    rest?.error == "42P01" || rest?.error == "42703" ||
+                    text.contains("does not exist") ||
+                    text.contains("schema cache") ->
+                    StatusOutcome.NeedsUpgrade
+                e is java.io.IOException ||
+                    text.contains("unable to resolve host") ||
+                    text.contains("timeout") ||
+                    text.contains("connection") ||
+                    text.contains("network") ->
+                    StatusOutcome.Failed(Str.get(R.string.common_network_error))
+                else -> StatusOutcome.Failed(
+                    Str.get(R.string.status_publish_failed)
+                )
             }
         }
     }

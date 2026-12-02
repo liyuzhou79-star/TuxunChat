@@ -95,7 +95,7 @@
     <string name="profile_region_count">%1$d / 30</string>
     <string name="profile_region_line">地区：%1$s</string>
     <string name="profile_gender_region_saved">已保存</string>
-    <string name="profile_gender_region_failed">这个功能还没开通，稍后再试</string>
+    <string name="profile_gender_region_failed">没存上，稍后再试</string>
     <string name="profile_range_title">朋友能看到多久的朋友圈</string>
     <string name="profile_range_desc">设了以后，朋友只能看到这个时间范围内的朋友圈，更早的看不到。</string>
     <string name="profile_range_all">全部</string>

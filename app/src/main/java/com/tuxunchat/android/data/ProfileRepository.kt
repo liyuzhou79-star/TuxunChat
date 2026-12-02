@@ -289,6 +289,12 @@ class ProfileRepository {
         val rest = e as? RestException
         val text = ((rest?.description ?: e.message) ?: "").lowercase()
         return when {
+            // §67 F2: a 42501 is the server missing a setup step
+            // (schema-v15 shipped its tables/columns and RLS
+            // policies without the matching GRANTs) — say exactly
+            // that, never a "not open yet" style fallback.
+            MomentsLogic.isPermissionDenied(rest?.error, text) ->
+                MomentsOutcome.Failed(Str.get(R.string.profile_save_permission))
             // Bucket missing => schema-v2 storage part has not run yet.
             text.contains("bucket") && text.contains("not found") ->
                 MomentsOutcome.NeedsUpgrade

@@ -169,4 +169,31 @@ class LegacyStoreFormatTest {
         assertNull(reminder.groupId)
         assertNull(reminder.ownerId)
     }
+
+    @Test
+    fun legacyFavoriteEntryDecodesWithDefaults() {
+        // §67 F3: favorites saved before the spoiler field
+        // existed decode with no ranges — they render as plain
+        // text, exactly as they did when they were saved.
+        val entry = json.decodeFromString<FavoriteEntry>(
+            """
+            {
+              "id": "f1",
+              "kind": "text",
+              "body": "hello",
+              "sourceKind": "peer",
+              "sourceId": "u2",
+              "sourceName": "Alice",
+              "senderName": "Alice",
+              "originalMessageId": "m1",
+              "originalCreatedMs": 1796000000000,
+              "savedMs": 1796000001000,
+              "removedLegacyField": "whatever it held"
+            }
+            """.trimIndent()
+        )
+        assertEquals("f1", entry.id)
+        assertEquals("hello", entry.body)
+        assertEquals("", entry.spoiler)
+    }
 }

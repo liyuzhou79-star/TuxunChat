@@ -133,6 +133,7 @@ fun StatusEditorSheet(
     var publishing by remember { mutableStateOf(false) }
     val publishedText = stringResource(R.string.status_published)
     val failedText = stringResource(R.string.status_publish_failed)
+    val needsUpgradeText = stringResource(R.string.status_needs_upgrade)
     val mediaBlockedText = stringResource(R.string.media_blocked_notice)
     val pickImage = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
@@ -300,8 +301,20 @@ fun StatusEditorSheet(
                                 onChanged()
                                 onDismiss()
                             } else {
+                                // §67 F1: the toast names the actual
+                                // outcome — a server setup gap says
+                                // so, a missing table says upgrade,
+                                // anything else the generic failure.
+                                val toastText = when (outcome) {
+                                    is StatusRepository.StatusOutcome.Failed ->
+                                        outcome.message
+                                    StatusRepository.StatusOutcome.NeedsUpgrade ->
+                                        needsUpgradeText
+                                    is StatusRepository.StatusOutcome.Ok ->
+                                        publishedText
+                                }
                                 Toast.makeText(
-                                    context, failedText, Toast.LENGTH_SHORT
+                                    context, toastText, Toast.LENGTH_SHORT
                                 ).show()
                             }
                         }

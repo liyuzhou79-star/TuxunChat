@@ -471,11 +471,17 @@ fun GroupChatScreen(
                     }
                 }
                 else -> {
-                    val body = app.groups.decryptEnvelope(message)?.body
-                    if (body == null) {
+                    val decoded = app.groups.decryptEnvelope(message)
+                    if (decoded == null) {
                         null
                     } else {
-                        base.copy(body = body) to null
+                        // §67 F3: spoiler ranges ride along, as on
+                        // the one-to-one favorite path.
+                        base.copy(
+                            body = decoded.body,
+                            spoiler = com.tuxunchat.android.data.TextEnvelope
+                                .encodeRangeList(decoded.spoilerRanges)
+                        ) to null
                     }
                 }
             }
@@ -1526,7 +1532,10 @@ fun GroupChatScreen(
                                                 com.tuxunchat.android.data.ContactCard(
                                                     userId = friend.id,
                                                     name = friend.shownName,
-                                                    username = friend.username,
+                                                    // §67 F9: TChatID
+                                                    // snapshot, as on
+                                                    // the 1:1 card path.
+                                                    username = friend.shownTChatId,
                                                     avatarPath = friend.avatarPath
                                                 )
                                             )
@@ -2074,7 +2083,8 @@ private fun GroupMessageBubble(
                 isVoice = message.isVoice(),
                 isImage = message.isImage(),
                 textBody = decoded?.body,
-                isVideo = message.isVideo()
+                isVideo = message.isVideo(),
+                hasSpoiler = decoded?.hasSpoiler == true
             )
         )
 

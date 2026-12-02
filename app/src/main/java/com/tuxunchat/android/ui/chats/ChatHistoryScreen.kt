@@ -336,7 +336,11 @@ private fun historySummary(decoded: TextEnvelope.Decoded): String = when {
     decoded.isCard -> decoded.card?.name ?: ""
     decoded.isLoc -> decoded.location?.address?.takeIf { it.isNotBlank() }
         ?: Str.get(R.string.main_summary_loc).ifEmpty { TextEnvelope.LOCATION_SUMMARY }
-    else -> TextEnvelope.summarizeText(decoded.body)
+    // §67 F3: spoiler rows summarize to the mask, never the body.
+    else -> decoded.previewSummary(
+        Str.get(R.string.chat_spoiler_preview)
+            .ifEmpty { TextEnvelope.SPOILER_SUMMARY }
+    )
 }
 
 private suspend fun openPeerMedia(

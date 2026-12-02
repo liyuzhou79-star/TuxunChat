@@ -126,6 +126,16 @@ object TextEnvelope {
         val isBurnSet: Boolean get() = kind == KIND_BURNSET
         val isTempInvite: Boolean get() = kind == KIND_TEMPINVITE
         val hasSpoiler: Boolean get() = spoilerRanges.isNotEmpty()
+
+        /**
+         * §67 F3: the one-line summary any surface outside the
+         * conversation itself may show for this text. A spoiler
+         * body never appears in a summary — the caller-supplied
+         * [mask] (the localized spoiler placeholder) stands in for
+         * the whole body; anything else folds as before.
+         */
+        fun previewSummary(mask: String): String =
+            if (hasSpoiler) mask else summarizeText(body)
     }
 
     const val KIND_PAT = "pat"
@@ -137,6 +147,7 @@ object TextEnvelope {
     const val LOCATION_SUMMARY = "[位置]"
     const val CALL_SUMMARY = "[通话]"
     const val UNDECRYPTABLE_SUMMARY = "这条消息解不开"
+    const val SPOILER_SUMMARY = "剧透消息，点开查看"
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -329,6 +340,27 @@ object TextEnvelope {
     fun liveQuote(quote: QuoteData?, targetRecalled: Boolean): QuoteData? =
         if (targetRecalled) null else quote
 
+    /**
+     * §67 F3: spoiler ranges flattened for local stores that keep
+     * a decoded body (favorites): "first-last,first-last" with
+     * inclusive ends, exactly the ranges [Decoded.spoilerRanges]
+     * carries. Empty ranges flatten to the empty string.
+     */
+    fun encodeRangeList(ranges: List<IntRange>): String =
+        ranges.joinToString(",") { "${it.first}-${it.last}" }
+
+    /** Inverse of [encodeRangeList]; anything malformed is dropped. */
+    fun parseRangeList(raw: String?): List<IntRange> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return raw.split(",").mapNotNull { part ->
+            val bits = part.trim().split("-")
+            if (bits.size != 2) return@mapNotNull null
+            val a = bits[0].toIntOrNull() ?: return@mapNotNull null
+            val b = bits[1].toIntOrNull() ?: return@mapNotNull null
+            if (a < 0 || b < a) null else a..b
+        }
+    }
+
     /** One-line quote summary of a text body: whitespace folded, capped. */
     fun summarizeText(body: String): String {
         val oneLine = body.replace(WHITESPACE, " ").trim()
@@ -353,11 +385,17 @@ object TextEnvelope {
         isVoice: Boolean,
         isImage: Boolean,
         textBody: String?,
-        isVideo: Boolean = false
+        isVideo: Boolean = false,
+        hasSpoiler: Boolean = false
     ): String = when {
         isVideo -> Str.get(R.string.main_summary_video).ifEmpty { VIDEO_SUMMARY }
         isVoice -> Str.get(R.string.main_summary_voice).ifEmpty { VOICE_SUMMARY }
         isImage -> Str.get(R.string.main_summary_image).ifEmpty { IMAGE_SUMMARY }
+        // §67 F3: a spoiler's quote snapshot is the mask, never
+        // the body — the snapshot is stored in the quoting
+        // message and shown to whoever sees that message.
+        textBody != null && hasSpoiler ->
+            Str.get(R.string.chat_spoiler_preview).ifEmpty { SPOILER_SUMMARY }
         textBody != null -> summarizeText(textBody)
         else -> Str.get(R.string.main_summary_undecryptable)
             .ifEmpty { UNDECRYPTABLE_SUMMARY }

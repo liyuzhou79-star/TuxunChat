@@ -556,15 +556,22 @@ fun ChatScreen(
                     }
                 }
                 else -> {
-                    val body = if (key != null) {
-                        app.chat.decryptEnvelope(message, key)?.body
+                    val decoded = if (key != null) {
+                        app.chat.decryptEnvelope(message, key)
                     } else {
                         null
                     }
-                    if (body == null) {
+                    if (decoded == null) {
                         null
                     } else {
-                        base.copy(body = body) to null
+                        // §67 F3: a spoiler favorite keeps its
+                        // ranges, so the favorites page can hold
+                        // the cover instead of the plaintext.
+                        base.copy(
+                            body = decoded.body,
+                            spoiler = com.tuxunchat.android.data.TextEnvelope
+                                .encodeRangeList(decoded.spoilerRanges)
+                        ) to null
                     }
                 }
             }
@@ -662,7 +669,11 @@ fun ChatScreen(
                 com.tuxunchat.android.data.ContactCard(
                     userId = target.id,
                     name = shown.shownName,
-                    username = target.username,
+                    // §67 F9: the card's handle line shows the
+                    // TChatID like every other surface — the
+                    // envelope field is a display snapshot, and
+                    // it used to snapshot the internal username.
+                    username = target.shownTChatId,
                     avatarPath = target.avatarPath
                 )
             )

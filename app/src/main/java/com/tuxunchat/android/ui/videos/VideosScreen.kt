@@ -108,6 +108,11 @@ fun VideosScreen(
     // bar shows it — state is hoisted here so both sides agree.
     var refreshing by remember { mutableStateOf(false) }
     var manualRefreshTick by remember { mutableIntStateOf(0) }
+    // §67 F5: the top-bar actions belong to a working feed —
+    // the feed reports its Loaded state up so a failed or
+    // still-loading feed shows a clean bar (retry lives in the
+    // page body there).
+    var feedLoaded by remember { mutableStateOf(false) }
     LaunchedEffect(probeTick) {
         gate = GateState.PROBING
         val verdict = app.videos.probeYoutube(context)
@@ -130,7 +135,7 @@ fun VideosScreen(
                     }
                 },
                 actions = {
-                    if (gate == GateState.FEED) {
+                    if (gate == GateState.FEED && feedLoaded) {
                         IconButton(
                             onClick = { manualRefreshTick++ },
                             enabled = !refreshing
@@ -206,6 +211,7 @@ fun VideosScreen(
                     profile = profile,
                     manualRefreshTick = manualRefreshTick,
                     onRefreshingChange = { refreshing = it },
+                    onLoadedChange = { feedLoaded = it },
                     onOpenSubscriptions = onOpenSubscriptions
                 )
             }
@@ -301,11 +307,15 @@ private fun VideoFeed(
     profile: Profile,
     manualRefreshTick: Int,
     onRefreshingChange: (Boolean) -> Unit,
+    onLoadedChange: (Boolean) -> Unit,
     onOpenSubscriptions: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var state by remember { mutableStateOf<FeedState>(FeedState.Loading) }
+    // §67 F5: the top bar shows its actions only over a loaded
+    // feed; every state change is reported up.
+    LaunchedEffect(state) { onLoadedChange(state is FeedState.Loaded) }
     var authors by remember { mutableStateOf<Map<String, Profile>>(emptyMap()) }
     var shareOpen by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<SharedVideo?>(null) }

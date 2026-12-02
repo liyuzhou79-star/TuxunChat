@@ -307,7 +307,8 @@ fun MessageBubble(
                 isVoice = message.isVoice(),
                 isImage = message.isImage(),
                 textBody = decoded?.body,
-                isVideo = message.isVideo()
+                isVideo = message.isVideo(),
+                hasSpoiler = decoded?.hasSpoiler == true
             )
         )
 

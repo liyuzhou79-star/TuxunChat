@@ -64,34 +64,44 @@ fun SpoilerText(
     // Shimmer clock: ticks while anything is still covered.
     var tick by remember { mutableStateOf(0L) }
     val anyCovered = safeRanges.indices.any { (progress[it] ?: 0f) < 1f }
-    // §64 F2: frame-driven clock. The old delay(66) loop kept
-    // waking ~15x/s for as long as the page stayed composed,
-    // even when the window produced no frames (screen off, app
-    // in the background). withFrameMillis suspends until a frame
-    // is actually drawn; the 66 ms phase bucket keeps the
-    // visible shimmer cadence unchanged.
+    // §64 F2's frame-driven discipline stays — withFrameMillis
+    // suspends until a frame is actually drawn, so nothing spins
+    // with the screen off. §67 F4: the 66 ms phase bucket is
+    // GONE. Bucketing the clock (and the old integer-divided
+    // phase) stepped the shimmer ~15 times a second while the
+    // particles sat nailed to a fixed grid — the stiffness the
+    // owner reported. The raw frame time now feeds SpoilerMath's
+    // continuous phase directly.
     LaunchedEffect(anyCovered) {
         if (anyCovered) {
-            var lastBucket = Long.MIN_VALUE
             while (true) {
-                val frameMs = androidx.compose.runtime.withFrameMillis { it }
-                val bucket = frameMs / 66
-                if (bucket != lastBucket) {
-                    lastBucket = bucket
-                    tick = frameMs
-                }
+                tick = androidx.compose.runtime.withFrameMillis { it }
             }
         }
+    }
+    val particleColor = androidx.compose.material3.MaterialTheme.colorScheme.onSurface
+    // The colour a half-revealed segment fades in with: the
+    // caller's colour when one is pinned, else the style's, else
+    // the theme's on-surface (what the particles already use).
+    val fadeBase = when {
+        color != Color.Unspecified -> color
+        style.color != Color.Unspecified -> style.color
+        else -> particleColor
     }
     val annotated = remember(text, safeRanges, progress.entries.associate { it.key to it.value }) {
         buildAnnotatedString {
             var cursor = 0
             safeRanges.sortedBy { it.first }.forEachIndexed { index, range ->
                 if (range.first > cursor) append(text.substring(cursor, range.first))
-                val revealed = (progress[index] ?: 0f) > 0.5f
-                withStyle(
-                    SpanStyle(color = if (revealed) Color.Unspecified else Color.Transparent)
-                ) {
+                // §67 F4: the text fades in across the whole
+                // reveal instead of popping at the halfway point.
+                val p = progress[index] ?: 0f
+                val spanColor = when {
+                    p >= 1f -> Color.Unspecified
+                    p <= 0f -> Color.Transparent
+                    else -> fadeBase.copy(alpha = p)
+                }
+                withStyle(SpanStyle(color = spanColor)) {
                     append(text.substring(range.first, range.last + 1))
                 }
                 cursor = range.last + 1
@@ -99,7 +109,6 @@ fun SpoilerText(
             if (cursor < text.length) append(text.substring(cursor))
         }
     }
-    val particleColor = androidx.compose.material3.MaterialTheme.colorScheme.onSurface
     Box(modifier = modifier) {
         Text(
             text = annotated,
@@ -115,6 +124,40 @@ fun SpoilerText(
             val rects = remember(result, safeRanges) {
                 segmentRects(result, safeRanges)
             }
+            // §67 F4: the particle field is precomputed once per
+            // layout — a jittered grid (no two particles share a
+            // cell rhythm) with three seeds per particle driving
+            // radius, shimmer phase and drift. The draw lambda
+            // only evaluates SpoilerMath per particle per frame.
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val fields = remember(rects, density) {
+                val stepPx = with(density) { 3.2.dp.toPx() }
+                val jitterPx = with(density) { 0.9.dp.toPx() }
+                rects.mapValues { (index, boxes) ->
+                    val list = mutableListOf<SpoilerParticle>()
+                    for (box in boxes) {
+                        val random = Random(
+                            (box.left * 131 + box.top * 17 + index).toInt()
+                        )
+                        var gx = box.left + 1f
+                        while (gx < box.right - 1f) {
+                            var gy = box.top + 1f
+                            while (gy < box.bottom - 1f) {
+                                list += SpoilerParticle(
+                                    x = gx + (random.nextFloat() * 2f - 1f) * jitterPx,
+                                    y = gy + (random.nextFloat() * 2f - 1f) * jitterPx,
+                                    seedA = random.nextFloat(),
+                                    seedB = random.nextFloat(),
+                                    seedC = random.nextFloat()
+                                )
+                                gy += stepPx
+                            }
+                            gx += stepPx
+                        }
+                    }
+                    list
+                }
+            }
             Canvas(
                 modifier = Modifier
                     .matchParentSize()
@@ -127,38 +170,56 @@ fun SpoilerText(
                             if ((progress[hit] ?: 0f) >= 1f) return@detectTapGestures
                             scope.launch {
                                 val anim = Animatable(progress[hit] ?: 0f)
-                                anim.animateTo(1f, animationSpec = androidx.compose.animation.core.tween(300)) {
+                                anim.animateTo(
+                                    1f,
+                                    animationSpec = androidx.compose.animation.core.tween(
+                                        300,
+                                        easing = androidx.compose.animation.core
+                                            .FastOutSlowInEasing
+                                    )
+                                ) {
                                     progress[hit] = value
                                 }
                             }
                         }
                     }
             ) {
-                val densityPx = 3.2.dp.toPx()
-                for ((index, boxes) in rects) {
+                // §67 F4: continuous phase from the raw frame
+                // time; two layers — a soft, slow, large back
+                // layer and the crisp front layer — each particle
+                // drifting on its own slow orbit while its alpha
+                // breathes across the full range. Revealing
+                // multiplies the cover away and swells the
+                // radius slightly, so the field dissolves
+                // instead of switching off.
+                val phase = SpoilerMath.phase(tick)
+                for ((index, particles) in fields) {
                     val p = progress[index] ?: 0f
                     if (p >= 1f) continue
-                    val alpha = (1f - p) * 0.62f
-                    for (box in boxes) {
-                        val random = Random(
-                            (box.left * 131 + box.top * 17 + index).toInt()
+                    val cover = (1f - p) * 0.9f
+                    val expand = 1f + 0.3f * p
+                    for (particle in particles) {
+                        val dx = SpoilerMath.driftXDip(phase, particle.seedC).dp.toPx()
+                        val dy = SpoilerMath.driftYDip(phase, particle.seedA).dp.toPx()
+                        val center = Offset(particle.x + dx, particle.y + dy)
+                        drawCircle(
+                            color = particleColor.copy(
+                                alpha = cover * 0.45f *
+                                    SpoilerMath.alpha(phase * 0.6f, particle.seedB)
+                            ),
+                            radius = SpoilerMath.radiusDip(particle.seedA)
+                                .dp.toPx() * 1.6f * expand,
+                            center = center
                         )
-                        var x = box.left + 1f
-                        while (x < box.right - 1f) {
-                            var y = box.top + 1f
-                            while (y < box.bottom - 1f) {
-                                val jitter = random.nextFloat() * 1.6f - 0.8f
-                                val shimmer = 0.75f + 0.25f *
-                                    kotlin.math.sin((tick / 90 + (x * 7 + y * 13).toInt()) * 0.7).toFloat()
-                                drawCircle(
-                                    color = particleColor.copy(alpha = alpha * shimmer),
-                                    radius = 1.15.dp.toPx(),
-                                    center = Offset(x + jitter, y + jitter)
-                                )
-                                y += densityPx
-                            }
-                            x += densityPx
-                        }
+                        drawCircle(
+                            color = particleColor.copy(
+                                alpha = cover *
+                                    SpoilerMath.alpha(phase, particle.seedB)
+                            ),
+                            radius = SpoilerMath.radiusDip(particle.seedA)
+                                .dp.toPx() * expand,
+                            center = center
+                        )
                     }
                 }
             }
@@ -204,6 +265,51 @@ private fun segmentRects(
  */
 fun spoilerAnnotated(text: String, ranges: List<IntRange>): AnnotatedString =
     buildAnnotatedString { append(text) }
+
+/** One precomputed spoiler particle (§67 F4): a jittered-grid
+ * base position in pixels plus the seeds its motion reads. */
+private data class SpoilerParticle(
+    val x: Float,
+    val y: Float,
+    val seedA: Float,
+    val seedB: Float,
+    val seedC: Float
+)
+
+/**
+ * Pure spoiler-particle math (§67 F4). Everything is a
+ * continuous function of a float phase — no buckets, no integer
+ * division — so consecutive frames differ by a hair, never by a
+ * step. Distances are in dp; the caller converts.
+ */
+object SpoilerMath {
+
+    /** One full shimmer cycle, in milliseconds. */
+    const val CYCLE_MS = 2600L
+
+    private const val TAU = 6.2831855f
+
+    /** Continuous phase in [0, 2π) from a raw frame timestamp. */
+    fun phase(frameMs: Long): Float {
+        val within = ((frameMs % CYCLE_MS) + CYCLE_MS) % CYCLE_MS
+        return (within.toFloat() / CYCLE_MS.toFloat()) * TAU
+    }
+
+    /** Breathing alpha in [0.10, 1.00], full-range by design. */
+    fun alpha(phase: Float, seed: Float): Float =
+        0.55f + 0.45f * kotlin.math.sin(phase + seed * TAU)
+
+    /** Slow horizontal drift in dp, amplitude 0.8. */
+    fun driftXDip(phase: Float, seed: Float): Float =
+        0.8f * kotlin.math.sin(phase * 0.9f + seed * TAU)
+
+    /** Slow vertical drift in dp, amplitude 0.6, off-beat with X. */
+    fun driftYDip(phase: Float, seed: Float): Float =
+        0.6f * kotlin.math.cos(phase * 0.7f + seed * TAU)
+
+    /** Particle radius in dp: 0.7–1.5 across the seed range. */
+    fun radiusDip(seed: Float): Float = 0.7f + seed.coerceIn(0f, 1f) * 0.8f
+}
 
 /** Pure range math for spoiler segments (§59.18). */
 object SpoilerRanges {

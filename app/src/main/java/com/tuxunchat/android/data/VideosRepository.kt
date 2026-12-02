@@ -39,8 +39,15 @@ class VideosRepository {
             }.decodeList<SharedVideo>()
             FeedOutcome.Ok(rows)
         } catch (e: Exception) {
-            val text = (e.message ?: "").lowercase()
-            if ("pgrst205" in text || "404" in text ||
+            val rest = e as? io.github.jan.supabase.exceptions.RestException
+            val text = ((rest?.description ?: e.message) ?: "").lowercase()
+            if (
+                // §67 F5: a 42501 is the server-side setup gap
+                // (table present, privilege missing) — the same
+                // "server not ready" state as a missing table,
+                // never the generic black failure page.
+                MomentsLogic.isPermissionDenied(rest?.error, text) ||
+                "pgrst205" in text || "404" in text ||
                 "shared_videos" in text && "not" in text && "found" in text ||
                 "does not exist" in text || "42p01" in text
             ) {
@@ -131,6 +138,7 @@ class VideosRepository {
         com.tuxunchat.android.util.YoutubeProbeLogic.Verdict =
         withContext(Dispatchers.IO) {
             val hasNetwork = hasUsableNetwork(context)
+            var httpCode = -1
             val outcome = try {
                 val conn = URL("https://www.youtube.com/generate_204")
                     .openConnection() as HttpURLConnection
@@ -138,14 +146,18 @@ class VideosRepository {
                 conn.readTimeout = 4_000
                 conn.instanceFollowRedirects = false
                 conn.setRequestProperty("User-Agent", "TuxunChat")
-                conn.responseCode // any HTTP answer means reachable
+                // §67 F5: the code itself is the evidence — only
+                // a real 204 proves YouTube answered (see
+                // YoutubeProbeLogic.classify).
+                httpCode = conn.responseCode
                 com.tuxunchat.android.util.YoutubeProbeLogic.Outcome.HTTP_ANSWER
             } catch (e: java.io.IOException) {
                 com.tuxunchat.android.util.YoutubeProbeLogic.Outcome.TRANSPORT_FAILURE
             } catch (e: Exception) {
                 com.tuxunchat.android.util.YoutubeProbeLogic.Outcome.UNEXPECTED
             }
-            com.tuxunchat.android.util.YoutubeProbeLogic.classify(hasNetwork, outcome)
+            com.tuxunchat.android.util.YoutubeProbeLogic
+                .classify(hasNetwork, outcome, httpCode)
         }
 
     private fun hasUsableNetwork(context: android.content.Context): Boolean {

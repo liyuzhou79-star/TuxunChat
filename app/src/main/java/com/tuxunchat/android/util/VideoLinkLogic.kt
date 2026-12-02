@@ -179,7 +179,7 @@ object YoutubeProbeLogic {
 
     /** What one probe attempt observed, in transport terms. */
     enum class Outcome {
-        /** Any real HTTP answer from YouTube (204/200/…): reachable. */
+        /** An HTTP response arrived; its code is judged separately. */
         HTTP_ANSWER,
 
         /** Timed out / DNS failed / connection refused or reset. */
@@ -189,9 +189,22 @@ object YoutubeProbeLogic {
         UNEXPECTED
     }
 
-    fun classify(hasUsableNetwork: Boolean, outcome: Outcome): Verdict = when {
+    /**
+     * §67 F5: only YouTube's own 204 counts as reachable. The
+     * probe target is generate_204, which answers 204 and nothing
+     * else when YouTube itself answers; a 200/403 page means a
+     * filtering middlebox answered instead — that is precisely
+     * the "cannot reach YouTube" case and must land on the
+     * explanation page, not inside a feed that will never load.
+     */
+    fun classify(
+        hasUsableNetwork: Boolean,
+        outcome: Outcome,
+        httpCode: Int = -1
+    ): Verdict = when {
         !hasUsableNetwork -> Verdict.ERROR
-        outcome == Outcome.HTTP_ANSWER -> Verdict.REACHABLE
+        outcome == Outcome.HTTP_ANSWER && httpCode == 204 -> Verdict.REACHABLE
+        outcome == Outcome.HTTP_ANSWER -> Verdict.UNREACHABLE
         outcome == Outcome.TRANSPORT_FAILURE -> Verdict.UNREACHABLE
         else -> Verdict.ERROR
     }

@@ -206,6 +206,11 @@ fun SearchScreen(
         delay(200)
         recordHits = withContext(Dispatchers.Default) {
             val peers = friendsById + extraProfiles
+            // §67 F3: the mask every spoiler hit displays instead
+            // of its covered body.
+            val spoilerMask = com.tuxunchat.android.util.Str.get(
+                com.tuxunchat.android.R.string.chat_spoiler_preview
+            ).ifEmpty { com.tuxunchat.android.data.TextEnvelope.SPOILER_SUMMARY }
             val rows = mutableListOf<RecordRow>()
             var scanned = 0
             for (message in messages) {
@@ -223,9 +228,20 @@ fun SearchScreen(
                     .takeIf { it.isNotBlank() }
                     ?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }
                     ?: continue
-                val plain = app.chat.decryptEnvelope(message, peerKey)?.body ?: continue
-                if (SearchLogic.matches(plain, trimmed)) {
-                    rows.add(RecordRow.Peer(RecordHit(message, peer, plain)))
+                val decoded = app.chat.decryptEnvelope(message, peerKey) ?: continue
+                // §67 F3: matching still runs on the real body (a
+                // spoiler stays findable), but the hit carries the
+                // masked summary — the snippet never shows the
+                // covered text.
+                if (SearchLogic.matches(decoded.body, trimmed)) {
+                    rows.add(
+                        RecordRow.Peer(
+                            RecordHit(
+                                message, peer,
+                                decoded.previewSummary(spoilerMask)
+                            )
+                        )
+                    )
                 }
             }
             // Group records: same rules as the group history page —
@@ -247,7 +263,10 @@ fun SearchScreen(
                 if (decoded.isPat || decoded.isCallLog) continue
                 if (SearchLogic.matches(decoded.body, trimmed)) {
                     groupHits.add(
-                        GroupRecordHit(message, group.displayName, "", decoded.body)
+                        GroupRecordHit(
+                            message, group.displayName, "",
+                            decoded.previewSummary(spoilerMask)
+                        )
                     )
                 }
             }
@@ -583,12 +602,24 @@ fun SearchScreen(
                             Column {
                                                             ListItem(
                                 headlineContent = {
-                                    HighlightedText(
-                                        text = entry.body.ifEmpty {
-                                            entry.sourceName
-                                        },
-                                        query = trimmed
-                                    )
+                                    // §67 F3: a spoiler favorite's
+                                    // hit shows the mask, not the
+                                    // covered body it matched on.
+                                    if (entry.spoiler.isNotBlank()) {
+                                        Text(
+                                            stringResource(
+                                                com.tuxunchat.android.R.string
+                                                    .chat_spoiler_preview
+                                            )
+                                        )
+                                    } else {
+                                        HighlightedText(
+                                            text = entry.body.ifEmpty {
+                                                entry.sourceName
+                                            },
+                                            query = trimmed
+                                        )
+                                    }
                                 },
                                 supportingContent = {
                                     Text(

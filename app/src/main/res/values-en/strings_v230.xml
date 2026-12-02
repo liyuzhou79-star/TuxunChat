@@ -94,7 +94,7 @@
     <string name="profile_region_count">%1$d / 30</string>
     <string name="profile_region_line">Region: %1$s</string>
     <string name="profile_gender_region_saved">Saved</string>
-    <string name="profile_gender_region_failed">This feature is not open yet — try again later</string>
+    <string name="profile_gender_region_failed">Could not save — try again later</string>
     <string name="profile_range_title">How far back friends can see your moments</string>
     <string name="profile_range_desc">After you set this, friends only see moments inside that window; older ones stay hidden from them.</string>
     <string name="profile_range_all">Everything</string>

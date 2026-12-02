@@ -6,9 +6,12 @@ import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Arrangement
@@ -121,9 +124,26 @@ import kotlinx.coroutines.launch
 
 private enum class Gate { Loading, Auth, Activation, Recovery, Main }
 
-/** Page-transition motion (§28.6): M3 emphasized easing, 300ms. */
+/** Page-transition motion (§28.6, retuned §67 F8): M3 emphasized easing. */
 private val NavMotionEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-private const val NAV_MOTION_MS = 300
+private const val NAV_MOTION_MS = 340
+
+/**
+ * §67 F8: the pop pair's settle spec. While the predictive-back
+ * gesture drags, the framework seeks the transition by gesture
+ * progress (the spec does not quantize the drag); on release the
+ * SAME spec animates the remainder — a spring settles with a
+ * slight give where the old shared tween's decelerate tail
+ * dragged and read as stiffness.
+ */
+private val NavPopSpring = spring<Float>(
+    dampingRatio = 0.86f,
+    stiffness = Spring.StiffnessMediumLow
+)
+private val NavPopSpringOffset = spring<androidx.compose.ui.unit.IntOffset>(
+    dampingRatio = 0.86f,
+    stiffness = Spring.StiffnessMediumLow
+)
 
 // ComponentActivity, deliberately NOT FragmentActivity: the activity
 // result registry generates request codes above 0xFFFF by design, and
@@ -853,44 +873,62 @@ private fun AppRoot(app: TuxunChatApp) {
         NavHost(
             navController = navController,
             startDestination = start,
-            // §28.6: ONE paired push/pop parallax for the whole graph.
-            // The old set was mismatched — the incoming page slid only
-            // a quarter width while fading in, and the outgoing page
-            // stood still and only faded — so for most of the 300ms
-            // two full pages sat half-transparent on top of each other
-            // and the incoming edge swept across the old page's cards
-            // (the squeezed/overlapped look in the owner's screenshot).
-            // Now both pages move as rigid full-screen layers: forward
-            // pushes the new page in over a quarter-parallax of the old,
-            // back reverses it. The pop pair is also what the predictive
-            // back gesture scrubs (manifest already enables
-            // OnBackInvokedCallback; navigation-compose drives these
-            // tween specs with the gesture progress, and cancelling the
-            // gesture animates back — a timed animation never fights it
-            // because the same specs serve both paths).
+            // §28.6: ONE paired push/pop parallax for the whole graph,
+            // retuned in §67 F8. What made the old set feel stiff:
+            // both pages cross-faded at full amplitude for the whole
+            // 300 ms (a smear, not layers), nothing ever scaled, and
+            // the pop settle rode the same decelerate tween whose
+            // long tail dragged after the finger let go. Now:
+            // forward — the new page slides the full width over a
+            // 30% parallax of the old, its fade finishes in the
+            // first 160 ms so the page reads solid early, and the
+            // old page only dims to 0.88 (a scrim over the exposed
+            // parallax strip, not a vanish). Back — the page
+            // underneath returns from the same 30% / 0.88 state,
+            // and the leaving page slides out while scaling to
+            // 0.93, both on a spring spec: the predictive-back
+            // gesture seeks these transitions by progress (no step
+            // anywhere in this layer) and the spring only shapes
+            // the release settle. The scaled page's edges reveal
+            // the theme background, which reads as a floating
+            // sheet; the transition DSL has no per-destination
+            // clip, so literal corner rounding is approximated
+            // this way (§67 F8 card). The manifest already enables
+            // OnBackInvokedCallback; navigation-compose drives
+            // these specs for both the gesture and timed paths.
             enterTransition = {
                 slideInHorizontally(
                     animationSpec = tween(NAV_MOTION_MS, easing = NavMotionEasing)
                 ) { it } +
-                    fadeIn(animationSpec = tween(NAV_MOTION_MS, easing = NavMotionEasing))
+                    fadeIn(animationSpec = tween(160, easing = NavMotionEasing))
             },
             exitTransition = {
                 slideOutHorizontally(
                     animationSpec = tween(NAV_MOTION_MS, easing = NavMotionEasing)
-                ) { -it / 4 } +
-                    fadeOut(animationSpec = tween(NAV_MOTION_MS, easing = NavMotionEasing))
+                ) { -(it * 0.3f).toInt() } +
+                    fadeOut(
+                        animationSpec = tween(NAV_MOTION_MS, easing = NavMotionEasing),
+                        targetAlpha = 0.88f
+                    )
             },
             popEnterTransition = {
                 slideInHorizontally(
                     animationSpec = tween(NAV_MOTION_MS, easing = NavMotionEasing)
-                ) { -it / 4 } +
-                    fadeIn(animationSpec = tween(NAV_MOTION_MS, easing = NavMotionEasing))
+                ) { -(it * 0.3f).toInt() } +
+                    fadeIn(
+                        animationSpec = tween(NAV_MOTION_MS, easing = NavMotionEasing),
+                        initialAlpha = 0.88f
+                    )
             },
             popExitTransition = {
                 slideOutHorizontally(
-                    animationSpec = tween(NAV_MOTION_MS, easing = NavMotionEasing)
+                    animationSpec = NavPopSpringOffset
                 ) { it } +
-                    fadeOut(animationSpec = tween(NAV_MOTION_MS, easing = NavMotionEasing))
+                    scaleOut(
+                        animationSpec = NavPopSpring,
+                        targetScale = 0.93f
+                    ) +
+                    fadeOut(animationSpec = tween(200, easing = NavMotionEasing))
             }
         ) {
             composable(

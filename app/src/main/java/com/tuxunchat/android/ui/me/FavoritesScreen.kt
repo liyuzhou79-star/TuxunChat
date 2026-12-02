@@ -267,13 +267,29 @@ private fun FavoriteCard(
                 FavoriteEntry.KIND_IMAGE -> FavoriteImageContent(app, entry, onOpenImage)
                 FavoriteEntry.KIND_VOICE -> FavoriteVoiceContent(app, entry)
                 else -> {
-                    var expanded by remember(entry.id) { mutableStateOf(false) }
-                    Text(
-                        text = entry.body,
-                        style = MaterialTheme.typography.bodyLarge,
-                        maxLines = if (expanded) Int.MAX_VALUE else 4,
-                        modifier = Modifier.clickable { expanded = !expanded }
-                    )
+                    // §67 F3: a spoiler favorite renders under the
+                    // spoiler cover (tap to reveal, this viewing
+                    // only) — the stored body is never plain text
+                    // on this page either.
+                    val favSpoilerRanges = remember(entry.id, entry.spoiler) {
+                        com.tuxunchat.android.data.TextEnvelope
+                            .parseRangeList(entry.spoiler)
+                    }
+                    if (favSpoilerRanges.isNotEmpty()) {
+                        com.tuxunchat.android.util.SpoilerText(
+                            text = entry.body,
+                            ranges = favSpoilerRanges,
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                    } else {
+                        var expanded by remember(entry.id) { mutableStateOf(false) }
+                        Text(
+                            text = entry.body,
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = if (expanded) Int.MAX_VALUE else 4,
+                            modifier = Modifier.clickable { expanded = !expanded }
+                        )
+                    }
                 }
             }
             Text(

@@ -150,7 +150,14 @@ fun MainScreen(
     onOpenTempRoom: (String) -> Unit = {},
     onOpenVideos: () -> Unit = {}
 ) {
-    var tab by remember { mutableIntStateOf(0) }
+    // §67 F6: the tab must survive this destination being
+    // disposed while a detail page is open — a plain remember
+    // reset every return to the CHATS tab, whichever tab the
+    // user actually came from. rememberSaveable restores it on
+    // both the normal and the predictive back path.
+    var tab by androidx.compose.runtime.saveable.rememberSaveable {
+        mutableIntStateOf(0)
+    }
     var pendingCount by remember { mutableIntStateOf(0) }
     var momentsUnseen by remember { mutableStateOf(false) }
     val oneToOneUnread by app.chat.totalUnread.collectAsState()
@@ -598,6 +605,13 @@ private fun ChatsTab(
     var profiles by remember { mutableStateOf<Map<String, Profile>>(emptyMap()) }
     var friendIdSet by remember { mutableStateOf<Set<String>?>(null) }
     var refreshing by remember { mutableStateOf(false) }
+    // §67 F7: peer ids whose profile fetch has completed (hit or
+    // confirmed miss). A row may only fall back to the
+    // "unknown user / cannot decrypt" wording once its peer is in
+    // here — before that it is simply still loading.
+    var attemptedProfileIds by remember {
+        mutableStateOf<Set<String>>(emptySet())
+    }
 
     // Drafts (§13.4) and remarks (§13.2) drive the row rendering.
     val drafts by app.drafts.drafts.collectAsState()
@@ -626,7 +640,11 @@ private fun ChatsTab(
             val ids = Relations.friendIds(profile.id, outcome.value)
             friendIdSet = ids.toSet()
             val loaded = app.friends.loadProfiles(ids)
-            if (loaded is RepoOutcome.Ok) profiles = loaded.value
+            // §67 F7: merge, never replace — the conversation
+            // batch (§67 F7 effect below) keeps non-friend peers
+            // in this same map, and a friendship reload must not
+            // evict them.
+            if (loaded is RepoOutcome.Ok) profiles = profiles + loaded.value
         }
     }
     LaunchedEffect(Unit) { loadProfiles() }
@@ -640,17 +658,31 @@ private fun ChatsTab(
     }
 
     // Member profiles per group, for the collage avatars and the
-    // "sender: preview" prefix on group rows.
+    // "sender: preview" prefix on group rows. §67 F7: member ids
+    // of ALL groups are fetched in one batched loadProfiles call
+    // — the old shape awaited one profile query per group,
+    // serially, so the last group's names arrived last.
     LaunchedEffect(myGroups) {
-        val result = mutableMapOf<String, Map<String, Profile>>()
+        val membersByGroup = mutableMapOf<String, List<String>>()
+        val allIds = mutableSetOf<String>()
         for (group in myGroups) {
             val members = app.groups.loadMembers(group.id)
             if (members is com.tuxunchat.android.data.GroupsOutcome.Ok) {
-                val loaded = app.friends.loadProfiles(members.value.map { it.userId })
-                if (loaded is RepoOutcome.Ok) result[group.id] = loaded.value
+                val ids = members.value.map { it.userId }
+                membersByGroup[group.id] = ids
+                allIds += ids
             }
         }
-        if (result.isNotEmpty()) groupProfiles = result
+        if (allIds.isEmpty()) return@LaunchedEffect
+        val loaded = app.friends.loadProfiles(allIds)
+        if (loaded is RepoOutcome.Ok) {
+            val result = mutableMapOf<String, Map<String, Profile>>()
+            for ((groupId, ids) in membersByGroup) {
+                result[groupId] = ids.mapNotNull { loaded.value[it] }
+                    .associateBy { it.id }
+            }
+            if (result.isNotEmpty()) groupProfiles = result
+        }
     }
 
     val conversations = remember(messages, convStates, profile.id) {
@@ -672,6 +704,31 @@ private fun ChatsTab(
                 .thenByDescending { it.lastMs }
                 .thenBy { it.key }
         )
+    }
+
+    // §67 F7: conversation peers get their profiles in ONE batch,
+    // in parallel with the friendships load — not after it, and
+    // not only for accepted friends. The old chain sourced every
+    // row's name and decryption key from the friendships table
+    // alone, so a peer outside that set (a removed friend, a
+    // not-yet-accepted contact) could never resolve, and every
+    // row waited for two serial round trips before any key
+    // existed. Completed fetches are recorded in
+    // attemptedProfileIds, hit or miss, so a row can tell
+    // "still loading" from "genuinely no profile".
+    LaunchedEffect(conversations, profiles, attemptedProfileIds) {
+        val wanted = conversations.map { it.peerId }
+            .filter {
+                it != profile.id && it !in profiles &&
+                    it !in attemptedProfileIds
+            }
+            .distinct()
+        if (wanted.isEmpty()) return@LaunchedEffect
+        val loaded = app.friends.loadProfiles(wanted)
+        if (loaded is RepoOutcome.Ok) {
+            profiles = profiles + loaded.value
+            attemptedProfileIds = attemptedProfileIds + wanted
+        }
     }
     val zone = remember { ZoneId.systemDefault() }
 
@@ -896,6 +953,8 @@ private fun ChatsTab(
                                     app = app,
                                     summary = row.summary,
                                     peerProfile = profiles[row.summary.peerId],
+                                    peerAttempted =
+                                        row.summary.peerId in attemptedProfileIds,
                                     remark = remarksMap[row.summary.peerId],
                                     draft = drafts[
                                         com.tuxunchat.android.data.DraftLogic
@@ -962,6 +1021,9 @@ private fun summaryTextFor(
     decoded?.isCard == true -> stringResource(R.string.main_summary_card)
     decoded?.isLoc == true -> stringResource(R.string.main_summary_loc)
     decoded?.isCallLog == true -> stringResource(R.string.main_summary_call)
+    // §67 F3: a spoiler's body never reaches the list preview —
+    // the mask stands in until the conversation is opened.
+    decoded?.hasSpoiler == true -> stringResource(R.string.chat_spoiler_preview)
     decoded != null -> decoded.body
     else -> stringResource(R.string.main_summary_undecryptable)
 }
@@ -1130,6 +1192,7 @@ private fun ConversationRow(
     app: TuxunChatApp,
     summary: ChatLogic.ConversationSummary,
     peerProfile: Profile?,
+    peerAttempted: Boolean = false,
     remark: String?,
     draft: String?,
     peerState: Relations.PeerConvState,
@@ -1169,7 +1232,15 @@ private fun ConversationRow(
             }
         }
     }
-    val previewPending = needsDecrypt && peerKey != null && previewEntry == null
+    // §67 F7: "pending" also covers the peer whose profile has
+    // not been fetched yet — with no key in hand the row is
+    // still loading, and showing "cannot decrypt" then is a
+    // false claim (it used to sit on screen until the profile
+    // arrived, then quietly heal). Only a peer whose fetch
+    // completed without yielding a key may resolve to the
+    // undecryptable label.
+    val previewPending = needsDecrypt && previewEntry == null &&
+        (peerKey != null || !peerAttempted)
     // §28.8: a notice-only conversation previews the notice itself.
     val summaryText = if (last.isFriendNotice()) {
         stringResource(R.string.chat_friend_notice)

@@ -54,8 +54,10 @@ class Forwarder(
                 sendImage(target, bytes)
             }
             else -> {
-                val body = chat.decryptEnvelope(message, peerKey)?.body ?: return false
-                sendText(target, body)
+                // §67 F3: the spoiler ranges ride along — a
+                // forwarded spoiler stays covered at the target.
+                val decoded = chat.decryptEnvelope(message, peerKey) ?: return false
+                sendText(target, decoded.body, decoded.spoilerRanges)
             }
         }
     }
@@ -84,16 +86,25 @@ class Forwarder(
                 sendImage(target, bytes)
             }
             else -> {
-                val body = groups.decryptEnvelope(message)?.body ?: return false
-                sendText(target, body)
+                // §67 F3: ranges ride along, as on the peer path.
+                val decoded = groups.decryptEnvelope(message) ?: return false
+                sendText(target, decoded.body, decoded.spoilerRanges)
             }
         }
     }
 
-    private suspend fun sendText(target: ForwardTarget, body: String): Boolean =
+    private suspend fun sendText(
+        target: ForwardTarget,
+        body: String,
+        spoilerRanges: List<IntRange> = emptyList()
+    ): Boolean =
         when (target) {
-            is ForwardTarget.Peer -> chat.sendText(target.peerId, body, forwarded = true)
-            is ForwardTarget.Group -> groups.sendText(target.groupId, body, forwarded = true)
+            is ForwardTarget.Peer -> chat.sendText(
+                target.peerId, body, forwarded = true, spoilerRanges = spoilerRanges
+            )
+            is ForwardTarget.Group -> groups.sendText(
+                target.groupId, body, forwarded = true, spoilerRanges = spoilerRanges
+            )
         }
 
     private suspend fun sendImage(target: ForwardTarget, bytes: ByteArray): Boolean =

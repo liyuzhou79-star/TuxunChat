@@ -171,8 +171,29 @@ class VideoLinkLogicTest {
 
     @Test
     fun probeClassificationTable() {
+        // §67 F5: only YouTube's own 204 is reachable. Any other
+        // HTTP answer means a middlebox replied instead — the
+        // block-page case — and lands on the explanation page.
         assertEquals(
             YoutubeProbeLogic.Verdict.REACHABLE,
+            YoutubeProbeLogic.classify(
+                true, YoutubeProbeLogic.Outcome.HTTP_ANSWER, 204
+            )
+        )
+        assertEquals(
+            YoutubeProbeLogic.Verdict.UNREACHABLE,
+            YoutubeProbeLogic.classify(
+                true, YoutubeProbeLogic.Outcome.HTTP_ANSWER, 200
+            )
+        )
+        assertEquals(
+            YoutubeProbeLogic.Verdict.UNREACHABLE,
+            YoutubeProbeLogic.classify(
+                true, YoutubeProbeLogic.Outcome.HTTP_ANSWER, 403
+            )
+        )
+        assertEquals(
+            YoutubeProbeLogic.Verdict.UNREACHABLE,
             YoutubeProbeLogic.classify(
                 true, YoutubeProbeLogic.Outcome.HTTP_ANSWER
             )
@@ -194,7 +215,7 @@ class VideoLinkLogicTest {
         assertEquals(
             YoutubeProbeLogic.Verdict.ERROR,
             YoutubeProbeLogic.classify(
-                false, YoutubeProbeLogic.Outcome.HTTP_ANSWER
+                false, YoutubeProbeLogic.Outcome.HTTP_ANSWER, 204
             )
         )
         assertEquals(
