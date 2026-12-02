@@ -34,7 +34,7 @@
     <string name="share_fail_generic">Sharing could not start — please try again</string>
     <string name="share_host_title">You are sharing your screen with %1$s</string>
     <string name="share_host_stop">Stop sharing</string>
-    <string name="share_view_title">%1$s's screen</string>
+    <string name="share_view_title">%1$s\'s screen</string>
     <string name="share_view_waiting">Waiting for the picture…</string>
     <string name="share_view_end">Stop watching</string>
     <!-- §81: friend moments, WeChat-reference layout. -->
