@@ -4715,7 +4715,7 @@ class StructureGuardTest {
             "the published zxing-cpp AAR is gone (§82.1)",
             !gradle.contains("io.github.zxing-cpp")
         )
-        val wrapper = File(root, "../../zxingcpp/BarcodeReader.kt")
+        val wrapper = File(root, "../../../zxingcpp/BarcodeReader.kt")
             .canonicalFile
         assertTrue(
             "the vendored wrapper is in the tree (§82.1)",

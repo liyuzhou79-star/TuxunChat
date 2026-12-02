@@ -47,10 +47,14 @@ class NativeReadGuardTest {
         repeat(4) { guard.onReadFailure() }
         guard.onReadSuccess()
         assertEquals(0, guard.consecutiveReadFailures)
+        // The streak restarts from zero after the success…
         repeat(4) { guard.onReadFailure() }
-        assertFalse(guard.latched)
+        assertEquals(4, guard.consecutiveReadFailures)
+        // …and because the engine HAS succeeded before, even
+        // passing the old threshold cannot latch it now (the
+        // full rule lives in onceSucceededNeverLatches).
         guard.onReadFailure()
-        assertTrue(guard.latched)
+        assertFalse(guard.latched)
     }
 
     @Test
