@@ -82,9 +82,21 @@ object VideoIntake {
             runCatching { retriever.release() }
             return@withContext Result.Failed
         }
+        // §54 F3: getFrameAtTime returns the frame in its coded
+        // orientation — the rotation metadata is NOT applied — so a
+        // portrait-shot video (rotation 90) used to get a sideways
+        // cover while the player (VideoView honours the metadata)
+        // showed it upright. Read the rotation and apply it to the
+        // cover so cover and playback agree.
+        val rotation = try {
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
+                ?.toIntOrNull() ?: 0
+        } catch (e: Exception) {
+            0
+        }
         val thumb = try {
             val frame = retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-            frame?.let { scaleToJpeg(it) }
+            frame?.let { scaleToJpeg(it, rotation) }
         } catch (e: Exception) {
             null
         }
@@ -99,19 +111,31 @@ object VideoIntake {
         )
     }
 
-    /** Scales the frame so its long edge is at most 480px, encodes JPEG q80. */
-    private fun scaleToJpeg(frame: Bitmap): ByteArray {
-        val longEdge = maxOf(frame.width, frame.height)
+    /** Rotates [frame] by [degrees] (0/90/180/270); anything else is a no-op. */
+    private fun rotated(frame: Bitmap, degrees: Int): Bitmap {
+        if (degrees != 90 && degrees != 180 && degrees != 270) return frame
+        val matrix = android.graphics.Matrix().apply { postRotate(degrees.toFloat()) }
+        return try {
+            Bitmap.createBitmap(frame, 0, 0, frame.width, frame.height, matrix, true)
+        } catch (e: Throwable) {
+            frame
+        }
+    }
+
+    /** Scales the (uprighted) frame so its long edge is at most 480px, encodes JPEG q80. */
+    private fun scaleToJpeg(frame: Bitmap, rotation: Int = 0): ByteArray {
+        val upright = rotated(frame, rotation)
+        val longEdge = maxOf(upright.width, upright.height)
         val scaled = if (longEdge > 480) {
             val ratio = 480f / longEdge
             Bitmap.createScaledBitmap(
-                frame,
-                (frame.width * ratio).toInt().coerceAtLeast(1),
-                (frame.height * ratio).toInt().coerceAtLeast(1),
+                upright,
+                (upright.width * ratio).toInt().coerceAtLeast(1),
+                (upright.height * ratio).toInt().coerceAtLeast(1),
                 true
             )
         } else {
-            frame
+            upright
         }
         val out = ByteArrayOutputStream()
         scaled.compress(Bitmap.CompressFormat.JPEG, 80, out)

@@ -320,7 +320,15 @@ private fun FavoriteImageContent(
             .clip(RoundedCornerShape(16.dp))
             .clickable {
                 if (bitmap != null) {
-                    ImageViewerState.bitmap = bitmap
+                    // §54 F2: viewer gets the near-original 2048
+                    // decode, not this cell's 512 thumbnail.
+                    val full = bytes?.let {
+                        runCatching {
+                            com.tuxunchat.android.util.ImageShrink.decodeBounded(it, 2048)
+                                ?.asImageBitmap()
+                        }.getOrNull()
+                    }
+                    ImageViewerState.bitmap = full ?: bitmap
                     ImageViewerState.title = imageTitle
                     onOpenImage()
                 }

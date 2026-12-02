@@ -76,6 +76,12 @@ class StickersStore(context: Context) {
     suspend fun add(bytes: ByteArray): String? {
         mutex.withLock {
             if (boundUid == null) return null
+            // §54 F5: MAX_STICKERS was declared with the pack in
+            // §17.6 but never enforced anywhere — the pack grew
+            // without limit. A full pack refuses the add (the UI's
+            // existing failure snackbar explains); old stickers are
+            // never silently deleted to make room.
+            if (data.files.size >= MAX_STICKERS) return null
             val name = UUID.randomUUID().toString() + ".img"
             val written = runCatching {
                 File(dir, name).writeBytes(bytes)

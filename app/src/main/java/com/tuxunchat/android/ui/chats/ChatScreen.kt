@@ -466,7 +466,10 @@ fun ChatScreen(
     ) { uri ->
         if (uri != null) {
             scope.launch {
-                val bytes = ImageShrink.readAndShrink(context, uri)
+                // §54 F1: stickers keep their original PNG/GIF/WebP
+                // bytes (transparency, animation) via StickerIntake;
+                // only photos and oversized files take the JPEG path.
+                val bytes = com.tuxunchat.android.util.StickerIntake.readAndPrepare(context, uri)
                 if (bytes != null && app.stickers.add(bytes) != null) {
                     app.haptics.perform(HapticLevel.L2)
                     snackbar.showSnackbar(stickerAddedText)

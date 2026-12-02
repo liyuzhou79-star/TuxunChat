@@ -24,9 +24,13 @@ object ImageShrink {
 
     /** Reads [uri] and returns shrunk, upright JPEG bytes, or null when unreadable. */
     fun readAndShrink(context: Context, uri: Uri): ByteArray? {
+        // §54 F6: Throwable, not Exception — reading a huge picked
+        // file can die with OutOfMemoryError before any decode runs,
+        // and this file's own rule is that preparation failures
+        // degrade to "not sent", never crash.
         val raw = try {
             context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             null
         } ?: return null
         return shrinkToJpeg(raw)
@@ -76,9 +80,10 @@ object ImageShrink {
 
     /** Uri variant of [makeAvatarJpeg] for the photo picker. */
     fun readAndMakeAvatar(context: Context, uri: Uri): ByteArray? {
+        // §54 F6: same Throwable rule as [readAndShrink].
         val raw = try {
             context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             null
         } ?: return null
         return makeAvatarJpeg(raw)

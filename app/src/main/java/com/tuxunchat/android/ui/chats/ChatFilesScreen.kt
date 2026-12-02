@@ -169,7 +169,7 @@ fun ChatFilesScreen(
                             }
                             val bitmap = bytes?.let {
                                 runCatching {
-                                    BitmapFactory.decodeByteArray(it, 0, it.size)
+                                    com.tuxunchat.android.util.ImageShrink.decodeBounded(it, 2048)
                                 }.getOrNull()
                             }
                             if (bitmap != null) {
@@ -290,7 +290,7 @@ fun GroupChatFilesScreen(
                             }
                             val bitmap = bytes?.let {
                                 runCatching {
-                                    BitmapFactory.decodeByteArray(it, 0, it.size)
+                                    com.tuxunchat.android.util.ImageShrink.decodeBounded(it, 2048)
                                 }.getOrNull()
                             }
                             if (bitmap != null) {

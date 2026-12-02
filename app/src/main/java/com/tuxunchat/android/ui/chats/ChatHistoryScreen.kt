@@ -364,7 +364,7 @@ private suspend fun openPeerMedia(
                 app.chat.imagePlainBytes(message, peerKey)
             }
             val bitmap = bytes?.let {
-                runCatching { BitmapFactory.decodeByteArray(it, 0, it.size) }.getOrNull()
+                runCatching { com.tuxunchat.android.util.ImageShrink.decodeBounded(it, 2048) }.getOrNull()
             }
             if (bitmap != null) {
                 ImageViewerState.bitmap = bitmap.asImageBitmap()
@@ -400,7 +400,7 @@ private suspend fun openGroupMedia(
                 app.groups.imagePlainBytes(message)
             }
             val bitmap = bytes?.let {
-                runCatching { BitmapFactory.decodeByteArray(it, 0, it.size) }.getOrNull()
+                runCatching { com.tuxunchat.android.util.ImageShrink.decodeBounded(it, 2048) }.getOrNull()
             }
             if (bitmap != null) {
                 ImageViewerState.bitmap = bitmap.asImageBitmap()

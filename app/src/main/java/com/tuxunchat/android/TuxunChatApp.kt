@@ -213,7 +213,7 @@ class TuxunChatApp : Application() {
             remarksProvider = { remarks.remarks.value },
             isForeground = { inForeground }
         )
-        voicePlayer = com.tuxunchat.android.util.VoicePlayer()
+        voicePlayer = com.tuxunchat.android.util.VoicePlayer(this)
         appLock = com.tuxunchat.android.util.AppLock(this)
         groupStore = GroupStore(this)
         groupKeyVault = GroupKeyVault(this)

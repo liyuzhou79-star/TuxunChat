@@ -1,7 +1,6 @@
 package com.tuxunchat.android.ui.chats
 
 import com.tuxunchat.android.util.ImageShrink
-import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
@@ -728,8 +727,9 @@ private fun StickerBubbleContent(
     val bitmap = remember(bytes) {
         bytes?.let {
             runCatching {
-                val options = BitmapFactory.Options().apply { inSampleSize = 2 }
-                BitmapFactory.decodeByteArray(it, 0, it.size, options)?.asImageBitmap()
+                // §54 F2: same bounded 512 decode as every other
+                // bubble (was a raw inSampleSize=2, the odd one out).
+                ImageShrink.decodeBounded(it, 512)?.asImageBitmap()
             }.getOrNull()
         }
     }
@@ -971,7 +971,17 @@ private fun ImageBubbleContent(
             .combinedClickable(
                 onClick = {
                     if (bitmap != null) {
-                        ImageViewerState.bitmap = bitmap
+                        // §54 F2: the full-screen viewer gets a
+                        // near-original decode (2048 target = the
+                        // 1600px send cap, i.e. the whole picture),
+                        // not the bubble's 512 thumbnail — zooming a
+                        // 512 decode to 5x was all blur.
+                        val full = bytes?.let {
+                            runCatching {
+                                ImageShrink.decodeBounded(it, 2048)?.asImageBitmap()
+                            }.getOrNull()
+                        }
+                        ImageViewerState.bitmap = full ?: bitmap
                         ImageViewerState.title = imageDescText
                         onOpenImage()
                     } else if (failed) {

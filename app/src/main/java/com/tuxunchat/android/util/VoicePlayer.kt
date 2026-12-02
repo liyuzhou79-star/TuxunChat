@@ -1,5 +1,9 @@
 package com.tuxunchat.android.util
 
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaDataSource
 import android.media.MediaPlayer
 import kotlinx.coroutines.CoroutineScope
@@ -25,8 +29,74 @@ data class VoicePlayback(
  * [MediaDataSource] — plaintext audio never touches the disk.
  * Default audio routing (speaker); no proximity-sensor earpiece
  * switching in v1.
+ *
+ * Audio etiquette (§54 F4): playback holds transient audio focus.
+ * Before this, the player never asked for focus and set no audio
+ * attributes, so a voice clip played over music, kept playing when
+ * another app took the audio, and could even be started during a
+ * phone call. Now: focus is requested before starting (denied —
+ * e.g. mid-call — means the clip simply does not start), a
+ * transient loss pauses (and a later gain resumes), a permanent
+ * loss stops, and focus is handed back whenever playback ends,
+ * pauses or is replaced. An in-app call taking the audio
+ * (CallController's communication mode) goes through the same
+ * focus system and makes the clip yield the same way.
  */
-class VoicePlayer {
+class VoicePlayer(context: Context) {
+
+    private val audioManager =
+        context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val speechAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_MEDIA)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
+    private var focusRequest: AudioFocusRequest? = null
+    private var pausedByFocusLoss = false
+
+    private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                pausedByFocusLoss = false
+                stop()
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                val p = player
+                if (p != null && _state.value.playing) {
+                    runCatching { p.pause() }
+                    pausedByFocusLoss = true
+                    _state.value = _state.value.copy(playing = false)
+                }
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                if (pausedByFocusLoss) {
+                    pausedByFocusLoss = false
+                    val p = player
+                    if (p != null) {
+                        runCatching { p.start() }
+                        _state.value = _state.value.copy(playing = true)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun requestFocus(): Boolean {
+        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            .setAudioAttributes(speechAttributes)
+            .setOnAudioFocusChangeListener(focusListener)
+            .build()
+        focusRequest = request
+        return runCatching {
+            audioManager.requestAudioFocus(request)
+        }.getOrDefault(AudioManager.AUDIOFOCUS_REQUEST_FAILED) ==
+            AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+    }
+
+    private fun abandonFocus() {
+        focusRequest?.let { runCatching { audioManager.abandonAudioFocusRequest(it) } }
+        focusRequest = null
+    }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var player: MediaPlayer? = null
@@ -42,8 +112,12 @@ class VoicePlayer {
             val p = player ?: return
             if (p.isPlaying) {
                 p.pause()
+                abandonFocus()
                 _state.value = current.copy(playing = false)
             } else {
+                // Resuming re-asks for focus: it may have been taken
+                // (a call started) while this clip sat paused.
+                if (!requestFocus()) return
                 p.start()
                 _state.value = current.copy(playing = true)
             }
@@ -55,6 +129,10 @@ class VoicePlayer {
 
     private fun startNew(messageId: String, bytes: ByteArray) {
         releasePlayer()
+        // §54 F4: no focus, no playback — during a call (or when
+        // another app holds the audio for good reason) the tap
+        // simply does not start the clip.
+        if (!requestFocus()) return
         val source = object : MediaDataSource() {
             override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
                 if (position >= bytes.size) return -1
@@ -69,10 +147,12 @@ class VoicePlayer {
         val p = MediaPlayer()
         player = p
         try {
+            p.setAudioAttributes(speechAttributes)
             p.setDataSource(source)
             p.setOnCompletionListener {
                 _state.value = VoicePlayback(messageId = messageId, playing = false, progress = 1f)
                 stopTicker()
+                abandonFocus()
             }
             p.prepare()
             p.start()
@@ -110,6 +190,8 @@ class VoicePlayer {
 
     private fun releasePlayer() {
         stopTicker()
+        pausedByFocusLoss = false
+        abandonFocus()
         runCatching { player?.stop() }
         runCatching { player?.release() }
         player = null

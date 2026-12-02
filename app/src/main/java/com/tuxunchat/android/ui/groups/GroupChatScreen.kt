@@ -1,6 +1,5 @@
 package com.tuxunchat.android.ui.groups
 
-import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -397,7 +396,9 @@ fun GroupChatScreen(
         attachOpen = false
         if (uri != null) {
             scope.launch {
-                val bytes = ImageShrink.readAndShrink(context, uri)
+                // §54 F1: same sticker intake as the 1:1 chat —
+                // original PNG/GIF/WebP bytes survive (StickerIntake).
+                val bytes = com.tuxunchat.android.util.StickerIntake.readAndPrepare(context, uri)
                 val name = bytes?.let { app.stickers.add(it) }
                 if (name != null) {
                     snackbar.showSnackbar(stickerAddedText)
@@ -2120,7 +2121,14 @@ private fun GroupImageBubbleContent(
             .combinedClickable(
                 onClick = {
                     if (bitmap != null) {
-                        ImageViewerState.bitmap = bitmap
+                        // §54 F2: viewer gets the near-original 2048
+                        // decode, not the bubble's 512 thumbnail.
+                        val full = bytes?.let {
+                            runCatching {
+                                ImageShrink.decodeBounded(it, 2048)?.asImageBitmap()
+                            }.getOrNull()
+                        }
+                        ImageViewerState.bitmap = full ?: bitmap
                         ImageViewerState.title = imageDescText
                         onOpenImage()
                     } else if (failed) {
@@ -2331,8 +2339,8 @@ private fun GroupStickerBubbleContent(
     val bitmap = remember(bytes) {
         bytes?.let {
             runCatching {
-                val options = BitmapFactory.Options().apply { inSampleSize = 2 }
-                BitmapFactory.decodeByteArray(it, 0, it.size, options)?.asImageBitmap()
+                // §54 F2: bounded 512 decode, same as the 1:1 sticker bubble.
+                ImageShrink.decodeBounded(it, 512)?.asImageBitmap()
             }.getOrNull()
         }
     }

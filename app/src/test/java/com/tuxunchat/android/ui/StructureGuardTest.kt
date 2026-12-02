@@ -2164,4 +2164,126 @@ class StructureGuardTest {
                 groupRepo.contains("mentionsMe = mentionsMe")
         )
     }
+
+    /**
+     * §54: the media-pipeline fixes — sticker fidelity, viewer
+     * resolution, video cover orientation, voice audio focus, the
+     * sticker-pack cap and the image-read OOM boundary. These are
+     * wiring facts a logic test cannot see; if a future refactor
+     * drops one, this guard goes red instead of the behaviour
+     * silently regressing.
+     */
+    @Test
+    fun mediaFixesStayWired() {
+        val root = mainSourceRoot()
+        fun occurrences(text: String, needle: String): Int =
+            text.split(needle).size - 1
+
+        // F1: sticker intake exists and both sticker pickers go through it.
+        val stickerIntake = stripCommentsAndStrings(
+            File(root, "util/StickerIntake.kt").readText()
+        )
+        assertTrue(
+            "StickerIntake has the sniff/decision/prepare trio (§54 F1)",
+            stickerIntake.contains("fun sniffFormat(") &&
+                stickerIntake.contains("fun shouldPreserve(") &&
+                stickerIntake.contains("fun prepareStickerBytes(")
+        )
+        val chatScreen = stripCommentsAndStrings(
+            File(root, "ui/chats/ChatScreen.kt").readText()
+        )
+        assertTrue(
+            "ChatScreen sticker picker goes through StickerIntake (§54 F1)",
+            chatScreen.contains("StickerIntake.readAndPrepare")
+        )
+        val groupScreen = stripCommentsAndStrings(
+            File(root, "ui/groups/GroupChatScreen.kt").readText()
+        )
+        assertTrue(
+            "GroupChatScreen sticker picker goes through StickerIntake (§54 F1)",
+            groupScreen.contains("StickerIntake.readAndPrepare")
+        )
+
+        // F3: the video cover honours the rotation metadata.
+        val videoIntake = stripCommentsAndStrings(
+            File(root, "util/VideoIntake.kt").readText()
+        )
+        assertTrue(
+            "VideoIntake applies METADATA_KEY_VIDEO_ROTATION to the cover (§54 F3)",
+            videoIntake.contains("METADATA_KEY_VIDEO_ROTATION")
+        )
+
+        // F4: voice playback holds transient audio focus with speech attributes.
+        val voicePlayer = stripCommentsAndStrings(
+            File(root, "util/VoicePlayer.kt").readText()
+        )
+        assertTrue(
+            "VoicePlayer requests transient focus and sets audio attributes (§54 F4)",
+            voicePlayer.contains("requestAudioFocus") &&
+                voicePlayer.contains("AUDIOFOCUS_GAIN_TRANSIENT") &&
+                voicePlayer.contains("setAudioAttributes")
+        )
+
+        // F5: the sticker-pack cap is enforced, not just declared.
+        val stickersStore = stripCommentsAndStrings(
+            File(root, "data/StickersStore.kt").readText()
+        )
+        assertTrue(
+            "StickersStore.add enforces MAX_STICKERS (§54 F5)",
+            occurrences(stickersStore, "MAX_STICKERS") >= 2 &&
+                stickersStore.contains("data.files.size >= MAX_STICKERS")
+        )
+
+        // F2: every viewer hand-off decodes bounded at 2048; no
+        // unbounded full decode remains on a viewer path.
+        val bubbles = stripCommentsAndStrings(
+            File(root, "ui/chats/ChatBubbles.kt").readText()
+        )
+        assertTrue(
+            "ChatBubbles hands the viewer a 2048 decode (§54 F2)",
+            bubbles.contains("decodeBounded(it, 2048)")
+        )
+        assertTrue(
+            "GroupChatScreen hands the viewer a 2048 decode (§54 F2)",
+            groupScreen.contains("decodeBounded(it, 2048)")
+        )
+        val favorites = stripCommentsAndStrings(
+            File(root, "ui/me/FavoritesScreen.kt").readText()
+        )
+        assertTrue(
+            "FavoritesScreen hands the viewer a 2048 decode (§54 F2)",
+            favorites.contains("decodeBounded(it, 2048)")
+        )
+        val filesScreen = stripCommentsAndStrings(
+            File(root, "ui/chats/ChatFilesScreen.kt").readText()
+        )
+        val historyScreen = stripCommentsAndStrings(
+            File(root, "ui/chats/ChatHistoryScreen.kt").readText()
+        )
+        assertTrue(
+            "Files/history viewer decodes are bounded at 2048 (§54 F2)",
+            filesScreen.contains("decodeBounded(it, 2048)") &&
+                historyScreen.contains("decodeBounded(it, 2048)") &&
+                !filesScreen.contains("BitmapFactory.decodeByteArray(it, 0, it.size)") &&
+                !historyScreen.contains("BitmapFactory.decodeByteArray(it, 0, it.size)")
+        )
+
+        // F6: the raw reads in ImageShrink catch Throwable (OOM is an Error).
+        val shrink = stripCommentsAndStrings(
+            File(root, "util/ImageShrink.kt").readText()
+        )
+        val readStart = shrink.indexOf("fun readAndShrink(")
+        val readEnd = shrink.indexOf("fun shrinkToJpeg(", readStart)
+        assertTrue(
+            "ImageShrink.readAndShrink catches Throwable on the raw read (§54 F6)",
+            readStart >= 0 && readEnd > readStart &&
+                shrink.substring(readStart, readEnd).contains("catch (e: Throwable)")
+        )
+        val avatarStart = shrink.indexOf("fun readAndMakeAvatar(")
+        assertTrue(
+            "ImageShrink.readAndMakeAvatar catches Throwable on the raw read (§54 F6)",
+            avatarStart >= 0 &&
+                shrink.substring(avatarStart).contains("catch (e: Throwable)")
+        )
+    }
 }
