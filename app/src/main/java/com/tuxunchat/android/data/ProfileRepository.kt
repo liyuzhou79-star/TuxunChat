@@ -187,10 +187,12 @@ class ProfileRepository {
         val me = myId() ?: return MomentsOutcome.Failed(Str.get(R.string.profile_session_lost))
         return try {
             client.from("profiles").update({
-                set("music_title", null)
-                set("music_path", null)
-                set("music_cover_path", null)
-                set("music_duration_s", null)
+                // A bare null is ambiguous across the set() overloads
+                // — the cast picks the column's type.
+                set("music_title", null as String?)
+                set("music_path", null as String?)
+                set("music_cover_path", null as String?)
+                set("music_duration_s", null as Int?)
             }) {
                 filter { eq("id", me) }
             }

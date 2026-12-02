@@ -37,7 +37,7 @@
     <string name="music_settings_not_mp3">Only MP3 is supported — pick another file</string>
     <string name="music_settings_too_large">The file is too big — one song can be at most 15 MB</string>
     <string name="music_settings_large_note">This file is a bit large (%1$d MB) — uploading will take some time and data</string>
-    <string name="music_settings_no_duration">Could not read this song's length — try another one</string>
+    <string name="music_settings_no_duration">Could not read this song\'s length — try another one</string>
     <string name="music_settings_no_file">Pick a song first</string>
     <string name="music_settings_file_unreadable">This song could not be read — try another one</string>
     <string name="music_settings_service_note">While playing, a playback control shows in the notification bar — it keeps playing after you leave the app, and goes away when playback stops.</string>
