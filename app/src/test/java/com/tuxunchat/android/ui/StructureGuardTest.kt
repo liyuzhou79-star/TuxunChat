@@ -2,6 +2,7 @@ package com.tuxunchat.android.ui
 
 import com.tuxunchat.android.data.RedeemLogic
 import java.io.File
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
