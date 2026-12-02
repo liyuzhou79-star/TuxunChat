@@ -108,7 +108,7 @@ fun TcpayAdminScreen(
         usersError = null
         when (val outcome = app.admin.listUsers()) {
             is RepoOutcome.Ok -> users = outcome.value
-            is RepoOutcome.Failed -> usersError = outcome.value
+            is RepoOutcome.Failed -> usersError = outcome.message
             RepoOutcome.NotConfigured ->
                 usersError = null
         }
