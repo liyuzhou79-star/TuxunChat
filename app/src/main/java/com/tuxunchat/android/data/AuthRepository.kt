@@ -4,6 +4,7 @@ import com.tuxunchat.android.crypto.IdentityKeyGenerator
 import com.tuxunchat.android.R
 import com.tuxunchat.android.util.Str
 import com.tuxunchat.android.crypto.IdentityKeyPair
+import com.tuxunchat.android.crypto.KeyBackupList
 import com.tuxunchat.android.crypto.KeyRecoveryFactory
 import com.tuxunchat.android.crypto.KeyVault
 import com.tuxunchat.android.crypto.RecoveryLogic
