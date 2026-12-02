@@ -2055,8 +2055,9 @@ class StructureGuardTest {
         val intentIdsText = stripCommentsAndStrings(intentIds.readText())
         assertTrue(
             "IntentIds: the shape rule is the conservative charset (§52 F2)",
-            intentIdsText.contains("isLetterOrDigit") &&
-                intentIdsText.contains("MAX_LENGTH")
+            intentIdsText.contains("fun isPlausibleId(") &&
+                intentIdsText.contains("MAX_LENGTH") &&
+                intentIdsText.contains("value.all")
         )
 
         // Standing invariants over the whole main source tree.

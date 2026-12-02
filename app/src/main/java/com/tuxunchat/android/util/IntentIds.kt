@@ -18,6 +18,11 @@ object IntentIds {
 
     fun isPlausibleId(value: String?): Boolean {
         if (value.isNullOrEmpty() || value.length > MAX_LENGTH) return false
-        return value.all { it.isLetterOrDigit() || it == '-' || it == '_' }
+        // ASCII only on purpose: Char.isLetterOrDigit() also admits
+        // CJK and other scripts, which no server-issued id contains.
+        return value.all {
+            it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' ||
+                it == '-' || it == '_'
+        }
     }
 }
