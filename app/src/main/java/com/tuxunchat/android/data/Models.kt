@@ -455,6 +455,56 @@ data class GroupInsert(
     @SerialName("owner_id") val ownerId: String
 )
 
+/**
+ * The group's current invite link (schema-v23 §92.2): the token
+ * is the whole secret — the link text is just the
+ * `tuxunchat://group/<token>` wrapper around it.
+ */
+@Serializable
+data class GroupInviteLink(
+    val token: String,
+    @SerialName("created_at") val createdAt: String? = null
+)
+
+/**
+ * What a link opener may know about the group (schema-v23
+ * `group_invite_preview`, §92.2): name, size and owner name —
+ * never the member list, never any message, never a key.
+ * [myStatus] is pending / approved / rejected, or null when
+ * the caller never applied; [isMember] is true once approved.
+ */
+@Serializable
+data class GroupInvitePreview(
+    @SerialName("group_id") val groupId: String,
+    val name: String = "",
+    @SerialName("member_count") val memberCount: Int = 0,
+    @SerialName("owner_name") val ownerName: String = "",
+    @SerialName("is_member") val isMember: Boolean = false,
+    @SerialName("my_status") val myStatus: String? = null
+)
+
+/** Row of the `group_join_requests` table (schema-v23 §92.2). */
+@Serializable
+data class GroupJoinRequest(
+    val id: String,
+    @SerialName("group_id") val groupId: String,
+    @SerialName("user_id") val userId: String,
+    val status: String = STATUS_PENDING,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("decided_by") val decidedBy: String? = null,
+    @SerialName("decided_at") val decidedAt: String? = null
+) {
+    companion object {
+        const val STATUS_PENDING = "pending"
+        const val STATUS_APPROVED = "approved"
+        const val STATUS_REJECTED = "rejected"
+    }
+
+    val isPending: Boolean get() = status == STATUS_PENDING
+    val isApproved: Boolean get() = status == STATUS_APPROVED
+    val isRejected: Boolean get() = status == STATUS_REJECTED
+}
+
 /** Row of the `group_members` table (see schema-v3.sql). */
 @Serializable
 data class GroupMemberRow(

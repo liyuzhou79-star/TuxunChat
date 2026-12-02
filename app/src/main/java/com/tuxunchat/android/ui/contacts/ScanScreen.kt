@@ -129,7 +129,10 @@ fun ScanScreen(
     onBack: () -> Unit,
     // §85.4: a scanned TCPay receive code lands on the
     // transfer-to-them page.
-    onOpenTransferTo: (String) -> Unit = {}
+    onOpenTransferTo: (String) -> Unit = {},
+    // §92.5: a scanned group invite code lands on the
+    // application page for that group's link.
+    onOpenGroupJoin: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -254,6 +257,15 @@ fun ScanScreen(
                     onOpenFriendProfile(tcpayProfile.id)
                 }
             }
+            return
+        }
+        // §92.5: a group invite code — same gate shape as the
+        // tcpay code above (own prefix, own parser). It lands on
+        // the application page; scanning never joins directly.
+        val groupToken =
+            com.tuxunchat.android.util.GroupInviteQrContent.parseToken(content)
+        if (groupToken != null) {
+            onOpenGroupJoin(groupToken)
             return
         }
         val identifier = QrContent.parseIdentifier(content)

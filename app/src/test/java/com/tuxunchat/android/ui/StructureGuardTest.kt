@@ -5960,4 +5960,192 @@ class StructureGuardTest {
                 File(projectRoot, "schema-v22.sql").readText().contains("tcpay_checkins")
         )
     }
+
+    @Test
+    fun v2330_groupInviteLinkStaysWired() {
+        val root = mainSourceRoot()
+
+        // §92.1: the invite parser — its own path, its own token
+        // shape, mutually exclusive with the other four parsers.
+        val qr = File(root, "util/GroupInviteQrContent.kt").readText()
+        assertTrue(
+            "the group parser owns the group/ path (§92.1)",
+            qr.contains("tuxunchat://group/") &&
+                qr.contains("fun parseToken(") &&
+                qr.contains("TOKEN_LENGTH = 32")
+        )
+        val logic = File(root, "data/GroupLogic.kt").readText()
+        assertTrue(
+            "only the owner or an admin reviews applications (§92.1)",
+            logic.contains("fun canReviewJoinRequests(") &&
+                logic.contains("ROLE_ADMIN")
+        )
+        val rpc = File(root, "data/GroupRpc.kt").readText()
+        assertTrue(
+            "the four invite RPC builders exist (§92.2)",
+            rpc.contains("object GroupInviteRpcParams") &&
+                rpc.contains("fun inviteLink(") &&
+                rpc.contains("fun invitePreview(") &&
+                rpc.contains("fun joinApply(") &&
+                rpc.contains("fun joinDecide(")
+        )
+        val models = File(root, "data/Models.kt").readText()
+        assertTrue(
+            "the invite models exist (§92.3)",
+            models.contains("data class GroupInviteLink(") &&
+                models.contains("data class GroupInvitePreview(") &&
+                models.contains("data class GroupJoinRequest(")
+        )
+
+        // §92.4: the repository — four RPC calls plus the key wrap
+        // after approval, through the existing self-heal.
+        val repoRaw = File(root, "data/GroupRepository.kt").readText()
+        val repo = stripCommentsAndStrings(repoRaw)
+        for (name in listOf(
+            "fun loadInviteLink(", "fun previewInvite(",
+            "fun applyToJoin(", "fun loadJoinRequests(",
+            "fun decideJoinRequest("
+        )) {
+            assertTrue("GroupRepository must have $name (§92.4)", repo.contains(name))
+        }
+        val decideStart = repo.indexOf("fun decideJoinRequest(")
+        assertTrue("decideJoinRequest must exist (§92.4)", decideStart >= 0)
+        val decideBody = functionBody(repo, decideStart)
+        assertTrue(
+            "approval wraps keys through the existing self-heal (§92.4)",
+            decideBody.contains("healWraps(groupId)")
+        )
+        assertTrue(
+            "the repository calls the invite RPCs by name (§92.4)",
+            repoRaw.contains("\"group_invite_link\"") &&
+                repoRaw.contains("\"group_invite_preview\"") &&
+                repoRaw.contains("\"group_join_apply\"") &&
+                repoRaw.contains("\"group_join_decide\"")
+        )
+
+        // §92.5: the two pages, the manage entry with its badge,
+        // the scan branch and the deep-link bus — and scanning
+        // never joins directly.
+        val pages = stripCommentsAndStrings(
+            File(root, "ui/groups/GroupInviteLinkScreens.kt").readText()
+        )
+        assertTrue(
+            "both invite pages exist (§92.5)",
+            pages.contains("fun GroupInviteLinkScreen(") &&
+                pages.contains("fun GroupJoinScreen(")
+        )
+        assertTrue(
+            "the honest line is on both pages (§92.5)",
+            pages.contains("R.string.group_invite_honest")
+        )
+        assertTrue(
+            "the QR code reuses the existing encoder (§92.5)",
+            pages.contains("QrBitmap.encode(")
+        )
+        assertFalse(
+            "scanning or opening a link never joins directly (§92.0)",
+            pages.contains("inviteMembers(")
+        )
+        val manage = stripCommentsAndStrings(
+            File(root, "ui/groups/GroupManageScreens.kt").readText()
+        )
+        assertTrue(
+            "the manage page has the invite entry with its badge (§92.5)",
+            manage.contains("R.string.group_manage_invite") &&
+                manage.contains("pendingJoinCount") &&
+                manage.contains("onOpenInviteLink")
+        )
+        val scan = stripCommentsAndStrings(
+            File(root, "ui/contacts/ScanScreen.kt").readText()
+        )
+        assertTrue(
+            "the scanner routes group codes to the application page (§92.5)",
+            scan.contains("GroupInviteQrContent.parseToken") &&
+                scan.contains("onOpenGroupJoin")
+        )
+        val bus = File(root, "util/InteractionNotifier.kt").readText()
+        assertTrue(
+            "the group-invite deep-link bus exists (§92.5)",
+            bus.contains("object OpenGroupInviteBus")
+        )
+        val main = stripCommentsAndStrings(
+            File(root, "ui/main/MainScreen.kt").readText()
+        )
+        assertTrue(
+            "the main screen consumes the group-invite bus (§92.5)",
+            main.contains("OpenGroupInviteBus") &&
+                main.contains("onOpenGroupJoin")
+        )
+        val activityFile = File(
+            root,
+            "../../../../java/com/tuxunchat/android/MainActivity.kt"
+        )
+        val activityRaw = activityFile.readText()
+        val activity = stripCommentsAndStrings(activityRaw)
+        assertTrue(
+            "the activity wires both invite routes and the deep link (§92.5)",
+            activityRaw.contains("group_invite_link/{groupId}") &&
+                activityRaw.contains("group_join/{token}") &&
+                activity.contains("GroupInviteLinkScreen(") &&
+                activity.contains("GroupJoinScreen(") &&
+                activity.contains("GroupInviteQrContent.parseToken")
+        )
+
+        // §92.2/§92.7: schema-v23 — two tables, four functions, the
+        // admin helper, zero direct writes, and no function body
+        // touches group_keys (the server never sees a group key).
+        // SQL comments are `--` lines, which the Kotlin comment
+        // stripper does not know — blank them first.
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val schemaFile = File(projectRoot, "schema-v23.sql")
+        assertTrue("schema-v23.sql must exist (§92.2)", schemaFile.exists())
+        val schemaRaw = schemaFile.readText()
+        val schemaCode = schemaRaw.replace(Regex("--[^\\n]*"), " ")
+        for (needle in listOf(
+            "group_invite_links", "group_join_requests",
+            "is_group_admin", "group_invite_link",
+            "group_invite_preview", "group_join_apply",
+            "group_join_decide"
+        )) {
+            assertTrue("schema-v23 must define $needle (§92.2)", schemaCode.contains(needle))
+        }
+        assertFalse(
+            "no schema-v23 code touches group_keys (§92.0)",
+            schemaCode.contains("group_keys")
+        )
+        assertTrue(
+            "both invite tables deny direct writes (§92.2)",
+            schemaCode.contains("revoke insert, update, delete on public.group_invite_links") &&
+                schemaCode.contains("revoke insert, update, delete on public.group_join_requests")
+        )
+        assertTrue(
+            "schema-v19/v20/v21/v22 are untouched by this version (§92.7)",
+            File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
+                File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
+                File(projectRoot, "schema-v21.sql").readText()
+                    .contains("case when p_kind = 'gift' then 'gift_out'") &&
+                File(projectRoot, "schema-v22.sql").readText().contains("tcpay_checkins")
+        )
+
+        // §92.7: version bump and the bilingual string file.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.30 / versionCode 82 (§92.7)",
+            gradle.contains("versionCode = 82") &&
+                gradle.contains("versionName = \"2.3.30\"")
+        )
+        val resDir = File(root, "../../../../res").canonicalFile
+        val zhKeys = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2330.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val enKeys = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2330.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2330 must exist in both locales with the same keys (§92.7)",
+            zhKeys.isNotEmpty() && zhKeys == enKeys
+        )
+    }
 }

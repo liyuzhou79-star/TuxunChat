@@ -37,6 +37,16 @@ object OpenTcpayCodeBus {
     val pending = MutableStateFlow<String?>(null)
 }
 
+/**
+ * A group-invite deep link landed (§92.5): another app (TuxunQR
+ * above all) fired VIEW on `tuxunchat://group/<token>`; the
+ * token waits here until the main UI can land on the
+ * application page for that group's link.
+ */
+object OpenGroupInviteBus {
+    val pending = MutableStateFlow<String?>(null)
+}
+
 /** "Open the friend-requests page" from a notification tap (§59.5). */
 object OpenRequestsBus {
     val pending = MutableStateFlow(false)

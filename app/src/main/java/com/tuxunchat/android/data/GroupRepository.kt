@@ -30,6 +30,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.contentOrNull
 import java.io.File
@@ -673,6 +676,221 @@ class GroupRepository(
             classifyInviteFailure(e, step)
         }
     }
+
+    // ---- invite links & join requests (§92) ----
+
+    /**
+     * The group's current invite link, minting one when there is
+     * none. The token is the whole secret: the link text is just
+     * the `tuxunchat://group/<token>` wrapper around it, and the
+     * server never sees a group key through this path (§92.0).
+     */
+    suspend fun loadInviteLink(
+        groupId: String,
+        regenerate: Boolean = false
+    ): GroupsOutcome<GroupInviteLink> {
+        val client = Backend.client ?: return GroupsOutcome.NotConfigured
+        myId() ?: return GroupsOutcome.Failed(Str.get(R.string.repo_session_lost))
+        return try {
+            val obj = parseRpcObject(
+                client.postgrest.rpc(
+                    "group_invite_link",
+                    GroupInviteRpcParams.inviteLink(groupId, regenerate)
+                )
+            ) ?: return GroupsOutcome.Failed(
+                Str.get(R.string.group_invite_link_failed)
+            )
+            val token = obj.text("token").orEmpty()
+            if (token.isBlank()) {
+                return GroupsOutcome.Failed(
+                    Str.get(R.string.group_invite_link_failed)
+                )
+            }
+            GroupsOutcome.Ok(
+                GroupInviteLink(token = token, createdAt = obj.text("created_at"))
+            )
+        } catch (e: Exception) {
+            classifyInviteLinkFailure(e)
+        }
+    }
+
+    /**
+     * What a link opener may know about the group (§92.2). A
+     * null value is NOT an error: the preview function answers
+     * JSON null for an unknown or regenerated-away token, and
+     * the page turns that into "this link is wrong or expired".
+     */
+    suspend fun previewInvite(token: String): GroupsOutcome<GroupInvitePreview?> {
+        val client = Backend.client ?: return GroupsOutcome.NotConfigured
+        return try {
+            val obj = parseRpcObject(
+                client.postgrest.rpc(
+                    "group_invite_preview",
+                    GroupInviteRpcParams.invitePreview(token)
+                )
+            ) ?: return GroupsOutcome.Ok(null)
+            GroupsOutcome.Ok(
+                GroupInvitePreview(
+                    groupId = obj.text("group_id").orEmpty(),
+                    name = obj.text("name").orEmpty(),
+                    memberCount = obj.int("member_count") ?: 0,
+                    ownerName = obj.text("owner_name").orEmpty(),
+                    isMember = obj.text("is_member") == "true",
+                    myStatus = obj.text("my_status")
+                )
+            )
+        } catch (e: Exception) {
+            classify(e, Str.get(R.string.group_invite_preview_failed))
+        }
+    }
+
+    /**
+     * Applies to join through a link. Returns the server's
+     * status word: pending (now waiting), member (already in),
+     * or the revived pending after a rejected application.
+     */
+    suspend fun applyToJoin(token: String): GroupsOutcome<String> {
+        val client = Backend.client ?: return GroupsOutcome.NotConfigured
+        myId() ?: return GroupsOutcome.Failed(Str.get(R.string.repo_session_lost))
+        return try {
+            val obj = parseRpcObject(
+                client.postgrest.rpc(
+                    "group_join_apply",
+                    GroupInviteRpcParams.joinApply(token)
+                )
+            ) ?: return GroupsOutcome.Failed(
+                Str.get(R.string.group_join_apply_failed)
+            )
+            GroupsOutcome.Ok(obj.text("status") ?: GroupJoinRequest.STATUS_PENDING)
+        } catch (e: Exception) {
+            classifyJoinApplyFailure(e)
+        }
+    }
+
+    /**
+     * The group's join requests, oldest first. The caller only
+     * calls this when it may review them — the server only lets
+     * the applicant themselves or the owner/admin read the rows,
+     * so a plain member asking anyway would get an empty list.
+     */
+    suspend fun loadJoinRequests(groupId: String): GroupsOutcome<List<GroupJoinRequest>> {
+        val client = Backend.client ?: return GroupsOutcome.NotConfigured
+        return try {
+            val rows = client.from("group_join_requests").select {
+                filter { eq("group_id", groupId) }
+                order("created_at", Order.ASCENDING)
+            }.decodeList<GroupJoinRequest>()
+            GroupsOutcome.Ok(rows)
+        } catch (e: Exception) {
+            classify(e, Str.get(R.string.group_join_requests_failed))
+        }
+    }
+
+    /** The outcome of one approve/reject tap (§92.4). */
+    data class JoinDecideResult(
+        val groupId: String,
+        val userId: String,
+        val status: String,
+        /** False when the member row landed but the key wrap did not. */
+        val keysReady: Boolean
+    )
+
+    /**
+     * Approves or rejects one application. The server only adds
+     * the member row — the wrapped key copies still come from
+     * this device, through the existing self-heal ([healWraps]):
+     * the new member is missing every version, so the heal tops
+     * them all up. A failed heal does NOT undo the approval
+     * (the member row is already in); it is reported once
+     * through the shared [_healFailure] channel and retried the
+     * next time the group opens.
+     */
+    suspend fun decideJoinRequest(
+        requestId: String,
+        approve: Boolean
+    ): GroupsOutcome<JoinDecideResult> {
+        val client = Backend.client ?: return GroupsOutcome.NotConfigured
+        myId() ?: return GroupsOutcome.Failed(Str.get(R.string.repo_session_lost))
+        return try {
+            val obj = parseRpcObject(
+                client.postgrest.rpc(
+                    "group_join_decide",
+                    GroupInviteRpcParams.joinDecide(requestId, approve)
+                )
+            ) ?: return GroupsOutcome.Failed(
+                Str.get(R.string.group_invite_decide_failed)
+            )
+            val groupId = obj.text("group_id").orEmpty()
+            val userId = obj.text("user_id").orEmpty()
+            val status = obj.text("status").orEmpty()
+            if (groupId.isBlank() || status.isBlank()) {
+                return GroupsOutcome.Failed(
+                    Str.get(R.string.group_invite_decide_failed)
+                )
+            }
+            var keysReady = true
+            if (approve && status == GroupJoinRequest.STATUS_APPROVED) {
+                when (val healed = healWraps(groupId)) {
+                    is GroupsOutcome.Ok -> keysReady = true
+                    is GroupsOutcome.Failed -> {
+                        keysReady = false
+                        _healFailure.value = healed.message
+                    }
+                    GroupsOutcome.NotConfigured,
+                    GroupsOutcome.NeedsUpgrade -> keysReady = false
+                }
+            }
+            GroupsOutcome.Ok(JoinDecideResult(groupId, userId, status, keysReady))
+        } catch (e: Exception) {
+            classifyJoinDecideFailure(e)
+        }
+    }
+
+    private fun classifyInviteLinkFailure(e: Exception): GroupsOutcome<GroupInviteLink> =
+        classifyGroupWriteFailure(
+            e,
+            Str.get(R.string.group_invite_step_link),
+            R.string.group_invite_refused,
+            R.string.group_invite_unknown
+        )
+
+    private fun classifyJoinApplyFailure(e: Exception): GroupsOutcome<String> =
+        classifyGroupWriteFailure(
+            e,
+            Str.get(R.string.group_invite_step_apply),
+            R.string.group_invite_refused,
+            R.string.group_invite_unknown
+        )
+
+    private fun classifyJoinDecideFailure(
+        e: Exception
+    ): GroupsOutcome<JoinDecideResult> = classifyGroupWriteFailure(
+        e,
+        Str.get(R.string.group_invite_step_review),
+        R.string.group_invite_refused,
+        R.string.group_invite_unknown
+    )
+
+    /**
+     * Decodes a security-definer RPC's jsonb answer (same shape
+     * as TcpayRepository.parseObject). A JSON null decodes to
+     * null — the preview function uses exactly that to say
+     * "unknown or expired link".
+     */
+    private fun parseRpcObject(
+        result: io.github.jan.supabase.postgrest.result.PostgrestResult
+    ): JsonObject? =
+        result.decodeAsOrNull<JsonObject>()
+            ?: runCatching {
+                kotlinx.serialization.json.Json.parseToJsonElement(result.data)
+                    as? JsonObject
+            }.getOrNull()
+
+    private fun JsonObject.text(key: String): String? =
+        this[key]?.jsonPrimitive?.content?.takeIf { it != "null" }
+
+    private fun JsonObject.int(key: String): Int? =
+        this[key]?.jsonPrimitive?.intOrNull
 
     /**
      * Kicks a member (owner only) and rotates the group key: the

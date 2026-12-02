@@ -94,7 +94,10 @@ fun GroupManageScreen(
     onOpenChatFiles: () -> Unit,
     onOpenHistory: () -> Unit = {},
     onLeftGroup: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    // §92.5: the invite-link page (link + QR + pending
+    // applications), next to the direct-invite picker.
+    onOpenInviteLink: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -110,6 +113,10 @@ fun GroupManageScreen(
     var renameOpen by remember { mutableStateOf(false) }
     var announcementOpen by remember { mutableStateOf(false) }
     var nicknameOpen by remember { mutableStateOf(false) }
+    // §92.5: pending link applications, for the owner/admin
+    // badge on the invite-link entry (counted on load, only
+    // when this account may review them).
+    var pendingJoinCount by remember { mutableStateOf(0) }
     var clearOpen by remember { mutableStateOf(false) }
     var transferTarget by remember {
         mutableStateOf<Pair<GroupMemberRow, Profile>?>(null)
@@ -157,6 +164,20 @@ fun GroupManageScreen(
         if (group == null) {
             app.groups.refreshMyGroups()
             group = app.groups.groupById(groupId)
+        }
+        // §92.5: the pending-application badge. Only the
+        // owner/admin can read the rows server-side, so only
+        // they pay for the query.
+        val freshGroup = group
+        pendingJoinCount = if (freshGroup != null &&
+            GroupLogic.canReviewJoinRequests(freshGroup, members, myProfile.id)
+        ) {
+            when (val outcome = app.groups.loadJoinRequests(groupId)) {
+                is GroupsOutcome.Ok -> outcome.value.count { it.isPending }
+                else -> 0
+            }
+        } else {
+            0
         }
     }
 
@@ -270,6 +291,11 @@ fun GroupManageScreen(
                             onInviteClick = {
                                 app.haptics.perform(HapticLevel.L1)
                                 onOpenInvite()
+                            },
+                            pendingJoinCount = pendingJoinCount,
+                            onOpenInviteLink = {
+                                app.haptics.perform(HapticLevel.L1)
+                                onOpenInviteLink()
                             },
                             onKickTarget = { kickTarget = it },
                             onLeaveClick = { leaveOpen = true },
@@ -699,6 +725,9 @@ private fun GroupManageBody(
     onToggleMute: (Boolean) -> Unit,
     onRenameClick: () -> Unit,
     onInviteClick: () -> Unit,
+    // §92.5: invite-link entry + pending-application badge.
+    pendingJoinCount: Int = 0,
+    onOpenInviteLink: () -> Unit = {},
     onKickTarget: (Profile) -> Unit,
     onLeaveClick: () -> Unit,
     onDissolveClick: () -> Unit,
@@ -872,6 +901,28 @@ private fun GroupManageBody(
                             Icon(Icons.Filled.ChevronRight, contentDescription = null)
                         },
                         modifier = Modifier.clickableRow(onClick = onOpenChatFiles)
+                    )
+                    GroupDivider(16.dp)
+                    ListItem(
+                        colors = CardRowColors(),
+                        headlineContent = { Text(stringResource(com.tuxunchat.android.R.string.group_manage_invite)) },
+                        supportingContent = { Text(stringResource(com.tuxunchat.android.R.string.group_manage_invite_sub)) },
+                        trailingContent = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (GroupLogic.canReviewJoinRequests(group, members, myId) &&
+                                    pendingJoinCount > 0
+                                ) {
+                                    Text(
+                                        pendingJoinCount.toString(),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.padding(end = 4.dp)
+                                    )
+                                }
+                                Icon(Icons.Filled.ChevronRight, contentDescription = null)
+                            }
+                        },
+                        modifier = Modifier.clickableRow(onClick = onOpenInviteLink)
                     )
                     ListItem(
                         colors = CardRowColors(),

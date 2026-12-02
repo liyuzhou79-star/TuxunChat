@@ -84,7 +84,9 @@ import com.tuxunchat.android.ui.discover.MomentsInteractionsScreen
 import com.tuxunchat.android.ui.discover.MomentsScreen
 import com.tuxunchat.android.ui.groups.CreateGroupScreen
 import com.tuxunchat.android.ui.groups.GroupChatScreen
+import com.tuxunchat.android.ui.groups.GroupInviteLinkScreen
 import com.tuxunchat.android.ui.groups.GroupInviteScreen
+import com.tuxunchat.android.ui.groups.GroupJoinScreen
 import com.tuxunchat.android.ui.groups.GroupListScreen
 import com.tuxunchat.android.ui.groups.GroupManageScreen
 import com.tuxunchat.android.ui.main.MainScreen
@@ -419,6 +421,11 @@ class MainActivity : ComponentActivity() {
             // the tcpay parser only accepts its own path.
             com.tuxunchat.android.util.TcpayQrContent.parseIdentifier(uri)?.let {
                 com.tuxunchat.android.util.OpenTcpayCodeBus.pending.value = it
+            }
+            // §92.5: a group-invite VIEW link — same gate, the
+            // group parser only accepts its own path.
+            com.tuxunchat.android.util.GroupInviteQrContent.parseToken(uri)?.let {
+                com.tuxunchat.android.util.OpenGroupInviteBus.pending.value = it
             }
         }
         // §59.24: a video link shared INTO the app (ACTION_SEND).
@@ -1185,6 +1192,9 @@ private fun AppRoot(app: TuxunChatApp) {
                         },
                         onOpenTransferTo = { peerId ->
                             navController.navigate("tcpay_transfer/$peerId")
+                        },
+                        onOpenGroupJoin = { token ->
+                            navController.navigate("group_join/$token")
                         }
                     )
                 }
@@ -1245,6 +1255,9 @@ private fun AppRoot(app: TuxunChatApp) {
                         onOpenMyQr = { navController.navigate("my_qr") },
                         onOpenTransferTo = { peerId ->
                             navController.navigate("tcpay_transfer/$peerId")
+                        },
+                        onOpenGroupJoin = { token ->
+                            navController.navigate("group_join/$token")
                         },
                         onBack = { navController.popBackStack() }
                     )
@@ -1816,6 +1829,9 @@ private fun AppRoot(app: TuxunChatApp) {
                         myProfile = current,
                         groupId = groupId,
                         onOpenInvite = { navController.navigate("group_invite/$groupId") },
+                        onOpenInviteLink = {
+                            navController.navigate("group_invite_link/$groupId")
+                        },
                         onOpenChatFiles = { navController.navigate("group_files/$groupId") },
                         onOpenHistory = { navController.navigate("group_history/$groupId") },
                         onLeftGroup = {
@@ -1841,6 +1857,42 @@ private fun AppRoot(app: TuxunChatApp) {
                         myProfile = current,
                         groupId = groupId,
                         onDone = { navController.popBackStack() },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            // §92.5: the invite-link page (link + QR + pending
+            // applications) and the application page a link or a
+            // scanned code lands on.
+            composable(
+                route = "group_invite_link/{groupId}",
+                arguments = listOf(navArgument("groupId") { type = NavType.StringType })
+            ) { entry ->
+                val current = profile
+                val groupId = entry.arguments?.getString("groupId")
+                if (current != null && groupId != null) {
+                    GroupInviteLinkScreen(
+                        app = app,
+                        myProfile = current,
+                        groupId = groupId,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable(
+                route = "group_join/{token}",
+                arguments = listOf(navArgument("token") { type = NavType.StringType })
+            ) { entry ->
+                val current = profile
+                val token = entry.arguments?.getString("token")
+                if (current != null && token != null) {
+                    GroupJoinScreen(
+                        app = app,
+                        myProfile = current,
+                        token = token,
+                        onOpenGroupChat = {
+                            navController.navigate("group_chat/$it")
+                        },
                         onBack = { navController.popBackStack() }
                     )
                 }

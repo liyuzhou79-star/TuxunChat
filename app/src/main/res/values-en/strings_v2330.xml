@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- §92 (v2.3.30): group invite link + QR code. -->
+<resources>
+    <string name="group_manage_invite">Group invite</string>
+    <string name="group_manage_invite_sub">Link, QR code, applications to review</string>
+    <string name="group_invite_link_title">Group invite</string>
+    <string name="group_invite_link_qr_title">Group invite QR code</string>
+    <string name="group_invite_link_qr_failed">The QR code could not be drawn — copy the link below instead.</string>
+    <string name="group_invite_link_copy">Copy link</string>
+    <string name="group_invite_link_regenerate">Regenerate</string>
+    <string name="group_invite_regen_title">Regenerate the invite link?</string>
+    <string name="group_invite_regen_body">The old link stops working at once — QR codes already shared will no longer scan. Regenerate it?</string>
+    <string name="group_invite_regen_confirm">Regenerate</string>
+    <string name="group_invite_honest">Scanning only sends an application — the owner or an admin has to approve before anyone gets in. Until then, the applicant cannot see any group messages.</string>
+    <string name="group_invite_pending_title">Applications to review</string>
+    <string name="group_invite_pending_empty">No applications waiting for review</string>
+    <string name="group_invite_review_only">Applications are reviewed by the owner or an admin.</string>
+    <string name="group_invite_approve">Approve</string>
+    <string name="group_invite_reject">Reject</string>
+    <string name="group_invite_approved">Approved</string>
+    <string name="group_invite_rejected">Rejected</string>
+    <string name="group_invite_decided_title">Decided</string>
+    <string name="group_invite_applied_at">Applied on %1$s</string>
+    <string name="group_invite_decided_at">Decided on %1$s</string>
+    <string name="group_invite_keys_pending">Approved — the group key is still syncing and will finish when the chat opens.</string>
+    <string name="group_invite_needs_upgrade">The server still needs one step before invite links work.</string>
+    <string name="group_invite_link_failed">The invite link could not be loaded. Try again later.</string>
+    <string name="group_invite_preview_failed">The group details could not be loaded. Try again later.</string>
+    <string name="group_invite_decide_failed">The review did not finish. Try again later.</string>
+    <string name="group_join_requests_failed">The application list could not be loaded. Try again later.</string>
+    <string name="group_join_apply_failed">The application did not go through. Try again later.</string>
+    <string name="group_invite_step_link">getting the invite link</string>
+    <string name="group_invite_step_apply">submitting the application</string>
+    <string name="group_invite_step_review">reviewing the application</string>
+    <string name="group_join_title">Join the group</string>
+    <string name="group_join_invalid_title">This invite link is wrong or has expired</string>
+    <string name="group_join_invalid_sub">Ask someone in the group to share a new one.</string>
+    <string name="group_join_members_count">%1$d members</string>
+    <string name="group_join_owner">Owner: %1$s</string>
+    <string name="group_join_apply">Apply to join</string>
+    <string name="group_join_applying">Applying…</string>
+    <string name="group_join_applied">Application sent — waiting for the owner or an admin.</string>
+    <string name="group_join_rejected">The last application was not approved.</string>
+    <string name="group_join_reapply">Apply again</string>
+    <string name="group_join_member_already">You are already in this group.</string>
+    <string name="group_join_enter">Open the group</string>
+</resources>

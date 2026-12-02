@@ -164,7 +164,10 @@ fun MainScreen(
     onOpenMusicPlayer: (String) -> Unit = {},
     // §85.4: a scanned TCPay receive code lands on the
     // transfer-to-them page.
-    onOpenTransferTo: (String) -> Unit = {}
+    onOpenTransferTo: (String) -> Unit = {},
+    // §92.5: a group-invite deep link lands on the application
+    // page for that group's link.
+    onOpenGroupJoin: (String) -> Unit = {}
 ) {
     // §67 F6: the tab must survive this destination being
     // disposed while a detail page is open — a plain remember
@@ -362,6 +365,16 @@ fun MainScreen(
                 }
             }
         }
+    }
+
+    // §92.5: a group-invite deep link — the token waits in the
+    // bus until the main UI can land on the application page.
+    // Consumed once (cleared here), like the tcpay branch above.
+    val groupInviteToken by com.tuxunchat.android.util.OpenGroupInviteBus.pending.collectAsState()
+    LaunchedEffect(groupInviteToken) {
+        val token = groupInviteToken ?: return@LaunchedEffect
+        com.tuxunchat.android.util.OpenGroupInviteBus.pending.value = null
+        onOpenGroupJoin(token)
     }
 
     // Notification permission (Android 13+): asked exactly once —

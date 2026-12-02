@@ -86,6 +86,42 @@ object GroupRpcParams {
         }
 }
 
+/**
+ * Parameter assembly for the group-invite RPCs (design card
+ * §92.2, schema-v23). Same rule as [GroupRpcParams]: PostgREST
+ * matches arguments BY NAME, so the exact name sets are pinned
+ * here and in the unit tests.
+ *
+ * - group_invite_link(p_group, p_regenerate)
+ * - group_invite_preview(p_token)
+ * - group_join_apply(p_token)
+ * - group_join_decide(p_request_id, p_approve)
+ */
+object GroupInviteRpcParams {
+
+    fun inviteLink(groupId: String, regenerate: Boolean): JsonObject =
+        buildJsonObject {
+            put("p_group", groupId)
+            put("p_regenerate", regenerate)
+        }
+
+    fun invitePreview(token: String): JsonObject =
+        buildJsonObject {
+            put("p_token", token)
+        }
+
+    fun joinApply(token: String): JsonObject =
+        buildJsonObject {
+            put("p_token", token)
+        }
+
+    fun joinDecide(requestId: String, approve: Boolean): JsonObject =
+        buildJsonObject {
+            put("p_request_id", requestId)
+            put("p_approve", approve)
+        }
+}
+
 /** Why a group-management RPC failed, in user-presentable classes. */
 enum class GroupAdminFailure { NETWORK, NO_PERMISSION, NOT_MEMBER, UNKNOWN }
 

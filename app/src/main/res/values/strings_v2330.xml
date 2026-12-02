@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- §92 (v2.3.30): group invite link + QR code. -->
+<resources>
+    <string name="group_manage_invite">群邀请</string>
+    <string name="group_manage_invite_sub">链接、二维码、待审核申请</string>
+    <string name="group_invite_link_title">群邀请</string>
+    <string name="group_invite_link_qr_title">群邀请二维码</string>
+    <string name="group_invite_link_qr_failed">二维码没画出来，复制下面的链接发给对方也一样。</string>
+    <string name="group_invite_link_copy">复制链接</string>
+    <string name="group_invite_link_regenerate">重新生成</string>
+    <string name="group_invite_regen_title">重新生成邀请链接？</string>
+    <string name="group_invite_regen_body">旧链接马上失效，之前发出去的二维码就扫不进来了。确定要重新生成吗？</string>
+    <string name="group_invite_regen_confirm">重新生成</string>
+    <string name="group_invite_honest">扫码只是申请，要群主或管理员同意才能进群。没通过之前，对方看不到群里的任何消息。</string>
+    <string name="group_invite_pending_title">待审核申请</string>
+    <string name="group_invite_pending_empty">暂时没有待审核的申请</string>
+    <string name="group_invite_review_only">申请由群主或管理员审核。</string>
+    <string name="group_invite_approve">同意</string>
+    <string name="group_invite_reject">拒绝</string>
+    <string name="group_invite_approved">已同意</string>
+    <string name="group_invite_rejected">已拒绝</string>
+    <string name="group_invite_decided_title">已处理</string>
+    <string name="group_invite_applied_at">申请于 %1$s</string>
+    <string name="group_invite_decided_at">已处理：%1$s</string>
+    <string name="group_invite_keys_pending">已同意，密钥正在同步，打开群聊后会自动补上。</string>
+    <string name="group_invite_needs_upgrade">服务器还差一步，邀请链接还没开通。</string>
+    <string name="group_invite_link_failed">邀请链接没拿到，稍后再试。</string>
+    <string name="group_invite_preview_failed">群资料没读到，稍后再试。</string>
+    <string name="group_invite_decide_failed">审批没完成，稍后再试。</string>
+    <string name="group_join_requests_failed">申请列表没读到，稍后再试。</string>
+    <string name="group_join_apply_failed">申请没发出去，稍后再试。</string>
+    <string name="group_invite_step_link">取邀请链接</string>
+    <string name="group_invite_step_apply">提交入群申请</string>
+    <string name="group_invite_step_review">审核申请</string>
+    <string name="group_join_title">申请加入群聊</string>
+    <string name="group_join_invalid_title">这个邀请链接不对，或者已经失效了</string>
+    <string name="group_join_invalid_sub">可以请群里的人重新发一个。</string>
+    <string name="group_join_members_count">%1$d 人</string>
+    <string name="group_join_owner">群主：%1$s</string>
+    <string name="group_join_apply">申请加入</string>
+    <string name="group_join_applying">申请中…</string>
+    <string name="group_join_applied">已申请，等群主或管理员同意。</string>
+    <string name="group_join_rejected">上次申请没通过。</string>
+    <string name="group_join_reapply">再申请一次</string>
+    <string name="group_join_member_already">你已经在这个群里了。</string>
+    <string name="group_join_enter">进入群聊</string>
+</resources>

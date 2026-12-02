@@ -149,6 +149,23 @@ object GroupLogic {
     fun canInvite(members: List<GroupMemberRow>, myId: String): Boolean =
         isMember(members, myId)
 
+    /**
+     * Who reviews link applications (§92.1): the owner, or a
+     * member whose role is admin. A plain member may share the
+     * link (any member can generate it) but never approves.
+     * Mirrors the server-side `is_group_admin` in schema-v23.
+     */
+    fun canReviewJoinRequests(
+        group: GroupRow,
+        members: List<GroupMemberRow>,
+        myId: String
+    ): Boolean {
+        if (isOwner(group, myId)) return true
+        return members.any {
+            it.userId == myId && it.role == GroupMemberRow.ROLE_ADMIN
+        }
+    }
+
     /** Only the owner renames the group. */
     fun canRename(group: GroupRow, myId: String): Boolean = isOwner(group, myId)
 
