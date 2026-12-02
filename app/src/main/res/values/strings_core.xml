@@ -185,6 +185,7 @@
     <string name="chat_card_picker_title">发送名片</string>
     <string name="chat_info_title">聊天信息</string>
     <string name="chat_send_failed_snack">没发出去，检查一下网络再试</string>
+    <string name="input_too_long">太长了，最多 %1$d 个字，删减一下再发</string>
     <string name="chat_send_failed_server">没发出去，服务器把这条拦下了——多半是服务器规则还没升级好，联系站长处理</string>
     <string name="chat_send_failed_key">没发出去，密钥对不上，退出重新登录一次再试</string>
     <string name="chat_info_dnd">消息免打扰</string>

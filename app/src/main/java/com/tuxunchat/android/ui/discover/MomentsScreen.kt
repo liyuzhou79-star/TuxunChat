@@ -142,6 +142,10 @@ fun MomentsScreen(
     var commentTarget by remember { mutableStateOf<String?>(null) }
     var commentText by remember { mutableStateOf("") }
     var commentError by remember { mutableStateOf<String?>(null) }
+    val tooLongCommentText = stringResource(
+        com.tuxunchat.android.R.string.input_too_long,
+        com.tuxunchat.android.util.TextLimits.COMMENT_MAX
+    )
     var deleteTarget by remember { mutableStateOf<Moment?>(null) }
     var interactionCount by remember { mutableIntStateOf(0) }
     var interactionUnread by remember { mutableIntStateOf(0) }
@@ -317,6 +321,18 @@ fun MomentsScreen(
                                     val target = commentTarget ?: return@IconButton
                                     val body = commentText.trim()
                                     if (body.isEmpty()) return@IconButton
+                                    // §55.3 F6: comments are capped
+                                    // like every other text surface;
+                                    // the typed text stays put.
+                                    if (com.tuxunchat.android.util.TextLimits.overLimit(
+                                            body,
+                                            com.tuxunchat.android.util.TextLimits.COMMENT_MAX
+                                        )
+                                    ) {
+                                        commentError = tooLongCommentText
+                                        app.haptics.perform(HapticLevel.L4)
+                                        return@IconButton
+                                    }
                                     scope.launch {
                                         when (val result = app.moments.addComment(target, body)) {
                                             is MomentsOutcome.Ok -> {

@@ -1912,9 +1912,14 @@ fun ChatInputBar(
                     )
                 }
                 Spacer(Modifier.width(4.dp))
-                if (!voiceMode && input.text.isNotBlank() && blockedReason == null) {
+                if (!voiceMode &&
+                    !com.tuxunchat.android.util.TextLimits
+                        .isEffectivelyBlank(input.text) &&
+                    blockedReason == null
+                ) {
                     // WeChat-style send affordance, as a real M3 pill
-                    // button: it only appears (lit) when there is text.
+                    // button: it only appears (lit) when there is text
+                    // (§55.3 F7: zero-width-only text does not light it).
                     androidx.compose.material3.Button(
                         onClick = onSend,
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(

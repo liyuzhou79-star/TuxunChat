@@ -96,6 +96,10 @@ fun MomentsComposeScreen(
     var publishing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val videoTooLongText = stringResource(com.tuxunchat.android.R.string.moments_video_too_long)
+    val tooLongText = stringResource(
+        com.tuxunchat.android.R.string.input_too_long,
+        com.tuxunchat.android.util.TextLimits.MOMENT_MAX
+    )
     val videoFailedText = stringResource(com.tuxunchat.android.R.string.moments_video_failed)
     val imageFailedText = stringResource(com.tuxunchat.android.R.string.moments_image_read_failed)
     val notConfiguredText = stringResource(com.tuxunchat.android.R.string.moments_not_configured)
@@ -154,6 +158,16 @@ fun MomentsComposeScreen(
 
     fun publish() {
         if (!canPublish) return
+        // §55.3 F6: the post body has a cap like every other text
+        // surface — refused before anything uploads, text kept.
+        if (com.tuxunchat.android.util.TextLimits.overLimit(
+                text.trim(), com.tuxunchat.android.util.TextLimits.MOMENT_MAX
+            )
+        ) {
+            app.haptics.perform(HapticLevel.L4)
+            error = tooLongText
+            return
+        }
         publishing = true
         error = null
         scope.launch {

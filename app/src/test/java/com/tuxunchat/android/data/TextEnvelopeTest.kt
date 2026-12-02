@@ -162,6 +162,30 @@ class TextEnvelopeTest {
     }
 
     @Test
+    fun liveQuote_dropsRecalledTarget() {
+        // §55.3 F3: quoted, then recalled before sending — the
+        // quote must not re-publish the recalled summary.
+        val quote = QuoteData(
+            messageId = "msg-1",
+            senderName = "小明",
+            summary = "明天见"
+        )
+        assertNull(TextEnvelope.liveQuote(quote, targetRecalled = true))
+    }
+
+    @Test
+    fun liveQuote_keepsLiveTarget() {
+        val quote = QuoteData(
+            messageId = "msg-1",
+            senderName = "小明",
+            summary = "明天见"
+        )
+        assertEquals(quote, TextEnvelope.liveQuote(quote, targetRecalled = false))
+        assertNull(TextEnvelope.liveQuote(null, targetRecalled = false))
+        assertNull(TextEnvelope.liveQuote(null, targetRecalled = true))
+    }
+
+    @Test
     fun pat_legacyWireWithoutSuffixFieldDecodes() {
         // Envelopes written before §29.3 have no "ps" key at all.
         val legacy = TextEnvelope.PREFIX +

@@ -184,6 +184,22 @@ fun GroupChatScreen(
             app.voicePlayer.stop()
         }
     }
+    // §55.3 F5: the mention picker's member list refreshes every
+    // time it opens — someone who joined while this page stayed
+    // open must be pickable, someone who left must not be listed.
+    // A failed refresh keeps the list already on screen.
+    LaunchedEffect(mentionPickerOpen) {
+        if (!mentionPickerOpen) return@LaunchedEffect
+        val membersOutcome = app.groups.loadMembers(groupId)
+        if (membersOutcome is GroupsOutcome.Ok) {
+            val loadedMembers = membersOutcome.value
+            members = loadedMembers
+            memberCount = loadedMembers.size
+            iAmMember = loadedMembers.any { it.userId == myProfile.id }
+            val loaded = app.friends.loadProfiles(loadedMembers.map { it.userId })
+            if (loaded is RepoOutcome.Ok) senderProfiles = loaded.value
+        }
+    }
     // Anything arriving while this page is open counts as read.
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) {
@@ -231,6 +247,10 @@ fun GroupChatScreen(
     }
 
     val sendFailedText = stringResource(com.tuxunchat.android.R.string.group_send_failed)
+    val tooLongText = stringResource(
+        com.tuxunchat.android.R.string.input_too_long,
+        com.tuxunchat.android.util.TextLimits.MESSAGE_MAX
+    )
     val favAddedText = stringResource(com.tuxunchat.android.R.string.chat_fav_added)
     val favDuplicateText = stringResource(com.tuxunchat.android.R.string.chat_fav_duplicate)
     val favFailedText = stringResource(com.tuxunchat.android.R.string.chat_fav_failed)
@@ -252,16 +272,37 @@ fun GroupChatScreen(
 
     fun sendText() {
         val text = input.text.trim()
-        if (text.isEmpty()) return
+        // §55.3 F7: zero-width-only text is blank too.
+        if (com.tuxunchat.android.util.TextLimits.isEffectivelyBlank(text)) return
+        // §55.3 F6: over the cap the send is refused with plain
+        // words; the text and its draft stay exactly as they are.
+        if (com.tuxunchat.android.util.TextLimits.overLimit(
+                text, com.tuxunchat.android.util.TextLimits.MESSAGE_MAX
+            )
+        ) {
+            app.haptics.perform(HapticLevel.L4)
+            scope.launch { snackbar.showSnackbar(tooLongText) }
+            return
+        }
         input = TextFieldValue("")
         app.drafts.setDraft(draftKey, "")
         attachOpen = false
         emojiOpen = false
-        val quote = quoteTarget
+        // §55.3 F3: a quote whose target was recalled after being
+        // picked is dropped here, not re-published.
+        val quote = com.tuxunchat.android.data.TextEnvelope.liveQuote(
+            quoteTarget,
+            quoteTarget?.let { q ->
+                messages.any { it.id == q.messageId && it.isRecalled }
+            } ?: false
+        )
         quoteTarget = null
+        // §55.3 F4: pending mentions are keyed by userId (display
+        // names can collide); an entry survives only while its
+        // "@name" text is still in the message.
         val mentionIds = pendingMentions
-            .filterKeys { name -> text.contains("@$name") }
-            .values.toList()
+            .filterValues { name -> text.contains("@$name") }
+            .keys.toList()
         pendingMentions = emptyMap()
         app.haptics.perform(HapticLevel.L2)
         scope.launch {
@@ -1094,7 +1135,7 @@ fun GroupChatScreen(
                                         newText, TextRange(newText.length)
                                     )
                                     pendingMentions =
-                                        pendingMentions + (name to member.userId)
+                                        pendingMentions + (member.userId to name)
                                     mentionPickerOpen = false
                                     app.haptics.perform(HapticLevel.L1)
                                 },
@@ -1278,6 +1319,26 @@ private fun GroupMessageList(
     val seen = initialIds.value
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     var highlightId by remember { mutableStateOf<String?>(null) }
+
+    // §55.3 F8: my own newest message always lands in view — even
+    // when I hit send while scrolled up reading history. The first
+    // composition only records the id (the list opens at the bottom
+    // anyway, and a history jump must not be fought); arrivals from
+    // others never yank the list.
+    val newestEntry = timeline
+        .filterIsInstance<GroupLogic.GroupTimelineItem.Entry>()
+        .lastOrNull()
+    var lastNewestId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(newestEntry?.message?.id) {
+        val entry = newestEntry ?: return@LaunchedEffect
+        val previous = lastNewestId
+        lastNewestId = entry.message.id
+        if (previous != null && previous != entry.message.id &&
+            entry.message.senderId == myId
+        ) {
+            listState.scrollToItem(0)
+        }
+    }
 
     /** Scrolls to [messageId] and pulses it; false when absent. */
     fun locateMessage(messageId: String): Boolean {

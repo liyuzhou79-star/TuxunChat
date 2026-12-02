@@ -902,6 +902,11 @@ private fun ConversationRow(
                 }
                 // §53 F2: a deleted conversation's notification goes too.
                 app.notifier.cancelFor(summary.peerId)
+                // §55.3 F1: and its draft — it must not resurrect
+                // when the conversation reappears.
+                app.drafts.setDraft(
+                    com.tuxunchat.android.data.DraftLogic.peerKey(summary.peerId), ""
+                )
                 dismissState.reset()
             }
             SwipeToDismissBoxValue.Settled -> Unit
@@ -1090,6 +1095,10 @@ private fun ConversationRow(
                                 }
                                 // §53 F2: a deleted conversation's notification goes too.
                                 app.notifier.cancelFor(summary.peerId)
+                                // §55.3 F1: and its draft, same as the swipe path.
+                                app.drafts.setDraft(
+                                    com.tuxunchat.android.data.DraftLogic.peerKey(summary.peerId), ""
+                                )
                             }
                         }
                     )
@@ -1176,6 +1185,11 @@ private fun GroupConversationRow(
                 }
                 // §53 F2: a deleted conversation's notification goes too.
                 app.notifier.cancelForGroup(groupId)
+                // §55.3 F1: and its draft — it must not resurrect
+                // when the conversation reappears.
+                app.drafts.setDraft(
+                    com.tuxunchat.android.data.DraftLogic.groupKey(groupId), ""
+                )
                 dismissState.reset()
             }
             SwipeToDismissBoxValue.Settled -> Unit
@@ -1350,6 +1364,10 @@ private fun GroupConversationRow(
                                 }
                                 // §53 F2: a deleted conversation's notification goes too.
                                 app.notifier.cancelForGroup(groupId)
+                                // §55.3 F1: and its draft, same as the swipe path.
+                                app.drafts.setDraft(
+                                    com.tuxunchat.android.data.DraftLogic.groupKey(groupId), ""
+                                )
                             }
                         }
                     )

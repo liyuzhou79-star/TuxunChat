@@ -291,6 +291,10 @@ fun ChatScreen(
             com.tuxunchat.android.R.string.ext_open_failed
         )
 
+    val tooLongSnackText = androidx.compose.ui.res.stringResource(
+        com.tuxunchat.android.R.string.input_too_long,
+        com.tuxunchat.android.util.TextLimits.MESSAGE_MAX
+    )
     val sendFailedSnackText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_send_failed_snack)
     val sendRejectedSnackText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_send_failed_server)
     val sendKeyFailedSnackText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_send_failed_key)
@@ -319,12 +323,31 @@ fun ChatScreen(
 
     fun sendText() {
         val text = input.text.trim()
-        if (text.isEmpty()) return
+        // §55.3 F7: zero-width-only text is blank too — never send
+        // an invisible message.
+        if (com.tuxunchat.android.util.TextLimits.isEffectivelyBlank(text)) return
+        // §55.3 F6: over the cap the send is refused with plain
+        // words; the text and its draft stay exactly as they are.
+        if (com.tuxunchat.android.util.TextLimits.overLimit(
+                text, com.tuxunchat.android.util.TextLimits.MESSAGE_MAX
+            )
+        ) {
+            app.haptics.perform(HapticLevel.L4)
+            scope.launch { snackbar.showSnackbar(tooLongSnackText) }
+            return
+        }
         input = TextFieldValue("")
         app.drafts.setDraft(draftKey, "")
         attachOpen = false
         emojiOpen = false
-        val quote = quoteTarget
+        // §55.3 F3: a quote whose target was recalled after being
+        // picked is dropped here, not re-published.
+        val quote = com.tuxunchat.android.data.TextEnvelope.liveQuote(
+            quoteTarget,
+            quoteTarget?.let { q ->
+                messages.any { it.id == q.messageId && it.isRecalled }
+            } ?: false
+        )
         quoteTarget = null
         app.haptics.perform(HapticLevel.L2)
         scope.launch {
@@ -1379,6 +1402,25 @@ private fun MessageList(
     val seen = initialIds.value
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     var highlightId by remember { mutableStateOf<String?>(null) }
+
+    // §55.3 F8: my own newest message always lands in view — even
+    // when I hit send while scrolled up reading history. The first
+    // composition only records the id (the list opens at the bottom
+    // anyway, and a history jump must not be fought); arrivals from
+    // the peer never yank the list.
+    val newestEntry = timeline
+        .filterIsInstance<ChatLogic.TimelineItem.Entry>().lastOrNull()
+    var lastNewestId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(newestEntry?.message?.id) {
+        val entry = newestEntry ?: return@LaunchedEffect
+        val previous = lastNewestId
+        lastNewestId = entry.message.id
+        if (previous != null && previous != entry.message.id &&
+            entry.message.senderId == myId
+        ) {
+            listState.scrollToItem(0)
+        }
+    }
 
     /** Scrolls to [messageId] and pulses it; false when absent. */
     fun locateMessage(messageId: String): Boolean {

@@ -231,6 +231,17 @@ class TuxunChatApp : Application() {
         chat.onReconnected = {
             runCatching { groups.catchUpAfterReconnect() }
         }
+        // §55.3 F2: leaving / being removed from / dissolving a
+        // group clears its draft too. The lambda reads `drafts`
+        // lazily — it only ever runs after onCreate has finished
+        // wiring everything (same pattern as onReconnected above).
+        groups.onGroupCleared = { gid ->
+            runCatching {
+                drafts.setDraft(
+                    com.tuxunchat.android.data.DraftLogic.groupKey(gid), ""
+                )
+            }
+        }
         // §28.8: every friendships load observes the accepted set
         // for the local new-friend conversation. Guarded by the
         // account scope so a load racing an account switch can

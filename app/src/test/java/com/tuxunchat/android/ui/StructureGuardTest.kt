@@ -2286,4 +2286,135 @@ class StructureGuardTest {
                 shrink.substring(avatarStart).contains("catch (e: Throwable)")
         )
     }
+
+    /**
+     * §55 input & draft patrol: the eight fixes stay wired — text
+     * caps at every user-text surface, the effectively-blank gate,
+     * the recalled-quote drop, userId-keyed mentions, the picker
+     * refresh, draft clearing on conversation/group removal, and
+     * the own-message scroll-to-bottom in both message lists.
+     */
+    @Test
+    fun inputFixesStayWired() {
+        val root = mainSourceRoot()
+        fun occurrences(text: String, needle: String): Int =
+            text.split(needle).size - 1
+
+        // F6/F7: the shared text rules exist with the design-card caps.
+        val textLimits = stripCommentsAndStrings(
+            File(root, "util/TextLimits.kt").readText()
+        )
+        assertTrue(
+            "TextLimits carries the three caps and both rules (§55 F6/F7)",
+            textLimits.contains("const val MESSAGE_MAX = 4096") &&
+                textLimits.contains("const val MOMENT_MAX = 2000") &&
+                textLimits.contains("const val COMMENT_MAX = 500") &&
+                textLimits.contains("fun countCodePoints(") &&
+                textLimits.contains("fun overLimit(") &&
+                textLimits.contains("fun isEffectivelyBlank(")
+        )
+        // F7: draft normalize uses the same blank rule.
+        val draftsStore = stripCommentsAndStrings(
+            File(root, "data/DraftsStore.kt").readText()
+        )
+        assertTrue(
+            "DraftLogic.normalize treats zero-width-only drafts as blank (§55 F7)",
+            draftsStore.contains("TextLimits.isEffectivelyBlank(text)")
+        )
+
+        // F3/F6/F7/F8 on the one-to-one surface.
+        val chatScreen = stripCommentsAndStrings(
+            File(root, "ui/chats/ChatScreen.kt").readText()
+        )
+        assertTrue(
+            "ChatScreen send gates on blank + cap and drops recalled quotes (§55 F3/F6/F7)",
+            chatScreen.contains("TextLimits.isEffectivelyBlank(text)") &&
+                chatScreen.contains("TextLimits.overLimit(") &&
+                chatScreen.contains("TextEnvelope.liveQuote(")
+        )
+        assertTrue(
+            "ChatScreen message list scrolls my newest message into view (§55 F8)",
+            chatScreen.contains("listState.scrollToItem(0)") &&
+                chatScreen.contains("entry.message.senderId == myId")
+        )
+
+        // F3/F4/F5/F6/F7/F8 on the group surface.
+        val groupScreen = stripCommentsAndStrings(
+            File(root, "ui/groups/GroupChatScreen.kt").readText()
+        )
+        assertTrue(
+            "GroupChatScreen send gates on blank + cap and drops recalled quotes (§55 F3/F6/F7)",
+            groupScreen.contains("TextLimits.isEffectivelyBlank(text)") &&
+                groupScreen.contains("TextLimits.overLimit(") &&
+                groupScreen.contains("TextEnvelope.liveQuote(")
+        )
+        assertTrue(
+            "Group mentions are keyed by userId and filtered by surviving name text (§55 F4)",
+            groupScreen.contains("pendingMentions + (member.userId to name)") &&
+                groupScreen.contains(".filterValues { name -> text.contains(")
+        )
+        assertTrue(
+            "Mention picker refreshes its member list on open (§55 F5)",
+            groupScreen.contains("LaunchedEffect(mentionPickerOpen)")
+        )
+        assertTrue(
+            "Group message list scrolls my newest message into view (§55 F8)",
+            groupScreen.contains("listState.scrollToItem(0)") &&
+                groupScreen.contains("entry.message.senderId == myId")
+        )
+
+        // F7: the send pill does not light for zero-width-only text.
+        val bubbles = stripCommentsAndStrings(
+            File(root, "ui/chats/ChatBubbles.kt").readText()
+        )
+        assertTrue(
+            "Send pill visibility uses the effectively-blank rule (§55 F7)",
+            bubbles.contains("isEffectivelyBlank(input.text)")
+        )
+
+        // F6: the remaining text surfaces enforce their caps.
+        val broadcast = stripCommentsAndStrings(
+            File(root, "ui/contacts/BroadcastScreen.kt").readText()
+        )
+        val compose = stripCommentsAndStrings(
+            File(root, "ui/discover/MomentsComposeScreen.kt").readText()
+        )
+        val moments = stripCommentsAndStrings(
+            File(root, "ui/discover/MomentsScreen.kt").readText()
+        )
+        assertTrue(
+            "Broadcast / moment post / moment comment enforce TextLimits caps (§55 F6)",
+            broadcast.contains("TextLimits.overLimit(") &&
+                compose.contains("TextLimits.overLimit(") &&
+                compose.contains("TextLimits.MOMENT_MAX") &&
+                moments.contains("TextLimits.overLimit(") &&
+                moments.contains("TextLimits.COMMENT_MAX")
+        )
+
+        // F1: deleting a conversation clears its draft at all four
+        // list spots (peer/group × swipe/menu).
+        val mainScreen = stripCommentsAndStrings(
+            File(root, "ui/main/MainScreen.kt").readText()
+        )
+        assertTrue(
+            "Conversation deletion clears the draft at all four spots (§55 F1)",
+            occurrences(mainScreen, "app.drafts.setDraft(") >= 4 &&
+                occurrences(mainScreen, "DraftLogic.peerKey(summary.peerId)") >= 2 &&
+                occurrences(mainScreen, "DraftLogic.groupKey(groupId)") >= 2
+        )
+
+        // F2: group removal clears the group draft via the hook.
+        val groupRepo = stripCommentsAndStrings(
+            File(root, "data/GroupRepository.kt").readText()
+        )
+        val appFile = stripCommentsAndStrings(
+            File(root, "TuxunChatApp.kt").readText()
+        )
+        assertTrue(
+            "clearLocalGroup fires onGroupCleared and the app wires it to drafts (§55 F2)",
+            groupRepo.contains("var onGroupCleared") &&
+                groupRepo.contains("onGroupCleared?.invoke(groupId)") &&
+                appFile.contains("groups.onGroupCleared = ")
+        )
+    }
 }

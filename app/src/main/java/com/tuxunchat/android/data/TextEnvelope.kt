@@ -248,6 +248,17 @@ object TextEnvelope {
         }
     }
 
+    /**
+     * The quote to actually send (§55.3 F3): a quote is a snapshot
+     * taken when the user picked it, but if the target has been
+     * recalled since, sending would re-publish the recalled
+     * content's summary — the quote is dropped and the text goes
+     * out plain. A target that is merely deleted on this device
+     * keeps its quote (the other side can still locate theirs).
+     */
+    fun liveQuote(quote: QuoteData?, targetRecalled: Boolean): QuoteData? =
+        if (targetRecalled) null else quote
+
     /** One-line quote summary of a text body: whitespace folded, capped. */
     fun summarizeText(body: String): String {
         val oneLine = body.replace(WHITESPACE, " ").trim()

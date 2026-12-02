@@ -99,6 +99,10 @@ fun BroadcastScreen(
     var finished by remember { mutableStateOf(false) }
 
     val limitReachedText = stringResource(R.string.broadcast_limit_reached)
+    val tooLongText = stringResource(
+        R.string.input_too_long,
+        com.tuxunchat.android.util.TextLimits.MESSAGE_MAX
+    )
     val imageFailedText = stringResource(R.string.broadcast_image_read_failed)
     val emptyContentText = stringResource(R.string.broadcast_empty_content)
 
@@ -141,6 +145,16 @@ fun BroadcastScreen(
 
     fun startSending() {
         if (sending || recipients.isEmpty()) return
+        // §55.3 F6: the broadcast body obeys the same cap as a chat
+        // message — refused whole, before anyone is sent to.
+        if (com.tuxunchat.android.util.TextLimits.overLimit(
+                text.trim(), com.tuxunchat.android.util.TextLimits.MESSAGE_MAX
+            )
+        ) {
+            app.haptics.perform(HapticLevel.L4)
+            toast(tooLongText)
+            return
+        }
         sending = true
         finished = false
         statuses = recipients.associate { it.id to BroadcastStatus.WAITING }

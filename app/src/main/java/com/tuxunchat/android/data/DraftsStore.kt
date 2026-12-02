@@ -25,8 +25,18 @@ object DraftLogic {
 
     fun groupKey(groupId: String): String = "group:$groupId"
 
-    /** The text to store, or null when the draft must be cleared. */
-    fun normalize(text: String): String? = text.trim().ifEmpty { null }
+    /**
+     * The text to store, or null when the draft must be cleared.
+     * §55.3 F7: a draft of nothing but zero-width characters is
+     * effectively blank too — it must not light the list's draft
+     * tag with invisible content.
+     */
+    fun normalize(text: String): String? =
+        if (com.tuxunchat.android.util.TextLimits.isEffectivelyBlank(text)) {
+            null
+        } else {
+            text.trim().ifEmpty { null }
+        }
 }
 
 /**

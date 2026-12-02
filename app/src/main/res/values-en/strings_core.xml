@@ -184,6 +184,7 @@
     <string name="chat_card_picker_title">Send contact card</string>
     <string name="chat_info_title">Chat info</string>
     <string name="chat_send_failed_snack">Couldn\'t send — check your connection and try again</string>
+    <string name="input_too_long">Too long — up to %1$d characters; please trim it down and send again</string>
     <string name="chat_send_failed_server">Couldn\'t send — the server refused this message. Its rules may not be upgraded yet; ask the admin to take a look</string>
     <string name="chat_send_failed_key">Couldn\'t send — the keys don\'t line up. Sign out and back in, then try again</string>
     <string name="chat_info_dnd">Mute notifications</string>

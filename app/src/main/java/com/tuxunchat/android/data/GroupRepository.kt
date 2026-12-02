@@ -1073,10 +1073,20 @@ class GroupRepository(
      * Shared by leave, dissolve and the realtime "you were removed"
      * event; safe to run twice.
      */
+    /**
+     * §55.3 F2: fired from [clearLocalGroup] so the app shell can
+     * drop the group's draft — leaving / being removed / dissolution
+     * must not leave a draft behind to resurrect on a later rejoin.
+     * Wired by TuxunChatApp after the drafts store exists (the lazy
+     * lambda pattern of chat.onReconnected).
+     */
+    var onGroupCleared: ((String) -> Unit)? = null
+
     private suspend fun clearLocalGroup(groupId: String) {
         // §53 F4: the group's posted notification goes with it —
         // tapping it would land in a group I no longer belong to.
         notifier?.cancelForGroup(groupId)
+        onGroupCleared?.invoke(groupId)
         keyVault.removeGroup(groupId)
         store.clearGroup(groupId)
         membersCache.remove(groupId)
