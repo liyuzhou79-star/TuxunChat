@@ -2914,6 +2914,7 @@ class StructureGuardTest {
 
     @Test
     fun v233_patrolFixesStayWired() {
+        val root = mainSourceRoot()
         // F1: group burn counts from when I read, never from creation.
         assertTrue(
             "Group burn anchor + read stamp (§60 F1)",
