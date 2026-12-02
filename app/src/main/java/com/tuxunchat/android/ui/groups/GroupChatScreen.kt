@@ -1663,7 +1663,8 @@ fun GroupChatScreen(
                 messageId = target.id,
                 senderName = groupDisplayName(target.senderId),
                 fireAtMs = dueMs,
-                createdMs = System.currentTimeMillis()
+                createdMs = System.currentTimeMillis(),
+                ownerId = myProfile.id
             )
             app.reminders.add(reminder)
             com.tuxunchat.android.data.ReminderScheduler.schedule(context, reminder)

@@ -24,7 +24,14 @@ data class MessageReminder(
     /** Display snapshot for the notification: sender name only, never message content. */
     val senderName: String,
     val fireAtMs: Long,
-    val createdMs: Long
+    val createdMs: Long,
+    /**
+     * The account that set this reminder (§66 F2): its alarm is
+     * cancelled when that account signs out or is switched away
+     * from, and the receiver consumes the row from this
+     * account's store. Null in rows written before v2.3.9.
+     */
+    val ownerId: String? = null
 )
 
 object ReminderLogic {
@@ -128,22 +135,54 @@ class RemindersStore(context: Context) {
 /** AlarmManager glue for [MessageReminder]s (§59.10). */
 object ReminderScheduler {
 
-    fun schedule(context: Context, reminder: MessageReminder) {
-        val alarm = context.getSystemService(android.app.AlarmManager::class.java)
-            ?: return
-        val pending = android.app.PendingIntent.getBroadcast(
+    private fun pendingIntent(
+        context: Context,
+        reminder: MessageReminder
+    ): android.app.PendingIntent =
+        android.app.PendingIntent.getBroadcast(
             context,
             ReminderLogic.requestCode(reminder.id),
             ReminderReceiver.intent(context, reminder),
             android.app.PendingIntent.FLAG_UPDATE_CURRENT or
                 android.app.PendingIntent.FLAG_IMMUTABLE
         )
+
+    fun schedule(context: Context, reminder: MessageReminder) {
+        val alarm = context.getSystemService(android.app.AlarmManager::class.java)
+            ?: return
         // No exact-alarm permission is requested: "about then" is
         // the honest contract, and the picker copy says so.
         runCatching {
             alarm.setAndAllowWhileIdle(
-                android.app.AlarmManager.RTC_WAKEUP, reminder.fireAtMs, pending
+                android.app.AlarmManager.RTC_WAKEUP, reminder.fireAtMs,
+                pendingIntent(context, reminder)
             )
         }
+    }
+
+    /** Drops one reminder's alarm (§66 F2). */
+    fun cancel(context: Context, reminder: MessageReminder) {
+        val alarm = context.getSystemService(android.app.AlarmManager::class.java)
+            ?: return
+        runCatching { alarm.cancel(pendingIntent(context, reminder)) }
+    }
+
+    /** Drops every alarm in [reminders] (§66 F2). */
+    fun cancelAll(context: Context, reminders: List<MessageReminder>) {
+        reminders.forEach { cancel(context, it) }
+    }
+
+    /**
+     * (Re)registers every alarm in [reminders] (§66 F2): the
+     * system wipes all alarms on reboot and on force-stop, and
+     * nothing else ever re-creates them — account binding arms
+     * the incoming account's set, which is also what brings
+     * reminders back after a reboot once the app is opened.
+     * Overdue entries are armed too: a past-due alarm fires at
+     * once, delivering the missed reminder late (and consuming
+     * it) instead of never.
+     */
+    fun rescheduleAll(context: Context, reminders: List<MessageReminder>) {
+        reminders.forEach { schedule(context, it) }
     }
 }

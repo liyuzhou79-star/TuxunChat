@@ -357,6 +357,26 @@ fun StatusViewSheet(
     LaunchedEffect(status.id) {
         likes = app.statuses.likesOf(status.id)
         comments = app.statuses.commentsOf(status.id)
+        // §66 F3: viewing my own status retires the like/comment
+        // notifications for it — this list is exactly what they
+        // announced. (Someone else's status: their notifications
+        // are not mine to retire.)
+        if (status.authorId == myId) {
+            for (like in likes) {
+                app.interactionNotifier.cancel(
+                    com.tuxunchat.android.util.InteractionNotifier
+                        .Kind.STATUS_LIKE,
+                    like.userId
+                )
+            }
+            for (comment in comments) {
+                app.interactionNotifier.cancel(
+                    com.tuxunchat.android.util.InteractionNotifier
+                        .Kind.STATUS_COMMENT,
+                    comment.authorId
+                )
+            }
+        }
         status.imagePath?.let { imageBytes = app.statuses.downloadImage(it) }
     }
     LaunchedEffect(comments) {

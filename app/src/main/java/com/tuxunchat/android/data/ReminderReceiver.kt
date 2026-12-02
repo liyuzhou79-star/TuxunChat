@@ -15,7 +15,7 @@ import com.tuxunchat.android.util.InteractionNotifier
  * channel with the sender's NAME only (never message content —
  * the standing notification rule), and tapping it opens the app
  * with a jump request for the original message. The reminder is
- * removed from the store as it fires.
+ * removed from its owner's store as it fires (§66 F2).
  */
 class ReminderReceiver : BroadcastReceiver() {
 
@@ -25,11 +25,28 @@ class ReminderReceiver : BroadcastReceiver() {
         val groupId = intent.getStringExtra(EXTRA_GROUP)
         val messageId = intent.getStringExtra(EXTRA_MESSAGE) ?: return
         val senderName = intent.getStringExtra(EXTRA_SENDER) ?: return
+        val ownerId = intent.getStringExtra(EXTRA_OWNER)
 
+        // §66 F2: consume the row from its OWNER's store —
+        // binding to whoever happens to be signed in removed
+        // nothing and left the fired row behind in the owner's
+        // file. When a different account is verifiably the
+        // active one, the notification must not fire under it
+        // either (account binding already cancelled this
+        // alarm; this is the last line of defence for one
+        // caught mid-flight) — the row is still consumed, a
+        // reminder is one-shot and its moment has passed. A
+        // cold process started by the alarm itself has no
+        // current account yet; alarms only ever exist for the
+        // account that was active, so it posts as before.
+        val currentUid = AccountScope.currentUid
         runCatching {
             val store = RemindersStore(context)
-            store.bindAccount(AccountScope.currentUid)
+            store.bindAccount(ownerId ?: currentUid)
             store.remove(reminderId)
+        }
+        if (ownerId != null && currentUid != null && ownerId != currentUid) {
+            return
         }
 
         val open = Intent(context, MainActivity::class.java).apply {
@@ -69,6 +86,7 @@ class ReminderReceiver : BroadcastReceiver() {
         const val EXTRA_GROUP = "reminder_group"
         const val EXTRA_MESSAGE = "reminder_message"
         const val EXTRA_SENDER = "reminder_sender"
+        const val EXTRA_OWNER = "reminder_owner"
 
         fun intent(context: Context, reminder: MessageReminder): Intent =
             Intent(context, ReminderReceiver::class.java).apply {
@@ -77,6 +95,7 @@ class ReminderReceiver : BroadcastReceiver() {
                 reminder.groupId?.let { putExtra(EXTRA_GROUP, it) }
                 putExtra(EXTRA_MESSAGE, reminder.messageId)
                 putExtra(EXTRA_SENDER, reminder.senderName)
+                reminder.ownerId?.let { putExtra(EXTRA_OWNER, it) }
             }
     }
 }

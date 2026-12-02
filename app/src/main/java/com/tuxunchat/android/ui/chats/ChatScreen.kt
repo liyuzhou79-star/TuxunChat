@@ -1748,7 +1748,8 @@ fun ChatScreen(
                         ?: com.tuxunchat.android.data.DisplayNames.UNKNOWN
                 },
                 fireAtMs = dueMs,
-                createdMs = System.currentTimeMillis()
+                createdMs = System.currentTimeMillis(),
+                ownerId = myProfile.id
             )
             app.reminders.add(reminder)
             com.tuxunchat.android.data.ReminderScheduler.schedule(context, reminder)

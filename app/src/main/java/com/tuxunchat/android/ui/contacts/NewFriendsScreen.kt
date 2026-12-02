@@ -100,8 +100,21 @@ fun NewFriendsScreen(
                             list.mapNotNull { f ->
                                 map[f.otherId(myProfile.id)]?.let { RequestRow(f, it) }
                             }
+                        val incomingRows =
+                            rowsOf(Relations.incomingRequests(myProfile.id, rows))
+                        // §66 F3: the request list has been seen —
+                        // the posted request notifications are
+                        // stale now and go with the viewing, the
+                        // same rule as opening a chat (§53).
+                        for (row in incomingRows) {
+                            app.interactionNotifier.cancel(
+                                com.tuxunchat.android.util.InteractionNotifier
+                                    .Kind.FRIEND_REQUEST,
+                                row.other.id
+                            )
+                        }
                         ui = NewFriendsUi.Loaded(
-                            incoming = rowsOf(Relations.incomingRequests(myProfile.id, rows)),
+                            incoming = incomingRows,
                             outgoing = rowsOf(Relations.outgoingRequests(myProfile.id, rows))
                         )
                     }

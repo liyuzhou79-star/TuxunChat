@@ -723,9 +723,21 @@ fun FriendProfileScreen(
                                     busy = true
                                     scope.launch {
                                         when (val outcome = app.friends.acceptRequest(profile.id)) {
-                                            is RepoOutcome.Ok -> afterAction(
-                                                acceptedText, HapticLevel.L3
-                                            )
+                                            is RepoOutcome.Ok -> {
+                                                // §66 F3: handled here, from
+                                                // the profile side — the
+                                                // request's notification is
+                                                // stale now.
+                                                app.interactionNotifier.cancel(
+                                                    com.tuxunchat.android.util
+                                                        .InteractionNotifier
+                                                        .Kind.FRIEND_REQUEST,
+                                                    profile.id
+                                                )
+                                                afterAction(
+                                                    acceptedText, HapticLevel.L3
+                                                )
+                                            }
                                             is RepoOutcome.Failed -> {
                                                 app.haptics.perform(HapticLevel.L4)
                                                 toast(outcome.message)

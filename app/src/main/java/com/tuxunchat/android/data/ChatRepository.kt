@@ -1177,6 +1177,13 @@ class ChatRepository(
         val barrierMs = readWipeStampMs(client, me, peerId)
             ?: System.currentTimeMillis()
         store.applyWipe(peerId, me, barrierMs, byMe = true)
+        // §66 F1: the conversation's posted notification goes
+        // with the wipe — everything it announced is deleted,
+        // and the tab badge (its rows are gone) must not
+        // disagree with the shade. The §53 family rule
+        // (mark-read / delete / leave all cancel) missed the
+        // deepest delete of all.
+        notifier?.cancelFor(peerId)
         onConversationWiped?.let { hook -> runCatching { hook(peerId) } }
         return true
     }
@@ -1224,6 +1231,14 @@ class ChatRepository(
             val isNew = atMs > (store.convStates.value[peer]?.wipedBeforeMs ?: 0L)
             store.applyWipe(peer, me, atMs, byMe = row.wipedBy == me)
             if (isNew) {
+                // §66 F1: the initiator's side cancels in
+                // wipeConversation; a fresh wipe learned from
+                // sync retires the conversation's posted
+                // notification the same way. Only on isNew —
+                // replaying an old wipe must not kill a
+                // notification posted for the conversation
+                // that continued after it.
+                notifier?.cancelFor(peer)
                 onConversationWiped?.let { hook -> runCatching { hook(peer) } }
             }
         }

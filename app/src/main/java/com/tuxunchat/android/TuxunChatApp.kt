@@ -191,7 +191,26 @@ class TuxunChatApp : Application() {
         drafts.bindAccount(uid)
         remarks.bindAccount(uid)
         tags.bindAccount(uid)
+        // §66 F2: reminder alarms follow the account. Alarms are
+        // system-held and know nothing of accounts: without this,
+        // a switched-away account's reminders still fired under
+        // the new one, and after a reboot (which wipes every
+        // alarm) nothing ever re-armed them. Cancel the outgoing
+        // set against the still-bound store, then arm the
+        // incoming account's set — the same wiring covers
+        // cold-start restore, account switches and sign-out
+        // (a null uid arms nothing). A same-account rebind at
+        // process start cancels and re-arms the same set at the
+        // same times, which is a no-op in effect.
+        runCatching {
+            com.tuxunchat.android.data.ReminderScheduler.cancelAll(this, reminders.all())
+        }
         reminders.bindAccount(uid)
+        if (uid != null) {
+            runCatching {
+                com.tuxunchat.android.data.ReminderScheduler.rescheduleAll(this, reminders.all())
+            }
+        }
         videoSubs.bindAccount(uid)
     }
 

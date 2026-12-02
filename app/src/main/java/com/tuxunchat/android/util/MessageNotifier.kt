@@ -143,11 +143,16 @@ class MessageNotifier(private val context: Context) {
 
     /**
      * Drops every notification this app has posted (§53 F3).
-     * Message notifications are the only kind this app ever posts,
-     * so a full clear is exactly "the outgoing account's message
-     * notifications" — they carry no account identity, and after an
-     * account switch their taps would land in the wrong account's
-     * conversations.
+     * The full clear is deliberate (§66 F4): message,
+     * interaction and fired-reminder notifications all belong
+     * to the outgoing account — none of them carries an account
+     * identity, and after an account switch their taps would
+     * land in the wrong account's pages. The screen-share
+     * foreground notification is not caught by this: an account
+     * switch ends the call (and its service) first. Despite the
+     * historical name, this is "the outgoing account's
+     * notifications", not "message notifications only" — do not
+     * narrow it to the message id space.
      */
     fun cancelAllMessages() {
         runCatching {

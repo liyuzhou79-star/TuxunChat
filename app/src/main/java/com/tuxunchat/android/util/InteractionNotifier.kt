@@ -138,6 +138,20 @@ class InteractionNotifier(private val context: Context) {
         }
     }
 
+    /**
+     * Drops one posted interaction notification (§66 F3): once
+     * the thing it announced has been seen where it lives — the
+     * request handled, the interaction inbox opened, my own
+     * status viewed — the shade copy is stale, exactly like a
+     * message notification once its chat is opened (§53).
+     */
+    fun cancel(kind: Kind, actorId: String) {
+        runCatching {
+            NotificationManagerCompat.from(appContext)
+                .cancel(notificationId(kind, actorId))
+        }
+    }
+
     companion object {
         const val CHANNEL_ID = "interactions"
         const val ID_SEGMENT = 0x1A00000

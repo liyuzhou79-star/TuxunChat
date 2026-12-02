@@ -145,4 +145,28 @@ class LegacyStoreFormatTest {
         assertEquals("m1", payload.chatMessages[0].id)
         assertEquals("text", payload.chatMessages[0].msgType)
     }
+
+    @Test
+    fun legacyMessageReminderDecodesWithDefaults() {
+        // §66 F2: rows written before the owner stamp existed
+        // must keep decoding — the account that set them is
+        // simply unknown, and the receiver falls back gracefully.
+        val reminder = json.decodeFromString<MessageReminder>(
+            """
+            {
+              "id": "r1",
+              "peerId": "u2",
+              "messageId": "m1",
+              "senderName": "Alice",
+              "fireAtMs": 1796003600000,
+              "createdMs": 1796000000000,
+              "removedLegacyField": "whatever it held"
+            }
+            """.trimIndent()
+        )
+        assertEquals("r1", reminder.id)
+        assertEquals("u2", reminder.peerId)
+        assertNull(reminder.groupId)
+        assertNull(reminder.ownerId)
+    }
 }

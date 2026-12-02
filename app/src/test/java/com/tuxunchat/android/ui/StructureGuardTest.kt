@@ -3337,4 +3337,96 @@ class StructureGuardTest {
                 paymentLogic.contains("\"com.chinamworld.\"")
         )
     }
+
+    /**
+     * §66 (v2.3.9, notification patrol II): a two-way wipe
+     * retires the conversation's notification on both the
+     * initiator and the sync side, reminder alarms follow the
+     * account (cancel/reschedule at binding, owner-stamped
+     * rows and intents), and interaction notifications can be
+     * retired where their content is seen — all wired, none
+     * regressable.
+     */
+    @Test
+    fun v239_notificationPatrolTwoFixesStayWired() {
+        val root = mainSourceRoot()
+        // F1: both wipe paths cancel the peer's notification —
+        // the initiator's own call and the isNew branch of the
+        // sync applier (four cancelFor call sites in total:
+        // open, mark-read, and the two wipe paths).
+        val chatRepo = File(root, "data/ChatRepository.kt").readText()
+        assertTrue(
+            "Wipe: initiator cancels the notification (§66 F1)",
+            chatRepo.contains("notifier?.cancelFor(peerId)") &&
+                chatRepo.contains("notifier?.cancelFor(peer)") &&
+                chatRepo.split("cancelFor(").size - 1 >= 4
+        )
+        // F2: the scheduler can cancel and re-arm, rows and
+        // intents carry the owner, and account binding moves
+        // the alarms with the account.
+        val reminders = File(root, "data/Reminders.kt").readText()
+        assertTrue(
+            "Reminders: owner field + cancel/reschedule (§66 F2)",
+            reminders.contains("val ownerId: String? = null") &&
+                reminders.contains(
+                    "fun cancel(context: Context, reminder: MessageReminder)"
+                ) &&
+                reminders.contains(
+                    "fun cancelAll(context: Context, reminders: List<MessageReminder>)"
+                ) &&
+                reminders.contains(
+                    "fun rescheduleAll(context: Context, reminders: List<MessageReminder>)"
+                )
+        )
+        assertTrue(
+            "Reminder receiver: owner-stamped (§66 F2)",
+            File(root, "data/ReminderReceiver.kt").readText()
+                .contains("EXTRA_OWNER")
+        )
+        val appFile = File(root, "TuxunChatApp.kt").readText()
+        assertTrue(
+            "Reminder alarms follow account binding (§66 F2)",
+            appFile.contains(
+                "ReminderScheduler.cancelAll(this, reminders.all())"
+            ) &&
+                appFile.contains(
+                    "ReminderScheduler.rescheduleAll(this, reminders.all())"
+                )
+        )
+        // F3: the interaction notifier can cancel, and the
+        // four seen-points retire their kinds.
+        assertTrue(
+            "Interaction notifier: cancel exists (§66 F3)",
+            File(root, "util/InteractionNotifier.kt").readText()
+                .contains("fun cancel(kind: Kind, actorId: String)")
+        )
+        val newFriends =
+            File(root, "ui/contacts/NewFriendsScreen.kt").readText()
+        val friendProfile =
+            File(root, "ui/contacts/FriendProfileScreen.kt").readText()
+        assertTrue(
+            "Friend requests: retired where seen/handled (§66 F3)",
+            newFriends.contains("interactionNotifier.cancel(") &&
+                newFriends.contains("Kind.FRIEND_REQUEST") &&
+                friendProfile.contains("interactionNotifier.cancel(") &&
+                friendProfile.contains("Kind.FRIEND_REQUEST")
+        )
+        val momentsInbox =
+            File(root, "ui/discover/MomentsInteractionsScreen.kt").readText()
+        assertTrue(
+            "Moment interactions: retired with the watermark (§66 F3)",
+            momentsInbox.contains("interactionNotifier.cancel(") &&
+                momentsInbox.contains("Kind.MOMENT_LIKE") &&
+                momentsInbox.contains("Kind.MOMENT_COMMENT")
+        )
+        assertTrue(
+            "Status interactions: retired when viewed (§66 F3)",
+            File(root, "ui/me/StatusScreens.kt").readText()
+                .contains("interactionNotifier.cancel(") &&
+                File(root, "ui/me/StatusScreens.kt").readText()
+                    .contains("Kind.STATUS_LIKE") &&
+                File(root, "ui/me/StatusScreens.kt").readText()
+                    .contains("Kind.STATUS_COMMENT")
+        )
+    }
 }

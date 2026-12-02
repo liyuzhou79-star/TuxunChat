@@ -91,6 +91,24 @@ fun MomentsInteractionsScreen(
                 runCatching {
                     app.settings.markInteractionsSeen(System.currentTimeMillis())
                 }
+                // §66 F3: seen here means the system notifications
+                // for these interactions are stale — retire them
+                // with the watermark, per actor and kind.
+                for (item in outcome.value.items) {
+                    val kind = when (item.kind) {
+                        MomentsLogic.Interaction.Kind.LIKE ->
+                            com.tuxunchat.android.util.InteractionNotifier
+                                .Kind.MOMENT_LIKE
+                        MomentsLogic.Interaction.Kind.COMMENT ->
+                            com.tuxunchat.android.util.InteractionNotifier
+                                .Kind.MOMENT_COMMENT
+                        // A remind never posted a system
+                        // notification (no such kind in §59.5) —
+                        // nothing to retire for it.
+                        MomentsLogic.Interaction.Kind.REMIND -> null
+                    } ?: continue
+                    app.interactionNotifier.cancel(kind, item.actorId)
+                }
             }
             is MomentsOutcome.Failed -> ui = InteractionsUi.Failed(outcome.message)
             MomentsOutcome.NotConfigured -> ui = InteractionsUi.NotConfigured
