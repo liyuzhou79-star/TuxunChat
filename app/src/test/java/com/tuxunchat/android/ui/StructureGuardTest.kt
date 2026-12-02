@@ -1547,4 +1547,148 @@ class StructureGuardTest {
             chatRepo.contains("markDeliveredBatch(")
         )
     }
+
+    /**
+     * §47 (v2.2.16): accessibility ruler. The three icon buttons whose
+     * tap targets had been shrunk below the M3 minimum (failed-send
+     * retry in both chat screens, quote-clear in the input bar) must
+     * stay standard-size IconButtons, and the theme's key text colour
+     * pairs — recomputed from the hex literals in Theme.kt — must stay
+     * above the WCAG floors (body text 4.5:1, non-text outline 3:1,
+     * avatar letter pairs 4.5:1).
+     */
+    @Test
+    fun accessibilityRulerStaysInPlace() {
+        val root = mainSourceRoot()
+        val shrunkRetry = Regex(
+            "onClick\\s*=\\s*onRetry,\\s*modifier\\s*=\\s*Modifier\\.size\\(20\\.dp\\)"
+        )
+        val bubbles = stripCommentsAndStrings(
+            File(root, "ui/chats/ChatBubbles.kt").readText()
+        )
+        assertTrue(
+            "ChatBubbles: the retry button must exist (§47 F1)",
+            bubbles.contains("onClick = onRetry")
+        )
+        assertTrue(
+            "ChatBubbles: the retry tap target must not shrink again (§47 F1)",
+            !shrunkRetry.containsMatchIn(bubbles)
+        )
+        assertTrue(
+            "ChatBubbles: the quote-clear button must exist (§47 F3)",
+            bubbles.contains("onClick = onClearQuote")
+        )
+        assertTrue(
+            "ChatBubbles: the quote-clear tap target must not shrink " +
+                "again (§47 F3)",
+            !Regex(
+                "onClick\\s*=\\s*onClearQuote,\\s*modifier\\s*=\\s*" +
+                    "Modifier\\.size\\(28\\.dp\\)"
+            ).containsMatchIn(bubbles)
+        )
+        val groupChat = stripCommentsAndStrings(
+            File(root, "ui/groups/GroupChatScreen.kt").readText()
+        )
+        assertTrue(
+            "GroupChatScreen: the retry tap target must not shrink " +
+                "again (§47 F2)",
+            groupChat.contains("onClick = onRetry") &&
+                !shrunkRetry.containsMatchIn(groupChat)
+        )
+
+        // Contrast, computed from the actual Theme.kt hex values.
+        val theme = File(root, "ui/theme/Theme.kt").readText()
+        fun scheme(from: String, to: String): Map<String, Long> {
+            val block = theme.substring(
+                theme.indexOf(from), theme.indexOf(to)
+            )
+            return Regex("(\\w+) = Color\\(0x([0-9A-Fa-f]{8})\\)")
+                .findAll(block)
+                .associate { it.groupValues[1] to it.groupValues[2].toLong(16) }
+        }
+        val light = scheme("private val LightColors", "private val DarkColors")
+        val dark = scheme("private val DarkColors", "private val AppTypography")
+        fun luminance(argb: Long): Double {
+            fun channel(v: Long): Double {
+                val s = v / 255.0
+                return if (s <= 0.04045) s / 12.92
+                else Math.pow((s + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * channel(argb shr 16 and 0xFF) +
+                0.7152 * channel(argb shr 8 and 0xFF) +
+                0.0722 * channel(argb and 0xFF)
+        }
+        fun contrast(a: Long, b: Long): Double {
+            val la = luminance(a)
+            val lb = luminance(b)
+            val hi = maxOf(la, lb)
+            val lo = minOf(la, lb)
+            return (hi + 0.05) / (lo + 0.05)
+        }
+        // (foreground, backgrounds it is read on) per scheme.
+        val textPairs = listOf(
+            Triple("onSurface", listOf("surface", "background"), 4.5),
+            Triple(
+                "onSurfaceVariant",
+                listOf(
+                    "surface", "background", "surfaceVariant",
+                    "surfaceContainerLowest", "surfaceContainerHigh",
+                    "primaryContainer"
+                ),
+                4.5
+            ),
+            Triple("onPrimaryContainer", listOf("primaryContainer"), 4.5),
+            Triple("onSecondaryContainer", listOf("secondaryContainer"), 4.5),
+            Triple("onErrorContainer", listOf("errorContainer"), 4.5),
+            Triple("error", listOf("surface", "background"), 4.5),
+            Triple("primary", listOf("surface", "background"), 4.5),
+            Triple("onPrimary", listOf("primary"), 4.5),
+            Triple("outline", listOf("surface", "background"), 3.0)
+        )
+        for ((schemeName, colors) in listOf("light" to light, "dark" to dark)) {
+            for ((fg, bgs, floor) in textPairs) {
+                val fgValue = colors[fg]
+                assertTrue("Theme $schemeName: missing $fg", fgValue != null)
+                for (bg in bgs) {
+                    val bgValue = colors[bg]
+                    assertTrue("Theme $schemeName: missing $bg", bgValue != null)
+                    val ratio = contrast(fgValue!!, bgValue!!)
+                    assertTrue(
+                        "Theme $schemeName: $fg on $bg is " +
+                            String.format("%.2f", ratio) +
+                            ":1, below the $floor:1 floor (§47)",
+                        ratio >= floor
+                    )
+                }
+            }
+        }
+        // Avatar placeholder letter pairs (same order in both lists).
+        fun colorList(marker: String): List<Long> {
+            val start = theme.indexOf(marker)
+            val block = theme.substring(start, theme.indexOf("\n    )", start))
+            return Regex("Color\\(0x([0-9A-Fa-f]{8})\\)")
+                .findAll(block)
+                .map { it.groupValues[1].toLong(16) }
+                .toList()
+        }
+        val pairs = listOf(
+            colorList("val lightContainers") to colorList("val lightContent"),
+            colorList("val darkContainers") to colorList("val darkContent")
+        )
+        for ((containers, contents) in pairs) {
+            assertTrue(
+                "AvatarPalette: container/content lists must pair up",
+                containers.size == contents.size && containers.isNotEmpty()
+            )
+            for (i in containers.indices) {
+                val ratio = contrast(contents[i], containers[i])
+                assertTrue(
+                    "AvatarPalette pair $i is " +
+                        String.format("%.2f", ratio) +
+                        ":1, below the 4.5:1 floor (§47)",
+                    ratio >= 4.5
+                )
+            }
+        }
+    }
 }

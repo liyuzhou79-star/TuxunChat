@@ -1912,9 +1912,10 @@ private fun GroupSendStateMark(
                 modifier = Modifier.size(12.dp),
                 strokeWidth = 2.dp
             )
+            // §47 F2: standard IconButton (see ChatBubbles §47 F1) — no
+            // Modifier.size(20.dp) shrinking the retry tap target.
             message.failed -> IconButton(
-                onClick = onRetry,
-                modifier = Modifier.size(20.dp)
+                onClick = onRetry
             ) {
                 Icon(
                     Icons.Filled.Error,

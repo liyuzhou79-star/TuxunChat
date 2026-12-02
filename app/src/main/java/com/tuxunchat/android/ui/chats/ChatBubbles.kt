@@ -906,9 +906,11 @@ private fun SendStateMark(
                 modifier = Modifier.size(14.dp),
                 tint = MaterialTheme.colorScheme.primary
             )
+            // §47 F1: standard IconButton — the old Modifier.size(20.dp)
+            // shrank the tap target to 20dp (§14.1 forbids shrinking it);
+            // the glyph stays 16dp, only the invisible button face grows.
             BubbleState.FAILED -> IconButton(
-                onClick = onRetry,
-                modifier = Modifier.size(20.dp)
+                onClick = onRetry
             ) {
                 Icon(
                     Icons.Filled.Error,
@@ -1670,7 +1672,9 @@ fun ChatInputBar(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(MaterialTheme.colorScheme.surfaceContainer)
-                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                            // §47 F3: vertical 6->2dp partly offsets the
+                            // standard-size clear button in this bar.
+                            .padding(horizontal = 16.dp, vertical = 2.dp)
                     ) {
                         Box(
                             modifier = Modifier
@@ -1688,9 +1692,11 @@ fun ChatInputBar(
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
+                        // §47 F3: standard IconButton — the old
+                        // Modifier.size(28.dp) shrank the tap target
+                        // (§14.1); the glyph stays 16dp.
                         IconButton(
-                            onClick = onClearQuote,
-                            modifier = Modifier.size(28.dp)
+                            onClick = onClearQuote
                         ) {
                             Icon(
                                 Icons.Filled.Close,
