@@ -138,6 +138,77 @@ class ProfileRepository {
     }
 
     /**
+     * Writes my homepage song's four columns (§87.2, schema-v20):
+     * title, bucket path, cover path (nullable) and duration in
+     * seconds. Same fail-soft shape as [updateBio] — on a server
+     * that has not run schema-v20 the columns do not exist, which
+     * maps to [MomentsOutcome.NeedsUpgrade] so the editor can say
+     * the server needs one more step instead of pretending the
+     * song was saved.
+     */
+    suspend fun updateMusicFields(
+        title: String,
+        path: String,
+        coverPath: String?,
+        durationSec: Int
+    ): MomentsOutcome<Unit> {
+        val client = Backend.client ?: return MomentsOutcome.NotConfigured
+        val me = myId() ?: return MomentsOutcome.Failed(Str.get(R.string.profile_session_lost))
+        return try {
+            client.from("profiles").update({
+                set("music_title", title)
+                set("music_path", path)
+                set("music_cover_path", coverPath)
+                set("music_duration_s", durationSec)
+            }) {
+                filter { eq("id", me) }
+            }
+            MomentsOutcome.Ok(Unit)
+        } catch (e: Exception) {
+            val rest = e as? RestException
+            val text = ((rest?.description ?: e.message) ?: "").lowercase()
+            when {
+                rest?.error == "PGRST204" || rest?.error == "42703" ||
+                    (text.contains("music_") && text.contains("does not exist")) ||
+                    (text.contains("music_") && text.contains("schema cache")) ->
+                    MomentsOutcome.NeedsUpgrade
+                else -> classify(e, Str.get(R.string.music_save_failed))
+            }
+        }
+    }
+
+    /**
+     * Clears my homepage song (§87.2): all four columns back to
+     * NULL, so every profile page stops rendering the capsule.
+     * Same fail-soft shape as [updateMusicFields].
+     */
+    suspend fun clearMusicFields(): MomentsOutcome<Unit> {
+        val client = Backend.client ?: return MomentsOutcome.NotConfigured
+        val me = myId() ?: return MomentsOutcome.Failed(Str.get(R.string.profile_session_lost))
+        return try {
+            client.from("profiles").update({
+                set("music_title", null)
+                set("music_path", null)
+                set("music_cover_path", null)
+                set("music_duration_s", null)
+            }) {
+                filter { eq("id", me) }
+            }
+            MomentsOutcome.Ok(Unit)
+        } catch (e: Exception) {
+            val rest = e as? RestException
+            val text = ((rest?.description ?: e.message) ?: "").lowercase()
+            when {
+                rest?.error == "PGRST204" || rest?.error == "42703" ||
+                    (text.contains("music_") && text.contains("does not exist")) ||
+                    (text.contains("music_") && text.contains("schema cache")) ->
+                    MomentsOutcome.NeedsUpgrade
+                else -> classify(e, Str.get(R.string.music_save_failed))
+            }
+        }
+    }
+
+    /**
      * Sets my gender / region (§59.8, schema-v15). Either may be
      * null (not shown). Pre-v15 the columns do not exist, which
      * maps to [MomentsOutcome.NeedsUpgrade] like the other

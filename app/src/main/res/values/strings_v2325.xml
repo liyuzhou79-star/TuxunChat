@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- §87 (v2.3.25): homepage music card. -->
+<resources>
+    <!-- Capsule and player -->
+    <string name="music_player_title">主页音乐</string>
+    <string name="music_capsule_error">这首歌暂时放不出来</string>
+    <string name="music_capsule_retry">重试</string>
+    <string name="music_capsule_manage">管理主页音乐</string>
+    <string name="music_player_source_visitor">来自 TA 的主页音乐</string>
+    <string name="music_player_source_mine">主页音乐 · 所有访客可听</string>
+    <string name="music_player_loop">循环</string>
+    <string name="music_player_manage">管理</string>
+    <string name="music_player_load_failed">这首歌打不开了</string>
+
+    <!-- Notification -->
+    <string name="music_notif_channel">主页音乐播放</string>
+    <string name="music_notif_play">播放</string>
+    <string name="music_notif_pause">暂停</string>
+    <string name="music_notif_close">关闭</string>
+
+    <!-- Settings group -->
+    <string name="music_settings_title">主页音乐</string>
+    <string name="music_settings_add">添加一首歌</string>
+    <string name="music_settings_replace">更换</string>
+    <string name="music_settings_delete">删除</string>
+    <string name="music_settings_delete_title">删除主页音乐？</string>
+    <string name="music_settings_delete_body">删掉之后，别人打开你的资料页就听不到这首歌了，服务器上的文件也会删掉。</string>
+    <string name="music_settings_save">保存</string>
+    <string name="music_settings_saving">正在上传…</string>
+    <string name="music_settings_saved">主页音乐已更新</string>
+    <string name="music_settings_deleted">主页音乐已删除</string>
+    <string name="music_settings_title_label">歌名</string>
+    <string name="music_settings_cover">封面</string>
+    <string name="music_settings_pick_cover">选一张封面</string>
+    <string name="music_settings_preview">试听</string>
+    <string name="music_settings_pick_file">选一首 MP3</string>
+    <string name="music_settings_not_mp3">只支持 MP3，换一首试试</string>
+    <string name="music_settings_too_large">文件太大了，单首最多 15 MB</string>
+    <string name="music_settings_large_note">文件有点大（%1$d MB），上传要花一点时间和流量</string>
+    <string name="music_settings_no_duration">这首歌的时长读不出来，换一首试试</string>
+    <string name="music_settings_no_file">先选一首歌</string>
+    <string name="music_settings_file_unreadable">这首歌读不出来，换一首试试</string>
+    <string name="music_settings_service_note">播放时会在通知栏显示一条播放控制，关掉 App 也能继续听；停止播放后自动消失。</string>
+    <string name="music_settings_needs_upgrade">服务器还差一步设置，音乐功能还没开通</string>
+    <string name="music_settings_upload_failed">没传上去，检查一下网络再试</string>
+
+    <!-- Failures -->
+    <string name="music_save_failed">主页音乐没存上，检查一下网络再试</string>
+</resources>

@@ -13,6 +13,10 @@
          granted by the system consent dialog on every share. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <!-- Homepage music (§87.5): background playback is a media
+         foreground service. The in-app settings copy says plainly
+         what it is for; the notification is the playback control. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
     <!-- Scanning is an add-on: devices without a camera can still chat. -->
     <uses-feature
@@ -79,6 +83,14 @@
             android:name=".data.ScreenShareService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
+
+        <!-- Homepage music's foreground service (§87.5): only alive
+             while a song is loaded; the player stops it on end,
+             error, close, or a ten-minute pause. -->
+        <service
+            android:name=".data.MusicPlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
         <!-- Message reminders (§59.10): fired by AlarmManager. -->
         <receiver

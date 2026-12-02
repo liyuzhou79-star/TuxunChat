@@ -102,6 +102,8 @@ fun FriendProfileScreen(
     onOpenFriendMoments: () -> Unit = {},
     /** Voice/video call entry (§36.2), wired by the nav host with the same permission gate as the chat page. */
     onStartCall: (peerId: String, video: Boolean) -> Unit = { _, _ -> },
+    /** Homepage music (§87.4): opens the fullscreen player for this friend. */
+    onOpenMusicPlayer: (String) -> Unit = {},
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -434,6 +436,16 @@ fun FriendProfileScreen(
                             author = profile,
                             myId = app.statuses.myId(),
                             onDismiss = { theirStatusOpen = false }
+                        )
+                    }
+                    // Their homepage music (§87.4): under the status
+                    // row, above the action area — absent entirely
+                    // when they never set a song.
+                    if (profile.hasMusic) {
+                        com.tuxunchat.android.ui.music.ProfileMusicCapsule(
+                            app = app,
+                            profile = profile,
+                            onOpenPlayer = { onOpenMusicPlayer(userId) }
                         )
                     }
                     Card(modifier = Modifier.fillMaxWidth()) {

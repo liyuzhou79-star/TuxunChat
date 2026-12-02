@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- §87 (v2.3.25): homepage music card. -->
+<resources>
+    <!-- Capsule and player -->
+    <string name="music_player_title">Profile music</string>
+    <string name="music_capsule_error">This song cannot play right now</string>
+    <string name="music_capsule_retry">Retry</string>
+    <string name="music_capsule_manage">Manage profile music</string>
+    <string name="music_player_source_visitor">From their profile music</string>
+    <string name="music_player_source_mine">Profile music · all visitors can listen</string>
+    <string name="music_player_loop">Loop</string>
+    <string name="music_player_manage">Manage</string>
+    <string name="music_player_load_failed">This song failed to open</string>
+
+    <!-- Notification -->
+    <string name="music_notif_channel">Profile music playback</string>
+    <string name="music_notif_play">Play</string>
+    <string name="music_notif_pause">Pause</string>
+    <string name="music_notif_close">Close</string>
+
+    <!-- Settings group -->
+    <string name="music_settings_title">Profile music</string>
+    <string name="music_settings_add">Add a song</string>
+    <string name="music_settings_replace">Replace</string>
+    <string name="music_settings_delete">Delete</string>
+    <string name="music_settings_delete_title">Delete profile music?</string>
+    <string name="music_settings_delete_body">After deleting, visitors will no longer hear this song on your profile, and the file will be removed from the server.</string>
+    <string name="music_settings_save">Save</string>
+    <string name="music_settings_saving">Uploading…</string>
+    <string name="music_settings_saved">Profile music updated</string>
+    <string name="music_settings_deleted">Profile music deleted</string>
+    <string name="music_settings_title_label">Song title</string>
+    <string name="music_settings_cover">Cover</string>
+    <string name="music_settings_pick_cover">Pick a cover</string>
+    <string name="music_settings_preview">Preview</string>
+    <string name="music_settings_pick_file">Pick an MP3</string>
+    <string name="music_settings_not_mp3">Only MP3 is supported — pick another file</string>
+    <string name="music_settings_too_large">The file is too big — one song can be at most 15 MB</string>
+    <string name="music_settings_large_note">This file is a bit large (%1$d MB) — uploading will take some time and data</string>
+    <string name="music_settings_no_duration">Could not read this song's length — try another one</string>
+    <string name="music_settings_no_file">Pick a song first</string>
+    <string name="music_settings_file_unreadable">This song could not be read — try another one</string>
+    <string name="music_settings_service_note">While playing, a playback control shows in the notification bar — it keeps playing after you leave the app, and goes away when playback stops.</string>
+    <string name="music_settings_needs_upgrade">The server needs one more setup step before music is available</string>
+    <string name="music_settings_upload_failed">Upload failed — check your connection and try again</string>
+
+    <!-- Failures -->
+    <string name="music_save_failed">Profile music did not save — check your connection and try again</string>
+</resources>

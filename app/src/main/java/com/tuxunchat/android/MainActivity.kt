@@ -180,6 +180,9 @@ class MainActivity : ComponentActivity() {
 
         /** Intent extra: open the moments page (interaction notifications, §59.5). */
         const val EXTRA_OPEN_MOMENTS = "open_moments"
+
+        /** Intent extra: open the music player for this owner (§87.5, notification tap). */
+        const val EXTRA_OPEN_MUSIC_OWNER = "open_music_owner"
     }
 
     /** Appearance choice (§18.1); kept live by [darkModeListener]. */
@@ -397,6 +400,12 @@ class MainActivity : ComponentActivity() {
             ) == true
         ) {
             com.tuxunchat.android.util.OpenStatusBus.pending.value = true
+        }
+        // §87.5: a music notification tap opens that owner's player.
+        intent?.getStringExtra(EXTRA_OPEN_MUSIC_OWNER)?.let {
+            if (com.tuxunchat.android.util.IntentIds.isPlausibleId(it)) {
+                com.tuxunchat.android.util.OpenMusicBus.pending.value = it
+            }
         }
         // §59.11 addendum: a friend-code VIEW link from a scanner
         // app. The URI is external input — QrContent's dual-shape
@@ -880,6 +889,16 @@ private fun AppRoot(app: TuxunChatApp) {
         }
     }
 
+    // §87.5: a music notification tap opens that owner's player.
+    val pendingMusicOwner by com.tuxunchat.android.util.OpenMusicBus.pending.collectAsState()
+    LaunchedEffect(gate, pendingMusicOwner) {
+        val owner = pendingMusicOwner
+        if (gate == Gate.Main && owner != null) {
+            com.tuxunchat.android.util.OpenMusicBus.pending.value = null
+            navController.navigate("music_player/$owner")
+        }
+    }
+
     // Launcher shortcuts (§18.13).
     val pendingShortcut by ShortcutBus.pending.collectAsState()
     LaunchedEffect(gate, pendingShortcut, profile?.id) {
@@ -1160,6 +1179,9 @@ private fun AppRoot(app: TuxunChatApp) {
                         onOpenTempRoom = { navController.navigate("temp_chat/$it") },
                         onOpenVideos = { navController.navigate("videos") },
                         onOpenWallet = { navController.navigate("tcpay_wallet") },
+                        onOpenMusicPlayer = {
+                            navController.navigate("music_player/$it")
+                        },
                         onOpenTransferTo = { peerId ->
                             navController.navigate("tcpay_transfer/$peerId")
                         }
@@ -1281,6 +1303,9 @@ private fun AppRoot(app: TuxunChatApp) {
                         myProfile = current,
                         userId = userId,
                         onOpenChat = { navController.navigate("chat/$it") },
+                        onOpenMusicPlayer = {
+                            navController.navigate("music_player/$it")
+                        },
                         onOpenPermissions = {
                             navController.navigate("friend_permissions/$userId")
                         },
@@ -2014,6 +2039,24 @@ private fun AppRoot(app: TuxunChatApp) {
                         profile = current,
                         onProfileUpdated = { updated -> profile = updated },
                         onOpenPatSettings = { navController.navigate("pat_settings") },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            // §87.4: the fullscreen music player, reached from any
+            // profile capsule or from the playback notification.
+            composable(
+                route = "music_player/{ownerId}",
+                arguments = listOf(navArgument("ownerId") { type = NavType.StringType })
+            ) { entry ->
+                val current = profile
+                val ownerId = entry.arguments?.getString("ownerId")
+                if (current != null && ownerId != null) {
+                    com.tuxunchat.android.ui.music.MusicPlayerScreen(
+                        app = app,
+                        ownerId = ownerId,
+                        myProfile = current,
+                        onOpenManage = { navController.navigate("profile") },
                         onBack = { navController.popBackStack() }
                     )
                 }

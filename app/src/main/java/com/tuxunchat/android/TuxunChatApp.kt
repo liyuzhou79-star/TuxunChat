@@ -74,6 +74,11 @@ class TuxunChatApp : Application() {
         private set
     lateinit var profileRepo: ProfileRepository
         private set
+    /** Homepage music (§87): storage + the single player. */
+    lateinit var music: com.tuxunchat.android.data.MusicRepository
+        private set
+    lateinit var musicPlayer: com.tuxunchat.android.util.MusicPlayer
+        private set
     lateinit var notifier: MessageNotifier
         private set
     /** Interaction notifications (§59.5): poster + realtime watcher. */
@@ -154,6 +159,9 @@ class TuxunChatApp : Application() {
         // runCatching covers the theoretical early call.)
         runCatching { chat.resetSessionState() }
         runCatching { groups.resetSessionState() }
+        // §87.5: a song belongs to the outgoing account's context
+        // — stop it on any account change, like the call above.
+        runCatching { musicPlayer.stop() }
         // §85.5: the outgoing account's transfer-card states go
         // with it — a pending card must never render under the
         // new account.
@@ -270,6 +278,7 @@ class TuxunChatApp : Application() {
         moments = MomentsRepository()
         tcpay = TcpayRepository()
         profileRepo = ProfileRepository()
+        music = com.tuxunchat.android.data.MusicRepository(profileRepo)
         notifier = MessageNotifier(this)
         notifier.ensureChannel()
         chat = ChatRepository(
@@ -284,6 +293,12 @@ class TuxunChatApp : Application() {
             }
         )
         voicePlayer = com.tuxunchat.android.util.VoicePlayer(this)
+        musicPlayer = com.tuxunchat.android.util.MusicPlayer(this) { path ->
+            music.downloadMusicBytes(path)
+        }
+        // §87.5: starting music stops any voice clip first — the
+        // two never overlap on the same speaker.
+        musicPlayer.onPlaybackStarted = { voicePlayer.stop() }
         appLock = com.tuxunchat.android.util.AppLock(this)
         groupStore = GroupStore(this)
         groupKeyVault = GroupKeyVault(this)

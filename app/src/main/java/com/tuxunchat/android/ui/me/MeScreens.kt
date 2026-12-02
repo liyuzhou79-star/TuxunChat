@@ -445,6 +445,13 @@ fun ProfileScreen(
                     }
                 }
             }
+            // Homepage music (§87.3): one song on the profile —
+            // the group lives here, under the bio card.
+            com.tuxunchat.android.ui.music.MusicSettingsCard(
+                app = app,
+                profile = profile,
+                onProfileUpdated = onProfileUpdated
+            )
             // Gender / region card (§59.8): both optional, both
             // shown on the friend profile page when set.
             Card {

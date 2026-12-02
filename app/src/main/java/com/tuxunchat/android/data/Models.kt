@@ -58,6 +58,21 @@ data class Profile(
      */
     @SerialName("pat_verb") val patVerb: String? = null,
     /**
+     * Homepage music (schema-v20, §87.1): the title the owner
+     * gave the song (NULL = unset), the `avatars`-bucket path of
+     * the MP3 (NULL = no song — the capsule does not render),
+     * the cover path (NULL = built-in note cover), and the
+     * duration in seconds (parsed locally at upload; the capsule
+     * and the player read it, never re-measure). All four must
+     * stay nullable with defaults: decoding an explicit NULL into
+     * a non-null field throws and breaks profile loading — the
+     * same failure class as [tchatId].
+     */
+    @SerialName("music_title") val musicTitle: String? = null,
+    @SerialName("music_path") val musicPath: String? = null,
+    @SerialName("music_cover_path") val musicCoverPath: String? = null,
+    @SerialName("music_duration_s") val musicDurationS: Int? = null,
+    /**
      * Deactivated by the admin (schema-v11, §30.4): the gate keeps
      * the account out of the app until the admin restores it. The
      * key is absent entirely on a server that has not run
@@ -109,6 +124,23 @@ data class Profile(
     /** The pat verb key to snapshot (§76.5): always a known key, defaulting to "pat". */
     val shownPatVerb: String
         get() = com.tuxunchat.android.util.PatVerbLogic.normalize(patVerb)
+
+    /** True while this profile has a homepage song (§87.1): the capsule renders exactly then. */
+    val hasMusic: Boolean
+        get() = !musicPath.isNullOrBlank()
+
+    /** The song title to display (§87.1): the owner's name, or the file name without suffix. */
+    val shownMusicTitle: String?
+        get() {
+            val named = musicTitle?.trim()?.takeIf { it.isNotEmpty() }
+            if (named != null) return named
+            val path = musicPath?.substringAfterLast('/') ?: return null
+            return com.tuxunchat.android.data.MusicLogic.titleFromFileName(path)
+        }
+
+    /** The song length in seconds, or 0 while unset (§87.1). */
+    val musicDurationSeconds: Int
+        get() = (musicDurationS ?: 0).coerceAtLeast(0)
 
     /**
      * True while the current TChatID still counts as "not formally

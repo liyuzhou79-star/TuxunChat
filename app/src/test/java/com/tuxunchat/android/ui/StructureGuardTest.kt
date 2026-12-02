@@ -5242,4 +5242,188 @@ class StructureGuardTest {
             }
         }
     }
+
+    @Test
+    fun v2325_homepageMusicStaysWired() {
+        val root = mainSourceRoot()
+
+        // The model carries the four schema-v20 columns (§87.1).
+        val models = File(root, "data/Models.kt").readText()
+        assertTrue(
+            "Profile carries the four music columns (§87.1)",
+            models.contains("\"music_title\"") &&
+                models.contains("\"music_path\"") &&
+                models.contains("\"music_cover_path\"") &&
+                models.contains("\"music_duration_s\"") &&
+                models.contains("val hasMusic") &&
+                models.contains("val shownMusicTitle")
+        )
+
+        // The pure logic holds the three tentative constants (§87.0).
+        val logic = File(root, "data/MusicLogic.kt").readText()
+        assertTrue(
+            "MusicLogic holds the tentative caps and gates (§87.0)",
+            logic.contains("MAX_BYTES") &&
+                logic.contains("WARN_BYTES") &&
+                logic.contains("TITLE_MAX_CHARS") &&
+                logic.contains("PAUSED_AUTO_STOP_MS") &&
+                logic.contains("LOAD_TIMEOUT_MS") &&
+                logic.contains("fun validatePickedFile(") &&
+                logic.contains("fun formatDuration(")
+        )
+
+        // The repository: avatars bucket, replace-before-delete order (§87.2).
+        val repo = File(root, "data/MusicRepository.kt").readText()
+        assertTrue(
+            "MusicRepository uses the avatars bucket and the new-first replace order (§87.2)",
+            repo.contains("const val BUCKET = \"avatars\"") &&
+                repo.contains("fun saveSong(") &&
+                repo.contains("fun deleteSong(") &&
+                repo.contains("fun downloadMusicBytes(") &&
+                repo.contains("updateMusicFields") &&
+                repo.contains("deleteQuietly(previousMusicPath)")
+        )
+
+        // The player: MediaPlayer (not Media3), focus pause without
+        // resume, headset pause, ten-minute paused stop (§87.5).
+        val player = File(root, "util/MusicPlayer.kt").readText()
+        assertTrue(
+            "the player is system MediaPlayer with focus/noisy/pause-timeout handling (§87.5)",
+            player.contains("MediaPlayer()") &&
+                !player.contains("ExoPlayer") &&
+                !player.contains("Media3") &&
+                player.contains("ACTION_AUDIO_BECOMING_NOISY") &&
+                player.contains("PAUSED_AUTO_STOP_MS") &&
+                player.contains("fun toggle(") &&
+                player.contains("fun seekTo(") &&
+                player.contains("fun setLoop(")
+        )
+
+        // The foreground service mirrors player state into a
+        // notification with play/pause and close (§87.5).
+        val service = File(root, "data/MusicPlaybackService.kt").readText()
+        assertTrue(
+            "the playback service is a foreground shell with toggle/close actions (§87.5)",
+            service.contains("ACTION_TOGGLE") &&
+                service.contains("ACTION_CLOSE") &&
+                service.contains("startForeground(NOTIFICATION_ID") &&
+                service.contains("music_notif_pause") &&
+                service.contains("music_notif_close")
+        )
+
+        // The manifest declares the new permission and the service type (§87.5).
+        val manifest = File(root, "../../../../AndroidManifest.xml").readText()
+        assertTrue(
+            "the manifest declares FOREGROUND_SERVICE_MEDIA_PLAYBACK and the mediaPlayback service (§87.5)",
+            manifest.contains("FOREGROUND_SERVICE_MEDIA_PLAYBACK") &&
+                manifest.contains("MusicPlaybackService") &&
+                manifest.contains("foregroundServiceType=\"mediaPlayback\"")
+        )
+
+        // The capsule and the fullscreen player exist (§87.4).
+        val capsule = File(root, "ui/music/MusicCapsule.kt").readText()
+        assertTrue(
+            "the capsule renders with play toggle, duration badge and error retry (§87.4)",
+            capsule.contains("fun ProfileMusicCapsule(") &&
+                capsule.contains("music_capsule_error") &&
+                capsule.contains("music_capsule_retry")
+        )
+        val playerScreen = File(root, "ui/music/MusicPlayerScreen.kt").readText()
+        assertTrue(
+            "the fullscreen player has the 72dp main button, slider and loop switch (§87.4)",
+            playerScreen.contains("fun MusicPlayerScreen(") &&
+                playerScreen.contains(".size(72.dp)") &&
+                playerScreen.contains("Slider(") &&
+                playerScreen.contains("music_player_loop")
+        )
+
+        // The settings group exists with add/replace/delete (§87.3).
+        val settings = File(root, "ui/music/MusicSettingsCard.kt").readText()
+        assertTrue(
+            "the settings card has the add/replace/delete flow and the service note (§87.3)",
+            settings.contains("fun MusicSettingsCard(") &&
+                settings.contains("music_settings_add") &&
+                settings.contains("music_settings_replace") &&
+                settings.contains("music_settings_delete_title") &&
+                settings.contains("music_settings_service_note")
+        )
+
+        // Wiring: the capsule is on both profile pages and the
+        // settings card is in edit-profile; the player route and
+        // the notification bus exist (§87.4/§87.6).
+        val friendProfile = File(root, "ui/contacts/FriendProfileScreen.kt").readText()
+        assertTrue(
+            "the friend profile page shows the capsule (§87.4)",
+            friendProfile.contains("ProfileMusicCapsule(") &&
+                friendProfile.contains("onOpenMusicPlayer")
+        )
+        val meTab = File(root, "ui/main/MainScreen.kt").readText()
+        assertTrue(
+            "the Me tab shows the capsule with a manage line (§87.4)",
+            meTab.contains("ProfileMusicCapsule(") &&
+                meTab.contains("music_capsule_manage")
+        )
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "edit-profile hosts the music settings card (§87.3)",
+            meScreens.contains("MusicSettingsCard(")
+        )
+        val main = File(root, "MainActivity.kt").readText()
+        assertTrue(
+            "the music player route and notification bus exist (§87.4/§87.6)",
+            main.contains("music_player/{ownerId}") &&
+                main.contains("EXTRA_OPEN_MUSIC_OWNER") &&
+                main.contains("OpenMusicBus")
+        )
+        val app = File(root, "TuxunChatApp.kt").readText()
+        assertTrue(
+            "the app owns the music repository and player (§87.6)",
+            app.contains("lateinit var music: ") &&
+                app.contains("lateinit var musicPlayer: ") &&
+                app.contains("musicPlayer.onPlaybackStarted")
+        )
+
+        // schema-v20 exists with the four columns, the grant, the
+        // bucket and its verification queries (§87.1).
+        val schema = File(root, "../../../../../../../schema-v20.sql").readText()
+        assertTrue(
+            "schema-v20 adds the columns, the grant and the avatars bucket (§87.1)",
+            schema.contains("music_title") &&
+                schema.contains("music_path") &&
+                schema.contains("music_cover_path") &&
+                schema.contains("music_duration_s") &&
+                schema.contains("grant update (music_title, music_path, music_cover_path, music_duration_s)") &&
+                schema.contains("insert into storage.buckets") &&
+                schema.contains("'avatars'") &&
+                schema.contains("has_column_privilege")
+        )
+
+        // The new keys exist in both languages.
+        val resDir = File(root, "../../../../res").canonicalFile
+        val keys = listOf(
+            "music_player_title", "music_capsule_error", "music_capsule_retry",
+            "music_capsule_manage", "music_player_source_visitor",
+            "music_player_source_mine", "music_player_loop",
+            "music_notif_channel", "music_notif_play", "music_notif_pause",
+            "music_notif_close", "music_settings_title", "music_settings_add",
+            "music_settings_replace", "music_settings_delete",
+            "music_settings_delete_title", "music_settings_save",
+            "music_settings_saved", "music_settings_deleted",
+            "music_settings_title_label", "music_settings_cover",
+            "music_settings_pick_cover", "music_settings_preview",
+            "music_settings_not_mp3", "music_settings_too_large",
+            "music_settings_large_note", "music_settings_no_duration",
+            "music_settings_service_note", "music_settings_needs_upgrade",
+            "music_save_failed"
+        )
+        for (dirName in listOf("values", "values-en")) {
+            val text = File(resDir, "$dirName/strings_v2325.xml").readText()
+            for (key in keys) {
+                assertTrue(
+                    "strings_v2325 carries $key in $dirName (§87)",
+                    text.contains("name=\"$key\"")
+                )
+            }
+        }
+    }
 }

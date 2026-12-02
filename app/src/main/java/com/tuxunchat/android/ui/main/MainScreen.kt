@@ -61,6 +61,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -159,6 +160,8 @@ fun MainScreen(
     // §85.1: the TCPay wallet entry — the reference's "服务" group,
     // holding only what we actually have.
     onOpenWallet: () -> Unit = {},
+    // §87.4: the fullscreen music player for an owner id.
+    onOpenMusicPlayer: (String) -> Unit = {},
     // §85.4: a scanned TCPay receive code lands on the
     // transfer-to-them page.
     onOpenTransferTo: (String) -> Unit = {}
@@ -541,7 +544,8 @@ fun MainScreen(
                     onOpenFavorites = onOpenFavorites,
                     onOpenSettings = onOpenSettings,
                     onOpenStatusFeed = onOpenStatusFeed,
-                    onOpenWallet = onOpenWallet
+                    onOpenWallet = onOpenWallet,
+                    onOpenMusicPlayer = onOpenMusicPlayer
                 )
             }
         }
@@ -2347,7 +2351,9 @@ private fun MeTab(
     onOpenSettings: () -> Unit,
     onOpenStatusFeed: () -> Unit = {},
     // §85.1: the TCPay wallet entry.
-    onOpenWallet: () -> Unit = {}
+    onOpenWallet: () -> Unit = {},
+    // §87.4: the fullscreen music player for an owner id.
+    onOpenMusicPlayer: (String) -> Unit = {}
 ) {
     // My status (§59.13) and the friends-in-status heads for the
     // second capsule (§84.1); both refresh together.
@@ -2482,6 +2488,33 @@ private fun MeTab(
                                     onOpenStatusFeed()
                                 }
                             )
+                        }
+                    }
+                }
+            }
+            // My homepage music (§87.4): the capsule under the
+            // identity block, with a manage line into edit-profile
+            // — absent entirely when no song is set.
+            if (profile.hasMusic) {
+                Spacer(Modifier.height(10.dp))
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        com.tuxunchat.android.ui.music.ProfileMusicCapsule(
+                            app = app,
+                            profile = profile,
+                            onOpenPlayer = { onOpenMusicPlayer(profile.id) }
+                        )
+                        TextButton(
+                            onClick = {
+                                app.haptics.perform(HapticLevel.L1)
+                                onOpenProfile()
+                            },
+                            modifier = Modifier.padding(top = 4.dp)
+                        ) {
+                            Text(stringResource(R.string.music_capsule_manage))
                         }
                     }
                 }
