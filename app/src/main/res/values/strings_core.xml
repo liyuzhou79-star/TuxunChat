@@ -435,6 +435,7 @@
     <string name="recovery_item_destroy">数据销毁排期</string>
     <string name="recovery_item_accounts">账号清单</string>
     <string name="recovery_item_settings">App 设置</string>
+    <string name="recovery_item_video_subs">视频订阅</string>
     <string name="retry">重试</string>
     <string name="gate_or_switch">也可以切换到这台手机上的其他账号</string>
     <string name="gate_switch_to">切换到「%1$s」</string>

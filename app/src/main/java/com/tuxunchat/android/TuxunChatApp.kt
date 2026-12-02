@@ -90,6 +90,11 @@ class TuxunChatApp : Application() {
     lateinit var mediaPolicy: com.tuxunchat.android.data.MediaPolicyRepository
     lateinit var videos: com.tuxunchat.android.data.VideosRepository
         private set
+    /** Channel subscriptions (§59.25): per-account local store + RSS puller. */
+    lateinit var videoSubs: com.tuxunchat.android.data.VideoSubscriptionsStore
+        private set
+    lateinit var subscriptions: com.tuxunchat.android.data.SubscriptionsRepository
+        private set
     /** Message translation (§59.6): honest on-device capability probe. */
     val translator: com.tuxunchat.android.data.Translator =
         com.tuxunchat.android.data.NoDeviceTranslator
@@ -187,6 +192,7 @@ class TuxunChatApp : Application() {
         remarks.bindAccount(uid)
         tags.bindAccount(uid)
         reminders.bindAccount(uid)
+        videoSubs.bindAccount(uid)
     }
 
     /** The name to show for [profile] anywhere in the app (§13.2: remark > nickname). */
@@ -303,6 +309,8 @@ class TuxunChatApp : Application() {
             profileRepo
         )
         videos = com.tuxunchat.android.data.VideosRepository()
+        videoSubs = com.tuxunchat.android.data.VideoSubscriptionsStore(this)
+        subscriptions = com.tuxunchat.android.data.SubscriptionsRepository(videoSubs)
         favorites = com.tuxunchat.android.data.FavoritesStore(this)
         stickers = com.tuxunchat.android.data.StickersStore(this)
         drafts = com.tuxunchat.android.data.DraftsStore(this)

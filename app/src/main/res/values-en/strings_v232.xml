@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.2 new strings (§59.25 channel subscriptions), English. -->
+<resources>
+    <string name="subs_title">My subscriptions</string>
+    <string name="subs_refresh">Refresh subscriptions</string>
+    <string name="subs_source_tag">Sub</string>
+    <string name="subs_add_title">Add a subscription</string>
+    <string name="subs_add_hint">Paste a channel link, an @handle or a channel ID. Once subscribed, the channel\'s new videos show up in your feed whenever you open Short videos.</string>
+    <string name="subs_input_label">Channel link or @handle</string>
+    <string name="subs_add">Subscribe</string>
+    <string name="subs_empty_title">No subscriptions yet</string>
+    <string name="subs_empty_sub">Paste a YouTube channel you like above — its new videos will be waiting in your feed.</string>
+    <string name="subs_err_invalid">This does not look like a YouTube channel link.</string>
+    <string name="subs_err_notfound">That channel could not be found. Check the link and try again.</string>
+    <string name="subs_err_network">YouTube cannot be reached right now, so nothing was subscribed. Try again when the network works.</string>
+    <string name="subs_err_duplicate">You already subscribe to this channel.</string>
+    <string name="subs_err_cap">You can subscribe to at most 50 channels. Unsubscribe from some first.</string>
+    <string name="subs_added">Subscribed to %1$s</string>
+    <string name="subs_unsubscribe">Unsubscribe</string>
+    <string name="subs_channel_error">This channel is not answering right now</string>
+    <string name="subs_channel_items">%1$d new videos saved</string>
+    <string name="subs_channel_waiting">No new videos pulled yet — will retry next time</string>
+    <string name="subs_local_note">Subscriptions live only on this phone; the server never learns what you follow. Pulled videos are visible only to you and are never posted under your name.</string>
+    <string name="subs_refresh_new">%1$d new videos</string>
+    <string name="subs_refresh_none">No new videos right now</string>
+    <string name="subs_refresh_partial">%1$d channels could not be pulled — try again later</string>
+    <string name="about_log_232">This version adds subscriptions to Short videos: open My subscriptions from the top right of the video page and paste in a YouTube channel (a link, an @handle or a channel ID all work). From then on, whenever you open Short videos, that channel\'s new videos appear in your feed automatically, carrying the channel name and a Sub tag, mixed in by time with the videos your friends shared. Subscriptions live only on your phone — the server never learns what you follow, pulled videos are visible only to you, and nothing is ever posted under your name. Pulling happens only when you open the video page and costs the server nothing; when YouTube cannot be reached, subscriptions simply stay quiet and show nothing.</string>
+</resources>

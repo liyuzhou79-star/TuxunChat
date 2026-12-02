@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.2 new strings (§59.25 channel subscriptions). Kept in
+     their own file so the feature set reads as one block; Android
+     merges all files. -->
+<resources>
+    <string name="subs_title">我的订阅</string>
+    <string name="subs_refresh">刷新订阅</string>
+    <string name="subs_source_tag">订阅</string>
+    <string name="subs_add_title">添加订阅</string>
+    <string name="subs_add_hint">把频道的链接、@名称或者频道 ID 贴进来。订阅之后，你一打开短视频，它的新片就会自己出现在流里。</string>
+    <string name="subs_input_label">频道链接或 @名称</string>
+    <string name="subs_add">添加</string>
+    <string name="subs_empty_title">还没订阅任何频道</string>
+    <string name="subs_empty_sub">把喜欢的 YouTube 频道贴进来，开短视频时它会自己带新片给你。</string>
+    <string name="subs_err_invalid">这不像一个 YouTube 频道链接。</string>
+    <string name="subs_err_notfound">找不到这个频道，检查一下链接再试。</string>
+    <string name="subs_err_network">现在连不上 YouTube，订阅没加上，等网络通了再试。</string>
+    <string name="subs_err_duplicate">已经订过这个频道了。</string>
+    <string name="subs_err_cap">最多订 50 个频道，先退订一些再加。</string>
+    <string name="subs_added">已订阅「%1$s」</string>
+    <string name="subs_unsubscribe">退订</string>
+    <string name="subs_channel_error">这个频道暂时拉不到新片</string>
+    <string name="subs_channel_items">已存 %1$d 条新片</string>
+    <string name="subs_channel_waiting">还没拉到新片，下次打开短视频时再试</string>
+    <string name="subs_local_note">订阅只存在这台手机上，服务器不知道你订了什么；拉回来的视频只有你自己能看到，不会以你的名义发出去。</string>
+    <string name="subs_refresh_new">有 %1$d 条新片</string>
+    <string name="subs_refresh_none">暂时没有新片</string>
+    <string name="subs_refresh_partial">有 %1$d 个频道没拉到，待会儿再试</string>
+    <string name="about_log_232">这一版给短视频加上了「订阅」：在短视频页右上角进「我的订阅」，把喜欢的 YouTube 频道贴进来（链接、@名称、频道 ID 都行），以后一打开短视频，订阅频道的新片就会自动出现在流里，卡片上带着频道名和「订阅」标签，跟朋友分享的片混在一起按时间排。订阅只存在你这台手机上，服务器不知道你订了什么，拉回来的片只有你自己能看，不会以你的名义发出去。拉取只在打开短视频页时发生，不耗服务器流量；连不上 YouTube 时它就安安静静地不拉，什么都不弹。</string>
+</resources>

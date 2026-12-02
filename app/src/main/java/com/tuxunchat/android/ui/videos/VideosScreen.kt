@@ -21,7 +21,9 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SignalWifiOff
+import androidx.compose.material.icons.filled.Subscriptions
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -61,11 +63,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.tuxunchat.android.R
 import com.tuxunchat.android.TuxunChatApp
+import com.tuxunchat.android.data.ChatLogic
 import com.tuxunchat.android.data.Profile
 import com.tuxunchat.android.data.RepoOutcome
 import com.tuxunchat.android.data.SharedVideo
+import com.tuxunchat.android.data.SubChannel
+import com.tuxunchat.android.data.SubVideoItem
+import com.tuxunchat.android.data.SubscriptionsRepository
 import com.tuxunchat.android.data.VideosRepository
 import com.tuxunchat.android.ui.common.AvatarBlock
+import com.tuxunchat.android.util.ChannelSubLogic
 import com.tuxunchat.android.util.VideoLinkLogic
 import com.tuxunchat.android.util.YoutubeProbeLogic
 import kotlinx.coroutines.Dispatchers
@@ -90,11 +97,16 @@ private enum class GateState { PROBING, FEED, UNREACHABLE, ERROR }
 fun VideosScreen(
     app: TuxunChatApp,
     profile: Profile,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenSubscriptions: () -> Unit
 ) {
     val context = LocalContext.current
     var gate by remember { mutableStateOf(GateState.PROBING) }
     var probeTick by remember { mutableIntStateOf(0) }
+    // Subscription refresh (§59.25): the feed runs it, the top
+    // bar shows it — state is hoisted here so both sides agree.
+    var refreshing by remember { mutableStateOf(false) }
+    var manualRefreshTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(probeTick) {
         gate = GateState.PROBING
         val verdict = app.videos.probeYoutube(context)
@@ -116,10 +128,40 @@ fun VideosScreen(
                         )
                     }
                 },
+                actions = {
+                    if (gate == GateState.FEED) {
+                        IconButton(
+                            onClick = { manualRefreshTick++ },
+                            enabled = !refreshing
+                        ) {
+                            if (refreshing) {
+                                CircularProgressIndicator(
+                                    color = Color.White,
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(
+                                    Icons.Filled.Refresh,
+                                    contentDescription =
+                                        stringResource(R.string.subs_refresh)
+                                )
+                            }
+                        }
+                        IconButton(onClick = onOpenSubscriptions) {
+                            Icon(
+                                Icons.Filled.Subscriptions,
+                                contentDescription =
+                                    stringResource(R.string.subs_title)
+                            )
+                        }
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = Color.Black,
                     titleContentColor = Color.White,
-                    navigationIconContentColor = Color.White
+                    navigationIconContentColor = Color.White,
+                    actionIconContentColor = Color.White
                 )
             )
         },
@@ -158,7 +200,13 @@ fun VideosScreen(
                     onRetry = { probeTick++ },
                     onBack = onBack
                 )
-                GateState.FEED -> VideoFeed(app = app, profile = profile)
+                GateState.FEED -> VideoFeed(
+                    app = app,
+                    profile = profile,
+                    manualRefreshTick = manualRefreshTick,
+                    onRefreshingChange = { refreshing = it },
+                    onOpenSubscriptions = onOpenSubscriptions
+                )
             }
         }
     }
@@ -221,8 +269,34 @@ private sealed interface FeedState {
     data class Loaded(val videos: List<SharedVideo>) : FeedState
 }
 
+/**
+ * One row of the merged feed (§59.25): either a video a person
+ * shared into shared_videos, or a cached new video of a channel
+ * the user personally subscribes to. The two are rendered alike
+ * but never confused — subscription rows carry their channel's
+ * name and the subscription tag, and are nobody's post.
+ */
+private sealed interface FeedEntry {
+    val videoId: String
+    data class Shared(val video: SharedVideo) : FeedEntry {
+        override val videoId: String get() = video.videoId
+    }
+    data class FromSub(
+        val item: SubVideoItem,
+        val channel: SubChannel?
+    ) : FeedEntry {
+        override val videoId: String get() = item.videoId
+    }
+}
+
 @Composable
-private fun VideoFeed(app: TuxunChatApp, profile: Profile) {
+private fun VideoFeed(
+    app: TuxunChatApp,
+    profile: Profile,
+    manualRefreshTick: Int,
+    onRefreshingChange: (Boolean) -> Unit,
+    onOpenSubscriptions: () -> Unit
+) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var state by remember { mutableStateOf<FeedState>(FeedState.Loading) }
@@ -230,6 +304,12 @@ private fun VideoFeed(app: TuxunChatApp, profile: Profile) {
     var shareOpen by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<SharedVideo?>(null) }
     var reloadTick by remember { mutableIntStateOf(0) }
+    var refreshRunning by remember { mutableStateOf(false) }
+
+    // Subscription cache (§59.25): collected as state so cached
+    // items are in the feed before any network round-trip, and a
+    // finished refresh (or an unsubscribe) re-merges at once.
+    val subsData by app.videoSubs.data.collectAsState()
 
     suspend fun load() {
         state = FeedState.Loading
@@ -242,11 +322,53 @@ private fun VideoFeed(app: TuxunChatApp, profile: Profile) {
             }
             VideosRepository.FeedOutcome.NeedsUpgrade ->
                 state = FeedState.NeedsUpgrade
-            is VideosRepository.FeedOutcome.Failed ->
-                state = FeedState.Failed(outcome.message)
+            is VideosRepository.FeedOutcome.Failed -> {
+                // A dead shared-feed request must not hide the
+                // subscription videos already cached on this
+                // phone (§59.25: offline opens still show them).
+                state = if (app.videoSubs.data.value.items.isNotEmpty()) {
+                    FeedState.Loaded(emptyList())
+                } else {
+                    FeedState.Failed(outcome.message)
+                }
+            }
         }
     }
-    LaunchedEffect(reloadTick) { load() }
+
+    val refreshNewTemplate = stringResource(R.string.subs_refresh_new)
+    val refreshNoneText = stringResource(R.string.subs_refresh_none)
+    val refreshPartialTemplate = stringResource(R.string.subs_refresh_partial)
+    suspend fun doRefresh(manual: Boolean) {
+        if (refreshRunning) return
+        refreshRunning = true
+        onRefreshingChange(true)
+        val outcome = app.subscriptions.refresh(manual)
+        onRefreshingChange(false)
+        refreshRunning = false
+        if (manual && outcome is SubscriptionsRepository.RefreshOutcome.Done) {
+            val message = when {
+                outcome.newCount > 0 -> refreshNewTemplate.format(outcome.newCount)
+                outcome.failedChannels > 0 ->
+                    refreshPartialTemplate.format(outcome.failedChannels)
+                else -> refreshNoneText
+            }
+            android.widget.Toast.makeText(
+                context, message, android.widget.Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    LaunchedEffect(reloadTick) {
+        load()
+        // Opening the page is the one moment subscriptions pull
+        // (§59.25): throttled, silent, and only ever after the
+        // §59.24 gate let us in — this composable does not exist
+        // on the blocked side of the gate.
+        if (reloadTick == 0) doRefresh(manual = false)
+    }
+    LaunchedEffect(manualRefreshTick) {
+        if (manualRefreshTick > 0) doRefresh(manual = true)
+    }
 
     // System-share intake (§59.24): links shared into the app
     // from YouTube (or anywhere) wait on this bus; landing on the
@@ -284,7 +406,43 @@ private fun VideoFeed(app: TuxunChatApp, profile: Profile) {
                 text = stringResource(R.string.videos_load_failed)
             )
             is FeedState.Loaded -> {
-                if (current.videos.isEmpty()) {
+                // The merged feed (§59.25): shared videos and
+                // cached subscription videos in one time-ordered
+                // stream, deduped by video id with the shared copy
+                // winning — the rules live in ChannelSubLogic.
+                val entries = remember(current.videos, subsData) {
+                    val sharedRefs = current.videos.mapIndexed { index, video ->
+                        ChannelSubLogic.SharedRef(
+                            index, video.videoId,
+                            ChatLogic.parseIsoMs(video.createdAt)
+                        )
+                    }
+                    val addedAtByChannel =
+                        subsData.channels.associate { it.channelId to it.addedAtMs }
+                    val subRefs = subsData.items.mapIndexed { index, item ->
+                        ChannelSubLogic.SubRef(
+                            index, item.videoId,
+                            addedAtByChannel[item.channelId] ?: 0L,
+                            item.publishedMs
+                        )
+                    }
+                    ChannelSubLogic.mergeOrder(sharedRefs, subRefs).map { ref ->
+                        when (ref) {
+                            is ChannelSubLogic.MergedRef.Shared ->
+                                FeedEntry.Shared(current.videos[ref.index])
+                            is ChannelSubLogic.MergedRef.Sub -> {
+                                val item = subsData.items[ref.index]
+                                FeedEntry.FromSub(
+                                    item,
+                                    subsData.channels.firstOrNull {
+                                        it.channelId == item.channelId
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+                if (entries.isEmpty()) {
                     Column(
                         modifier = Modifier
                             .align(Alignment.Center)
@@ -312,24 +470,36 @@ private fun VideoFeed(app: TuxunChatApp, profile: Profile) {
                         Button(onClick = { shareOpen = true }) {
                             Text(stringResource(R.string.videos_share))
                         }
+                        OutlinedButton(onClick = onOpenSubscriptions) {
+                            Text(
+                                stringResource(R.string.subs_title),
+                                color = Color.White
+                            )
+                        }
                     }
                 } else {
                     val pagerState = rememberPagerState(
-                        pageCount = { current.videos.size }
+                        pageCount = { entries.size }
                     )
                     VerticalPager(
                         state = pagerState,
                         modifier = Modifier.fillMaxSize()
                     ) { page ->
-                        val video = current.videos[page]
+                        val entry = entries[page]
                         val active = page == pagerState.currentPage &&
                             !pagerState.isScrollInProgress
                         VideoPage(
-                            video = video,
-                            author = authors[video.authorId],
+                            entry = entry,
+                            author = (entry as? FeedEntry.Shared)
+                                ?.let { authors[it.video.authorId] },
                             active = active,
-                            mine = video.authorId == profile.id,
-                            onDelete = { deleteTarget = video }
+                            mine = (entry as? FeedEntry.Shared)
+                                ?.video?.authorId == profile.id,
+                            onDelete = {
+                                (entry as? FeedEntry.Shared)?.let {
+                                    deleteTarget = it.video
+                                }
+                            }
                         )
                     }
                     // Share entry floats over the feed's corner.
@@ -402,26 +572,39 @@ private fun BlockedFeedNote(text: String) {
 
 @Composable
 private fun VideoPage(
-    video: SharedVideo,
+    entry: FeedEntry,
     author: Profile?,
     active: Boolean,
     mine: Boolean,
     onDelete: () -> Unit
 ) {
+    val title = when (entry) {
+        is FeedEntry.Shared -> entry.video.title
+        is FeedEntry.FromSub -> entry.item.title
+    }
+    val thumbUrl = when (entry) {
+        is FeedEntry.Shared -> entry.video.thumbUrl.ifEmpty {
+            VideoLinkLogic.thumbUrl(entry.video.videoId)
+        }
+        is FeedEntry.FromSub -> VideoLinkLogic.thumbUrl(entry.item.videoId)
+    }
+    val dateText = when (entry) {
+        is FeedEntry.Shared -> (entry.video.createdAt ?: "").take(10)
+        is FeedEntry.FromSub ->
+            ChatLogic.isoOf(entry.item.publishedMs).take(10)
+    }
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         if (active) {
             // Exactly one player exists at a time: it is composed
             // only for the settled current page and destroyed as
             // soon as the pager moves — leaving the page stops
             // the sound by construction.
-            key(video.id) {
-                YoutubePlayer(videoId = video.videoId)
+            key(entry.videoId) {
+                YoutubePlayer(videoId = entry.videoId)
             }
         } else {
             UrlImage(
-                url = video.thumbUrl.ifEmpty {
-                    VideoLinkLogic.thumbUrl(video.videoId)
-                },
+                url = thumbUrl,
                 modifier = Modifier.fillMaxSize()
             )
             Icon(
@@ -433,7 +616,7 @@ private fun VideoPage(
                     .size(72.dp)
             )
         }
-        // Bottom info overlay: title, sharer, date, fallback note.
+        // Bottom info overlay: title, source, date, fallback note.
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
@@ -441,31 +624,61 @@ private fun VideoPage(
                 .padding(start = 16.dp, end = 88.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            if (video.title.isNotEmpty()) {
+            if (title.isNotEmpty()) {
                 Text(
-                    video.title,
+                    title,
                     color = Color.White,
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 2
                 )
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (author != null) {
-                    AvatarBlock(
-                        displayName = author.shownName,
-                        username = author.username,
-                        size = 28,
-                        avatarPath = author.avatarPath
-                    )
-                    Text(
-                        author.shownName,
-                        color = Color.White,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(start = 8.dp)
-                    )
+                when (entry) {
+                    is FeedEntry.Shared -> {
+                        if (author != null) {
+                            AvatarBlock(
+                                displayName = author.shownName,
+                                username = author.username,
+                                size = 28,
+                                avatarPath = author.avatarPath
+                            )
+                            Text(
+                                author.shownName,
+                                color = Color.White,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(start = 8.dp)
+                            )
+                        }
+                    }
+                    is FeedEntry.FromSub -> {
+                        // A subscription row is credited to its
+                        // channel, never to the user (§59.25): the
+                        // tag makes the source unmistakable.
+                        ChannelAvatar(channel = entry.channel, size = 28)
+                        Text(
+                            entry.channel?.name ?: entry.item.channelId,
+                            color = Color.White,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(start = 8.dp),
+                            maxLines = 1
+                        )
+                        Box(
+                            modifier = Modifier
+                                .padding(start = 8.dp)
+                                .clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
+                                .background(Color.White.copy(alpha = 0.22f))
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                stringResource(R.string.subs_source_tag),
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                    }
                 }
                 Text(
-                    (video.createdAt ?: "").take(10),
+                    dateText,
                     color = Color.White.copy(alpha = 0.7f),
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(start = 10.dp)
@@ -490,6 +703,34 @@ private fun VideoPage(
                     tint = Color.White
                 )
             }
+        }
+    }
+}
+
+/** A channel's avatar: its own image when known, else an initial block. */
+@Composable
+internal fun ChannelAvatar(channel: SubChannel?, size: Int) {
+    val url = channel?.avatarUrl
+    if (!url.isNullOrEmpty()) {
+        UrlImage(
+            url = url,
+            modifier = Modifier
+                .size(size.dp)
+                .clip(androidx.compose.foundation.shape.CircleShape)
+        )
+    } else {
+        Box(
+            modifier = Modifier
+                .size(size.dp)
+                .clip(androidx.compose.foundation.shape.CircleShape)
+                .background(MaterialTheme.colorScheme.primary),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                channel?.name?.firstOrNull()?.toString() ?: "Y",
+                color = Color.White,
+                style = MaterialTheme.typography.labelMedium
+            )
         }
     }
 }
@@ -641,7 +882,7 @@ private object UrlImageCache {
 
 /** Minimal URL image: fetch on IO, decode bounded, cache in memory. */
 @Composable
-private fun UrlImage(url: String, modifier: Modifier = Modifier) {
+internal fun UrlImage(url: String, modifier: Modifier = Modifier) {
     var bitmap by remember(url) {
         mutableStateOf(UrlImageCache.cache.get(url))
     }

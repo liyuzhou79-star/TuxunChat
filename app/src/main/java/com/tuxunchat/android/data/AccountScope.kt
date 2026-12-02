@@ -66,7 +66,9 @@ object AccountScope {
             // §59.21: the cold-start profile cache is per-account too.
             "profile_cache_$uid.json",
             // §59.10: message reminders are per-account too.
-            "reminders_$uid.json"
+            "reminders_$uid.json",
+            // §59.25: channel subscriptions are per-account too.
+            "video_subs_$uid.json"
         )
         for (name in fileNames) {
             runCatching { File(filesDir, name).delete() }

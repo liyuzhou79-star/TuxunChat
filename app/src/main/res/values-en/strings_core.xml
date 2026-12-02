@@ -434,6 +434,7 @@
     <string name="recovery_item_destroy">Data-destruction schedule</string>
     <string name="recovery_item_accounts">Account list</string>
     <string name="recovery_item_settings">App settings</string>
+    <string name="recovery_item_video_subs">Video subscriptions</string>
     <string name="retry">Retry</string>
     <string name="gate_or_switch">Or switch to another account on this phone</string>
     <string name="gate_switch_to">Switch to %1$s</string>

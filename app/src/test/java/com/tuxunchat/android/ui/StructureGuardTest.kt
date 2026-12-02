@@ -2851,4 +2851,64 @@ class StructureGuardTest {
                 enVideos.contains("name=\"videos_blocked_title\"")
         )
     }
+
+    /**
+     * v2.3.2 wiring guards (§59.25): channel subscriptions stay a
+     * purely local feature — the puller never writes the shared
+     * table, never touches a WebView, the store is per-account and
+     * registered for account removal, and the feed page carries
+     * the entry points and the source tag.
+     */
+    @Test
+    fun v232SubscriptionWiringStaysInPlace() {
+        val root = mainSourceRoot()
+
+        val subsRepo = File(root, "data/SubscriptionsRepository.kt").readText()
+        assertTrue(
+            "Subscriptions pull the official RSS feeds (§59.25)",
+            subsRepo.contains("feeds/videos.xml") ||
+                File(root, "util/ChannelSubLogic.kt").readText()
+                    .contains("feeds/videos.xml")
+        )
+        assertTrue(
+            "Subscriptions never write the shared table (§59.25)",
+            !subsRepo.contains("shared_videos")
+        )
+        assertTrue(
+            "The WebView exception does not grow (§59.25)",
+            !subsRepo.contains("WebView") &&
+                !File(root, "ui/videos/SubscriptionsScreen.kt").readText()
+                    .contains("WebView")
+        )
+
+        assertTrue(
+            "The subscription store is per-account and removable (§59.25)",
+            File(root, "data/VideoSubscriptionsStore.kt").readText()
+                .contains("video_subs_") &&
+                File(root, "data/AccountScope.kt").readText()
+                    .contains("video_subs_\$uid.json") &&
+                File(root, "TuxunChatApp.kt").readText()
+                    .contains("videoSubs.bindAccount(uid)")
+        )
+
+        val videosScreen = File(root, "ui/videos/VideosScreen.kt").readText()
+        assertTrue(
+            "Feed page: subscription entry, refresh and source tag (§59.25)",
+            videosScreen.contains("onOpenSubscriptions") &&
+                videosScreen.contains("subs_source_tag") &&
+                videosScreen.contains("ChannelSubLogic.mergeOrder") &&
+                videosScreen.contains("app.subscriptions.refresh")
+        )
+        assertTrue(
+            "The gate still stands in front of any pulling (§59.25)",
+            videosScreen.contains("GateState.FEED -> VideoFeed")
+        )
+
+        val mainActivity = File(root, "MainActivity.kt").readText()
+        assertTrue(
+            "Subscription management route is wired (§59.25)",
+            mainActivity.contains("composable(\"video_subs\")") &&
+                mainActivity.contains("SubscriptionsScreen")
+        )
+    }
 }

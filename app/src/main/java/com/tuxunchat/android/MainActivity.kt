@@ -967,6 +967,16 @@ private fun AppRoot(app: TuxunChatApp) {
                     com.tuxunchat.android.ui.videos.VideosScreen(
                         app = app,
                         profile = current,
+                        onBack = { navController.popBackStack() },
+                        onOpenSubscriptions = { navController.navigate("video_subs") }
+                    )
+                }
+            }
+            composable("video_subs") {
+                val current = profile
+                if (current != null) {
+                    com.tuxunchat.android.ui.videos.SubscriptionsScreen(
+                        app = app,
                         onBack = { navController.popBackStack() }
                     )
                 }
@@ -1926,7 +1936,8 @@ private fun AppRoot(app: TuxunChatApp) {
             StoreRecovery.TAGS to R.string.recovery_item_tags,
             StoreRecovery.DESTROY to R.string.recovery_item_destroy,
             StoreRecovery.ACCOUNTS to R.string.recovery_item_accounts,
-            StoreRecovery.SETTINGS to R.string.recovery_item_settings
+            StoreRecovery.SETTINGS to R.string.recovery_item_settings,
+            StoreRecovery.VIDEO_SUBS to R.string.recovery_item_video_subs
         )
         AlertDialog(
             onDismissRequest = { recoveryNote = emptySet() },
