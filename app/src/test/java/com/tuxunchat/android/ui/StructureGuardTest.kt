@@ -1109,13 +1109,14 @@ class StructureGuardTest {
         val attachAt = bubbles.indexOf("visible = attachOpen")
         assertTrue("ChatBubbles: the attach panel must exist", attachAt >= 0)
         assertTrue(
-            "ChatBubbles: the attach grid must keep the §39.3 height " +
+            "ChatBubbles: every attach page keeps the §39.3 height " +
                 "so the second row's labels are not clipped at fontScale 1.3 " +
-                "(§76.3: the group poll/chain items grow a third row, 296.dp)",
+                "(§81.2 supersedes the §76.3 third row: the panel is " +
+                "paged, two rows per page at 202.dp, pages of eight)",
             bubbles.substring(attachAt, minOf(attachAt + 2400, bubbles.length))
                 .contains("202.dp") &&
-                bubbles.substring(attachAt, minOf(attachAt + 2400, bubbles.length))
-                    .contains("296.dp")
+                bubbles.contains("attachItems.chunked(8)") &&
+                !bubbles.contains("296.dp")
         )
         val destroy = stripCommentsAndStrings(
             File(root, "ui/me/DataExportDestroyScreen.kt").readText()

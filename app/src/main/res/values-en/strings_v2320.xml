@@ -25,16 +25,16 @@
     <string name="share_risk_title">Before you share your screen</string>
     <string name="share_risk_1">They will see everything on your screen, including other apps, pop-up notifications and anything you type.</string>
     <string name="share_risk_2">Do not open banking, payment or password apps while sharing. Switching to a payment app pauses the share automatically, but other private content is not hidden automatically.</string>
-    <string name="share_risk_3">If they are a stranger, or they ask you to share your screen as “support”, for a “refund” or to “unfreeze an account”, decline at once — this is a common scam, and real support never asks for this.</string>
+    <string name="share_risk_3">If they are a stranger, or they ask you to share your screen as "support", for a "refund" or to "unfreeze an account", decline at once — this is a common scam, and real support never asks for this.</string>
     <string name="share_risk_4">While sharing, a notice stays in your notification shade, and you can stop sharing at any time.</string>
-    <string name="share_risk_5">Sharing only starts after you tap “I understand, start sharing” below and pass the system permission prompt; before that, they see nothing.</string>
+    <string name="share_risk_5">Sharing only starts after you tap "I understand, start sharing" below and pass the system permission prompt; before that, they see nothing.</string>
     <string name="share_risk_confirm">I understand, start sharing</string>
     <string name="share_consent_denied">Screen recording permission was not granted, so sharing did not start</string>
     <string name="share_fail_in_call">You are in a call — end it and try again</string>
     <string name="share_fail_generic">Sharing could not start — please try again</string>
     <string name="share_host_title">You are sharing your screen with %1$s</string>
     <string name="share_host_stop">Stop sharing</string>
-    <string name="share_view_title">%1$s’s screen</string>
+    <string name="share_view_title">%1$s's screen</string>
     <string name="share_view_waiting">Waiting for the picture…</string>
     <string name="share_view_end">Stop watching</string>
     <!-- §81: friend moments, WeChat-reference layout. -->
