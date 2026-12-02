@@ -356,8 +356,9 @@ fun StatusViewSheet(
             .filter { it !in commenters }
         for (id in missing) {
             val outcome = app.friends.profileById(id)
-            if (outcome is com.tuxunchat.android.data.RepoOutcome.Ok) {
-                commenters = commenters + (id to outcome.value)
+            val loaded = (outcome as? com.tuxunchat.android.data.RepoOutcome.Ok)?.value
+            if (loaded != null) {
+                commenters = commenters + (id to loaded)
             }
         }
     }
