@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.15 strings (§72): the group patrol's lines — an honest
+     failure line for the group burn sheet, and the two mute
+     durations the §18.7 menu was missing. -->
+<resources>
+    <string name="group_burn_set_failed">没设上，稍后再试</string>
+    <string name="gmanage_mute_10m">禁言 10 分钟</string>
+    <string name="gmanage_mute_1d">禁言 1 天</string>
+    <string name="about_log_2315">这一版专门把群聊从头到尾查了一遍，修了几处实在毛病。最要紧的一处：群聊里的剧透文字以前是盖不住的——你开了剧透发出去，对方看到的还是明文，现在真的盖住了，点开才看得见。还有 @所有人：以前群主或管理员在群里 @所有人，如果你还没打开过这个群的成员名单，提醒可能不会亮、静音的群也不会响，现在该亮的亮、该响的响；离线期间错过的 @ 也一样，回来打开 App 就会补上提醒。再有：如果你离线时被移出群聊或者群被解散了，以前那个群还会赖在你的聊天列表里、未读数字还挂着，现在会自动清干净。群管理也顺了：转让群主可以转给任何一位成员（以前只能转给管理员）；禁言能选时长了——10 分钟、1 小时、1 天，或者直接解除；管理员的菜单里不再出现只有群主能用的「设为管理员」，免得点了才发现用不了。最后，群里设置阅后即焚失败时，提示会说清是这件事没成，不再借用发消息失败的话。覆盖安装即可，聊天记录、密钥和设置都不受影响。</string>
+</resources>

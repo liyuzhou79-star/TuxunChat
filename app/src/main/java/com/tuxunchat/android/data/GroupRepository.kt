@@ -210,6 +210,27 @@ class GroupRepository(
                 runCatching { ensureMyKeys(group.id) }
                 runCatching { fetchAndMergeMessages(group.id) }
             }
+            // §72 F3: reconcile the local store against the
+            // membership this refresh just proved. The realtime
+            // member-delete flow only fires while this device is
+            // subscribed; a kick or a dissolution that landed
+            // while the app was away left the group's local rows,
+            // read watermark, conversation state and keys behind
+            // as a zombie — still listed, still counted in the
+            // badge. The member query above succeeded, so any
+            // locally known group outside its id set is one I no
+            // longer belong to: clear it through the same exit
+            // as the live path. A failed refresh never reaches
+            // here, so nothing is cleared on a guess.
+            if (SyncOwnership.isCurrent(me, AccountScope.currentUid)) {
+                val knownLocally = store.messages.value.map { it.groupId }.toSet() +
+                    store.lastReadMs.value.keys + store.convStates.value.keys
+                val stale = GroupLogic.staleLocalGroups(knownLocally, ids.toSet())
+                for (staleGroupId in stale) {
+                    if (!SyncOwnership.isCurrent(me, AccountScope.currentUid)) break
+                    clearLocalGroup(staleGroupId)
+                }
+            }
             recomputeUnread()
             GroupsOutcome.Ok(groups)
         } catch (e: Exception) {
@@ -1207,6 +1228,11 @@ class GroupRepository(
             emptyList()
         }
         store.mergeServerRows(rows)
+        // §72 F4: merged rows never passed the realtime mention
+        // check — scan the unread ones for a mention of me.
+        if (rows.isNotEmpty()) {
+            runCatching { detectMentionsInCatchUp(groupId, rows) }
+        }
     }
 
     /**
@@ -1232,19 +1258,53 @@ class GroupRepository(
         }
         // §59.4: @所有人 counts only from the owner/admins — a
         // member's ma flag is inert here exactly as the sender
-        // side promises. The members cache is the role source; an
-        // unloaded cache treats the flag as inert (fail-closed).
+        // side promises. The members cache is the role source.
+        // §72 F2: a COLD cache must not fail-close a real
+        // admin's @所有人 into silence (no tag, no mute break)
+        // just because nobody opened the member list yet — load
+        // the roster on the spot, which also fills the cache.
+        // Only a roster that genuinely fails to load keeps the
+        // flag inert.
         if (envelope.mentionAll && row.senderId != me) {
-            val sender = cachedMembers(row.groupId)
-                ?.firstOrNull { it.userId == row.senderId }
-            if (sender != null &&
-                (sender.isOwner || sender.role == GroupMemberRow.ROLE_ADMIN)
+            val members = cachedMembers(row.groupId)
+                ?: (loadMembers(row.groupId) as? GroupsOutcome.Ok)?.value
+            if (members != null &&
+                GroupLogic.senderMayMentionAll(members, row.senderId)
             ) {
                 store.updateConvState(row.groupId) { it.copy(mentionAlert = true) }
                 return true
             }
         }
         return false
+    }
+
+    /**
+     * Catch-up twin of the live mention check (§72 F4): rows
+     * that merged through [fetchAndMergeMessages] never passed
+     * the realtime collector, so a mention that arrived while
+     * this device was offline raised no tag. Scans the group's
+     * still-unread text rows with the very same [detectMention]
+     * rules and stops at the first hit. [openGroup] fetches
+     * before it marks read and clears the tag, so a hit scored
+     * for the group being opened is cleared again right away —
+     * the reader is looking at it.
+     */
+    private suspend fun detectMentionsInCatchUp(
+        groupId: String,
+        rows: List<GroupMessageRow>
+    ) {
+        val me = myId() ?: return
+        if (store.convStates.value[groupId]?.mentionAlert == true) return
+        val lastRead = store.lastReadMs.value[groupId] ?: 0L
+        val unread = rows.filter {
+            it.senderId != me &&
+                it.msgType == MessageRow.TYPE_TEXT &&
+                it.recalledAt == null &&
+                ChatLogic.parseIsoMs(it.createdAt) > lastRead
+        }
+        for (row in unread) {
+            if (detectMention(row, me)) return
+        }
     }
 
     /**

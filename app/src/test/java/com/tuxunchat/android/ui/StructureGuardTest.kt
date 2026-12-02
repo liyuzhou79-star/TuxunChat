@@ -3891,4 +3891,116 @@ class StructureGuardTest {
                 callScreens.contains("val showRemote = state.video || remoteSharing")
         )
     }
+
+    /**
+     * §72 guard: the group patrol stays wired — the group
+     * spoiler snapshot order (F1), the mention-all roster rule
+     * and its cold-cache / catch-up paths (F2/F4), the stale
+     * group reconciliation (F3), the split management gates and
+     * open transfer (F5/F6), the mute duration menu (F7) and the
+     * burn sheet's own failure line (F8).
+     */
+    @Test
+    fun v2315_groupPatrolFixesStayWired() {
+        val root = mainSourceRoot()
+
+        // F1: in BOTH chat pages, sendText snapshots the spoiler
+        // ranges before it clears the input box. After clearing,
+        // the snapshot computes against an empty string and the
+        // ranges are gone.
+        for (path in listOf("ui/chats/ChatScreen.kt", "ui/groups/GroupChatScreen.kt")) {
+            val src = stripCommentsAndStrings(File(root, path).readText())
+            val sendStart = src.indexOf("fun sendText()")
+            assertTrue("sendText exists in $path (§72 F1)", sendStart >= 0)
+            val segment = src.substring(sendStart).take(6000)
+            val snapshotAt = segment.indexOf(
+                "shiftForTrimmedText(input.text, currentSpoilerRanges())"
+            )
+            val clearAt = segment.indexOf("input = TextFieldValue(")
+            assertTrue(
+                "Spoiler snapshot precedes the input clear in $path (§72 F1)",
+                snapshotAt >= 0 && clearAt >= 0 && snapshotAt < clearAt
+            )
+        }
+
+        val groupLogic = stripCommentsAndStrings(
+            File(root, "data/GroupLogic.kt").readText()
+        )
+        assertTrue(
+            "The mention-all rule and the stale-set rule are pure logic (§72 F2/F3)",
+            groupLogic.contains("fun senderMayMentionAll(") &&
+                groupLogic.contains("fun staleLocalGroups(")
+        )
+
+        val groupRepo = stripCommentsAndStrings(
+            File(root, "data/GroupRepository.kt").readText()
+        )
+        assertTrue(
+            "Mention detection judges by the shared rule (§72 F2)",
+            groupRepo.contains("GroupLogic.senderMayMentionAll(members, row.senderId)")
+        )
+        assertTrue(
+            "Catch-up merges run the mention scan (§72 F4)",
+            groupRepo.contains("private suspend fun detectMentionsInCatchUp(") &&
+                groupRepo.contains("detectMentionsInCatchUp(groupId, rows)")
+        )
+        assertTrue(
+            "Refresh reconciles stale local groups (§72 F3)",
+            groupRepo.contains("GroupLogic.staleLocalGroups(knownLocally, ids.toSet())") &&
+                groupRepo.contains("clearLocalGroup(staleGroupId)")
+        )
+
+        val manage = stripCommentsAndStrings(
+            File(root, "ui/groups/GroupManageScreens.kt").readText()
+        )
+        assertTrue(
+            "The bundled management gate is gone (§72 F5)",
+            !manage.contains("canManage")
+        )
+        assertTrue(
+            "Role and mute gates are separate (§72 F5)",
+            manage.contains("canSetRole: Boolean = false") &&
+                manage.contains("canMuteMember: Boolean = false") &&
+                manage.contains("canSetRole = iAmOwner &&") &&
+                manage.contains("canMuteMember = cell.first.userId != myId &&")
+        )
+        assertTrue(
+            "Transfer is open to any member (§72 F6)",
+            manage.contains("canTransfer = iAmOwner &&") &&
+                manage.contains("cell.first.userId != myId")
+        )
+        assertTrue(
+            "The mute menu carries durations and an unmute (§72 F7)",
+            manage.contains("onToggleMuteMember(cell.first, until)") &&
+                manage.contains("onToggleMuteMember(null)") &&
+                manage.contains("600_000L") &&
+                manage.contains("3_600_000L") &&
+                manage.contains("86_400_000L") &&
+                manage.contains("onToggleMuteMember: (GroupMemberRow, Long?) -> Unit")
+        )
+
+        val groupChat = stripCommentsAndStrings(
+            File(root, "ui/groups/GroupChatScreen.kt").readText()
+        )
+        assertTrue(
+            "The burn sheet reports its own failure (§72 F8)",
+            groupChat.contains("R.string.group_burn_set_failed") &&
+                groupChat.contains("snackbar.showSnackbar(burnSetFailedText)")
+        )
+
+        // The new keys exist in both languages.
+        val resDir = File(root, "../../../../res").canonicalFile
+        for (dirName in listOf("values", "values-en")) {
+            val text = File(resDir, "$dirName/strings_v2315.xml").readText()
+            for (key in listOf(
+                "group_burn_set_failed", "gmanage_mute_10m",
+                "gmanage_mute_1d", "about_log_2315"
+            )) {
+                assertTrue(
+                    "strings_v2315 carries $key in $dirName (§72)",
+                    text.contains("name=\"$key\"")
+                )
+            }
+        }
+    }
 }

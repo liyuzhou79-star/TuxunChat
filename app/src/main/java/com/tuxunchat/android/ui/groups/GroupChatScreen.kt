@@ -322,6 +322,10 @@ fun GroupChatScreen(
     }
 
     val sendFailedText = stringResource(com.tuxunchat.android.R.string.group_send_failed)
+    // §72 F8: the burn sheet reports its own failure, not the
+    // message-send one.
+    val burnSetFailedText =
+        stringResource(com.tuxunchat.android.R.string.group_burn_set_failed)
     val tooLongText = stringResource(
         com.tuxunchat.android.R.string.input_too_long,
         com.tuxunchat.android.util.TextLimits.MESSAGE_MAX
@@ -359,6 +363,18 @@ fun GroupChatScreen(
             scope.launch { snackbar.showSnackbar(tooLongText) }
             return
         }
+        // §59.18: snapshot the spoiler ranges before the box
+        // clears, re-based onto the trimmed text being sent.
+        // §72 F1: this snapshot must run BEFORE the input is
+        // cleared — the group page used to clear first and
+        // snapshot after, so the ranges were computed against an
+        // empty string and every group spoiler went out
+        // uncovered. Same order as the one-to-one page.
+        val spoilerRanges = com.tuxunchat.android.util.SpoilerRanges
+            .shiftForTrimmedText(input.text, currentSpoilerRanges())
+        spoilerSegs = emptyList()
+        spoilerFrom = null
+        spoilerOn = false
         input = TextFieldValue("")
         app.drafts.setDraft(draftKey, "")
         attachOpen = false
@@ -385,13 +401,6 @@ fun GroupChatScreen(
             text.contains(mentionAllLabel)
         mentionAllArmed = false
         mentionAllLabel = ""
-        // §59.18: snapshot the spoiler ranges before clearing,
-        // re-based onto the trimmed text being sent.
-        val spoilerRanges = com.tuxunchat.android.util.SpoilerRanges
-            .shiftForTrimmedText(input.text, currentSpoilerRanges())
-        spoilerSegs = emptyList()
-        spoilerFrom = null
-        spoilerOn = false
         app.haptics.perform(HapticLevel.L2)
         scope.launch {
             if (!app.groups.sendText(
@@ -1624,7 +1633,7 @@ fun GroupChatScreen(
                                             if (ok) {
                                                 burnSecs = seconds
                                             } else {
-                                                snackbar.showSnackbar(sendFailedText)
+                                                snackbar.showSnackbar(burnSetFailedText)
                                             }
                                         }
                                     }

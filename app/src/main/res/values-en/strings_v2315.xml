@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.15 strings (§72): the group patrol lines — an honest
+     failure line for the group burn sheet, and the two mute
+     durations the §18.7 menu was missing. -->
+<resources>
+    <string name="group_burn_set_failed">Could not set it — try again later</string>
+    <string name="gmanage_mute_10m">Mute for 10 minutes</string>
+    <string name="gmanage_mute_1d">Mute for 1 day</string>
+    <string name="about_log_2315">This release goes through group chats end to end and fixes several real problems. The most important one: spoiler text in groups was not actually covered — you could switch spoiler on and the message still went out in plain view. It is covered now, and only opens on tap. Mentions-all got more reliable too: when the owner or an admin mentions everyone, the alert tag and the mute breakthrough now work even if you have never opened the member list, and mentions you missed while offline are picked up when you come back. If you were removed from a group, or the group was dissolved, while you were away, the group used to linger in your chat list with its unread count stuck on — it now clears itself out. Group management is smoother: ownership can be transferred to any member, not just admins; muting offers durations — 10 minutes, 1 hour, 1 day, or lift it; and the member menu for admins no longer shows the owner-only set-admin action. Setting the group burn timer now reports its own failure honestly instead of borrowing the message-send wording. Installing over the top is enough — chats, keys and settings are untouched.</string>
+</resources>

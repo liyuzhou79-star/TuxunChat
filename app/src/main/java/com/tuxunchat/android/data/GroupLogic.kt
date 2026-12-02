@@ -164,6 +164,34 @@ object GroupLogic {
     /** Only the owner dissolves the group. */
     fun canDissolve(group: GroupRow, myId: String): Boolean = isOwner(group, myId)
 
+    /**
+     * Whether [senderId]'s @所有人 counts (§59.4): only the
+     * owner's and the admins' do — a plain member's mention-all
+     * flag is inert, and a sender who is not on the roster at
+     * all (already removed, or a roster that failed to load)
+     * never counts. This is the one rule both mention-detection
+     * paths (live and catch-up) judge by.
+     */
+    fun senderMayMentionAll(
+        members: List<GroupMemberRow>,
+        senderId: String
+    ): Boolean {
+        val sender = members.firstOrNull { it.userId == senderId } ?: return false
+        return sender.isOwner || sender.role == GroupMemberRow.ROLE_ADMIN
+    }
+
+    /**
+     * Locally known groups I no longer hold a membership row
+     * for (§72 F3): the offline kick/dissolution leftovers a
+     * successful membership refresh reconciles away. A pure set
+     * difference — the caller only runs it after the membership
+     * query has actually succeeded.
+     */
+    fun staleLocalGroups(
+        knownGroupIds: Set<String>,
+        memberGroupIds: Set<String>
+    ): Set<String> = knownGroupIds - memberGroupIds
+
     // ---- key version bookkeeping ----
 
     /**

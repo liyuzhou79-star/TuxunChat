@@ -305,16 +305,8 @@ fun GroupManageScreen(
                                     }
                                 }
                             },
-                            onToggleMuteMember = { member ->
+                            onToggleMuteMember = { member, until ->
                                 scope.launch {
-                                    val until = if (member.isMuted(
-                                            System.currentTimeMillis()
-                                        )
-                                    ) {
-                                        null
-                                    } else {
-                                        System.currentTimeMillis() + 3_600_000L
-                                    }
                                     if (app.groups.setMemberMute(
                                             groupId, member.userId, until
                                         )
@@ -715,7 +707,7 @@ private fun GroupManageBody(
     onOpenHistory: () -> Unit = {},
     onClearClick: () -> Unit = {},
     onToggleAdmin: (GroupMemberRow) -> Unit = {},
-    onToggleMuteMember: (GroupMemberRow) -> Unit = {},
+    onToggleMuteMember: (GroupMemberRow, Long?) -> Unit = { _, _ -> },
     onTransferTarget: (Pair<GroupMemberRow, Profile>) -> Unit = {}
 ) {
     val iAmOwner = GroupLogic.isOwner(group, myId)
@@ -933,7 +925,18 @@ private fun GroupManageBody(
                                             group, members, myId, cell.first.userId
                                         ),
                                         onKick = { onKickTarget(cell.second) },
-                                        canManage = cell.first.userId != myId &&
+                                        // §72 F5: two separate gates.
+                                        // Setting roles is owner-only
+                                        // server-side (§18.7), so only
+                                        // the owner sees that item;
+                                        // muting follows the server
+                                        // table (owner: anyone but the
+                                        // owner; admin: plain members).
+                                        canSetRole = iAmOwner &&
+                                            cell.first.userId != myId,
+                                        canMuteMember = cell.first.userId != myId &&
+                                            cell.first.role !=
+                                                GroupMemberRow.ROLE_OWNER &&
                                             (iAmOwner ||
                                                 (myRole == GroupMemberRow.ROLE_ADMIN &&
                                                     cell.first.role ==
@@ -943,11 +946,15 @@ private fun GroupManageBody(
                                         memberMuted = cell.first.isMuted(
                                             System.currentTimeMillis()
                                         ),
+                                        // §72 F6: transfer needs only
+                                        // membership server-side — the
+                                        // old admins-only gate was an
+                                        // extra UI invention.
                                         canTransfer = iAmOwner &&
-                                            cell.first.role == GroupMemberRow.ROLE_ADMIN,
+                                            cell.first.userId != myId,
                                         onToggleAdmin = { onToggleAdmin(cell.first) },
-                                        onToggleMuteMember = {
-                                            onToggleMuteMember(cell.first)
+                                        onToggleMuteMember = { until ->
+                                            onToggleMuteMember(cell.first, until)
                                         },
                                         onTransfer = {
                                             onTransferTarget(cell.first to cell.second)
@@ -1008,12 +1015,13 @@ private fun MemberTile(
     kickable: Boolean,
     onKick: () -> Unit,
     modifier: Modifier = Modifier,
-    canManage: Boolean = false,
+    canSetRole: Boolean = false,
+    canMuteMember: Boolean = false,
     isAdminMember: Boolean = false,
     memberMuted: Boolean = false,
     canTransfer: Boolean = false,
     onToggleAdmin: () -> Unit = {},
-    onToggleMuteMember: () -> Unit = {},
+    onToggleMuteMember: (Long?) -> Unit = {},
     onTransfer: () -> Unit = {}
 ) {
     var menuOpen by remember { mutableStateOf(false) }
@@ -1028,7 +1036,7 @@ private fun MemberTile(
                 username = profile.username,
                 size = 52,
                 avatarPath = profile.avatarPath,
-                modifier = if (kickable || canManage) {
+                modifier = if (kickable || canSetRole || canMuteMember || canTransfer) {
                     Modifier.combinedClickable(
                         onClick = {},
                         onLongClick = { menuOpen = true }
@@ -1052,7 +1060,7 @@ private fun MemberTile(
                 }
             }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                if (canManage) {
+                if (canSetRole) {
                     DropdownMenuItem(
                         text = {
                             Text(
@@ -1069,22 +1077,69 @@ private fun MemberTile(
                             onToggleAdmin()
                         }
                     )
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                if (memberMuted) {
+                }
+                if (canMuteMember) {
+                    if (memberMuted) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
                                     stringResource(com.tuxunchat.android.R.string.gmanage_unmute)
-                                } else {
+                                )
+                            },
+                            onClick = {
+                                menuOpen = false
+                                app.haptics.perform(HapticLevel.L1)
+                                onToggleMuteMember(null)
+                            }
+                        )
+                    } else {
+                        // §72 F7 (§18.7): the mute duration menu —
+                        // 10 minutes / 1 hour / 1 day — instead of
+                        // the single fixed hour the tile used to
+                        // offer.
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    stringResource(com.tuxunchat.android.R.string.gmanage_mute_10m)
+                                )
+                            },
+                            onClick = {
+                                menuOpen = false
+                                app.haptics.perform(HapticLevel.L1)
+                                onToggleMuteMember(
+                                    System.currentTimeMillis() + 600_000L
+                                )
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Text(
                                     stringResource(com.tuxunchat.android.R.string.gmanage_mute_1h)
-                                }
-                            )
-                        },
-                        onClick = {
-                            menuOpen = false
-                            app.haptics.perform(HapticLevel.L1)
-                            onToggleMuteMember()
-                        }
-                    )
+                                )
+                            },
+                            onClick = {
+                                menuOpen = false
+                                app.haptics.perform(HapticLevel.L1)
+                                onToggleMuteMember(
+                                    System.currentTimeMillis() + 3_600_000L
+                                )
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    stringResource(com.tuxunchat.android.R.string.gmanage_mute_1d)
+                                )
+                            },
+                            onClick = {
+                                menuOpen = false
+                                app.haptics.perform(HapticLevel.L1)
+                                onToggleMuteMember(
+                                    System.currentTimeMillis() + 86_400_000L
+                                )
+                            }
+                        )
+                    }
                 }
                 if (canTransfer) {
                     DropdownMenuItem(

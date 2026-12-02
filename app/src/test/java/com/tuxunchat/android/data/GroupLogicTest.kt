@@ -40,6 +40,46 @@ class GroupLogicTest {
         assertFalse(GroupLogic.canInvite(members, "mallory"))
     }
 
+    // ---- @所有人 gate (§59.4, judged in §72 F2/F4) ----
+
+    @Test
+    fun mentionAll_onlyOwnerAndAdminsCount() {
+        val withAdmin = listOf(
+            GroupMemberRow(groupId = "g1", userId = "owner", role = GroupMemberRow.ROLE_OWNER),
+            GroupMemberRow(groupId = "g1", userId = "carol", role = GroupMemberRow.ROLE_ADMIN),
+            GroupMemberRow(groupId = "g1", userId = "alice", role = GroupMemberRow.ROLE_MEMBER)
+        )
+        assertTrue(GroupLogic.senderMayMentionAll(withAdmin, "owner"))
+        assertTrue(GroupLogic.senderMayMentionAll(withAdmin, "carol"))
+        assertFalse(GroupLogic.senderMayMentionAll(withAdmin, "alice"))
+        // Not on the roster (removed, or the roster never loaded).
+        assertFalse(GroupLogic.senderMayMentionAll(withAdmin, "mallory"))
+        assertFalse(GroupLogic.senderMayMentionAll(emptyList(), "owner"))
+    }
+
+    // ---- stale local groups (§72 F3) ----
+
+    @Test
+    fun staleLocalGroups_knownMinusMembership() {
+        assertEquals(
+            setOf("g2"),
+            GroupLogic.staleLocalGroups(setOf("g1", "g2"), setOf("g1"))
+        )
+        assertEquals(
+            emptySet<String>(),
+            GroupLogic.staleLocalGroups(setOf("g1"), setOf("g1", "g2"))
+        )
+        assertEquals(
+            emptySet<String>(),
+            GroupLogic.staleLocalGroups(emptySet(), setOf("g1"))
+        )
+        // No membership left at all: everything known is stale.
+        assertEquals(
+            setOf("g1", "g2"),
+            GroupLogic.staleLocalGroups(setOf("g1", "g2"), emptySet())
+        )
+    }
+
     // ---- common groups (§37.2) ----
 
     @Test
