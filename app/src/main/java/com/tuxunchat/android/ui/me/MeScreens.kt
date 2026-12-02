@@ -70,6 +70,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -961,6 +962,19 @@ fun SettingsNotificationsScreen(app: TuxunChatApp, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val notifications by app.settings.notificationsEnabled.collectAsState(initial = true)
     var permissionGranted by remember { mutableStateOf(app.notifier.permissionGranted()) }
+    // §50 F1: the status row deep-links to the system notification
+    // settings — re-check on return so the row flips to "allowed"
+    // right away instead of only after re-entering this page.
+    val notifLifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(notifLifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                permissionGranted = app.notifier.permissionGranted()
+            }
+        }
+        notifLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { notifLifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     // Quiet hours (§31.3.1): three keys, one write — the repository
     // reads them together when a message lands.
     val quietEnabled by app.settings.quietHoursEnabled.collectAsState(initial = false)
@@ -2170,7 +2184,8 @@ private fun ChangelogEntry(
 @Composable
 fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
     val entries = listOf(
-        Triple("v2.2.18", true, R.string.about_log_2218),
+        Triple("v2.2.19", true, R.string.about_log_2219),
+        Triple("v2.2.18", false, R.string.about_log_2218),
         Triple("v2.2.17", false, R.string.about_log_2217),
         Triple("v2.2.16", false, R.string.about_log_2216),
         Triple("v2.2.15", false, R.string.about_log_2215),

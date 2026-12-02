@@ -75,6 +75,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
@@ -152,6 +154,26 @@ fun ScanScreen(
                 launcher, Manifest.permission.CAMERA
             )
         }
+    }
+
+    // §50 F1: coming back from the system settings page (the guide
+    // below deep-links there) re-checks the real permission — grant
+    // it there and the preview starts on return, no retry tap and
+    // no page re-entry needed.
+    val scanLifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(scanLifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME &&
+                !hasPermission &&
+                ContextCompat.checkSelfPermission(
+                    context, Manifest.permission.CAMERA
+                ) == PackageManager.PERMISSION_GRANTED
+            ) {
+                hasPermission = true
+            }
+        }
+        scanLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { scanLifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val paused = remember { AtomicBoolean(false) }

@@ -833,6 +833,17 @@ private fun AppRoot(app: TuxunChatApp) {
                                 result[android.Manifest.permission.RECORD_AUDIO] == true
                             ) {
                                 app.callController.startCall(call.first, call.second)
+                            } else if (call != null) {
+                                // §50 F2: microphone denied — the
+                                // tap must not die silently (same
+                                // wording as the incoming gate).
+                                android.widget.Toast.makeText(
+                                    context,
+                                    com.tuxunchat.android.util.Str.get(
+                                        R.string.call_mic_permission_needed
+                                    ),
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
                             }
                         }
                     FriendProfileScreen(
@@ -943,6 +954,17 @@ private fun AppRoot(app: TuxunChatApp) {
                                 result[android.Manifest.permission.RECORD_AUDIO] == true
                             ) {
                                 app.callController.startCall(call.first, call.second)
+                            } else if (call != null) {
+                                // §50 F2: microphone denied — the
+                                // tap must not die silently (same
+                                // wording as the incoming gate).
+                                android.widget.Toast.makeText(
+                                    context,
+                                    com.tuxunchat.android.util.Str.get(
+                                        R.string.call_mic_permission_needed
+                                    ),
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
                             }
                         }
                     ChatScreen(

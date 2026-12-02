@@ -406,47 +406,11 @@ fun GroupChatScreen(
         }
     }
 
-    val groupLocationPermission = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { result ->
-        if (result.values.any { it }) {
-            scope.launch {
-                val fix = com.tuxunchat.android.util.LocationHelper.currentFix(context)
-                if (fix == null) {
-                    snackbar.showSnackbar(locationFailedText)
-                } else if (!app.groups.sendLocation(
-                        groupId,
-                        com.tuxunchat.android.data.LocationData(
-                            lat = fix.lat, lng = fix.lng, address = fix.address
-                        )
-                    )
-                ) {
-                    reportSendFailure()
-                }
-            }
-        } else {
-            scope.launch { snackbar.showSnackbar(locationFailedText) }
-        }
-    }
-
-    fun pickGroupLocation() {
-        attachOpen = false
-        val granted = androidx.core.content.ContextCompat.checkSelfPermission(
-            context, android.Manifest.permission.ACCESS_COARSE_LOCATION
-        ) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
-            androidx.core.content.ContextCompat.checkSelfPermission(
-                context, android.Manifest.permission.ACCESS_FINE_LOCATION
-            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        if (!granted) {
-            com.tuxunchat.android.util.SafeLaunch.launch(
-                groupLocationPermission,
-                arrayOf(
-                    android.Manifest.permission.ACCESS_COARSE_LOCATION,
-                    android.Manifest.permission.ACCESS_FINE_LOCATION
-                )
-            )
-            return
-        }
+    // §50 F3: same permission shape as the 1:1 chat — either
+    // location permission already held is enough, and only COARSE
+    // is ever requested (a location message needs no metre-level
+    // fix). This used to ask for COARSE+FINE together.
+    fun fetchAndSendGroupLocation() {
         scope.launch {
             val fix = com.tuxunchat.android.util.LocationHelper.currentFix(context)
             if (fix == null) {
@@ -460,6 +424,34 @@ fun GroupChatScreen(
             ) {
                 reportSendFailure()
             }
+        }
+    }
+
+    val groupLocationPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            fetchAndSendGroupLocation()
+        } else {
+            scope.launch { snackbar.showSnackbar(locationFailedText) }
+        }
+    }
+
+    fun pickGroupLocation() {
+        attachOpen = false
+        val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+            context, android.Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                context, android.Manifest.permission.ACCESS_FINE_LOCATION
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            fetchAndSendGroupLocation()
+        } else {
+            com.tuxunchat.android.util.SafeLaunch.launch(
+                groupLocationPermission,
+                android.Manifest.permission.ACCESS_COARSE_LOCATION
+            )
         }
     }
 

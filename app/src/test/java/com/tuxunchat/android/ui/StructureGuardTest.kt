@@ -1850,4 +1850,86 @@ class StructureGuardTest {
             cellBody.contains("retryTick")
         )
     }
+
+    @Test
+    fun permissionFlowStaysWired() {
+        val root = mainSourceRoot()
+        // §50 F1: the three settings deep-link surfaces re-check the
+        // real permission on ON_RESUME.
+        val scan = stripCommentsAndStrings(
+            File(root, "ui/contacts/ScanScreen.kt").readText()
+        )
+        assertTrue(
+            "ScanScreen: camera permission re-checks on resume (§50 F1)",
+            scan.contains("LifecycleEventObserver") &&
+                scan.contains("Lifecycle.Event.ON_RESUME") &&
+                scan.contains("hasPermission = true")
+        )
+        val bubbles = stripCommentsAndStrings(
+            File(root, "ui/chats/ChatBubbles.kt").readText()
+        )
+        assertTrue(
+            "ChatBubbles: mic permission re-checks on resume (§50 F1)",
+            bubbles.contains("LifecycleEventObserver") &&
+                bubbles.contains("Lifecycle.Event.ON_RESUME") &&
+                bubbles.contains("micGranted = true")
+        )
+        // §50 F4: a failed recorder start with the permission really
+        // gone surfaces the denied guide.
+        val pressStart = bubbles.indexOf("fun pressStart()")
+        assertTrue(
+            "ChatBubbles: pressStart must be locatable (§50 F4)",
+            pressStart >= 0
+        )
+        val pressBody = bubbles.substring(
+            pressStart, minOf(pressStart + 1600, bubbles.length)
+        )
+        val startAt = pressBody.indexOf("recorder.start()")
+        val guideAt = pressBody.indexOf("deniedGuide = true", startAt)
+        assertTrue(
+            "ChatBubbles: failed start with no permission shows the guide (§50 F4)",
+            startAt >= 0 && guideAt > startAt &&
+                pressBody.contains("hasMicPermission(context)")
+        )
+        val me = stripCommentsAndStrings(
+            File(root, "ui/me/MeScreens.kt").readText()
+        )
+        val notifStart = me.indexOf("fun SettingsNotificationsScreen")
+        assertTrue(
+            "MeScreens: notifications screen must be locatable (§50 F1)",
+            notifStart >= 0
+        )
+        val notifBody = me.substring(
+            notifStart, minOf(notifStart + 3000, me.length)
+        )
+        assertTrue(
+            "MeScreens: notification status re-checks on resume (§50 F1)",
+            notifBody.contains("Lifecycle.Event.ON_RESUME") &&
+                notifBody.contains("app.notifier.permissionGranted()")
+        )
+        // §50 F2: both outgoing call gates in MainActivity answer a
+        // microphone denial with the shared toast wording.
+        val main = stripCommentsAndStrings(
+            File(root, "MainActivity.kt").readText()
+        )
+        val micToastCount = main.split("R.string.call_mic_permission_needed").size - 1
+        assertTrue(
+            "MainActivity: both outgoing gates toast on mic denial (§50 F2)",
+            micToastCount >= 2
+        )
+        // §50 F3: the group chat asks for COARSE only, in the same
+        // single-permission shape as the 1:1 chat.
+        val group = stripCommentsAndStrings(
+            File(root, "ui/groups/GroupChatScreen.kt").readText()
+        )
+        assertTrue(
+            "GroupChatScreen: no multi-permission location request (§50 F3)",
+            !group.contains("RequestMultiplePermissions")
+        )
+        assertTrue(
+            "GroupChatScreen: shared fetch-and-send location step (§50 F3)",
+            group.contains("fun fetchAndSendGroupLocation()") &&
+                group.contains("ActivityResultContracts.RequestPermission()")
+        )
+    }
 }

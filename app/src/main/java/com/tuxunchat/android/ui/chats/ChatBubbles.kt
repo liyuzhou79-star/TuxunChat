@@ -1581,6 +1581,28 @@ fun ChatInputBar(
         if (!granted) deniedGuide = true
     }
 
+    // §50 F1: returning from the system settings page (the denied
+    // guide row below deep-links there) re-checks the real
+    // permission — grant it there and voice mode just works on
+    // return, no page re-entry needed. A revoke while away is
+    // picked up the same way.
+    val inputLifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(inputLifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                val now = hasMicPermission(context)
+                if (now && !micGranted) {
+                    micGranted = true
+                    deniedGuide = false
+                } else if (!now && micGranted) {
+                    micGranted = false
+                }
+            }
+        }
+        inputLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { inputLifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     fun toggleVoiceMode() {
         haptics?.perform(com.tuxunchat.android.util.HapticLevel.L1)
         voiceMode = !voiceMode
@@ -1613,6 +1635,12 @@ fun ChatInputBar(
             pressingState.value = true
             cancelArmedState.value = false
             haptics?.perform(com.tuxunchat.android.util.HapticLevel.L1)
+        } else if (!hasMicPermission(context)) {
+            // §50 F4: start() failed and the permission really is
+            // gone (revoked mid-session, or the snapshot went stale)
+            // — surface the denied guide instead of staying silent.
+            micGranted = false
+            deniedGuide = true
         }
     }
 
