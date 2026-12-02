@@ -5461,8 +5461,8 @@ class StructureGuardTest {
         )
         assertTrue(
             "an open with a failed ledger read lands on Failed, not an empty ledger (§88 F-T3)",
-            screens.replace(Regex("\\s+"), " ")
-                .split("ui = TcpayWalletUi.Failed( ledger.failure )").size - 1 == 2
+            screens.replace(Regex("\\s+"), "")
+                .split("TcpayWalletUi.Failed(ledger.failure)").size - 1 == 2
         )
         assertTrue(
             "the transfer page retries by reloading and re-sends the debited amount (§88 F-T4/F-T5)",
