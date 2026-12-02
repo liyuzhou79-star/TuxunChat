@@ -7,7 +7,7 @@ import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.text.selection.TextSelectionContainer
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -308,7 +308,7 @@ fun FriendProfileScreen(
                                 // takes a selection surface
                                 // (partial copy), not all-or-nothing.
                                 androidx.compose.foundation.text.selection
-                                    .TextSelectionContainer {
+                                    .SelectionContainer {
                                         Text(
                                             bio,
                                             style = MaterialTheme.typography.bodyLarge,
