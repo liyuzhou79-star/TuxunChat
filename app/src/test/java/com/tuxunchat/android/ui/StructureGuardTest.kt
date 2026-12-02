@@ -1779,4 +1779,75 @@ class StructureGuardTest {
             assertTrue("$name: no private GB rounding (§48 F12)", !text.contains("%.2f GB"))
         }
     }
+
+    /**
+     * §49 (v2.2.18): weak-network resilience ruler. The whole-request
+     * timeout must stay explicit in Backend; a 1:1 send must read
+     * its row back by natural key before it may be marked failed
+     * (a landed insert must never become a duplicate on retry);
+     * the network-error check must stay the one shared
+     * implementation; and a failed Moments image cell must stay
+     * tappable-to-retry.
+     */
+    @Test
+    fun resilienceRulerStaysInPlace() {
+        val root = mainSourceRoot()
+        val backend = stripCommentsAndStrings(
+            File(root, "data/Backend.kt").readText()
+        )
+        assertTrue(
+            "Backend: the request timeout must stay explicit (§49 F1)",
+            backend.contains("requestTimeout = 300.seconds")
+        )
+        val chatRepo = stripCommentsAndStrings(
+            File(root, "data/ChatRepository.kt").readText()
+        )
+        assertTrue(
+            "ChatRepository: the landed-row read-back must exist (§49 F2)",
+            chatRepo.contains("fun findLandedRow(") &&
+                chatRepo.contains("fun swapInLanded(")
+        )
+        val swapStart = chatRepo.indexOf("fun insertAndSwap(")
+        val swapEnd = chatRepo.indexOf("fun insertAttachment(", swapStart)
+        assertTrue(
+            "ChatRepository: insertAndSwap must be locatable (§49 F2)",
+            swapStart >= 0 && swapEnd > swapStart
+        )
+        val swapBody = chatRepo.substring(swapStart, swapEnd)
+        val readBackAt = swapBody.indexOf("findLandedRow(client, local)")
+        val failMarkAt = swapBody.indexOf("failed = true")
+        assertTrue(
+            "ChatRepository: insertAndSwap must read back before " +
+                "marking failed (§49 F2)",
+            readBackAt >= 0 && failMarkAt > readBackAt
+        )
+        for (name in listOf(
+            "AdminRepository.kt", "AuthRepository.kt",
+            "FriendsRepository.kt", "GroupRepository.kt",
+            "MomentsRepository.kt"
+        )) {
+            val text = stripCommentsAndStrings(File(root, "data/$name").readText())
+            assertTrue(
+                "$name: network checks go through NetErrorLogic (§49 F4)",
+                text.contains("NetErrorLogic.isNetworkError")
+            )
+            assertTrue(
+                "$name: no private isNetwork copy may come back (§49 F4)",
+                !text.contains("fun isNetwork")
+            )
+        }
+        val moments = stripCommentsAndStrings(
+            File(root, "ui/discover/MomentsScreen.kt").readText()
+        )
+        val cellStart = moments.indexOf("private fun MomentImageCell")
+        assertTrue(
+            "MomentsScreen: MomentImageCell must be locatable (§49 F3)",
+            cellStart >= 0
+        )
+        val cellBody = moments.substring(cellStart, minOf(cellStart + 4500, moments.length))
+        assertTrue(
+            "MomentsScreen: a failed image cell retries on tap (§49 F3)",
+            cellBody.contains("retryTick")
+        )
+    }
 }

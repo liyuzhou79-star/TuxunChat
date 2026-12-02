@@ -270,7 +270,7 @@ class FriendsRepository {
             // say so instead of blaming the network or the user.
             raw.contains("42501") || raw.contains("permission denied") ->
                 Str.get(R.string.friends_grant_patch)
-            isNetwork(e) -> Str.get(R.string.common_network_error)
+            NetErrorLogic.isNetworkError(e) -> Str.get(R.string.common_network_error)
             else -> fallback
         }
     }
@@ -278,10 +278,4 @@ class FriendsRepository {
     private fun rawMessage(e: Exception): String =
         ((e as? RestException)?.description ?: e.message ?: "").lowercase()
 
-    private fun isNetwork(e: Exception): Boolean {
-        if (e is java.io.IOException) return true
-        val raw = rawMessage(e)
-        return raw.contains("unable to resolve host") || raw.contains("timeout") ||
-            raw.contains("connection") || raw.contains("network")
-    }
 }

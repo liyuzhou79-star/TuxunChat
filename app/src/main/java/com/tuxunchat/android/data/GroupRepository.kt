@@ -1688,7 +1688,7 @@ class GroupRepository(
             // C4: missing table grants (42501) map to the same
             // "server needs a patch" state as a missing table.
             MomentsLogic.isPermissionDenied(code, text) -> GroupsOutcome.NeedsUpgrade
-            isNetwork(e) -> GroupsOutcome.Failed(Str.get(R.string.common_network_error))
+            NetErrorLogic.isNetworkError(e) -> GroupsOutcome.Failed(Str.get(R.string.common_network_error))
             else -> GroupsOutcome.Failed(fallback)
         }
     }
@@ -1696,12 +1696,6 @@ class GroupRepository(
     private fun rawMessage(e: Exception): String =
         ((e as? RestException)?.description ?: e.message ?: "").lowercase()
 
-    private fun isNetwork(e: Exception): Boolean {
-        if (e is java.io.IOException) return true
-        val raw = rawMessage(e)
-        return raw.contains("unable to resolve host") || raw.contains("timeout") ||
-            raw.contains("connection") || raw.contains("network")
-    }
 
     companion object {
         const val FETCH_LIMIT = 300L

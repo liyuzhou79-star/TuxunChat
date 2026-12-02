@@ -1055,12 +1055,17 @@ private fun MomentImageCell(
 ) {
     var bitmap by remember(path) { mutableStateOf<ImageBitmap?>(null) }
     var failed by remember(path) { mutableStateOf(false) }
-    LaunchedEffect(path) {
+    // §49 F3: a failed cell can be tapped to retry, like the chat
+    // image bubbles have always done — on a weak network a feed
+    // cell that failed once no longer stays broken while visible.
+    var retryTick by remember(path) { mutableIntStateOf(0) }
+    LaunchedEffect(path, retryTick) {
         // Audit P2 (§32.6): ride the shared RemoteImageCache
         // pipeline (memory → disk → network, sampled decode at
         // 1024px) on a background dispatcher — the old code
         // re-downloaded the original and full-decoded it on the
         // main thread every time a cell recomposed.
+        failed = false
         val decoded = kotlinx.coroutines.withContext(
             kotlinx.coroutines.Dispatchers.Default
         ) {
@@ -1081,7 +1086,7 @@ private fun MomentImageCell(
         modifier = sized
             .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .clickable(enabled = bitmap != null) {
+            .clickable(enabled = bitmap != null || failed) {
                 val current = bitmap
                 if (current != null) {
                     ImageViewerState.bitmap = current
@@ -1090,6 +1095,10 @@ private fun MomentImageCell(
                     )
                     app.haptics.perform(HapticLevel.L1)
                     onOpenImage()
+                } else if (failed) {
+                    // §49 F3: tap a broken cell to load it again.
+                    app.haptics.perform(HapticLevel.L1)
+                    retryTick++
                 }
             },
         contentAlignment = Alignment.Center

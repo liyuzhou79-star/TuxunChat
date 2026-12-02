@@ -1181,11 +1181,40 @@ class ChatRepository(
         return true
     }
 
+    /**
+     * Reads back the server row for [local] by its natural key
+     * (§49 F2): the ciphertext is unique per message (random
+     * nonce), so a row with the same sender, recipient and
+     * ciphertext IS this message, landed. Null when no such row
+     * exists — or when the read itself failed, which the caller
+     * treats the same way: the send is marked failed and the next
+     * retry reads back again before anything is inserted.
+     */
+    private suspend fun findLandedRow(
+        client: io.github.jan.supabase.SupabaseClient,
+        local: LocalMessage
+    ): MessageRow? {
+        val rows = selectMessages(client) {
+            eq("sender_id", local.senderId)
+            eq("recipient_id", local.recipientId)
+            eq("ciphertext", local.ciphertext)
+        }
+        return rows.maxByOrNull { ChatLogic.parseIsoMs(it.createdAt) }
+    }
+
+    /** Swaps the local pending row for its landed server row. */
+    private suspend fun swapInLanded(local: LocalMessage, serverRow: MessageRow): Boolean {
+        store.replaceLocal(local.id, ChatLogic.toLocal(serverRow))
+        lastSendFailure = null
+        pendingImageBytes.remove(local.id)
+        return true
+    }
+
     private suspend fun insertAndSwap(
         client: io.github.jan.supabase.SupabaseClient,
         local: LocalMessage
     ): Boolean {
-        return try {
+        val insertError = runCatching {
             client.from("messages").insert(
                 MessageInsert(
                     senderId = local.senderId,
@@ -1194,29 +1223,25 @@ class ChatRepository(
                     msgType = local.msgType
                 )
             )
-            // The ciphertext is unique per message (random nonce), so it
-            // doubles as the lookup key for the server-assigned row.
-            val rows = selectMessages(client) {
-                eq("sender_id", local.senderId)
-                eq("recipient_id", local.recipientId)
-                eq("ciphertext", local.ciphertext)
-            }
-            val serverRow = rows.maxByOrNull { ChatLogic.parseIsoMs(it.createdAt) }
-            if (serverRow == null) {
-                store.updateLocal(local.id) { it.copy(pending = false, failed = true) }
-                lastSendFailure = SendFailureKind.UNKNOWN
-                false
-            } else {
-                store.replaceLocal(local.id, ChatLogic.toLocal(serverRow))
-                lastSendFailure = null
-                pendingImageBytes.remove(local.id)
-                true
-            }
-        } catch (e: Exception) {
-            lastSendFailure = classifySendError(e)
-            store.updateLocal(local.id) { it.copy(pending = false, failed = true) }
-            false
+        }.exceptionOrNull()
+        // §49 F2: an insert can land on the server while its
+        // response is lost on a weak network. Before calling the
+        // send failed — which would make a retry insert a second
+        // copy of the message — read the row back by its natural
+        // key, exactly like the group side has always done with
+        // its client-generated ids (§23.2). The same read-back
+        // covers an insert that succeeded while the confirming
+        // select failed, because selectMessages swallows its own
+        // errors into an empty list.
+        val serverRow = findLandedRow(client, local)
+        if (serverRow != null) return swapInLanded(local, serverRow)
+        lastSendFailure = if (insertError != null) {
+            classifySendError(insertError)
+        } else {
+            SendFailureKind.UNKNOWN
         }
+        store.updateLocal(local.id) { it.copy(pending = false, failed = true) }
+        return false
     }
 
     // ---- images (download / decrypt) ----

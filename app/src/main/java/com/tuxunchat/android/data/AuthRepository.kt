@@ -161,7 +161,7 @@ class AuthRepository(
                 // answer earns that message.
                 return AuthOutcome.Failure(
                     when {
-                        isNetwork(e) -> Str.get(R.string.common_network_error)
+                        NetErrorLogic.isNetworkError(e) -> Str.get(R.string.common_network_error)
                         isEmailNotConfirmed(e) ->
                             Str.get(R.string.auth_register_email_confirm)
                         else -> Str.get(R.string.auth_register_incomplete)
@@ -200,7 +200,7 @@ class AuthRepository(
         } catch (e: Exception) {
             return AuthOutcome.Failure(
                 when {
-                    isNetwork(e) -> Str.get(R.string.common_network_error)
+                    NetErrorLogic.isNetworkError(e) -> Str.get(R.string.common_network_error)
                     rawMessage(e).contains("invalid") && rawMessage(e).contains("credential") ->
                         Str.get(R.string.auth_username_taken)
                     else -> registerErrorMessage(e)
@@ -808,7 +808,7 @@ class AuthRepository(
         } catch (e: Exception) {
             markAccountExpired(uid)
             return SwitchResult.Failed(
-                if (isNetwork(e)) {
+                if (NetErrorLogic.isNetworkError(e)) {
                     Str.get(R.string.auth_switch_network_failed)
                 } else {
                     Str.get(R.string.auth_session_expired)
@@ -885,7 +885,7 @@ class AuthRepository(
                 Str.get(R.string.auth_email_rejected)
             raw.contains("email") && raw.contains("invalid") ->
                 Str.get(R.string.auth_username_chars)
-            isNetwork(e) -> Str.get(R.string.common_network_error)
+            NetErrorLogic.isNetworkError(e) -> Str.get(R.string.common_network_error)
             else -> Str.get(R.string.auth_register_failed)
         }
     }
@@ -899,7 +899,7 @@ class AuthRepository(
                 Str.get(R.string.auth_not_confirmed)
             raw.contains("42501") || raw.contains("permission denied") ->
                 Str.get(R.string.auth_grant_patch_missing)
-            isNetwork(e) -> Str.get(R.string.common_network_error)
+            NetErrorLogic.isNetworkError(e) -> Str.get(R.string.common_network_error)
             else -> Str.get(R.string.auth_login_failed)
         }
     }
@@ -910,7 +910,7 @@ class AuthRepository(
         return when {
             raw.contains("42501") || raw.contains("permission denied") ->
                 Str.get(R.string.auth_grant_patch_missing)
-            isNetwork(e) -> Str.get(R.string.common_network_error)
+            NetErrorLogic.isNetworkError(e) -> Str.get(R.string.common_network_error)
             else -> Str.get(R.string.auth_profile_load_failed)
         }
     }
@@ -928,7 +928,7 @@ class AuthRepository(
             raw.contains("pgrst202") || raw.contains("could not find the function") ||
                 raw.contains("404") ->
                 Str.get(R.string.auth_redeem_not_ready)
-            isNetwork(e) -> Str.get(R.string.auth_network_bare)
+            NetErrorLogic.isNetworkError(e) -> Str.get(R.string.auth_network_bare)
             else -> Str.get(R.string.auth_server_problem)
         }
     }
@@ -943,10 +943,4 @@ class AuthRepository(
         return "$base $code".lowercase()
     }
 
-    private fun isNetwork(e: Exception): Boolean {
-        if (e is java.io.IOException) return true
-        val raw = rawMessage(e)
-        return raw.contains("unable to resolve host") || raw.contains("timeout") ||
-            raw.contains("connection") || raw.contains("network")
-    }
 }

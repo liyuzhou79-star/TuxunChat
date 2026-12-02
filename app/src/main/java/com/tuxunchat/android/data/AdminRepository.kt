@@ -104,7 +104,7 @@ class AdminRepository {
         } catch (e: Exception) {
             AdminCheck.Failed(
                 AdminLogic.classifyError(
-                    (e as? RestException)?.error, rawMessage(e), isNetwork(e)
+                    (e as? RestException)?.error, rawMessage(e), NetErrorLogic.isNetworkError(e)
                 )
             )
         }
@@ -354,7 +354,7 @@ class AdminRepository {
                     raw.contains("invalid login credentials") ||
                         raw.contains("invalid credentials") ->
                         Str.get(R.string.account_password_wrong)
-                    isNetwork(e) -> Str.get(R.string.common_network_error)
+                    NetErrorLogic.isNetworkError(e) -> Str.get(R.string.common_network_error)
                     else -> Str.get(R.string.admin_operation_failed)
                 }
             )
@@ -393,7 +393,7 @@ class AdminRepository {
         return when {
             raw.contains("42501") || raw.contains("permission denied") ->
                 Str.get(R.string.admin_operation_failed)
-            isNetwork(e) -> Str.get(R.string.common_network_error)
+            NetErrorLogic.isNetworkError(e) -> Str.get(R.string.common_network_error)
             else -> fallback
         }
     }
@@ -401,10 +401,4 @@ class AdminRepository {
     private fun rawMessage(e: Exception): String =
         ((e as? RestException)?.description ?: e.message ?: "").lowercase()
 
-    private fun isNetwork(e: Exception): Boolean {
-        if (e is java.io.IOException) return true
-        val raw = rawMessage(e)
-        return raw.contains("unable to resolve host") || raw.contains("timeout") ||
-            raw.contains("connection") || raw.contains("network")
-    }
 }

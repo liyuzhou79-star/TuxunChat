@@ -516,7 +516,7 @@ class MomentsRepository {
             // not a generic "try later" — only the admin can fix it.
             MomentsLogic.isPermissionDenied(code, text) ->
                 MomentsOutcome.NeedsUpgrade
-            isNetwork(e) -> MomentsOutcome.Failed(Str.get(R.string.common_network_error))
+            NetErrorLogic.isNetworkError(e) -> MomentsOutcome.Failed(Str.get(R.string.common_network_error))
             else -> MomentsOutcome.Failed(fallback)
         }
     }
@@ -524,12 +524,6 @@ class MomentsRepository {
     private fun rawMessage(e: Exception): String =
         ((e as? RestException)?.description ?: e.message ?: "").lowercase()
 
-    private fun isNetwork(e: Exception): Boolean {
-        if (e is java.io.IOException) return true
-        val raw = rawMessage(e)
-        return raw.contains("unable to resolve host") || raw.contains("timeout") ||
-            raw.contains("connection") || raw.contains("network")
-    }
 
     companion object {
         const val BUCKET = "moments"
