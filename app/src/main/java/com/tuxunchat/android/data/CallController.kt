@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -78,12 +79,16 @@ data class CallLogEvent(val peerId: String, val kind: String, val durationSec: I
  * encrypted by WebRTC. That is the honest §18.16 口径: signaling is
  * NOT end-to-end encrypted here.
  *
- * Call-log events ([callLogEvents]): whoever hangs up an established
- * call emits "ended" with their own locally counted duration, and the
- * peer emits its own "ended" when the hangup signal lands. Rejected /
- * cancelled / busy outcomes are emitted by the CALLER side only
- * (kinds "rejected" / "cancelled" / "missed"); the callee emits
- * nothing for an unanswered call.
+ * Call-log events ([callLogEvents]): exactly one row per outcome.
+ * Rejected / cancelled / busy / no-answer outcomes are emitted by the
+ * CALLER side only (kinds "rejected" / "cancelled" / "missed"); the
+ * callee emits nothing for an unanswered call. Established calls
+ * follow the same rule since §57: the CALLER side alone emits
+ * "ended" (its own locally counted duration) — when it hangs up
+ * itself, and when the callee's hangup lands. Before §57 both sides
+ * emitted, so every finished call wrote two "ended" rows with two
+ * different durations. If the hangup signal is lost, the caller's
+ * own ICE-failure path still emits, so the record survives.
  *
  * ICE: public STUN only, plus an empty [TURN_SERVERS] slot. HONEST
  * LIMIT: without a TURN relay, calls between two devices behind
@@ -135,6 +140,38 @@ class CallController(context: Context) {
     /** The peer of the live (or ringing) call, for ICE forwarding. */
     @Volatile
     private var activePeerId: String? = null
+
+    /**
+     * §57: true when I placed this call (sent the invite). The caller
+     * side alone writes the "ended" call-log row ([callLogEvents]).
+     */
+    private var iAmCaller: Boolean = false
+
+    /**
+     * §57: my uid captured when this call started. Every signal for
+     * the call claims this identity, not whatever account happens to
+     * be signed in when the signal is sent — after an account switch
+     * the auth uid has already changed, and a teardown signal wearing
+     * the new uid would fail the peer's peer check and be ignored.
+     */
+    private var callOwnerId: String? = null
+
+    /** §57: the ringing deadline for Outgoing/Incoming (see armRingTimeout). */
+    private var ringTimeoutJob: Job? = null
+
+    // ---- in-call toggle truth (§57: the controller, not the page,
+    // owns these — the activity is recreated on rotation, and a page
+    // that re-remembers "unmuted" while the track stays disabled
+    // would invert every button) ----
+
+    private val _muted = MutableStateFlow(false)
+    val muted: StateFlow<Boolean> = _muted
+
+    private val _speakerOn = MutableStateFlow(false)
+    val speakerOn: StateFlow<Boolean> = _speakerOn
+
+    private val _cameraOn = MutableStateFlow(true)
+    val cameraOn: StateFlow<Boolean> = _cameraOn
 
     /** Offer SDP kept between the invite landing and accept(). */
     private var pendingOfferSdp: String? = null
@@ -192,8 +229,11 @@ class CallController(context: Context) {
         if (_state.value !is CallState.Idle) return
         val pc = buildPeerConnection(video) ?: return
         activePeerId = peerId
+        iAmCaller = true
+        callOwnerId = myId()
         enterCallAudioMode(speaker = video)
         _state.value = CallState.Outgoing(peerId, video)
+        armRingTimeout()
         pc.createOffer(object : SimpleSdpObserver() {
             override fun onCreateSuccess(desc: SessionDescription?) {
                 if (desc == null) return
@@ -234,6 +274,7 @@ class CallController(context: Context) {
                             put("sdp", desc.description)
                             put("sdpType", desc.type.canonicalForm())
                         }
+                        cancelRingTimeout()
                         _state.value = CallState.InCall(
                             peerId, incoming.video, System.currentTimeMillis()
                         )
@@ -272,14 +313,41 @@ class CallController(context: Context) {
             }
             is CallState.InCall -> {
                 sendSignal(current.peerId) { put("type", "hangup") }
-                _callLogEvents.tryEmit(
-                    CallLogEvent(current.peerId, "ended", durationSec(current.startedMs))
-                )
+                // §57: only the caller side writes the "ended" row;
+                // when the callee hangs up, the caller writes it as
+                // this hangup lands (see onSignal).
+                if (iAmCaller) {
+                    _callLogEvents.tryEmit(
+                        CallLogEvent(current.peerId, "ended", durationSec(current.startedMs))
+                    )
+                }
                 endLocally()
             }
             is CallState.Incoming -> reject()
             else -> Unit
         }
+    }
+
+    /**
+     * §57: the account that owns any live call is going away (account
+     * switch or logout — TuxunChatApp.bindAccount calls this on an
+     * actual account change). Best-effort teardown signal per state,
+     * then a local end. Deliberately NO call-log event: the account
+     * is already gone, and an event emitted now would be written
+     * under the next account's binding, into the wrong conversation.
+     * The signals still claim [callOwnerId], so the peer honours them.
+     */
+    fun endForAccountChange() {
+        when (val current = _state.value) {
+            is CallState.Outgoing ->
+                sendSignal(current.peerId) { put("type", "cancel") }
+            is CallState.Incoming ->
+                sendSignal(current.peerId) { put("type", "reject") }
+            is CallState.InCall ->
+                sendSignal(current.peerId) { put("type", "hangup") }
+            else -> return
+        }
+        endLocally()
     }
 
     /**
@@ -321,11 +389,13 @@ class CallController(context: Context) {
     }
 
     fun setMuted(muted: Boolean) {
+        _muted.value = muted
         runCatching { audioTrack?.setEnabled(!muted) }
     }
 
     @Suppress("DEPRECATION") // isSpeakerphoneOn: fine for this app's routing needs.
     fun setSpeaker(on: Boolean) {
+        _speakerOn.value = on
         val manager = audioManager ?: return
         runCatching {
             manager.mode = AudioManager.MODE_IN_COMMUNICATION
@@ -334,6 +404,7 @@ class CallController(context: Context) {
     }
 
     fun setCameraEnabled(on: Boolean) {
+        _cameraOn.value = on
         runCatching { localVideoTrack?.setEnabled(on) }
     }
 
@@ -351,7 +422,9 @@ class CallController(context: Context) {
 
     private fun sendSignal(peerId: String, build: JsonObjectBuilder.() -> Unit) {
         val client = Backend.client ?: return
-        val me = myId() ?: return
+        // §57: a live call's signals claim the identity the call
+        // started under (see callOwnerId), never a drifted login.
+        val me = callOwnerId ?: myId() ?: return
         val message = buildJsonObject {
             put("from", me)
             put("to", peerId)
@@ -382,17 +455,59 @@ class CallController(context: Context) {
         if (from == myId()) return // never react to my own broadcasts
         when (type) {
             "invite" -> {
-                if (_state.value !is CallState.Idle) {
-                    sendSignal(from) { put("type", "busy") }
-                    return
-                }
-                pendingOfferSdp =
+                val offerSdp =
                     message["sdp"]?.jsonPrimitive?.contentOrNull ?: return
                 val video = message["video"]?.jsonPrimitive?.booleanOrNull ?: false
-                // Set early so the caller's first ICE candidates queue
-                // up instead of being dropped before accept() runs.
-                activePeerId = from
-                _state.value = CallState.Incoming(from, video)
+                when (val current = _state.value) {
+                    is CallState.Idle -> {
+                        pendingOfferSdp = offerSdp
+                        // Set early so the caller's first ICE candidates queue
+                        // up instead of being dropped before accept() runs.
+                        activePeerId = from
+                        iAmCaller = false
+                        callOwnerId = myId()
+                        _state.value = CallState.Incoming(from, video)
+                        armRingTimeout()
+                    }
+                    is CallState.Outgoing -> {
+                        if (current.peerId != from) {
+                            sendSignal(from) { put("type", "busy") }
+                            return
+                        }
+                        // §57 glare: we are calling each other. The
+                        // side CallGlarePolicy picks yields — it drops
+                        // its own outgoing call silently (no signal,
+                        // no log) and adopts the other's offer as an
+                        // incoming call. The other side ignores this
+                        // invite entirely, so exactly one offer stands.
+                        val me = myId() ?: return
+                        if (CallGlarePolicy.yields(me, from)) {
+                            cleanupMedia()
+                            pendingOfferSdp = offerSdp
+                            activePeerId = from
+                            iAmCaller = false
+                            callOwnerId = me
+                            _state.value = CallState.Incoming(from, video)
+                            armRingTimeout()
+                        }
+                    }
+                    is CallState.Incoming -> {
+                        // §57: a duplicate invite from the peer who is
+                        // already ringing me must never be answered
+                        // "busy" — the caller would take that as a
+                        // busy rejection and end a call I am still
+                        // being rung for. A different peer gets busy.
+                        if (current.peerId != from) {
+                            sendSignal(from) { put("type", "busy") }
+                        }
+                    }
+                    is CallState.InCall -> {
+                        if (current.peerId != from) {
+                            sendSignal(from) { put("type", "busy") }
+                        }
+                    }
+                    is CallState.Ended -> Unit
+                }
             }
             "accept" -> {
                 val outgoing = _state.value as? CallState.Outgoing ?: return
@@ -403,6 +518,7 @@ class CallController(context: Context) {
                     override fun onSetSuccess() {
                         remoteDescriptionSet = true
                         flushQueuedRemoteCandidates()
+                        cancelRingTimeout()
                         _state.value = CallState.InCall(
                             from, outgoing.video, System.currentTimeMillis()
                         )
@@ -420,17 +536,41 @@ class CallController(context: Context) {
                 endLocally()
             }
             "cancel" -> {
-                val incoming = _state.value as? CallState.Incoming ?: return
-                if (incoming.peerId != from) return
-                // The caller logs "cancelled"; the callee logs nothing.
-                endLocally()
+                when (val current = _state.value) {
+                    is CallState.Incoming -> {
+                        if (current.peerId != from) return
+                        // The caller logs "cancelled"; the callee logs nothing.
+                        endLocally()
+                    }
+                    is CallState.InCall -> {
+                        if (current.peerId != from) return
+                        // §57: the cancel crossed with my accept() —
+                        // the caller already ended and logged
+                        // "cancelled", I am holding a call that will
+                        // never connect. Honour the cancel, but only
+                        // while the call is young (CallRacePolicy): an
+                        // older cancel is a stale signal, and acting on
+                        // it could kill a healthy established call.
+                        if (CallRacePolicy.cancelEndsYoungCall(
+                                current.startedMs, System.currentTimeMillis()
+                            )
+                        ) {
+                            endLocally()
+                        }
+                    }
+                    else -> return
+                }
             }
             "hangup" -> {
                 val inCall = _state.value as? CallState.InCall ?: return
                 if (inCall.peerId != from) return
-                _callLogEvents.tryEmit(
-                    CallLogEvent(from, "ended", durationSec(inCall.startedMs))
-                )
+                // §57: the caller side alone writes "ended" — that is
+                // me exactly when the callee is the one hanging up.
+                if (iAmCaller) {
+                    _callLogEvents.tryEmit(
+                        CallLogEvent(from, "ended", durationSec(inCall.startedMs))
+                    )
+                }
                 endLocally()
             }
             "busy" -> {
@@ -481,6 +621,9 @@ class CallController(context: Context) {
         }.getOrNull() ?: return null
         peerConnection = pc
         remoteDescriptionSet = false
+        // §57: every new call starts from the same toggle truth.
+        _muted.value = false
+        _cameraOn.value = true
         runCatching {
             audioSource = currentFactory.createAudioSource(MediaConstraints())
             audioTrack = currentFactory.createAudioTrack(AUDIO_TRACK_ID, audioSource)
@@ -532,12 +675,27 @@ class CallController(context: Context) {
         override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) {
             if (state == PeerConnection.IceConnectionState.FAILED) {
                 // Media path dead (e.g. NAT pair with no route and no
-                // TURN to relay): close the call out honestly.
-                val inCall = _state.value as? CallState.InCall
-                if (inCall != null) {
-                    _callLogEvents.tryEmit(
-                        CallLogEvent(inCall.peerId, "ended", durationSec(inCall.startedMs))
-                    )
+                // TURN to relay): close the call out honestly — and
+                // §57: tell the peer, instead of leaving them in a
+                // call whose other end is gone until their own ICE
+                // gives up too. The "ended" row stays caller-only:
+                // if I am the callee, the hangup I send makes the
+                // caller write it; if I am the caller, I write it here.
+                when (val current = _state.value) {
+                    is CallState.InCall -> {
+                        if (iAmCaller) {
+                            _callLogEvents.tryEmit(
+                                CallLogEvent(
+                                    current.peerId, "ended",
+                                    durationSec(current.startedMs)
+                                )
+                            )
+                        }
+                        sendSignal(current.peerId) { put("type", "hangup") }
+                    }
+                    is CallState.Outgoing ->
+                        sendSignal(current.peerId) { put("type", "cancel") }
+                    else -> Unit
                 }
                 endLocally()
             }
@@ -604,10 +762,49 @@ class CallController(context: Context) {
 
     /** Back to Idle: closes the peer connection and all capture. */
     private fun endLocally() {
+        cancelRingTimeout()
         cleanupMedia()
         activePeerId = null
+        iAmCaller = false
+        callOwnerId = null
         pendingOfferSdp = null
         _state.value = CallState.Idle
+    }
+
+    /**
+     * §57: (re)arms the ringing deadline for the current state. The
+     * timeout job re-reads the state when it fires, so a call that
+     * connected in the meantime is never touched by a stale timer.
+     */
+    private fun armRingTimeout() {
+        cancelRingTimeout()
+        if (!CallTimeoutPolicy.appliesTo(_state.value)) return
+        ringTimeoutJob = scope.launch {
+            delay(CallTimeoutPolicy.RING_TIMEOUT_MS)
+            when (val current = _state.value) {
+                is CallState.Outgoing -> {
+                    // No answer: the caller side closes the ring and
+                    // writes the record ("missed", the same kind the
+                    // busy path uses — the callee reads it as the
+                    // missed call it was).
+                    sendSignal(current.peerId) { put("type", "cancel") }
+                    _callLogEvents.tryEmit(CallLogEvent(current.peerId, "missed", 0))
+                    endLocally()
+                }
+                is CallState.Incoming -> {
+                    // The caller vanished without a cancel reaching
+                    // me (app killed, signal lost). The callee writes
+                    // no record for an unanswered call (§18.16).
+                    endLocally()
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    private fun cancelRingTimeout() {
+        ringTimeoutJob?.cancel()
+        ringTimeoutJob = null
     }
 
     private fun cleanupMedia() {
@@ -637,6 +834,7 @@ class CallController(context: Context) {
 
     @Suppress("DEPRECATION") // isSpeakerphoneOn: see setSpeaker.
     private fun enterCallAudioMode(speaker: Boolean) {
+        _speakerOn.value = speaker
         val manager = audioManager ?: return
         runCatching {
             manager.mode = AudioManager.MODE_IN_COMMUNICATION

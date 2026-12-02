@@ -2493,4 +2493,84 @@ class StructureGuardTest {
                 settingsStore.contains("it.remove(recentSearchesKey())")
         )
     }
+
+    /**
+     * §57 guard: the call signaling / state-machine fixes stay wired —
+     * bounded ringing, caller-only "ended" rows, duplicate-invite and
+     * glare handling, the cancel/accept race window, account-change
+     * teardown, controller-owned toggles and the kept-awake call page.
+     */
+    @Test
+    fun callStateMachineFixesStayWired() {
+        val root = mainSourceRoot()
+
+        // The three pure policies exist in one Android-free file.
+        val callLogic = stripCommentsAndStrings(
+            File(root, "data/CallLogic.kt").readText()
+        )
+        assertTrue(
+            "CallLogic holds the three §57 policies",
+            callLogic.contains("object CallTimeoutPolicy") &&
+                callLogic.contains("object CallGlarePolicy") &&
+                callLogic.contains("object CallRacePolicy") &&
+                callLogic.contains("RING_TIMEOUT_MS: Long = 60_000L")
+        )
+
+        val controller = stripCommentsAndStrings(
+            File(root, "data/CallController.kt").readText()
+        )
+        assertTrue(
+            "Ringing is armed through the timeout policy (§57 F1)",
+            controller.contains("fun armRingTimeout()") &&
+                controller.contains("CallTimeoutPolicy.appliesTo(") &&
+                controller.contains("CallTimeoutPolicy.RING_TIMEOUT_MS")
+        )
+        assertTrue(
+            "The caller side is tracked for single-sided logging (§57 F2)",
+            controller.contains("private var iAmCaller: Boolean = false") &&
+                controller.contains("if (iAmCaller) {")
+        )
+        assertTrue(
+            "Glare resolves through the yield policy (§57 F4)",
+            controller.contains("CallGlarePolicy.yields(me, from)")
+        )
+        assertTrue(
+            "A crossed cancel only ends a young call (§57 F5)",
+            controller.contains("CallRacePolicy.cancelEndsYoungCall(")
+        )
+        assertTrue(
+            "Signals claim the call's captured owner identity (§57 F6)",
+            controller.contains("private var callOwnerId: String? = null") &&
+                controller.contains("val me = callOwnerId ?: myId() ?: return") &&
+                controller.contains("fun endForAccountChange()")
+        )
+        assertTrue(
+            "The controller owns the three toggle truths (§57 F7)",
+            controller.contains("val muted: StateFlow<Boolean> = _muted") &&
+                controller.contains("val speakerOn: StateFlow<Boolean> = _speakerOn") &&
+                controller.contains("val cameraOn: StateFlow<Boolean> = _cameraOn")
+        )
+
+        val app = stripCommentsAndStrings(
+            File(root, "TuxunChatApp.kt").readText()
+        )
+        assertTrue(
+            "Account changes end a live call before rebinding (§57 F6)",
+            app.contains("callController.endForAccountChange()")
+        )
+
+        val callScreens = stripCommentsAndStrings(
+            File(root, "ui/call/CallScreens.kt").readText()
+        )
+        assertTrue(
+            "The in-call page reads the controller's toggles (§57 F7)",
+            callScreens.contains("controller.muted.collectAsState()") &&
+                callScreens.contains("controller.speakerOn.collectAsState()") &&
+                callScreens.contains("controller.cameraOn.collectAsState()")
+        )
+        assertTrue(
+            "The in-call page keeps the screen awake (§57 F8)",
+            callScreens.contains("FLAG_KEEP_SCREEN_ON")
+        )
+    }
 }

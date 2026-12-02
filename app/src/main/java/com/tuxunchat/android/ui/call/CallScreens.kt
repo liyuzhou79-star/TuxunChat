@@ -41,7 +41,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -313,9 +312,28 @@ private fun OutgoingCallPage(app: TuxunChatApp, state: CallState.Outgoing, peer:
 private fun InCallPage(app: TuxunChatApp, state: CallState.InCall, peer: Profile?) {
     val controller = app.callController
     val context = LocalContext.current
-    var muted by remember { mutableStateOf(false) }
-    var speaker by remember { mutableStateOf(state.video) }
-    var cameraOn by remember { mutableStateOf(true) }
+    // §57: the three toggles' truth lives in the controller, not in
+    // page memory — this page is recreated on rotation (the activity
+    // declares no configChanges), and re-remembered defaults would
+    // drift from the tracks' real enabled state, inverting buttons.
+    val muted by controller.muted.collectAsState()
+    val speaker by controller.speakerOn.collectAsState()
+    val cameraOn by controller.cameraOn.collectAsState()
+
+    // §57: keep the screen awake while the call page is up. With no
+    // wake lock and no foreground service, a screen timeout is the
+    // shortest path to a frozen call.
+    DisposableEffect(Unit) {
+        val window = (context as? android.app.Activity)?.window
+        window?.addFlags(
+            android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        )
+        onDispose {
+            window?.clearFlags(
+                android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+            )
+        }
+    }
 
     // The renderers are created here but initialized/bound by the
     // controller, which owns the EglBase (see CallController).
@@ -325,7 +343,6 @@ private fun InCallPage(app: TuxunChatApp, state: CallState.InCall, peer: Profile
         if (state.video) controller.attachSurfaces(localRenderer, remoteRenderer)
         onDispose { if (state.video) controller.detachSurfaces() }
     }
-    LaunchedEffect(state.startedMs) { controller.setSpeaker(state.video) }
 
     var elapsedSec by remember { mutableLongStateOf(0L) }
     LaunchedEffect(state.startedMs) {
@@ -391,10 +408,7 @@ private fun InCallPage(app: TuxunChatApp, state: CallState.InCall, peer: Profile
             verticalAlignment = Alignment.CenterVertically
         ) {
             FilledIconButton(
-                onClick = {
-                    muted = !muted
-                    controller.setMuted(muted)
-                },
+                onClick = { controller.setMuted(!muted) },
                 colors = IconButtonDefaults.filledIconButtonColors(
                     containerColor = MaterialTheme.colorScheme.surfaceVariant,
                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -428,10 +442,7 @@ private fun InCallPage(app: TuxunChatApp, state: CallState.InCall, peer: Profile
             }
 
             FilledIconButton(
-                onClick = {
-                    speaker = !speaker
-                    controller.setSpeaker(speaker)
-                },
+                onClick = { controller.setSpeaker(!speaker) },
                 colors = IconButtonDefaults.filledIconButtonColors(
                     containerColor = MaterialTheme.colorScheme.surfaceVariant,
                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -447,10 +458,7 @@ private fun InCallPage(app: TuxunChatApp, state: CallState.InCall, peer: Profile
 
             if (state.video) {
                 FilledIconButton(
-                    onClick = {
-                        cameraOn = !cameraOn
-                        controller.setCameraEnabled(cameraOn)
-                    },
+                    onClick = { controller.setCameraEnabled(!cameraOn) },
                     colors = IconButtonDefaults.filledIconButtonColors(
                         containerColor = MaterialTheme.colorScheme.surfaceVariant,
                         contentColor = MaterialTheme.colorScheme.onSurfaceVariant

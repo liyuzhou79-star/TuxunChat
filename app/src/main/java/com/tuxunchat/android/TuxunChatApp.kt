@@ -136,6 +136,11 @@ class TuxunChatApp : Application() {
         // the outgoing one's pictures from it.
         val previousUid = com.tuxunchat.android.data.AccountScope.currentUid
         if (previousUid != null && previousUid != uid) {
+            // §57 F6: a live call belongs to the outgoing account.
+            // End it before anything rebinds — its teardown signals
+            // still carry the call's own identity, and no call-log
+            // row may be written under the incoming account.
+            runCatching { callController.endForAccountChange() }
             runCatching { RemoteImageCache.clearAll() }
             // §53 F3: the outgoing account's posted notifications go
             // too — they name no account, and a tap after the switch
