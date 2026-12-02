@@ -4534,7 +4534,7 @@ class StructureGuardTest {
         assertTrue(
             "chain tie-break uses the first row (§77 F3)",
             File(root, "data/GroupFunLogic.kt").readText()
-                .contains("it.first.messageId")
+                .contains("it.second.messageId")
         )
 
         // F4: suffix and verb save as two independent outcomes.

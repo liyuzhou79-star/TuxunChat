@@ -143,8 +143,8 @@ object GroupFunLogic {
             // to be the last join's id, so on a firstMs tie an edit
             // could move the editor's slot.)
             .sortedWith(
-                compareBy<Pair<ChainLine, FunRow>> { it.first.createdMs }
-                    .thenBy { it.first.messageId }
+                compareBy<Pair<ChainLine, FunRow>> { it.first.firstMs }
+                    .thenBy { it.second.messageId }
             )
             .map { it.first }
     }
