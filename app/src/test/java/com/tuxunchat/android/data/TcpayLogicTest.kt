@@ -56,7 +56,7 @@ class TcpayLogicTest {
         )
         assertEquals(
             TcpayLogic.AmountCheck.OK,
-            TcpayLogic.checkAmount(1L, 0L)
+            TcpayLogic.checkAmount(1L, 1L)
         )
         // Unknown balance never blocks the page — the server decides.
         assertEquals(

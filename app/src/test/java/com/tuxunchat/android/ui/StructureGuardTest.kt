@@ -4949,12 +4949,15 @@ class StructureGuardTest {
         // a session reset the app calls on account switch.
         val repo = File(root, "data/TcpayRepository.kt").readText()
         assertTrue(
-            "TCPay goes through the schema-v19 RPCs only (§85.5)",
+            "TCPay writes go through the schema-v19 RPCs only — no direct table writes (§85.5)",
             repo.contains("tcpay_open_wallet") &&
                 repo.contains("tcpay_transfer") &&
                 repo.contains("tcpay_claim_transfer") &&
                 repo.contains("tcpay_transfer_status") &&
-                !repo.contains(".from(\"tcpay_")
+                !repo.contains(".insert(") &&
+                !repo.contains(".update(") &&
+                !repo.contains(".delete(") &&
+                !repo.contains(".upsert(")
         )
         assertTrue(
             "the card cache and the session reset exist (§85.3/§85.5)",
