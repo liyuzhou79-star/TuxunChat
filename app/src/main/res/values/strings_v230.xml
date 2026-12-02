@@ -43,8 +43,8 @@
     <!-- Two-way wipe (§59.14) -->
     <string name="chat_wiped_by_me">你已双向删除这段对话</string>
     <string name="chat_wiped_by_peer">对方已将您双向删除</string>
-    <string name="wipe_title">双向删除</string>
-    <string name="wipe_entry_sub">把两个人的聊天记录全部删掉，对方那边也一样</string>
+    <string name="conv_wipe_title">双向删除</string>
+    <string name="conv_wipe_entry_sub">把两个人的聊天记录全部删掉，对方那边也一样</string>
     <string name="wipe_body_1">双向删除会把这段对话的全部记录都删掉：你这边清空，对方那边也清空，服务器上的也删。对方再打开这个对话，只会看到一句「对方已将您双向删除」。</string>
     <string name="wipe_body_2">删掉就再也找不回来了。删完之后你们还能继续聊天，只是以前的记录全没了。确定要删吗？</string>
     <string name="wipe_continue">继续</string>

@@ -250,13 +250,13 @@ fun ChatInfoScreen(
                                 if (wipeDone) {
                                     stringResource(R.string.wipe_done)
                                 } else {
-                                    stringResource(R.string.wipe_title)
+                                    stringResource(R.string.conv_wipe_title)
                                 },
                                 color = MaterialTheme.colorScheme.error
                             )
                         },
                         supportingContent = {
-                            Text(stringResource(R.string.wipe_entry_sub))
+                            Text(stringResource(R.string.conv_wipe_entry_sub))
                         },
                         leadingContent = {
                             Icon(
@@ -308,7 +308,7 @@ fun ChatInfoScreen(
     if (wipeStep == 1) {
         AlertDialog(
             onDismissRequest = { wipeStep = 0 },
-            title = { Text(stringResource(R.string.wipe_title)) },
+            title = { Text(stringResource(R.string.conv_wipe_title)) },
             text = { Text(stringResource(R.string.wipe_body_1)) },
             confirmButton = {
                 TextButton(
@@ -328,7 +328,7 @@ fun ChatInfoScreen(
     if (wipeStep == 2) {
         AlertDialog(
             onDismissRequest = { wipeStep = 0 },
-            title = { Text(stringResource(R.string.wipe_title)) },
+            title = { Text(stringResource(R.string.conv_wipe_title)) },
             text = {
                 Text(
                     if (wipeFailed) {

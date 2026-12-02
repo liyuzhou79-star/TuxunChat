@@ -42,8 +42,8 @@
     <!-- Two-way wipe (§59.14) -->
     <string name="chat_wiped_by_me">You deleted this conversation both ways</string>
     <string name="chat_wiped_by_peer">The other side has deleted this conversation both ways</string>
-    <string name="wipe_title">Delete both ways</string>
-    <string name="wipe_entry_sub">Erase the whole chat history for both of you</string>
+    <string name="conv_wipe_title">Delete both ways</string>
+    <string name="conv_wipe_entry_sub">Erase the whole chat history for both of you</string>
     <string name="wipe_body_1">Deleting both ways erases this entire conversation: your side is cleared, their side is cleared, and the server copies are deleted too. When they open this chat again, all they will see is one line saying the conversation was deleted both ways.</string>
     <string name="wipe_body_2">This cannot be undone. You can keep chatting afterwards — only the old history is gone. Delete everything?</string>
     <string name="wipe_continue">Continue</string>
