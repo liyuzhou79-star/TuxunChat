@@ -328,8 +328,16 @@ private fun FavoriteImageContent(
                                 ?.asImageBitmap()
                         }.getOrNull()
                     }
-                    ImageViewerState.bitmap = full ?: bitmap
-                    ImageViewerState.title = imageTitle
+                    // §61 F7: through the single open() door,
+                    // with this entry's own bytes (animated
+                    // favorites animate; nothing stale sticks).
+                    ImageViewerState.open(
+                        bitmap = full ?: bitmap,
+                        bytes = bytes,
+                        saveAllowed = true,
+                        title = imageTitle,
+                        secure = false
+                    )
                     onOpenImage()
                 }
             },

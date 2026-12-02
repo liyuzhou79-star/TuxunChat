@@ -595,7 +595,8 @@ fun MessageBubble(
                                 peerKey = peerKey,
                                 onOpenImage = onOpenImage,
                                 onLongPress = { menuOpen = true },
-                                imageSaveAllowed = imageSaveAllowed
+                                imageSaveAllowed = imageSaveAllowed,
+                                imageSecure = tempRoom
                             )
                         } else if (decoded?.isCard == true) {
                             ContactCardContent(
@@ -1184,7 +1185,8 @@ private fun ImageBubbleContent(
     peerKey: ByteArray?,
     onOpenImage: () -> Unit,
     onLongPress: () -> Unit = {},
-    imageSaveAllowed: Boolean = true
+    imageSaveAllowed: Boolean = true,
+    imageSecure: Boolean = false
 ) {
     val imageDescText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_image_desc)
     var retryTick by remember(message.id) { mutableIntStateOf(0) }
@@ -1234,13 +1236,18 @@ private fun ImageBubbleContent(
                                 ImageShrink.decodeBounded(it, 2048)?.asImageBitmap()
                             }.getOrNull()
                         }
-                        ImageViewerState.bitmap = full ?: bitmap
                         // §59.2/§59.17: the viewer animates from
                         // the raw bytes and gates its save button
                         // on the room rule handed down by the page.
-                        ImageViewerState.bytes = bytes
-                        ImageViewerState.saveAllowed = imageSaveAllowed
-                        ImageViewerState.title = imageDescText
+                        // §61 F1/F7: through the single open()
+                        // door, carrying the room's secure hold.
+                        ImageViewerState.open(
+                            bitmap = full ?: bitmap,
+                            bytes = bytes,
+                            saveAllowed = imageSaveAllowed,
+                            title = imageDescText,
+                            secure = imageSecure
+                        )
                         onOpenImage()
                     } else if (failed) {
                         retryTick++
@@ -1566,36 +1573,49 @@ fun MultiSelectBar(
                     .fillMaxWidth()
                     .padding(top = 8.dp)
             )
+            // §61 F5: icon-over-label columns in equal shares
+            // (the WeChat shape). The old icon-beside-label
+            // TextButtons summed wider than a narrow screen at
+            // the "extra large" font in English — the delete
+            // button's edge clipped off-screen.
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
                 val enabled = count > 0
                 androidx.compose.material3.TextButton(
                     onClick = onForward,
-                    enabled = enabled
+                    enabled = enabled,
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null)
-                    Text(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_forward), modifier = Modifier.padding(start = 6.dp))
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null)
+                        Text(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_forward))
+                    }
                 }
                 androidx.compose.material3.TextButton(
                     onClick = onFavorite,
-                    enabled = enabled
+                    enabled = enabled,
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.Filled.Star, contentDescription = null)
-                    Text(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_favorite), modifier = Modifier.padding(start = 6.dp))
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Filled.Star, contentDescription = null)
+                        Text(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_favorite))
+                    }
                 }
                 androidx.compose.material3.TextButton(
                     onClick = onDelete,
                     enabled = enabled,
+                    modifier = Modifier.weight(1f),
                     colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
                         contentColor = MaterialTheme.colorScheme.error
                     )
                 ) {
-                    Icon(Icons.Filled.Delete, contentDescription = null)
-                    Text(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.common_delete), modifier = Modifier.padding(start = 6.dp))
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Filled.Delete, contentDescription = null)
+                        Text(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.common_delete))
+                    }
                 }
             }
         }

@@ -168,7 +168,8 @@ fun TempChatScreen(
                         Text(
                             peerDisplay?.shownName
                                 ?: stringResource(R.string.temp_title),
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(

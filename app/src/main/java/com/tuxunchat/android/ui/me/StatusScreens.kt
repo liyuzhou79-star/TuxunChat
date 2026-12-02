@@ -109,7 +109,8 @@ fun StatusLineText(status: StatusRow, modifier: Modifier = Modifier) {
             label,
             modifier = modifier,
             style = MaterialTheme.typography.bodyLarge,
-            maxLines = 1
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
         )
     }
 }
@@ -202,7 +203,15 @@ fun StatusEditorSheet(
                 stringResource(R.string.status_duration_label),
                 style = MaterialTheme.typography.titleSmall
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // §61 F3: five chips in a plain Row overflowed the
+            // sheet at large font / in English (the 72-hour chip
+            // ended up clipped off the edge) — a FlowRow wraps
+            // them onto a second line instead (SearchScreen
+            // precedent).
+            androidx.compose.foundation.layout.FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 for (option in StatusRepository.DURATION_HOURS) {
                     FilterChip(
                         selected = hours == option,

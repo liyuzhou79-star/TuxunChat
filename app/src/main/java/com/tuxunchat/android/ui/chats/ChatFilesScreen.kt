@@ -173,10 +173,13 @@ fun ChatFilesScreen(
                                 }.getOrNull()
                             }
                             if (bitmap != null) {
-                                ImageViewerState.bitmap = bitmap.asImageBitmap()
-                                ImageViewerState.bytes = null
-                                ImageViewerState.saveAllowed = true
-                                ImageViewerState.title = ""
+                                ImageViewerState.open(
+                                    bitmap = bitmap.asImageBitmap(),
+                                    bytes = null,
+                                    saveAllowed = true,
+                                    title = "",
+                                    secure = false
+                                )
                                 onOpenImage()
                                 true
                             } else {
@@ -296,10 +299,13 @@ fun GroupChatFilesScreen(
                                 }.getOrNull()
                             }
                             if (bitmap != null) {
-                                ImageViewerState.bitmap = bitmap.asImageBitmap()
-                                ImageViewerState.bytes = null
-                                ImageViewerState.saveAllowed = true
-                                ImageViewerState.title = ""
+                                ImageViewerState.open(
+                                    bitmap = bitmap.asImageBitmap(),
+                                    bytes = null,
+                                    saveAllowed = true,
+                                    title = "",
+                                    secure = false
+                                )
                                 onOpenImage()
                                 true
                             } else {

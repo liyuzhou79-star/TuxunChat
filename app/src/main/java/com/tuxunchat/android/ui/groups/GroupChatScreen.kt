@@ -1308,7 +1308,8 @@ fun GroupChatScreen(
                             ) + announcementText,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onTertiaryContainer,
-                            maxLines = 2
+                            maxLines = 2,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -2849,11 +2850,15 @@ private fun GroupImageBubbleContent(
                                 ImageShrink.decodeBounded(it, 2048)?.asImageBitmap()
                             }.getOrNull()
                         }
-                        ImageViewerState.bitmap = full ?: bitmap
                         // §59.2: the viewer animates from raw bytes.
-                        ImageViewerState.bytes = bytes
-                        ImageViewerState.saveAllowed = true
-                        ImageViewerState.title = imageDescText
+                        // §61 F7: through the single open() door.
+                        ImageViewerState.open(
+                            bitmap = full ?: bitmap,
+                            bytes = bytes,
+                            saveAllowed = true,
+                            title = imageDescText,
+                            secure = false
+                        )
                         onOpenImage()
                     } else if (failed) {
                         retryTick++

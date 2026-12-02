@@ -6,6 +6,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -221,9 +222,14 @@ private fun BlockedPage(
     onRetry: () -> Unit,
     onBack: () -> Unit
 ) {
+    // §61 F4: the explanation copy is long by design; in a
+    // short window (landscape / split-screen, large font) a
+    // centred non-scrolling column clipped the retry button
+    // off the edge. Scrollable like the gate screens (§41).
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(androidx.compose.foundation.rememberScrollState())
             .padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
@@ -643,7 +649,8 @@ private fun VideoPage(
                     title,
                     color = Color.White,
                     style = MaterialTheme.typography.titleMedium,
-                    maxLines = 2
+                    maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                 )
             }
             Row(verticalAlignment = Alignment.CenterVertically) {

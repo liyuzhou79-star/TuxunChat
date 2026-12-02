@@ -1119,9 +1119,17 @@ private fun MomentImageCell(
             .clickable(enabled = bitmap != null || failed) {
                 val current = bitmap
                 if (current != null) {
-                    ImageViewerState.bitmap = current
-                    ImageViewerState.title = com.tuxunchat.android.util.Str.get(
-                        com.tuxunchat.android.R.string.moments_image
+                    // §61 F7: through the single open() door —
+                    // a moments photo carries no raw bytes, and
+                    // must not inherit a previous viewing's.
+                    ImageViewerState.open(
+                        bitmap = current,
+                        bytes = null,
+                        saveAllowed = true,
+                        title = com.tuxunchat.android.util.Str.get(
+                            com.tuxunchat.android.R.string.moments_image
+                        ),
+                        secure = false
                     )
                     app.haptics.perform(HapticLevel.L1)
                     onOpenImage()

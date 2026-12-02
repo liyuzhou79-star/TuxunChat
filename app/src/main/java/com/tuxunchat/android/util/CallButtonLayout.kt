@@ -3,10 +3,15 @@ package com.tuxunchat.android.util
 /**
  * In-call button-row sizing for narrow windows (design card §40).
  *
- * The in-call row is one fixed-size row: four small buttons plus
+ * The in-call row is one fixed-size row: five small buttons plus
  * the wide hang-up button on a video call (mute, hang-up, speaker,
- * camera, switch camera), two small plus hang-up on a voice call.
- * At the original sizes the video row needs 344dp of width, so on
+ * camera, switch camera, screen share), three small plus hang-up
+ * on a voice call (mute, hang-up, speaker, screen share). The
+ * screen-share button joined in §59.12; §61 F6 re-counted the
+ * row — with the old count the tier picker under-measured the
+ * video row by one button and chose REGULAR on 360dp phones,
+ * clipping the end buttons off screen again.
+ * At the original sizes the video row needs 400dp of width, so on
  * a ≤320dp window (small phone, split-screen pane) the fixed sizes
  * overflowed and the end buttons were clipped off screen.
  *
@@ -38,7 +43,7 @@ object CallButtonLayout {
         rowPaddingDp = 24
     )
 
-    /** Tier 2 — fits a 280dp-wide window for video, 184dp for voice. */
+    /** Tier 2 — fits a 328dp-wide window for video, 232dp for voice. */
     val COMPACT = Sizes(
         smallButtonDp = 48,
         hangupButtonDp = 64,
@@ -47,7 +52,7 @@ object CallButtonLayout {
         rowPaddingDp = 12
     )
 
-    /** Tier 3 — fits a 242dp-wide window for video, 158dp for voice. */
+    /** Tier 3 — fits a 284dp-wide window for video, 200dp for voice. */
     val MINI = Sizes(
         smallButtonDp = 42,
         hangupButtonDp = 58,
@@ -58,8 +63,12 @@ object CallButtonLayout {
 
     private val TIERS = listOf(REGULAR, COMPACT, MINI)
 
-    /** Small buttons beside the hang-up button: 4 on video, 2 on voice. */
-    private fun smallCount(video: Boolean): Int = if (video) 4 else 2
+    /**
+     * Small buttons beside the hang-up button: 5 on video (mute,
+     * speaker, camera, switch camera, share), 3 on voice (mute,
+     * speaker, share) — §61 F6, the share button (§59.12) counts.
+     */
+    private fun smallCount(video: Boolean): Int = if (video) 5 else 3
 
     /** Full width [sizes] needs: buttons plus both sides of row padding. */
     fun neededWidthDp(video: Boolean, sizes: Sizes): Int =

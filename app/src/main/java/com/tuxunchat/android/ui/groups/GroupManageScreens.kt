@@ -795,7 +795,8 @@ private fun GroupManageBody(
                                 group.announcement.trim().ifEmpty {
                                     stringResource(com.tuxunchat.android.R.string.gmanage_announcement_none)
                                 },
-                                maxLines = 2
+                                maxLines = 2,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                             )
                         },
                         trailingContent = {

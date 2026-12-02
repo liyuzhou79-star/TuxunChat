@@ -2983,4 +2983,84 @@ class StructureGuardTest {
                     .contains("chat.onConversationWiped")
         )
     }
+
+    @Test
+    fun v234_matrixFixesStayWired() {
+        val root = mainSourceRoot()
+        val viewer = File(root, "ui/chats/ImageViewer.kt").readText()
+        // F1/F7: the viewer state has ONE write door and the
+        // viewer itself holds FLAG_SECURE for secure images.
+        assertTrue(
+            "Image viewer single open() door + secure hold (§61 F1/F7)",
+            viewer.contains("fun open(") &&
+                viewer.contains("var secure: Boolean") &&
+                viewer.contains("SecureWindowFlag.acquire(\"image-viewer\")") &&
+                File(root, "ui/chats/ChatBubbles.kt").readText()
+                    .contains("imageSecure = tempRoom")
+        )
+        val directWrite = Regex(
+            "ImageViewerState\\.(bitmap|bytes|saveAllowed|title|secure)\\s*="
+        )
+        val offenders = root.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .filter { it.name != "ImageViewer.kt" }
+            .filter { directWrite.containsMatchIn(it.readText()) }
+            .map { it.name }
+            .toList()
+        assertTrue(
+            "No direct ImageViewerState field writes outside the viewer (§61 F7): $offenders",
+            offenders.isEmpty()
+        )
+        // F2: the six truncation points ellipsize instead of clipping.
+        assertTrue(
+            "Ellipsis at the §61 F2 truncation points",
+            File(root, "ui/chats/TempChatScreen.kt").readText()
+                .contains("TextOverflow.Ellipsis") &&
+                File(root, "ui/me/StatusScreens.kt").readText()
+                    .contains("TextOverflow.Ellipsis") &&
+                File(root, "ui/videos/VideosScreen.kt").readText()
+                    .contains("TextOverflow.Ellipsis") &&
+                File(root, "ui/chats/ChatHistoryScreen.kt").readText()
+                    .contains("TextOverflow.Ellipsis") &&
+                File(root, "ui/groups/GroupManageScreens.kt").readText()
+                    .contains("TextOverflow.Ellipsis") &&
+                File(root, "ui/groups/GroupChatScreen.kt").readText()
+                    .contains("TextOverflow.Ellipsis")
+        )
+        // F3: the status duration chips wrap.
+        assertTrue(
+            "Status duration chips flow (§61 F3)",
+            File(root, "ui/me/StatusScreens.kt").readText()
+                .contains("FlowRow(")
+        )
+        // F4: the video explanation page scrolls.
+        assertTrue(
+            "Video blocked page scrolls (§61 F4)",
+            File(root, "ui/videos/VideosScreen.kt").readText()
+                .contains("verticalScroll(")
+        )
+        // F5: the multi-select bar divides its width evenly.
+        val bubbles = File(root, "ui/chats/ChatBubbles.kt").readText()
+        val barRegion = bubbles.substringAfter("fun MultiSelectBar")
+            .substringBefore("fun VoiceBubbleContent")
+        assertTrue(
+            "Multi-select bar equal-share column buttons (§61 F5)",
+            barRegion.contains("weight(1f)") &&
+                !barRegion.contains("Arrangement.SpaceEvenly")
+        )
+        // F6: the call layout counts the share button.
+        assertTrue(
+            "Call button count includes screen share (§61 F6)",
+            File(root, "util/CallButtonLayout.kt").readText()
+                .contains("if (video) 5 else 3")
+        )
+        // §60 leftover: the plural dead read is gone, the
+        // singular live one stays.
+        val statusRepo = File(root, "data/StatusRepository.kt").readText()
+        assertTrue(
+            "statusesOf dead code removed, statusOf stays (§61)",
+            !statusRepo.contains("fun statusesOf") &&
+                statusRepo.contains("fun statusOf")
+        )
+    }
 }

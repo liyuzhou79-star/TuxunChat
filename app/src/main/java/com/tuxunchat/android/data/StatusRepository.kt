@@ -70,20 +70,6 @@ class StatusRepository(context: Context) {
         }.getOrNull()
     }
 
-    /** Statuses of several users at once (conversation/contact lists). */
-    suspend fun statusesOf(userIds: List<String>): Map<String, StatusRow> {
-        val client = Backend.client ?: return emptyMap()
-        if (userIds.isEmpty()) return emptyMap()
-        return runCatching {
-            val rows = client.from("statuses").select {
-                filter { isIn("author_id", userIds) }
-                order("created_at", Order.DESCENDING)
-            }.decodeList<StatusRow>()
-            capable = true
-            rows.groupBy { it.authorId }.mapValues { it.value.first() }
-        }.getOrDefault(emptyMap())
-    }
-
     /**
      * Publishes a status. [imageJpeg] (already through the shared
      * image pipeline) is uploaded as the background and ALSO kept

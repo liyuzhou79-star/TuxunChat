@@ -51,6 +51,36 @@ object ImageViewerState {
      * from the sender's allow-save switch.
      */
     var saveAllowed: Boolean = true
+
+    /**
+     * Whether the viewed image must stay under FLAG_SECURE
+     * (§61 F1): a temp-room image keeps the room's screenshot
+     * protection while it is on screen full-screen — navigating
+     * here disposes the room, whose hold would otherwise lapse
+     * exactly while its most sensitive content is biggest.
+     */
+    var secure: Boolean = false
+
+    /**
+     * The single write door (§61 F7): every open sets ALL fields,
+     * so nothing from a previous viewing (animated bytes, a
+     * temp room's save ban, the secure hold) can stick to the
+     * next image. Callers must go through here — the §61 guard
+     * asserts no direct field writes outside this object.
+     */
+    fun open(
+        bitmap: ImageBitmap?,
+        bytes: ByteArray?,
+        saveAllowed: Boolean,
+        title: String,
+        secure: Boolean
+    ) {
+        this.bitmap = bitmap
+        this.bytes = bytes
+        this.saveAllowed = saveAllowed
+        this.title = title
+        this.secure = secure
+    }
 }
 
 /** Full-screen image viewer with pinch zoom and pan (design card §3). */
@@ -59,6 +89,22 @@ fun ImageViewerScreen(onBack: () -> Unit) {
     val bitmap = ImageViewerState.bitmap
     val rawBytes = ImageViewerState.bytes
     val saveAllowed = ImageViewerState.saveAllowed
+    // §61 F1: a temp-room image keeps FLAG_SECURE while it is
+    // viewed full-screen. The hold is this screen's own token —
+    // the room's hold lapses when navigation disposes it, and
+    // the two holds overlap during the transition, so the flag
+    // never drops mid-view. MainActivity stays the only writer.
+    val secure = ImageViewerState.secure
+    androidx.compose.runtime.DisposableEffect(secure) {
+        if (secure) {
+            com.tuxunchat.android.util.SecureWindowFlag.acquire("image-viewer")
+        }
+        onDispose {
+            if (secure) {
+                com.tuxunchat.android.util.SecureWindowFlag.release("image-viewer")
+            }
+        }
+    }
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var saveNote by remember { mutableStateOf<String?>(null) }

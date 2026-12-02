@@ -25,30 +25,32 @@ class CallButtonLayoutTest {
 
     @Test
     fun neededWidthArithmetic() {
-        // Video: 4 small + hang-up + both sides of row padding.
-        assertEquals(344, CallButtonLayout.neededWidthDp(true, CallButtonLayout.REGULAR))
-        assertEquals(280, CallButtonLayout.neededWidthDp(true, CallButtonLayout.COMPACT))
-        assertEquals(242, CallButtonLayout.neededWidthDp(true, CallButtonLayout.MINI))
-        // Voice: 2 small + hang-up + both sides of row padding.
-        assertEquals(232, CallButtonLayout.neededWidthDp(false, CallButtonLayout.REGULAR))
-        assertEquals(184, CallButtonLayout.neededWidthDp(false, CallButtonLayout.COMPACT))
-        assertEquals(158, CallButtonLayout.neededWidthDp(false, CallButtonLayout.MINI))
+        // §61 F6: the screen-share button (§59.12) is in the row —
+        // video: 5 small + hang-up + both sides of row padding.
+        assertEquals(400, CallButtonLayout.neededWidthDp(true, CallButtonLayout.REGULAR))
+        assertEquals(328, CallButtonLayout.neededWidthDp(true, CallButtonLayout.COMPACT))
+        assertEquals(284, CallButtonLayout.neededWidthDp(true, CallButtonLayout.MINI))
+        // Voice: 3 small + hang-up + both sides of row padding.
+        assertEquals(288, CallButtonLayout.neededWidthDp(false, CallButtonLayout.REGULAR))
+        assertEquals(232, CallButtonLayout.neededWidthDp(false, CallButtonLayout.COMPACT))
+        assertEquals(200, CallButtonLayout.neededWidthDp(false, CallButtonLayout.MINI))
     }
 
     @Test
     fun videoTierBoundaries() {
-        assertEquals(CallButtonLayout.REGULAR, CallButtonLayout.forWidth(360, video = true))
-        assertEquals(CallButtonLayout.REGULAR, CallButtonLayout.forWidth(344, video = true))
-        assertEquals(CallButtonLayout.COMPACT, CallButtonLayout.forWidth(343, video = true))
-        assertEquals(CallButtonLayout.COMPACT, CallButtonLayout.forWidth(320, video = true))
-        assertEquals(CallButtonLayout.COMPACT, CallButtonLayout.forWidth(280, video = true))
-        assertEquals(CallButtonLayout.MINI, CallButtonLayout.forWidth(279, video = true))
-        assertEquals(CallButtonLayout.MINI, CallButtonLayout.forWidth(242, video = true))
+        assertEquals(CallButtonLayout.REGULAR, CallButtonLayout.forWidth(400, video = true))
+        // A 360dp phone now lands on COMPACT — with six buttons
+        // in the row, REGULAR (400dp) would clip the end buttons.
+        assertEquals(CallButtonLayout.COMPACT, CallButtonLayout.forWidth(399, video = true))
+        assertEquals(CallButtonLayout.COMPACT, CallButtonLayout.forWidth(360, video = true))
+        assertEquals(CallButtonLayout.COMPACT, CallButtonLayout.forWidth(328, video = true))
+        assertEquals(CallButtonLayout.MINI, CallButtonLayout.forWidth(327, video = true))
+        assertEquals(CallButtonLayout.MINI, CallButtonLayout.forWidth(284, video = true))
     }
 
     @Test
     fun videoBelowEveryTierFloorsAtMini() {
-        assertEquals(CallButtonLayout.MINI, CallButtonLayout.forWidth(241, video = true))
+        assertEquals(CallButtonLayout.MINI, CallButtonLayout.forWidth(283, video = true))
         assertEquals(CallButtonLayout.MINI, CallButtonLayout.forWidth(200, video = true))
         assertEquals(CallButtonLayout.MINI, CallButtonLayout.forWidth(0, video = true))
     }
@@ -57,12 +59,12 @@ class CallButtonLayoutTest {
     fun voiceTierBoundaries() {
         // A regular small phone keeps the full-size voice row.
         assertEquals(CallButtonLayout.REGULAR, CallButtonLayout.forWidth(320, video = false))
-        assertEquals(CallButtonLayout.REGULAR, CallButtonLayout.forWidth(232, video = false))
-        assertEquals(CallButtonLayout.COMPACT, CallButtonLayout.forWidth(231, video = false))
-        assertEquals(CallButtonLayout.COMPACT, CallButtonLayout.forWidth(184, video = false))
-        assertEquals(CallButtonLayout.MINI, CallButtonLayout.forWidth(183, video = false))
-        assertEquals(CallButtonLayout.MINI, CallButtonLayout.forWidth(158, video = false))
-        assertEquals(CallButtonLayout.MINI, CallButtonLayout.forWidth(157, video = false))
+        assertEquals(CallButtonLayout.REGULAR, CallButtonLayout.forWidth(288, video = false))
+        assertEquals(CallButtonLayout.COMPACT, CallButtonLayout.forWidth(287, video = false))
+        assertEquals(CallButtonLayout.COMPACT, CallButtonLayout.forWidth(232, video = false))
+        assertEquals(CallButtonLayout.MINI, CallButtonLayout.forWidth(231, video = false))
+        assertEquals(CallButtonLayout.MINI, CallButtonLayout.forWidth(200, video = false))
+        assertEquals(CallButtonLayout.MINI, CallButtonLayout.forWidth(199, video = false))
     }
 
     @Test

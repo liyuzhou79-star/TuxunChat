@@ -369,10 +369,13 @@ private suspend fun openPeerMedia(
                 runCatching { com.tuxunchat.android.util.ImageShrink.decodeBounded(it, 2048) }.getOrNull()
             }
             if (bitmap != null) {
-                ImageViewerState.bitmap = bitmap.asImageBitmap()
-                                ImageViewerState.bytes = null
-                                ImageViewerState.saveAllowed = true
-                ImageViewerState.title = ""
+                ImageViewerState.open(
+                                    bitmap = bitmap.asImageBitmap(),
+                                    bytes = null,
+                                    saveAllowed = true,
+                                    title = "",
+                                    secure = false
+                                )
                 onOpenImage()
             }
         }
@@ -407,10 +410,13 @@ private suspend fun openGroupMedia(
                 runCatching { com.tuxunchat.android.util.ImageShrink.decodeBounded(it, 2048) }.getOrNull()
             }
             if (bitmap != null) {
-                ImageViewerState.bitmap = bitmap.asImageBitmap()
-                                ImageViewerState.bytes = null
-                                ImageViewerState.saveAllowed = true
-                ImageViewerState.title = ""
+                ImageViewerState.open(
+                                    bitmap = bitmap.asImageBitmap(),
+                                    bytes = null,
+                                    saveAllowed = true,
+                                    title = "",
+                                    secure = false
+                                )
                 onOpenImage()
             }
         }
@@ -888,7 +894,8 @@ private fun SummaryList(
                         item.summary.ifBlank {
                             stringResource(R.string.history_no_text)
                         },
-                        maxLines = 2
+                        maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                     )
                 },
                 supportingContent = {
