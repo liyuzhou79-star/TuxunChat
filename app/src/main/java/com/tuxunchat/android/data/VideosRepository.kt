@@ -87,6 +87,25 @@ class VideosRepository {
     suspend fun share(parsed: VideoLinkLogic.Parsed.Supported): Boolean {
         val client = Backend.client ?: return false
         val me = myId() ?: return false
+        // §69 F11: sharing is idempotent per (author, video). The
+        // batch parser only dedupes inside one paste; sharing the
+        // same video again on another occasion used to insert a
+        // second row — invisible in the merged feed (deduped by
+        // video id) until the user deleted "the" video and the
+        // hidden copy surfaced on the next load. An existing row
+        // counts as landed. The check is best-effort: if the
+        // lookup itself fails we still try the insert rather
+        // than letting the guard block a share.
+        val alreadyMine = runCatching {
+            client.from("shared_videos").select {
+                filter {
+                    eq("author_id", me)
+                    eq("video_id", parsed.videoId)
+                }
+                limit(1)
+            }.decodeList<SharedVideo>().isNotEmpty()
+        }.getOrDefault(false)
+        if (alreadyMine) return true
         val (title, thumb) = fetchOEmbed(parsed.sourceUrl, parsed.videoId)
         return try {
             client.from("shared_videos").insert(

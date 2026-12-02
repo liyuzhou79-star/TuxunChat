@@ -209,3 +209,47 @@ object YoutubeProbeLogic {
         else -> Verdict.ERROR
     }
 }
+
+/**
+ * Session cache for the probe verdict (§69 F1). The gate used to
+ * live only in the video page's composition, so every trip into
+ * the page — and every return from the subscriptions page —
+ * paid a full probe (seconds of spinner) before anything moved.
+ *
+ * The cache is deliberately one-sided:
+ * - Only REACHABLE is ever stored, and only for
+ *   [REACHABLE_TTL_MS]. A stale "reachable" must never wave the
+ *   user into a dead feed, so the window is short and expiry
+ *   always re-probes.
+ * - UNREACHABLE / ERROR are NEVER stored: the moment the
+ *   network recovers, a retry must really re-probe — a cached
+ *   "cannot reach" would keep the user locked out of a working
+ *   feed.
+ *
+ * Process-scoped on purpose: a cold start always probes.
+ */
+object VideoGateCache {
+
+    const val REACHABLE_TTL_MS = 120_000L
+
+    @Volatile
+    private var reachableAtMs: Long = 0L
+
+    /** Records a fresh REACHABLE verdict. Other verdicts clear nothing and store nothing. */
+    fun stamp(verdict: YoutubeProbeLogic.Verdict, nowMs: Long) {
+        if (verdict == YoutubeProbeLogic.Verdict.REACHABLE) {
+            reachableAtMs = nowMs
+        }
+    }
+
+    /** True only while a stamped REACHABLE verdict is still inside its window. */
+    fun freshReachable(nowMs: Long): Boolean {
+        val stamped = reachableAtMs
+        return stamped > 0L && nowMs - stamped in 0 until REACHABLE_TTL_MS
+    }
+
+    /** Test/maintenance hook: forget any stamped verdict. */
+    fun clear() {
+        reachableAtMs = 0L
+    }
+}

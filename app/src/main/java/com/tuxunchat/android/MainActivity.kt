@@ -371,6 +371,26 @@ class MainActivity : ComponentActivity() {
                 if (batch.supported.isNotEmpty()) {
                     com.tuxunchat.android.util.SharedVideoBus.pending.value =
                         batch.supported
+                } else {
+                    // §69 F10: the user explicitly chose this
+                    // app as the share target — "nothing
+                    // recognised" must still answer, in the
+                    // same words the in-app paste dialog uses,
+                    // instead of silently swallowing the share.
+                    val message = if (batch.unsupportedCount > 0) {
+                        com.tuxunchat.android.util.Str.get(
+                            R.string.videos_unsupported_platform
+                        )
+                    } else {
+                        com.tuxunchat.android.util.Str.get(
+                            R.string.videos_invalid_link
+                        )
+                    }
+                    if (message.isNotEmpty()) {
+                        android.widget.Toast.makeText(
+                            this, message, android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
                 }
             }
         }

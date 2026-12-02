@@ -170,6 +170,19 @@ object ChannelSubLogic {
         return FeedParse(channelName, entries)
     }
 
+    /**
+     * Whether a parsed document is recognisably a channel feed
+     * at all (§69 F4). The parser never throws, so a filtering
+     * middlebox's block page (HTTP 200 HTML) parses to "no name,
+     * no entries" — indistinguishable from an empty feed unless
+     * the caller checks. A document with neither a channel name
+     * nor a single entry is NOT usable: subscribing calls it
+     * NotFound, refreshing calls it a failed pull, and in both
+     * cases nothing already cached may be replaced by it.
+     */
+    fun isUsableFeed(parse: FeedParse): Boolean =
+        parse.channelName.isNotEmpty() || parse.entries.isNotEmpty()
+
     // ------------------------------------------------------------------
     // Refresh throttle
     // ------------------------------------------------------------------

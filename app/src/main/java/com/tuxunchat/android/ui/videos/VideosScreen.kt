@@ -114,8 +114,23 @@ fun VideosScreen(
     // page body there).
     var feedLoaded by remember { mutableStateOf(false) }
     LaunchedEffect(probeTick) {
+        // §69 F1: a REACHABLE verdict stamped moments ago is
+        // reused instead of paying a full probe on every entry —
+        // above all on every return from the subscriptions page,
+        // which recomposes this screen from scratch. Only
+        // REACHABLE is ever cached, and only briefly; a retry
+        // (probeTick > 0) always really re-probes.
+        if (probeTick == 0 &&
+            com.tuxunchat.android.util.VideoGateCache
+                .freshReachable(System.currentTimeMillis())
+        ) {
+            gate = GateState.FEED
+            return@LaunchedEffect
+        }
         gate = GateState.PROBING
         val verdict = app.videos.probeYoutube(context)
+        com.tuxunchat.android.util.VideoGateCache
+            .stamp(verdict, System.currentTimeMillis())
         gate = when (verdict) {
             YoutubeProbeLogic.Verdict.REACHABLE -> GateState.FEED
             YoutubeProbeLogic.Verdict.UNREACHABLE -> GateState.UNREACHABLE
@@ -383,7 +398,15 @@ private fun VideoFeed(
         if (reloadTick == 0) doRefresh(manual = false)
     }
     LaunchedEffect(manualRefreshTick) {
-        if (manualRefreshTick > 0) doRefresh(manual = true)
+        if (manualRefreshTick > 0) {
+            // §69 F2: the refresh button refreshes the whole
+            // page — the shared feed reloads too, not only the
+            // subscriptions. (Before this, a video shared while
+            // you were watching could never be refreshed into
+            // view; only leaving and re-entering brought it.)
+            load()
+            doRefresh(manual = true)
+        }
     }
 
     // System-share intake (§59.24): links shared into the app
@@ -551,6 +574,7 @@ private fun VideoFeed(
             }
         )
     }
+    val deleteFailedText = stringResource(R.string.videos_delete_failed)
     deleteTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
@@ -561,8 +585,17 @@ private fun VideoFeed(
                     onClick = {
                         deleteTarget = null
                         scope.launch {
-                            app.videos.deleteMine(target.id)
-                            reloadTick++
+                            // §69 F3: a refused delete used to
+                            // reload silently and the video simply
+                            // came back, unexplained. Say so.
+                            if (app.videos.deleteMine(target.id)) {
+                                reloadTick++
+                            } else {
+                                android.widget.Toast.makeText(
+                                    context, deleteFailedText,
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
                         }
                     }
                 ) { Text(stringResource(R.string.common_delete)) }
@@ -777,10 +810,47 @@ internal fun ChannelAvatar(channel: SubChannel?, size: Int) {
  * explicitly, and whatever DOM storage playback wrote is wiped
  * when the player is destroyed (PlayerDataCleaner).
  */
-@SuppressLint("SetJavaScriptEnabled")
+/**
+ * Lifecycle gate for the player (§69 F8): the WebView only
+ * follows composition, so pressing Home used to leave it
+ * playing — sound running in the background of a chat app.
+ * ON_PAUSE unmounts the player entirely (its dispose destroys
+ * the view and wipes web residue, as always); ON_RESUME mounts
+ * a fresh one. In-app navigation away already destroyed the
+ * player; this closes the one door composition cannot see.
+ */
 @Composable
 private fun YoutubePlayer(videoId: String) {
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var foreground by remember(videoId) { mutableStateOf(true) }
+    DisposableEffect(lifecycleOwner, videoId) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE ->
+                    foreground = false
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME ->
+                    foreground = true
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    if (foreground) {
+        YoutubePlayerView(videoId = videoId)
+    } else {
+        Box(modifier = Modifier.fillMaxSize().background(Color.Black))
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun YoutubePlayerView(videoId: String) {
     val context = LocalContext.current
+    // §69 F9: the embed page failing to arrive (network died,
+    // the embed host is blocked) used to be a silent black box,
+    // indistinguishable from a video that forbids embedding.
+    var loadFailed by remember(videoId) { mutableStateOf(false) }
     val webView = remember(videoId) {
         WebView(context).apply {
             settings.javaScriptEnabled = true
@@ -808,6 +878,38 @@ private fun YoutubePlayer(videoId: String) {
                     view: WebView?,
                     request: WebResourceRequest?
                 ): Boolean = true
+
+                // §69 F9: what counts is the embed DOCUMENT
+                // itself — the main frame, or the /embed/ page
+                // on a YouTube host (the iframe is a sub-frame,
+                // so a main-frame-only check would catch
+                // nothing; a bare host check would false-fire
+                // on some subresource inside a working player).
+                private fun isPlayerFailure(request: WebResourceRequest?): Boolean {
+                    if (request?.isForMainFrame == true) return true
+                    val url = request?.url ?: return false
+                    val host = url.host ?: return false
+                    val isEmbedHost = host.endsWith("youtube-nocookie.com") ||
+                        host.endsWith("youtube.com")
+                    return isEmbedHost &&
+                        url.path?.startsWith("/embed/") == true
+                }
+
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    error: android.webkit.WebResourceError?
+                ) {
+                    if (isPlayerFailure(request)) loadFailed = true
+                }
+
+                override fun onReceivedHttpError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    errorResponse: android.webkit.WebResourceResponse?
+                ) {
+                    if (isPlayerFailure(request)) loadFailed = true
+                }
             }
             loadDataWithBaseURL(
                 "https://www.youtube.com",
@@ -829,10 +931,25 @@ private fun YoutubePlayer(videoId: String) {
             com.tuxunchat.android.util.PlayerDataCleaner.clear(context)
         }
     }
-    AndroidView(
-        factory = { webView },
-        modifier = Modifier.fillMaxSize()
-    )
+    Box(modifier = Modifier.fillMaxSize()) {
+        AndroidView(
+            factory = { webView },
+            modifier = Modifier.fillMaxSize()
+        )
+        if (loadFailed) {
+            // §69 F9: the player page never arrived — say so on
+            // the spot instead of leaving a silent black box.
+            Text(
+                stringResource(R.string.videos_play_failed),
+                color = Color.White.copy(alpha = 0.8f),
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(32.dp)
+            )
+        }
+    }
 }
 
 @Composable

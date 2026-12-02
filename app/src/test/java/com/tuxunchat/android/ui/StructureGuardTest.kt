@@ -3632,4 +3632,78 @@ class StructureGuardTest {
                 statusScreens.contains("R.string.status_clear_failed")
         )
     }
+
+    /**
+     * §69 (v2.3.12, short-video patrol): the gate reuses a fresh
+     * REACHABLE verdict instead of re-probing on every entry,
+     * the refresh button reloads the shared feed too, a refused
+     * delete and a player page that never arrived both say so,
+     * the player unmounts when the app leaves the foreground,
+     * subscription pulls validate what they fetched before it
+     * may replace a cache, a total-failure round does not stamp
+     * the throttle, unsubscribed channels cannot resurrect via
+     * an in-flight refresh, sharing is idempotent per video,
+     * and a system share with nothing recognised still answers.
+     */
+    @Test
+    fun v2312_videoPatrolStaysWired() {
+        val root = mainSourceRoot()
+        val videosScreen = File(root, "ui/videos/VideosScreen.kt").readText()
+        assertTrue(
+            "Gate: fresh REACHABLE verdict reused (§69 F1)",
+            videosScreen.contains("VideoGateCache") &&
+                videosScreen.contains("freshReachable") &&
+                File(root, "util/VideoLinkLogic.kt").readText()
+                    .contains("object VideoGateCache")
+        )
+        assertTrue(
+            "Refresh button: shared feed reloads too (§69 F2)",
+            videosScreen.contains("load()\n            doRefresh(manual = true)")
+        )
+        assertTrue(
+            "Delete: a refused delete speaks up (§69 F3)",
+            videosScreen.contains("R.string.videos_delete_failed")
+        )
+        assertTrue(
+            "Player: backgrounding unmounts it (§69 F8)",
+            videosScreen.contains("Lifecycle.Event.ON_PAUSE")
+        )
+        assertTrue(
+            "Player: a page that never arrived says so (§69 F9)",
+            videosScreen.contains("R.string.videos_play_failed") &&
+                videosScreen.contains("onReceivedError")
+        )
+        val subsRepo = File(root, "data/SubscriptionsRepository.kt").readText()
+        assertTrue(
+            "Subscriptions: unusable documents count as failed pulls (§69 F4)",
+            subsRepo.contains("ChannelSubLogic.isUsableFeed") &&
+                File(root, "util/ChannelSubLogic.kt").readText()
+                    .contains("fun isUsableFeed")
+        )
+        assertTrue(
+            "Subscriptions: bounded body reads (§69 F7)",
+            subsRepo.contains("MAX_FEED_BYTES")
+        )
+        val subsStore = File(root, "data/VideoSubscriptionsStore.kt").readText()
+        assertTrue(
+            "Subscriptions: throttle stamp is caller-decided (§69 F5)",
+            subsStore.contains("stampMs")
+        )
+        assertTrue(
+            "Subscriptions: in-flight refresh cannot resurrect an unsubscribed channel (§69 F6)",
+            subsStore.contains("freshLive")
+        )
+        assertTrue(
+            "Sharing: idempotent per (author, video) (§69 F11)",
+            File(root, "data/VideosRepository.kt").readText()
+                .contains("alreadyMine")
+        )
+        assertTrue(
+            "Intake: an unrecognised system share still answers (§69 F10)",
+            File(root, "MainActivity.kt").readText()
+                .contains("R.string.videos_unsupported_platform") &&
+                File(root, "MainActivity.kt").readText()
+                    .contains("R.string.videos_invalid_link")
+        )
+    }
 }

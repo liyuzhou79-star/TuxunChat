@@ -133,19 +133,30 @@ class VideoSubscriptionsStore(context: Context) {
      * item snapshot for each channel that answered (its old items
      * are replaced wholesale — the feed is the channel's latest
      * window), [failedChannelIds] are marked errored but keep
-     * their cached items. Also stamps the refresh time.
+     * their cached items. [nowMs] stamps per-channel success;
+     * [stampMs] is what the auto-refresh throttle stamp becomes —
+     * the caller passes the previous stamp when the round fetched
+     * nothing at all (§69 F5), so a total outage does not lock
+     * auto-refresh out after the network recovers.
      */
     fun applyRefresh(
         freshByChannel: Map<String, List<SubVideoItem>>,
         failedChannelIds: Set<String>,
-        nowMs: Long
+        nowMs: Long,
+        stampMs: Long = nowMs
     ) {
         ioScope.launch {
             mutex.withLock {
                 val current = data.value
+                // §69 F6: a channel unsubscribed while this round
+                // was in flight is gone from current.channels —
+                // its fresh items must not come back as orphans
+                // with no channel to credit them to.
+                val liveIds = current.channels.map { it.channelId }.toSet()
+                val freshLive = freshByChannel.filterKeys { it in liveIds }
                 val channels = current.channels.map { channel ->
                     when {
-                        channel.channelId in freshByChannel -> channel.copy(
+                        channel.channelId in freshLive -> channel.copy(
                             lastOkMs = nowMs, hasError = false
                         )
                         channel.channelId in failedChannelIds -> channel.copy(
@@ -154,12 +165,12 @@ class VideoSubscriptionsStore(context: Context) {
                         else -> channel
                     }
                 }
-                val kept = current.items.filterNot { it.channelId in freshByChannel }
-                val fresh = freshByChannel.values.flatten()
+                val kept = current.items.filterNot { it.channelId in freshLive }
+                val fresh = freshLive.values.flatten()
                 val next = current.copy(
                     channels = channels,
                     items = capped(kept + fresh),
-                    lastRefreshMs = nowMs
+                    lastRefreshMs = stampMs
                 )
                 data.value = next
                 persist(next)

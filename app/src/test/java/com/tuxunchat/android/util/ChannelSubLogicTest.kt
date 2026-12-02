@@ -239,6 +239,34 @@ class ChannelSubLogicTest {
         assertEquals(listOf(ChannelSubLogic.MergedRef.Sub(1)), merged)
     }
 
+    // ---------------- usable-feed verdict (§69 F4) ----------------
+
+    @Test
+    fun emptyParseIsNotAUsableFeed() {
+        // What a filtering middlebox's block page parses to:
+        // no channel name, no entries. It must count as a
+        // failed pull everywhere, never as a successful empty
+        // feed that replaces a channel's cached items.
+        assertTrue(
+            !ChannelSubLogic.isUsableFeed(
+                ChannelSubLogic.FeedParse("", emptyList())
+            )
+        )
+        assertTrue(
+            ChannelSubLogic.isUsableFeed(
+                ChannelSubLogic.FeedParse("Some Channel", emptyList())
+            )
+        )
+        assertTrue(
+            ChannelSubLogic.isUsableFeed(
+                ChannelSubLogic.FeedParse(
+                    "",
+                    listOf(ChannelSubLogic.FeedEntry("vid", "t", 1L))
+                )
+            )
+        )
+    }
+
     @Test
     fun tiesPutSharedFirst() {
         val merged = ChannelSubLogic.mergeOrder(

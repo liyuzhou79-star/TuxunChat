@@ -88,7 +88,7 @@ class SubscriptionsRepository(private val store: VideoSubscriptionsStore) {
         } catch (e: Exception) {
             return AddOutcome.NetworkFailed
         }
-        if (feed.channelName.isEmpty() && feed.entries.isEmpty()) {
+        if (!ChannelSubLogic.isUsableFeed(feed)) {
             return AddOutcome.NotFound
         }
         val now = System.currentTimeMillis()
@@ -138,6 +138,15 @@ class SubscriptionsRepository(private val store: VideoSubscriptionsStore) {
         var newCount = 0
         for ((channelId, result) in results) {
             result.onSuccess { feed ->
+                // §69 F4: a document that is not recognisably a
+                // feed (a middlebox block page parses to no name
+                // and no entries) is a FAILED pull, never a
+                // successful empty one — it must not replace the
+                // channel's cached items with nothing.
+                if (!ChannelSubLogic.isUsableFeed(feed)) {
+                    failed += channelId
+                    return@onSuccess
+                }
                 val items = feed.entries.map {
                     SubVideoItem(it.videoId, channelId, it.title, it.publishedMs)
                 }
@@ -147,7 +156,18 @@ class SubscriptionsRepository(private val store: VideoSubscriptionsStore) {
                 failed += channelId
             }
         }
-        store.applyRefresh(fresh, failed, System.currentTimeMillis())
+        // §69 F5: a round in which EVERY channel failed fetched
+        // nothing, so it must not stamp the throttle — otherwise
+        // auto-refresh stays locked out for the full interval
+        // after the network recovers. The store keeps the old
+        // stamp in that case and the next page-open retries.
+        val nowMs = System.currentTimeMillis()
+        val stampMs = if (fresh.isEmpty() && failed.isNotEmpty()) {
+            snapshot.lastRefreshMs
+        } else {
+            nowMs
+        }
+        store.applyRefresh(fresh, failed, nowMs, stampMs)
         return RefreshOutcome.Done(newCount, failed.size)
     }
 
@@ -166,6 +186,27 @@ class SubscriptionsRepository(private val store: VideoSubscriptionsStore) {
         conn.setRequestProperty("User-Agent", "TuxunChat")
         val code = conn.responseCode
         if (code !in 200..299) throw HttpStatus(code)
-        conn.inputStream.bufferedReader().readText()
+        // §69 F7: bounded read — a feed document is tens of KB;
+        // an endpoint (or a redirect) serving an endless body
+        // must fail the pull, not eat the heap.
+        val bytes = conn.inputStream.use { stream ->
+            val out = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(16 * 1024)
+            while (true) {
+                val read = stream.read(buffer)
+                if (read < 0) break
+                if (out.size() + read > MAX_FEED_BYTES) {
+                    throw java.io.IOException("feed body too large")
+                }
+                out.write(buffer, 0, read)
+            }
+            out.toByteArray()
+        }
+        String(bytes, Charsets.UTF_8)
+    }
+
+    private companion object {
+        /** Generous ceiling for one RSS document or channel page. */
+        const val MAX_FEED_BYTES = 8 * 1024 * 1024
     }
 }
