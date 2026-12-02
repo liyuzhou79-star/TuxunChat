@@ -4505,4 +4505,79 @@ class StructureGuardTest {
             allKotlin.contains("PatSettingsScreen(")
         )
     }
+
+    /**
+     * §77 guards (v2.3.20): the post-feature patrol's fixes stay
+     * wired — poll/chain data rows stay out of search and history,
+     * the pat editor saves its two halves independently, the map
+     * pages pin their tile cache and surface tile failures, and
+     * the call surfaces detach by identity.
+     */
+    @Test
+    fun v2320_patrolFixesStayWired() {
+        val root = mainSourceRoot()
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // F1/F2: data rows are not records, anywhere records list.
+        assertTrue(
+            "group search skips data rows (§77 F1)",
+            File(root, "ui/chats/SearchScreen.kt").readText()
+                .contains("if (decoded.isGroupDataRow) continue")
+        )
+        assertTrue(
+            "group history skips data rows (§77 F2)",
+            File(root, "ui/chats/ChatHistoryScreen.kt").readText()
+                .contains("if (decoded.isGroupDataRow) return null")
+        )
+
+        // F3: chain slots break first-join ties on the first row.
+        assertTrue(
+            "chain tie-break uses the first row (§77 F3)",
+            File(root, "data/GroupFunLogic.kt").readText()
+                .contains("it.first.messageId")
+        )
+
+        // F4: suffix and verb save as two independent outcomes.
+        val patSettings = File(root, "ui/me/PatSettingsScreen.kt").readText()
+        assertTrue(
+            "pat editor saves suffix and verb independently (§77 F4)",
+            patSettings.contains("val suffixOutcome") &&
+                patSettings.contains("val verbOutcome")
+        )
+
+        // F5/F6: the map pages pin the tile cache and watch tiles.
+        val location = File(root, "ui/chats/LocationScreens.kt").readText()
+        assertTrue(
+            "tile cache pinned to the app cache dir (§77 F5)",
+            location.contains("setOsmdroidTileCache(")
+        )
+        assertTrue(
+            "tile failure watch is wired (§77 F6)",
+            location.contains("MAPTILE_FAIL_ID") &&
+                location.contains("tileRequestCompleteHandlers.add") &&
+                location.contains("loc_tiles_failed")
+        )
+
+        // F7: renderer detach is identity-checked.
+        assertTrue(
+            "identity detach exists (§77 F7)",
+            File(root, "data/CallController.kt").readText().contains(
+                "fun detachSurfaces(local: SurfaceViewRenderer, remote: SurfaceViewRenderer)"
+            )
+        )
+        assertTrue(
+            "call surfaces detach with their own renderers (§77 F7)",
+            File(root, "ui/call/CallScreens.kt").readText()
+                .contains("detachSurfaces(localRenderer, remoteRenderer)")
+        )
+
+        // This version's strings exist in both languages.
+        for (dirName in listOf("values", "values-en")) {
+            val text = File(resDir, "$dirName/strings_v2320.xml").readText()
+            assertTrue(
+                "strings_v2320 carries the §77 keys in $dirName",
+                text.contains("name=\"loc_tiles_failed\"")
+            )
+        }
+    }
 }

@@ -187,7 +187,9 @@ private fun CallMiniWindow(
     val remoteRenderer = remember { SurfaceViewRenderer(context) }
     DisposableEffect(showRemote) {
         if (showRemote) controller.attachSurfaces(localRenderer, remoteRenderer)
-        onDispose { if (showRemote) controller.detachSurfaces() }
+        onDispose {
+            if (showRemote) controller.detachSurfaces(localRenderer, remoteRenderer)
+        }
     }
     var elapsedSec by remember { mutableLongStateOf(0L) }
     LaunchedEffect(state.startedMs) {
@@ -587,7 +589,9 @@ private fun InCallPage(
     val remoteRenderer = remember { SurfaceViewRenderer(context) }
     DisposableEffect(showRemote, localRenderer, remoteRenderer) {
         if (showRemote) controller.attachSurfaces(localRenderer, remoteRenderer)
-        onDispose { if (showRemote) controller.detachSurfaces() }
+        onDispose {
+            if (showRemote) controller.detachSurfaces(localRenderer, remoteRenderer)
+        }
     }
 
     var elapsedSec by remember { mutableLongStateOf(0L) }

@@ -16,8 +16,8 @@ android {
         applicationId = "com.tuxunchat.android"
         minSdk = 29
         targetSdk = 36
-        versionCode = 71
-        versionName = "2.3.19"
+        versionCode = 72
+        versionName = "2.3.20"
     }
 
     // §73.7: two editions of the same app. "standard" is the

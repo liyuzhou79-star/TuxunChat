@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.20 (§77): post-feature patrol — the map pages say so when
+     their tiles cannot load instead of showing a silent grey grid. -->
+<resources>
+    <string name="loc_tiles_failed">地图图片没加载出来，多半是网络不通；拖动或缩放地图会重新加载，选点和发送不受影响。</string>
+</resources>

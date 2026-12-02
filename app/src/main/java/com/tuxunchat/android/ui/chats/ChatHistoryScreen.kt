@@ -316,6 +316,10 @@ private fun groupHistoryItem(
         else -> {
             val decoded = app.groups.decryptEnvelope(message) ?: return null
             if (decoded.isPat || decoded.isCallLog) return null
+            // §77 F2: poll/chain data rows are not history entries
+            // (a join would list its raw line; a ballot would list
+            // an empty row).
+            if (decoded.isGroupDataRow) return null
             HItem(
                 entry = HistoryLogic.Entry(
                     id = message.id,

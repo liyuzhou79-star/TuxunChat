@@ -433,6 +433,14 @@ class CallController(context: Context) {
      */
     fun attachSurfaces(local: SurfaceViewRenderer, remote: SurfaceViewRenderer) {
         ensureWebRtc()
+        // §77 F7: the slots are global to the controller while the
+        // renderers belong to whichever surface (full page / mini
+        // window) is composed. If a different pair is still
+        // registered, release it before taking the new one — a
+        // stale pair must never keep the tracks' sinks.
+        if (localRenderer != null && localRenderer !== local) {
+            detachSurfaces()
+        }
         localRenderer = local
         remoteRenderer = remote
         val eglContext = eglBase?.eglBaseContext ?: return
@@ -451,6 +459,19 @@ class CallController(context: Context) {
         }
         runCatching { localVideoTrack?.addSink(local) }
         runCatching { remoteVideoTrack?.addSink(remote) }
+    }
+
+    /**
+     * §77 F7: identity-checked detach — only the surface that
+     * attached a pair may release it. The full page and the mini
+     * window swap through these slots; if their effect ordering
+     * ever flips, an unconditional detach from the leaving side
+     * would release the LIVE side's renderers (black picture, or a
+     * released renderer reused as a sink).
+     */
+    fun detachSurfaces(local: SurfaceViewRenderer, remote: SurfaceViewRenderer) {
+        if (localRenderer !== local || remoteRenderer !== remote) return
+        detachSurfaces()
     }
 
     /** Unbinds and releases the renderers registered by [attachSurfaces]. */

@@ -168,6 +168,27 @@ class GroupFunLogicTest {
     }
 
     @Test
+    fun chain_firstMsTie_editNeverMovesSlot() {
+        // §77 F3: alice and bob first join in the same millisecond.
+        // The slot order breaks the tie on the FIRST row's id
+        // ("a1" < "b1"), a value an edit can never change. The old
+        // tie-break used the LAST row's id: alice's edit below
+        // (last id "z9") would have dropped her behind bob ("b1").
+        val rows = listOf(
+            row("b1", "bob", 100, join(text = "鲍勃")),
+            row("a1", "alice", 100, join(text = "爱丽丝")),
+            // Alice edits: her last row id becomes "z9".
+            row("z9", "alice", 500, join(text = "爱丽丝改行"))
+        )
+        val lines = GroupFunLogic.chainLines("c1", rows)
+        assertEquals(listOf("alice", "bob"), lines.map { it.senderId })
+        assertEquals("爱丽丝改行", lines[0].text)
+        // And the same rows in any arrival order agree.
+        val shuffled = GroupFunLogic.chainLines("c1", rows.reversed())
+        assertEquals(lines.map { it.senderId }, shuffled.map { it.senderId })
+    }
+
+    @Test
     fun chain_ignoresOtherChains() {
         val rows = listOf(
             row("m1", "alice", 100, join(chainId = "c2", text = "别家的")),

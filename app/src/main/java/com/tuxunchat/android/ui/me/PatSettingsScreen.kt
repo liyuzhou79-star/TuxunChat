@@ -195,11 +195,27 @@ fun PatSettingsScreen(
                             scope.launch {
                                 var working = profile
                                 var failure: String? = null
-                                // §76.5: the verb saves first; a
-                                // NeedsUpgrade there stops the whole
-                                // save so the page can say the server
-                                // needs one more step instead of
-                                // half-saving in silence.
+                                // §77 F4: the suffix and the verb save
+                                // independently — a verb that cannot
+                                // save yet (schema-v17 not run) must
+                                // not take an unrelated suffix edit
+                                // down with it. Whatever did save is
+                                // applied below; the failure line
+                                // names the part that is still
+                                // waiting, and the success toast only
+                                // speaks when everything saved.
+                                if (suffixChanged) {
+                                    when (val suffixOutcome =
+                                        app.profileRepo.updatePatSuffix(result.value)) {
+                                        is MomentsOutcome.Ok ->
+                                            working = working.copy(patSuffix = result.value)
+                                        MomentsOutcome.NeedsUpgrade ->
+                                            failure = needsUpgradeText
+                                        is MomentsOutcome.Failed ->
+                                            failure = suffixOutcome.message
+                                        else -> failure = notConfiguredText
+                                    }
+                                }
                                 if (verbChanged) {
                                     when (val verbOutcome =
                                         app.profileRepo.updatePatVerb(verb)) {
@@ -209,18 +225,6 @@ fun PatSettingsScreen(
                                             failure = needsUpgradeText
                                         is MomentsOutcome.Failed ->
                                             failure = verbOutcome.message
-                                        else -> failure = notConfiguredText
-                                    }
-                                }
-                                if (failure == null && suffixChanged) {
-                                    when (val outcome =
-                                        app.profileRepo.updatePatSuffix(result.value)) {
-                                        is MomentsOutcome.Ok ->
-                                            working = working.copy(patSuffix = result.value)
-                                        MomentsOutcome.NeedsUpgrade ->
-                                            failure = needsUpgradeText
-                                        is MomentsOutcome.Failed ->
-                                            failure = outcome.message
                                         else -> failure = notConfiguredText
                                     }
                                 }

@@ -136,8 +136,16 @@ object GroupFunLogic {
                     text = last.decoded.body,
                     firstMs = first.createdMs,
                     messageId = last.messageId
-                )
+                ) to first
             }
-            .sortedWith(compareBy<ChainLine> { it.firstMs }.thenBy { it.messageId })
+            // §77 F3: the slot order's tie-break is the FIRST
+            // join's row id — a value that never changes. (It used
+            // to be the last join's id, so on a firstMs tie an edit
+            // could move the editor's slot.)
+            .sortedWith(
+                compareBy<Pair<ChainLine, FunRow>> { it.first.createdMs }
+                    .thenBy { it.first.messageId }
+            )
+            .map { it.first }
     }
 }

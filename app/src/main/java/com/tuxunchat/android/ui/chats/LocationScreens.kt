@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -72,10 +73,106 @@ import org.osmdroid.views.overlay.Marker
 private fun configuredMap(context: android.content.Context): MapView {
     Configuration.getInstance().apply {
         userAgentValue = context.packageName
+        // §77 F5: §76.6 promised the tile cache lives in the app's
+        // cache dir, but nothing ever set it — osmdroid's default
+        // is a storage-discovery guess (on API 29+ an external app
+        // folder whose fate depends on the device), and osmdroid's
+        // own docs say to set it explicitly. This must run BEFORE
+        // the MapView exists: its constructor resolves the cache
+        // path once.
+        setOsmdroidTileCache(
+            java.io.File(context.cacheDir, "osmdroid/tiles")
+        )
     }
     return MapView(context).apply {
         setTileSource(TileSourceFactory.MAPNIK)
         setMultiTouchControls(true)
+    }
+}
+
+/**
+ * §77 F6: tile-load outcome watch for the two map pages. In
+ * osmdroid 6.1.20 the tile provider reports every finished tile
+ * request to the handlers in `tileRequestCompleteHandlers`
+ * (MAPTILE_SUCCESS_ID / MAPTILE_FAIL_ID) — the collection is
+ * add-only here on purpose: the `setTileRequestCompleteHandler`
+ * setter would clear MapView's own handler. A page that has seen
+ * failures but not one success a few seconds in is looking at a
+ * grey grid, and says so instead of leaving the user guessing.
+ */
+private class TileWatch {
+    var anySuccess by mutableStateOf(false)
+    var failures by mutableIntStateOf(0)
+    var trouble by mutableStateOf(false)
+}
+
+@Composable
+private fun rememberTileWatch(mapView: MapView): TileWatch {
+    val watch = remember { TileWatch() }
+    DisposableEffect(mapView) {
+        val handler = object : android.os.Handler(android.os.Looper.getMainLooper()) {
+            override fun handleMessage(msg: android.os.Message) {
+                when (msg.what) {
+                    org.osmdroid.tileprovider.MapTileProviderBase.MAPTILE_SUCCESS_ID -> {
+                        watch.anySuccess = true
+                        watch.trouble = false
+                    }
+                    org.osmdroid.tileprovider.MapTileProviderBase.MAPTILE_FAIL_ID ->
+                        watch.failures++
+                }
+            }
+        }
+        mapView.tileProvider.tileRequestCompleteHandlers.add(handler)
+        onDispose {
+            mapView.tileProvider.tileRequestCompleteHandlers.remove(handler)
+        }
+    }
+    LaunchedEffect(mapView) {
+        delay(6000)
+        if (!watch.anySuccess && watch.failures > 0) watch.trouble = true
+    }
+    return watch
+}
+
+/** §77 F6 retry: a small zoom bounce makes the tiles overlay re-request what failed. */
+private fun retryTiles(
+    mapView: MapView,
+    scope: kotlinx.coroutines.CoroutineScope,
+    watch: TileWatch
+) {
+    val zoom = mapView.zoomLevelDouble
+    watch.trouble = false
+    scope.launch {
+        mapView.controller.setZoom(zoom + 0.4)
+        delay(350)
+        mapView.controller.setZoom(zoom)
+        delay(6000)
+        if (!watch.anySuccess && watch.failures > 0) watch.trouble = true
+    }
+}
+
+@Composable
+private fun TileTroubleBar(watch: TileWatch, onRetry: () -> Unit) {
+    if (!watch.trouble) return
+    Surface(
+        tonalElevation = 3.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(start = 12.dp, end = 4.dp)
+        ) {
+            Text(
+                stringResource(R.string.loc_tiles_failed),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1f)
+            )
+            androidx.compose.material3.TextButton(onClick = onRetry) {
+                Text(stringResource(R.string.common_retry))
+            }
+        }
     }
 }
 
@@ -95,6 +192,7 @@ fun LocationPickerScreen(app: TuxunChatApp, onBack: () -> Unit) {
     val snackbar = remember { SnackbarHostState() }
     val target = remember { LocationPickBus.consume() }
     val mapView = remember { configuredMap(context) }
+    val tileWatch = rememberTileWatch(mapView)
     var address by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     var searchFailed by remember { mutableStateOf(false) }
@@ -214,6 +312,11 @@ fun LocationPickerScreen(app: TuxunChatApp, onBack: () -> Unit) {
                     factory = { mapView },
                     modifier = Modifier.fillMaxSize()
                 )
+                Box(modifier = Modifier.align(Alignment.TopCenter)) {
+                    TileTroubleBar(tileWatch) {
+                        retryTiles(mapView, scope, tileWatch)
+                    }
+                }
                 Icon(
                     Icons.Filled.Place,
                     contentDescription = null,
@@ -309,6 +412,7 @@ fun LocationPickerScreen(app: TuxunChatApp, onBack: () -> Unit) {
 @Composable
 fun LocationViewScreen(onBack: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val data = remember { LocationViewBus.consume() }
     Scaffold(
         topBar = {
@@ -357,6 +461,7 @@ fun LocationViewScreen(onBack: () -> Unit) {
                         mapView.onDetach()
                     }
                 }
+                val tileWatch = rememberTileWatch(mapView)
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -366,6 +471,11 @@ fun LocationViewScreen(onBack: () -> Unit) {
                         factory = { mapView },
                         modifier = Modifier.fillMaxSize()
                     )
+                    Box(modifier = Modifier.align(Alignment.TopCenter)) {
+                        TileTroubleBar(tileWatch) {
+                            retryTiles(mapView, scope, tileWatch)
+                        }
+                    }
                 }
                 Surface(tonalElevation = 2.dp) {
                     Column(

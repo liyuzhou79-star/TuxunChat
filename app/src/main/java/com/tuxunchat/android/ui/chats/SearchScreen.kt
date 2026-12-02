@@ -261,6 +261,10 @@ fun SearchScreen(
                 val group = groupsById[message.groupId] ?: continue
                 val decoded = app.groups.decryptEnvelope(message) ?: continue
                 if (decoded.isPat || decoded.isCallLog) continue
+                // §77 F1: poll/chain data rows are not records — a
+                // chain join's body is the member's filled line and
+                // must never surface here as a text hit.
+                if (decoded.isGroupDataRow) continue
                 if (SearchLogic.matches(decoded.body, trimmed)) {
                     groupHits.add(
                         GroupRecordHit(
