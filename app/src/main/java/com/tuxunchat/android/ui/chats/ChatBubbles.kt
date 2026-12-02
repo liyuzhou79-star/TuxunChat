@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.material.icons.filled.HowToVote
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -51,6 +52,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.ScreenShare
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Redeem
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.VideoLibrary
@@ -550,6 +552,10 @@ fun MessageBubble(
     onClaimTransfer: (String) -> Unit = {},
     onRetryTransferStatus: (String) -> Unit = {},
     onOpenWallet: () -> Unit = {},
+    /** §86.4: packet-card states by packet id (the TCPay cache — server reads). */
+    packetStates: Map<String, com.tuxunchat.android.data.TcpayRepository.PacketState> = emptyMap(),
+    /** §86.4: tapping a packet card opens its claim sheet. */
+    onOpenPacket: (String) -> Unit = {},
     /**
      * §74.7: the user's own-bubble colour paint, resolved by the
      * host screen from the setting + the theme in force. Null =
@@ -619,10 +625,13 @@ fun MessageBubble(
         // §85.3: a transfer card is the claim credential — it never
         // leaves this conversation (the receiver check would refuse
         // a stranger anyway, but the sender side must not offer it).
-        decoded?.isTransfer != true
+        // §86.1: a packet card is the same kind of credential.
+        decoded?.isTransfer != true &&
+        decoded?.isPacket != true
     val canFavorite = actionable &&
         (message.isImage() || message.isVoice() || decoded != null) &&
-        decoded?.isTransfer != true
+        decoded?.isTransfer != true &&
+        decoded?.isPacket != true
 
     val peerFallback = androidx.compose.ui.res.stringResource(
         com.tuxunchat.android.R.string.chat_peer_fallback
@@ -856,6 +865,32 @@ fun MessageBubble(
             onClaim = { transferId?.let { onClaimTransfer(it) } },
             onRetryStatus = { transferId?.let { onRetryTransferStatus(it) } },
             onOpenWallet = onOpenWallet
+        )
+        return
+    }
+    if (decoded?.isPacket == true) {
+        // §86.4: the TCPay packet card. Its state comes from the
+        // host screen's server reads; the kind, skin and blessing
+        // are envelope snapshots. Tapping opens the claim sheet
+        // (or the detail page for my own packet) — the card itself
+        // never claims.
+        val packetId = decoded.packetId
+        PacketCard(
+            mine = mine,
+            senderName = if (mine) myName else peer?.shownName ?: peerFallback,
+            kind = com.tuxunchat.android.data.TcpayLogic.packetKindOf(
+                decoded.packetKind
+            ),
+            skin = if (decoded.isGift) {
+                com.tuxunchat.android.data.TcpayLogic.GiftSkin.ofKey(
+                    decoded.packetSkin
+                )
+            } else {
+                null
+            },
+            blessing = decoded.packetBlessing,
+            state = packetId?.let { packetStates[it] },
+            onOpen = { packetId?.let { onOpenPacket(it) } }
         )
         return
     }
@@ -1142,7 +1177,7 @@ fun MessageBubble(
                 // (sticker, transcribe) / multi-select / delete.
                 // Items that cannot apply simply do not appear.
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    if (!tempRoom && !message.isImage() && !message.isVoice() && !message.isVideo() && plain != null && decoded?.isTransfer != true) {
+                    if (!tempRoom && !message.isImage() && !message.isVoice() && !message.isVideo() && plain != null && decoded?.isTransfer != true && decoded?.isPacket != true) {
                         DropdownMenuItem(
                             text = {
                                 Text(
@@ -1205,7 +1240,7 @@ fun MessageBubble(
                     if (actionable && com.tuxunchat.android.data.RecallLogic.canRecall(
                             mine, message.createdMs, message.recalledAt,
                             System.currentTimeMillis()
-                        ) && decoded?.isTransfer != true
+                        ) && decoded?.isTransfer != true && decoded?.isPacket != true
                     ) {
                         DropdownMenuItem(
                             text = {
@@ -1273,7 +1308,7 @@ fun MessageBubble(
                     }
                     if (actionable && plain != null && decoded?.isPat != true &&
                         decoded?.isCallLog != true && decoded?.isBurnSet != true &&
-                        decoded?.isTransfer != true
+                        decoded?.isTransfer != true && decoded?.isPacket != true
                     ) {
                         // §59.6 translation: on-device only; the
                         // honest unavailable text is what shows on
@@ -2355,6 +2390,11 @@ fun ChatInputBar(
     // §85.2: the 1:1 transfer entry; null hides it (self chat,
     // group pages and temp rooms never pass it).
     onStartTransfer: (() -> Unit)? = null,
+    // §86.2/§86.3: the packet entry (1:1 and group) and the gift
+    // entry (1:1 only); null hides them (self chat and temp rooms
+    // never pass them).
+    onStartPacket: (() -> Unit)? = null,
+    onStartGift: (() -> Unit)? = null,
     // §79: the screen-share request entry (one-to-one only; the
     // group page and temp rooms never pass it).
     onShareScreen: (() -> Unit)? = null,
@@ -3011,6 +3051,30 @@ fun ChatInputBar(
                                     icon = { Icon(Icons.Filled.SwapHoriz, contentDescription = null, modifier = Modifier.size(28.dp)) },
                                     label = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_attach_transfer),
                                     onClick = onStartTransfer
+                                )
+                            }
+                        }
+                        if (onStartPacket != null) {
+                            attachItems += {
+                                // §86.2: packet — 1:1 and group
+                                // alike; the tile only opens the send
+                                // page. Right after transfer (1:1) so
+                                // the three TCPay tiles stay together.
+                                AttachItem(
+                                    icon = { Icon(Icons.Filled.Redeem, contentDescription = null, modifier = Modifier.size(28.dp)) },
+                                    label = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_attach_packet),
+                                    onClick = onStartPacket
+                                )
+                            }
+                        }
+                        if (onStartGift != null) {
+                            attachItems += {
+                                // §86.3: gift — 1:1 only, right
+                                // after the packet tile.
+                                AttachItem(
+                                    icon = { Icon(Icons.Filled.CardGiftcard, contentDescription = null, modifier = Modifier.size(28.dp)) },
+                                    label = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_attach_gift),
+                                    onClick = onStartGift
                                 )
                             }
                         }

@@ -136,7 +136,12 @@ fun ChatScreen(
     // §85.2/§85.3: the transfer page entry (attach tile) and the
     // wallet entry (tap a transfer card).
     onStartTransfer: () -> Unit = {},
-    onOpenWallet: () -> Unit = {}
+    onOpenWallet: () -> Unit = {},
+    // §86.2/§86.3: the packet page and gift page entries (attach
+    // tiles) and the packet detail page (claim sheet link).
+    onStartPacket: () -> Unit = {},
+    onStartGift: () -> Unit = {},
+    onOpenPacketDetail: (String) -> Unit = {}
 ) {
     // Self-chat (§17.6): the peer is myself — the conversation runs
     // through the same encrypted pipeline with my own key.
@@ -541,6 +546,7 @@ fun ChatScreen(
     // §85.3: every selected row was a transfer card — nothing
     // forwardable, so the forward is refused out loud, here.
     val transferForwardSkippedAllText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.tcpay_forward_skipped_all)
+    val packetForwardSkippedAllText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.tcpay_packet_forward_skipped_all)
 
     fun reportSendFailure() {
         app.haptics.perform(HapticLevel.L4)
@@ -684,7 +690,11 @@ fun ChatScreen(
                     } else {
                         null
                     }
-                    if (decoded == null) {
+                    if (decoded == null ||
+                        decoded.isTransfer || decoded.isPacket
+                    ) {
+                        // §85.3/§86.1: a transfer or packet card is
+                        // a claim credential, never a keepsake.
                         null
                     } else {
                         // §67 F3: a spoiler favorite keeps its
@@ -1184,6 +1194,28 @@ fun ChatScreen(
     fun retryTransferStatus(transferId: String) {
         scope.launch { app.tcpay.refreshTransferStatus(transferId) }
     }
+
+    // §86.4: packet-card states live in the TCPay cache (server
+    // reads). On entry and on new messages, re-read every
+    // still-active packet in this conversation; settled ones are
+    // never re-read. Tapping a card opens its claim sheet.
+    val packetStates by app.tcpay.packetCache.collectAsState()
+    var openPacketId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(messages, peerKey) {
+        val key = peerKey ?: return@LaunchedEffect
+        val ids = kotlinx.coroutines.withContext(
+            kotlinx.coroutines.Dispatchers.Default
+        ) {
+            messages.mapNotNull { message ->
+                val decoded = app.chat.decryptEnvelope(message, key)
+                    ?: return@mapNotNull null
+                if (decoded.isPacket) decoded.packetId else null
+            }.toSet()
+        }
+        if (ids.isNotEmpty()) {
+            app.tcpay.refreshPendingPackets(ids)
+        }
+    }
     val selectableIds = remember(messages, systemTextIds) {
         messages.filter { message ->
             !message.isRecalled && !message.isFriendNotice() &&
@@ -1252,21 +1284,36 @@ fun ChatScreen(
         // §85.3: a transfer card is the claim credential — it never
         // leaves this conversation. Filter it out here and say so
         // once on the picker (ForwardBus.skippedTransferCount).
+        // §86.1: a packet card is the same kind of credential.
         val key = peerKey
+        val decodedByMessage = picked.associateWith { message ->
+            key?.let { app.chat.decryptEnvelope(message, it) }
+        }
         val (forwardable, skipped) = picked.partition { message ->
-            key?.let { app.chat.decryptEnvelope(message, it) }?.isTransfer != true
+            val decoded = decodedByMessage[message]
+            decoded?.isTransfer != true && decoded?.isPacket != true
+        }
+        val skippedPackets = skipped.count { message ->
+            decodedByMessage[message]?.isPacket == true
         }
         if (forwardable.isEmpty()) {
             // Nothing left to forward: stay here and say so, instead
             // of opening the picker with no source at all.
             exitMultiSelect()
             scope.launch {
-                snackbar.showSnackbar(transferForwardSkippedAllText)
+                snackbar.showSnackbar(
+                    if (skippedPackets > 0 && skipped.size == skippedPackets) {
+                        packetForwardSkippedAllText
+                    } else {
+                        transferForwardSkippedAllText
+                    }
+                )
             }
             return
         }
         val sources = forwardable.map { forwardSourceOf(it) }
-        com.tuxunchat.android.data.ForwardBus.skippedTransferCount = skipped.size
+        com.tuxunchat.android.data.ForwardBus.skippedTransferCount = skipped.size - skippedPackets
+        com.tuxunchat.android.data.ForwardBus.skippedPacketCount = skippedPackets
         com.tuxunchat.android.data.ForwardBus.sources = sources
         com.tuxunchat.android.data.ForwardBus.source = sources.first()
         exitMultiSelect()
@@ -1548,6 +1595,24 @@ fun ChatScreen(
                         onStartTransfer()
                     }
                 },
+                // §86.2/§86.3: packet and gift tiles — 1:1 only,
+                // never the self chat.
+                onStartPacket = if (isSelfChat) {
+                    null
+                } else {
+                    {
+                        attachOpen = false
+                        onStartPacket()
+                    }
+                },
+                onStartGift = if (isSelfChat) {
+                    null
+                } else {
+                    {
+                        attachOpen = false
+                        onStartGift()
+                    }
+                },
                 onSendSticker = { bytes -> sendStickerBytes(bytes) },
                 onAddStickerFromAlbum = {
                     com.tuxunchat.android.util.SafeLaunch.launch(
@@ -1773,10 +1838,28 @@ fun ChatScreen(
                     onRetryTransferStatus = { transferId ->
                         retryTransferStatus(transferId)
                     },
-                    onOpenWallet = onOpenWallet
+                    onOpenWallet = onOpenWallet,
+                    packetStates = packetStates,
+                    onOpenPacket = { packetId ->
+                        openPacketId = packetId
+                    }
                 )
             }
         }
+    }
+
+    // §86.4: the packet claim sheet — the sender is my chat peer,
+    // so the sheet resolves the name itself from the server state.
+    openPacketId?.let { packetId ->
+        com.tuxunchat.android.ui.tcpay.PacketSheet(
+            app = app,
+            packetId = packetId,
+            senderName = null,
+            senderAvatarPath = null,
+            senderUsername = null,
+            onDismiss = { openPacketId = null },
+            onOpenDetail = onOpenPacketDetail
+        )
     }
 
     // §75.8: the missing-my-key recovery prompt — first the

@@ -109,6 +109,8 @@ import com.tuxunchat.android.ui.me.DataExportDestroyScreen
 import com.tuxunchat.android.ui.me.DestroyDueHost
 import com.tuxunchat.android.ui.me.SettingsDataScreen
 import com.tuxunchat.android.ui.me.SwitchAccountScreen
+import com.tuxunchat.android.ui.tcpay.TcpayPacketDetailScreen
+import com.tuxunchat.android.ui.tcpay.TcpayPacketSendScreen
 import com.tuxunchat.android.ui.tcpay.TcpayReceiveCodeScreen
 import com.tuxunchat.android.ui.tcpay.TcpayTransferScreen
 import com.tuxunchat.android.ui.tcpay.TcpayWalletScreen
@@ -1482,6 +1484,20 @@ private fun AppRoot(app: TuxunChatApp) {
                         },
                         onOpenWallet = {
                             navController.navigate("tcpay_wallet")
+                        },
+                        // §86.2/§86.3/§86.4: the packet page, the
+                        // gift page (attach tiles) and the packet
+                        // detail page (claim sheet link). A sent
+                        // packet pops back into the chat it was
+                        // sent from.
+                        onStartPacket = {
+                            navController.navigate("tcpay_packet_dm/$userId")
+                        },
+                        onStartGift = {
+                            navController.navigate("tcpay_gift/$userId")
+                        },
+                        onOpenPacketDetail = { packetId ->
+                            navController.navigate("tcpay_packet_detail/$packetId")
                         }
                     )
                 }
@@ -1746,7 +1762,19 @@ private fun AppRoot(app: TuxunChatApp) {
                         },
                         onOpenLocationView = {
                             navController.navigate("location_view")
-                        }
+                        },
+                        // §86.2/§86.4: the group packet page (attach
+                        // tile), the packet detail page (claim sheet
+                        // link) and the wallet (tap a card).
+                        onOpenPacketSend = { targetGroupId, members ->
+                            navController.navigate(
+                                "tcpay_packet_group/$targetGroupId/$members"
+                            )
+                        },
+                        onOpenPacketDetail = { packetId ->
+                            navController.navigate("tcpay_packet_detail/$packetId")
+                        },
+                        onOpenWallet = { navController.navigate("tcpay_wallet") }
                     )
                 }
             }
@@ -1845,6 +1873,103 @@ private fun AppRoot(app: TuxunChatApp) {
                     TcpayReceiveCodeScreen(
                         app = app,
                         profile = current,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            // §86: TCPay packets and gifts — the send pages and the
+            // detail page. A sent packet pops back into the chat or
+            // group it was sent from.
+            composable(
+                route = "tcpay_packet_dm/{peerId}",
+                arguments = listOf(
+                    navArgument("peerId") { type = NavType.StringType }
+                )
+            ) { entry ->
+                val packetPeerId = entry.arguments?.getString("peerId")
+                if (packetPeerId != null) {
+                    TcpayPacketSendScreen(
+                        app = app,
+                        packetScope = "dm",
+                        peerOrGroupId = packetPeerId,
+                        memberCount = 0,
+                        giftMode = false,
+                        onBack = { navController.popBackStack() },
+                        onSent = {
+                            navController.navigate("chat/$packetPeerId") {
+                                popUpTo("tcpay_packet_dm/$packetPeerId") {
+                                    inclusive = true
+                                }
+                            }
+                        }
+                    )
+                }
+            }
+            composable(
+                route = "tcpay_packet_group/{groupId}/{memberCount}",
+                arguments = listOf(
+                    navArgument("groupId") { type = NavType.StringType },
+                    navArgument("memberCount") { type = NavType.IntType }
+                )
+            ) { entry ->
+                val packetGroupId = entry.arguments?.getString("groupId")
+                val packetMembers = entry.arguments?.getInt("memberCount") ?: 0
+                if (packetGroupId != null) {
+                    TcpayPacketSendScreen(
+                        app = app,
+                        packetScope = "group",
+                        peerOrGroupId = packetGroupId,
+                        memberCount = packetMembers,
+                        giftMode = false,
+                        onBack = { navController.popBackStack() },
+                        onSent = {
+                            navController.navigate("group_chat/$packetGroupId") {
+                                popUpTo(
+                                    "tcpay_packet_group/$packetGroupId/$packetMembers"
+                                ) {
+                                    inclusive = true
+                                }
+                            }
+                        }
+                    )
+                }
+            }
+            composable(
+                route = "tcpay_gift/{peerId}",
+                arguments = listOf(
+                    navArgument("peerId") { type = NavType.StringType }
+                )
+            ) { entry ->
+                val giftPeerId = entry.arguments?.getString("peerId")
+                if (giftPeerId != null) {
+                    TcpayPacketSendScreen(
+                        app = app,
+                        packetScope = "dm",
+                        peerOrGroupId = giftPeerId,
+                        memberCount = 0,
+                        giftMode = true,
+                        onBack = { navController.popBackStack() },
+                        onSent = {
+                            navController.navigate("chat/$giftPeerId") {
+                                popUpTo("tcpay_gift/$giftPeerId") {
+                                    inclusive = true
+                                }
+                            }
+                        }
+                    )
+                }
+            }
+            composable(
+                route = "tcpay_packet_detail/{packetId}",
+                arguments = listOf(
+                    navArgument("packetId") { type = NavType.StringType }
+                )
+            ) { entry ->
+                val detailPacketId = entry.arguments?.getString("packetId")
+                if (detailPacketId != null) {
+                    TcpayPacketDetailScreen(
+                        app = app,
+                        packetId = detailPacketId,
                         onBack = { navController.popBackStack() }
                     )
                 }

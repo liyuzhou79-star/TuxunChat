@@ -56,6 +56,12 @@ object ForwardBus {
      * and says it out loud; 0 means nothing was skipped.
      */
     var skippedTransferCount: Int = 0
+
+    /**
+     * §86.1: the same, for packet cards filtered out of a
+     * multi-select forward.
+     */
+    var skippedPacketCount: Int = 0
 }
 
 /**

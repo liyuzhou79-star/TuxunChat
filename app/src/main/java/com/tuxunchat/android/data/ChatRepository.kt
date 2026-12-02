@@ -1369,6 +1369,28 @@ class ChatRepository(
         TextEnvelope.encodeTransfer(transferId, amount, note)
     )
 
+    /**
+     * Sends a TCPay packet card (§86.2): the server packet id is
+     * the claim key — the card is only the visible face of the
+     * packet row the RPC already minted. The caller keeps the
+     * packet id so a failed card send can be retried without
+     * re-charging (the coins are already deducted server-side).
+     */
+    suspend fun sendPacket(
+        peerId: String,
+        packetId: String,
+        totalAmount: Long,
+        totalCount: Int,
+        kind: String,
+        skin: String?,
+        blessing: String?
+    ): Boolean = sendEnvelopePlaintext(
+        peerId,
+        TextEnvelope.encodePacket(
+            packetId, totalAmount, totalCount, kind, skin, blessing
+        )
+    )
+
     /** Shared body of every text-row send: seal [plaintext] (already enveloped) and insert. */
     private suspend fun sendEnvelopePlaintext(
         peerId: String,

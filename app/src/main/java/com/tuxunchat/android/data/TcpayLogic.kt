@@ -117,4 +117,119 @@ object TcpayLogic {
             "%04d-%02d".format(date.year, date.monthValue)
         }.getOrDefault("")
     }
+
+    // ---- Red packets (§86) ----
+
+    /** A packet's kind (§86.1): normal (equal shares), lucky (random shares), gift (a reskin of a 1-share packet). */
+    enum class PacketKind { NORMAL, LUCKY, GIFT }
+
+    /** Parses the server kind word; anything unrecognised is NORMAL, never a lie. */
+    fun packetKindOf(raw: String?): PacketKind = when (raw?.trim()?.lowercase()) {
+        "lucky" -> PacketKind.LUCKY
+        "gift" -> PacketKind.GIFT
+        else -> PacketKind.NORMAL
+    }
+
+    /** The server packet lifecycle (§86.5). */
+    enum class PacketStatus { ACTIVE, DRAINED, CLOSED, UNKNOWN }
+
+    /** Parses the server status word; anything unrecognised is UNKNOWN, never a lie. */
+    fun packetStatusOf(raw: String?): PacketStatus = when (raw?.trim()?.lowercase()) {
+        "active" -> PacketStatus.ACTIVE
+        "drained" -> PacketStatus.DRAINED
+        "closed" -> PacketStatus.CLOSED
+        else -> PacketStatus.UNKNOWN
+    }
+
+    /**
+     * What the card shows (§86.4): an active packet whose server
+     * expiry has passed is already closed — the expiry instant is
+     * server-set, so the local clock may flip the label; the next
+     * server read confirms it (the claim/detail paths lazy-settle
+     * first).
+     */
+    fun displayPacketStatus(
+        status: PacketStatus,
+        expiresAtMs: Long,
+        nowMs: Long
+    ): PacketStatus = when {
+        status == PacketStatus.ACTIVE && expiresAtMs > 0 && nowMs > expiresAtMs ->
+            PacketStatus.CLOSED
+        else -> status
+    }
+
+    /** What is wrong with a typed packet total / share count, if anything. */
+    enum class PacketCheck {
+        OK, EMPTY, NOT_POSITIVE, OVER_TOTAL_MAX, OVER_BALANCE,
+        LUCKY_TOO_SMALL, COUNT_INVALID, COUNT_OVER_GROUP
+    }
+
+    /**
+     * Client-side packet verdict against the single-packet cap, the
+     * known balance and (for groups) the member count. The server
+     * re-checks everything — this only explains a bad form before
+     * the round trip.
+     */
+    fun checkPacket(
+        total: Long?,
+        count: Int?,
+        kind: PacketKind,
+        balance: Long?,
+        memberCount: Int?
+    ): PacketCheck = when {
+        total == null || count == null -> PacketCheck.EMPTY
+        total < 1 || count < 1 -> PacketCheck.NOT_POSITIVE
+        total > MAX_PACKET_TOTAL -> PacketCheck.OVER_TOTAL_MAX
+        kind == PacketKind.LUCKY && total < count -> PacketCheck.LUCKY_TOO_SMALL
+        kind != PacketKind.GIFT && memberCount != null && count > memberCount ->
+            PacketCheck.COUNT_OVER_GROUP
+        kind == PacketKind.GIFT && count != 1 -> PacketCheck.COUNT_INVALID
+        balance != null && total > balance -> PacketCheck.OVER_BALANCE
+        else -> PacketCheck.OK
+    }
+
+    /**
+     * A normal packet's shares (§86.5): equal integer division,
+     * the remainder goes to the last share — the same rule the
+     * server's claim function applies, so the shares always add up
+     * to exactly [total]. Empty for a non-positive count.
+     */
+    fun splitNormal(total: Long, count: Int): List<Long> {
+        if (count < 1 || total < 1) return emptyList()
+        val base = total / count
+        val remainder = (total % count).toInt()
+        return List(count) { index ->
+            base + if (index == count - 1) remainder else 0L
+        }
+    }
+
+    /**
+     * A lucky draw's upper bound (§86.5, double-mean rule): with
+     * [remaining] coins left for [left] shares, one share is
+     * 1..max(1, 2*remaining/left), capped so every later share
+     * still gets at least 1 coin. Pure arithmetic — the randomness
+     * lives server-side.
+     */
+    fun luckyMax(remaining: Long, left: Int): Long {
+        if (left < 1 || remaining < 1) return 1L
+        val mean2 = (2 * remaining) / left
+        val capped = minOf(mean2, remaining - (left - 1))
+        return maxOf(1L, capped)
+    }
+
+    /** Gift skins (§86.3): six looks, no external assets. */
+    enum class GiftSkin(val key: String) {
+        FLOWER("flower"),
+        CAKE("cake"),
+        STAR("star"),
+        TROPHY("trophy"),
+        HEART("heart"),
+        ROCKET("rocket");
+
+        companion object {
+            fun ofKey(raw: String?): GiftSkin =
+                entries.firstOrNull { it.key == raw?.trim()?.lowercase() }
+                    ?: FLOWER
+        }
+    }
 }

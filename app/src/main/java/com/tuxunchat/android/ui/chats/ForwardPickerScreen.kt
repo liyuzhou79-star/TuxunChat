@@ -94,8 +94,14 @@ fun ForwardPickerScreen(
     val skippedTransfers = remember {
         ForwardBus.skippedTransferCount
     }
+    // §86.1: the same, for packet cards filtered out of a
+    // multi-select forward.
+    val skippedPackets = remember {
+        ForwardBus.skippedPacketCount
+    }
     LaunchedEffect(Unit) {
         ForwardBus.skippedTransferCount = 0
+        ForwardBus.skippedPacketCount = 0
     }
 
     var ui by remember { mutableStateOf<PickerUi>(PickerUi.Loading) }
@@ -334,6 +340,22 @@ fun ForwardPickerScreen(
                                     stringResource(
                                         R.string.tcpay_forward_skipped_some,
                                         skippedTransfers
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(
+                                        horizontal = 16.dp, vertical = 8.dp
+                                    )
+                                )
+                            }
+                        }
+                        // §86.1: the same, for packet cards.
+                        if (skippedPackets > 0) {
+                            item(key = "forward-skipped-packets") {
+                                Text(
+                                    stringResource(
+                                        R.string.tcpay_packet_forward_skipped_some,
+                                        skippedPackets
                                     ),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,

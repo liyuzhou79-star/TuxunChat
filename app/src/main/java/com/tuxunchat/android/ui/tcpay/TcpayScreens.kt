@@ -290,15 +290,16 @@ internal fun tcpayFailureText(failure: TcpayRepository.Failure): Int =
     when (failure) {
         TcpayRepository.Failure.NETWORK -> R.string.tcpay_error_network
         TcpayRepository.Failure.NOT_FRIEND -> R.string.tcpay_error_not_friend
+        TcpayRepository.Failure.NOT_MEMBER -> R.string.tcpay_error_not_member
         TcpayRepository.Failure.INSUFFICIENT -> R.string.tcpay_error_insufficient
         TcpayRepository.Failure.LIMIT -> R.string.tcpay_error_limit
         TcpayRepository.Failure.RPC_MISSING -> R.string.tcpay_server_pending_body
         TcpayRepository.Failure.UNKNOWN -> R.string.tcpay_error_unknown
     }
 
-/** The fail-soft card when schema-v19 has not run yet (§85.1): never a fake open. */
+/** The fail-soft card when schema-v19 has not run yet (§85.1): never a fake open. Shared with the packet pages (§86.2). */
 @Composable
-private fun TcpayServerPendingCard(onRetry: () -> Unit) {
+internal fun TcpayServerPendingCard(onRetry: () -> Unit) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(20.dp),

@@ -1097,6 +1097,11 @@ private fun summaryTextFor(
     // §85.3: a transfer previews as its kind label, never as the
     // note or the raw payload.
     decoded?.isTransfer == true -> stringResource(R.string.main_summary_transfer)
+    // §86.1: a packet previews as its kind label, never as the
+    // blessing or the raw payload.
+    decoded?.isPacket == true -> stringResource(
+        if (decoded.isGift) R.string.main_summary_gift else R.string.main_summary_packet
+    )
     decoded?.isCard == true -> stringResource(R.string.main_summary_card)
     decoded?.isLoc == true -> stringResource(R.string.main_summary_loc)
     decoded?.isCallLog == true -> stringResource(R.string.main_summary_call)

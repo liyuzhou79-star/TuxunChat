@@ -9,6 +9,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
@@ -48,9 +51,44 @@ class TcpayRepository {
     /** The result of [claimTransfer]. */
     data class ClaimResult(val status: TcpayLogic.TransferStatus, val amount: Long)
 
+    /** One packet's server-known state, as the cards render it (§86.5). */
+    data class PacketState(
+        val packetId: String,
+        val senderId: String,
+        val scope: String,
+        val kind: TcpayLogic.PacketKind,
+        val skin: String?,
+        val totalAmount: Long,
+        val totalCount: Int,
+        val claimedAmount: Long,
+        val claimedCount: Int,
+        val blessing: String?,
+        val status: TcpayLogic.PacketStatus,
+        val expiresAtMs: Long,
+        /** My share, once I have claimed (0 otherwise). */
+        val myClaimAmount: Long = 0L,
+        val claims: List<PacketClaim> = emptyList()
+    )
+
+    /** One claim on a packet, in claim-time order (§86.5). */
+    data class PacketClaim(
+        val claimerId: String,
+        val amount: Long,
+        val createdAtMs: Long
+    )
+
+    /** A packet just created by [sendPacket]. */
+    data class PacketCreated(val packetId: String, val expiresAtMs: Long)
+
+    /** The result of [claimPacket]: the server status word and my share. */
+    data class PacketClaimResult(
+        val status: String,
+        val amount: Long
+    )
+
     /** Why a TCPay call failed, in user-presentable classes (§75.13: typed, never a bare false). */
     enum class Failure {
-        NETWORK, NOT_FRIEND, INSUFFICIENT, LIMIT, RPC_MISSING, UNKNOWN
+        NETWORK, NOT_FRIEND, NOT_MEMBER, INSUFFICIENT, LIMIT, RPC_MISSING, UNKNOWN
     }
 
     /** Result of a TCPay call: the value, or the failure class. */
@@ -65,9 +103,15 @@ class TcpayRepository {
     /** Card statuses by transfer id; the chat screen refreshes the pending ones. */
     val statusCache: StateFlow<Map<String, TransferState>> = _statusCache.asStateFlow()
 
+    private val _packetCache =
+        MutableStateFlow<Map<String, PacketState>>(emptyMap())
+    /** Packet states by packet id; the chat screens refresh the active ones. */
+    val packetCache: StateFlow<Map<String, PacketState>> = _packetCache.asStateFlow()
+
     /** Account switch (§32.4): the outgoing account's card states go with it. */
     fun resetSessionState() {
         _statusCache.value = emptyMap()
+        _packetCache.value = emptyMap()
     }
 
     private fun myId(): String? = Backend.client?.auth?.currentUserOrNull()?.id
@@ -77,6 +121,7 @@ class TcpayRepository {
         return when {
             NetErrorLogic.isNetworkError(e) -> Failure.NETWORK
             raw.contains("tcpay: not a friend") -> Failure.NOT_FRIEND
+            raw.contains("tcpay: not a group member") -> Failure.NOT_MEMBER
             raw.contains("tcpay: insufficient balance") -> Failure.INSUFFICIENT
             raw.contains("tcpay: daily limit exceeded") ||
                 raw.contains("tcpay: amount out of range") -> Failure.LIMIT
@@ -86,7 +131,10 @@ class TcpayRepository {
                 raw.contains("tcpay_open_wallet") ||
                 raw.contains("tcpay_transfer") ||
                 raw.contains("tcpay_claim_transfer") ||
-                raw.contains("tcpay_transfer_status") -> Failure.RPC_MISSING
+                raw.contains("tcpay_transfer_status") ||
+                raw.contains("tcpay_send_packet") ||
+                raw.contains("tcpay_claim_packet") ||
+                raw.contains("tcpay_packet_detail") -> Failure.RPC_MISSING
             else -> Failure.UNKNOWN
         }
     }
@@ -261,6 +309,181 @@ class TcpayRepository {
                 continue
             }
             refreshTransferStatus(id)
+        }
+    }
+
+    // ---- Red packets (§86.5) ----
+
+    private fun parsePacketState(obj: JsonObject, packetId: String): PacketState? {
+        val packet = obj["packet"]?.jsonObject ?: obj
+        val claims = obj["claims"]?.jsonArray?.mapNotNull { element ->
+            val claim = element.jsonObject
+            val claimerId = claim["claimer_id"]?.jsonPrimitive?.content
+                ?.takeIf { it != "null" } ?: return@mapNotNull null
+            PacketClaim(
+                claimerId = claimerId,
+                amount = claim["amount"]?.jsonPrimitive?.longOrNull ?: 0L,
+                createdAtMs = TcpayLogic.parseIsoMs(
+                    claim["created_at"]?.jsonPrimitive?.content
+                )
+            )
+        } ?: emptyList()
+        val id = packet["id"]?.jsonPrimitive?.content
+            ?.takeIf { it != "null" } ?: packetId
+        val me = myId()
+        val myClaim = claims.firstOrNull { it.claimerId == me }?.amount ?: 0L
+        return PacketState(
+            packetId = id,
+            senderId = packet["sender_id"]?.jsonPrimitive?.content
+                ?.takeIf { it != "null" } ?: "",
+            scope = packet["scope"]?.jsonPrimitive?.content
+                ?.takeIf { it != "null" } ?: "",
+            kind = TcpayLogic.packetKindOf(
+                packet["kind"]?.jsonPrimitive?.content
+            ),
+            skin = packet["skin"]?.jsonPrimitive?.content
+                ?.takeIf { it != "null" },
+            totalAmount = packet["total_amount"]?.jsonPrimitive?.longOrNull ?: 0L,
+            totalCount = packet["total_count"]?.jsonPrimitive?.intOrNull ?: 0,
+            claimedAmount = packet["claimed_amount"]?.jsonPrimitive?.longOrNull ?: 0L,
+            claimedCount = packet["claimed_count"]?.jsonPrimitive?.intOrNull ?: 0,
+            blessing = packet["blessing"]?.jsonPrimitive?.content
+                ?.takeIf { it != "null" },
+            status = TcpayLogic.packetStatusOf(
+                packet["status"]?.jsonPrimitive?.content
+            ),
+            expiresAtMs = TcpayLogic.parseIsoMs(
+                packet["expires_at"]?.jsonPrimitive?.content
+            ),
+            myClaimAmount = myClaim,
+            claims = claims
+        )
+    }
+
+    /**
+     * Sends a packet (§86.2/§86.3): the RPC deducts the coins and
+     * mints the packet row; the caller then sends the chat card
+     * carrying the returned id. The client token is minted here so
+     * a retry of the same send replays instead of double-charging.
+     * [scope] is "dm" (peer id) or "group" (group id).
+     */
+    suspend fun sendPacket(
+        scope: String,
+        peerOrGroupId: String,
+        kind: TcpayLogic.PacketKind,
+        total: Long,
+        count: Int,
+        blessing: String?,
+        skin: TcpayLogic.GiftSkin?
+    ): Outcome<PacketCreated> {
+        val client = Backend.client ?: return Outcome.NotConfigured
+        val token = java.util.UUID.randomUUID().toString()
+        val kindWord = when (kind) {
+            TcpayLogic.PacketKind.NORMAL -> "normal"
+            TcpayLogic.PacketKind.LUCKY -> "lucky"
+            TcpayLogic.PacketKind.GIFT -> "gift"
+        }
+        return try {
+            val obj = parseObject(
+                client.postgrest.rpc(
+                    "tcpay_send_packet",
+                    TcpayRpc.sendPacket(
+                        scope, peerOrGroupId, kindWord, total, count,
+                        blessing, skin?.key, token
+                    )
+                )
+            ) ?: return Outcome.Failed(Failure.UNKNOWN)
+            val id = obj.text("packet_id")
+                ?: return Outcome.Failed(Failure.UNKNOWN)
+            val expiresAt = TcpayLogic.parseIsoMs(obj.text("expires_at"))
+            val me = myId() ?: ""
+            _packetCache.value = _packetCache.value + (
+                id to PacketState(
+                    packetId = id,
+                    senderId = me,
+                    scope = scope,
+                    kind = kind,
+                    skin = skin?.key,
+                    totalAmount = total,
+                    totalCount = count,
+                    claimedAmount = 0L,
+                    claimedCount = 0,
+                    blessing = blessing,
+                    status = TcpayLogic.PacketStatus.ACTIVE,
+                    expiresAtMs = expiresAt
+                )
+            )
+            Outcome.Ok(PacketCreated(id, expiresAt))
+        } catch (e: Exception) {
+            Outcome.Failed(classify(e))
+        }
+    }
+
+    /**
+     * Claims one share of a packet as a non-sender (§86.4). The
+     * server answer is authoritative; the detail is re-read right
+     * after so the card shows the fresh tally.
+     */
+    suspend fun claimPacket(packetId: String): Outcome<PacketClaimResult> {
+        val client = Backend.client ?: return Outcome.NotConfigured
+        return try {
+            val obj = parseObject(
+                client.postgrest.rpc(
+                    "tcpay_claim_packet",
+                    TcpayRpc.claimPacket(packetId)
+                )
+            ) ?: return Outcome.Failed(Failure.UNKNOWN)
+            val result = PacketClaimResult(
+                status = obj.text("status") ?: "",
+                amount = obj.long("amount") ?: 0L
+            )
+            refreshPacketDetail(packetId)
+            Outcome.Ok(result)
+        } catch (e: Exception) {
+            Outcome.Failed(classify(e))
+        }
+    }
+
+    /** Reads one packet's server state and claim list (§86.4). Null when unreadable. */
+    suspend fun packetDetail(packetId: String): Outcome<PacketState?> {
+        val client = Backend.client ?: return Outcome.NotConfigured
+        return try {
+            val obj = parseObject(
+                client.postgrest.rpc(
+                    "tcpay_packet_detail",
+                    TcpayRpc.packetDetail(packetId)
+                )
+            ) ?: return Outcome.Failed(Failure.UNKNOWN)
+            val state = parsePacketState(obj, packetId)
+            if (state != null) {
+                _packetCache.value = _packetCache.value + (packetId to state)
+            }
+            Outcome.Ok(state)
+        } catch (e: Exception) {
+            Outcome.Failed(classify(e))
+        }
+    }
+
+    /** Re-reads one packet into the cache; null when unreadable (§86.4). */
+    suspend fun refreshPacketDetail(packetId: String): PacketState? {
+        return when (val detail = packetDetail(packetId)) {
+            is Outcome.Ok -> detail.value
+            else -> _packetCache.value[packetId]
+        }
+    }
+
+    /**
+     * Refreshes every still-active packet in [packetIds] (chat
+     * entry + new messages, §86.4). Settled ones are never
+     * re-read — drained/closed is terminal.
+     */
+    suspend fun refreshPendingPackets(packetIds: Set<String>) {
+        for (id in packetIds) {
+            val cached = _packetCache.value[id]
+            if (cached != null && cached.status != TcpayLogic.PacketStatus.ACTIVE) {
+                continue
+            }
+            refreshPacketDetail(id)
         }
     }
 }

@@ -124,7 +124,12 @@ fun GroupChatScreen(
     onBack: () -> Unit,
     // §76.6: the map picker (send) and map viewer (tap a bubble).
     onOpenLocationPicker: () -> Unit = {},
-    onOpenLocationView: () -> Unit = {}
+    onOpenLocationView: () -> Unit = {},
+    // §86.2/§86.4: the packet send page (attach tile), the packet
+    // detail page (claim sheet link) and the wallet (tap a card).
+    onOpenPacketSend: (String, Int) -> Unit = { _, _ -> },
+    onOpenPacketDetail: (String) -> Unit = {},
+    onOpenWallet: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -195,6 +200,15 @@ fun GroupChatScreen(
         headerLoaded = true
         app.groups.openGroup(groupId)
         hasKey = app.groups.hasAnyKey(groupId)
+    }
+    // §84.6: a background heal that failed while this page opened
+    // the group says so once (step + server code ride along in the
+    // message); consumeHealFailure keeps it from popping twice.
+    val healFailure by app.groups.healFailure.collectAsState()
+    LaunchedEffect(healFailure) {
+        val message = healFailure ?: return@LaunchedEffect
+        app.groups.consumeHealFailure()
+        snackbar.showSnackbar(message)
     }
     DisposableEffect(groupId) {
         onDispose {
@@ -500,7 +514,11 @@ fun GroupChatScreen(
                 }
                 else -> {
                     val decoded = app.groups.decryptEnvelope(message)
-                    if (decoded == null) {
+                    if (decoded == null ||
+                        decoded.isTransfer || decoded.isPacket
+                    ) {
+                        // §86.1: a packet card is a claim
+                        // credential, never a keepsake.
                         null
                     } else {
                         // §67 F3: spoiler ranges ride along, as on
@@ -913,6 +931,52 @@ fun GroupChatScreen(
     var pollDialogOpen by remember { mutableStateOf(false) }
     var chainDialogOpen by remember { mutableStateOf(false) }
     val funSendFailedText = stringResource(com.tuxunchat.android.R.string.chat_send_failed)
+    val packetForwardSkippedAllText = stringResource(
+        com.tuxunchat.android.R.string.tcpay_packet_forward_skipped_all
+    )
+
+    // §86.4: packet-card states live in the TCPay cache (server
+    // reads). On entry and on new messages, re-read every
+    // still-active packet in this group; settled ones are never
+    // re-read. Tapping a card opens its claim sheet.
+    val packetStates by app.tcpay.packetCache.collectAsState()
+    var openPacketId by remember { mutableStateOf<String?>(null) }
+    var openPacketSender by remember {
+        mutableStateOf<Triple<String, String?, String?>?>(null)
+    }
+    LaunchedEffect(messages) {
+        val ids = kotlinx.coroutines.withContext(
+            kotlinx.coroutines.Dispatchers.Default
+        ) {
+            messages.mapNotNull { message ->
+                val decoded = app.groups.decryptEnvelope(message)
+                    ?: return@mapNotNull null
+                if (decoded.isPacket) decoded.packetId else null
+            }.toSet()
+        }
+        if (ids.isNotEmpty()) {
+            app.tcpay.refreshPendingPackets(ids)
+        }
+    }
+
+    fun openPacket(packetId: String) {
+        val senderId = messages.firstNotNullOfOrNull { message ->
+            val decoded = app.groups.decryptEnvelope(message)
+            if (decoded?.isPacket == true && decoded.packetId == packetId) {
+                message.senderId
+            } else {
+                null
+            }
+        }
+        openPacketSender = senderId?.let {
+            Triple(
+                groupDisplayName(it),
+                senderProfiles[it]?.avatarPath,
+                senderProfiles[it]?.username
+            )
+        }
+        openPacketId = packetId
+    }
     LaunchedEffect(messages) {
         val computed = kotlinx.coroutines.withContext(
             kotlinx.coroutines.Dispatchers.Default
@@ -1030,7 +1094,21 @@ fun GroupChatScreen(
     fun multiForward() {
         val picked = selectedMessages()
         if (picked.isEmpty()) return
-        val sources = picked.map { forwardSourceOf(it) }
+        // §86.1: a packet card is a claim credential — it never
+        // leaves this conversation. Filter it out here and say so
+        // once on the picker (ForwardBus.skippedPacketCount).
+        val (forwardable, skipped) = picked.partition { message ->
+            app.groups.decryptEnvelope(message)?.isPacket != true
+        }
+        if (forwardable.isEmpty()) {
+            exitMultiSelect()
+            scope.launch {
+                snackbar.showSnackbar(packetForwardSkippedAllText)
+            }
+            return
+        }
+        val sources = forwardable.map { forwardSourceOf(it) }
+        com.tuxunchat.android.data.ForwardBus.skippedPacketCount = skipped.size
         com.tuxunchat.android.data.ForwardBus.sources = sources
         com.tuxunchat.android.data.ForwardBus.source = sources.first()
         exitMultiSelect()
@@ -1238,6 +1316,12 @@ fun GroupChatScreen(
                 onPickLocation = { pickGroupLocation() },
                 onStartPoll = { pollDialogOpen = true },
                 onStartChain = { chainDialogOpen = true },
+                // §86.2: the group packet tile — the member count
+                // rides along so the send page can cap the shares.
+                onStartPacket = {
+                    attachOpen = false
+                    onOpenPacketSend(groupId, memberCount)
+                },
                 onSendSticker = { bytes -> sendGroupStickerBytes(bytes) },
                 onAddStickerFromAlbum = {
                     com.tuxunchat.android.util.SafeLaunch.launch(
@@ -1395,6 +1479,8 @@ fun GroupChatScreen(
                     groupNicknames = groupNicknames,
                     pollTallies = pollTallies,
                     chainStates = chainStates,
+                    packetStates = packetStates,
+                    onOpenPacket = { packetId -> openPacket(packetId) },
                     onVote = { message, selection -> castVote(message, selection) },
                     onClosePoll = { message -> closePoll(message) },
                     onJoinChain = { message, text -> joinChain(message, text) },
@@ -1722,6 +1808,21 @@ fun GroupChatScreen(
                     onClick = { pendingBigSend = null }
                 ) { Text(stringResource(com.tuxunchat.android.R.string.common_cancel)) }
             }
+        )
+    }
+
+    // §86.4: the packet claim sheet — the sender's face comes
+    // from this group's own member profiles.
+    openPacketId?.let { packetId ->
+        val sender = openPacketSender
+        com.tuxunchat.android.ui.tcpay.PacketSheet(
+            app = app,
+            packetId = packetId,
+            senderName = sender?.first,
+            senderAvatarPath = sender?.second,
+            senderUsername = sender?.third,
+            onDismiss = { openPacketId = null },
+            onOpenDetail = onOpenPacketDetail
         )
     }
 
@@ -2141,6 +2242,10 @@ private fun GroupMessageList(
     /** §76.3/§76.4: poll tallies / chain lines keyed by header message id. */
     pollTallies: Map<String, com.tuxunchat.android.data.GroupFunLogic.PollTally> = emptyMap(),
     chainStates: Map<String, List<com.tuxunchat.android.data.GroupFunLogic.ChainLine>> = emptyMap(),
+    /** §86.4: packet-card states by packet id (the TCPay cache — server reads). */
+    packetStates: Map<String, com.tuxunchat.android.data.TcpayRepository.PacketState> = emptyMap(),
+    /** §86.4: tapping a packet card opens its claim sheet. */
+    onOpenPacket: (String) -> Unit = {},
     onVote: (LocalGroupMessage, List<Int>) -> Unit = { _, _ -> },
     onClosePoll: (LocalGroupMessage) -> Unit = {},
     onJoinChain: (LocalGroupMessage, String) -> Unit = { _, _ -> },
@@ -2295,6 +2400,8 @@ private fun GroupMessageList(
                                 onJoinChain(item.message, text)
                             },
                             onOpenLocation = onOpenLocation,
+                            packetStates = packetStates,
+                            onOpenPacket = onOpenPacket,
                             sender = senderProfiles[item.message.senderId],
                             myName = myName,
                             hasKey = hasKey,
@@ -2387,7 +2494,11 @@ private fun GroupMessageBubble(
     onClosePoll: () -> Unit = {},
     onJoinChain: (String) -> Unit = {},
     // §76.6: tap on a location bubble opens the in-app map page.
-    onOpenLocation: (com.tuxunchat.android.data.LocationData) -> Unit = {}
+    onOpenLocation: (com.tuxunchat.android.data.LocationData) -> Unit = {},
+    /** §86.4: packet-card states by packet id (the TCPay cache — server reads). */
+    packetStates: Map<String, com.tuxunchat.android.data.TcpayRepository.PacketState> = emptyMap(),
+    /** §86.4: tapping a packet card opens its claim sheet. */
+    onOpenPacket: (String) -> Unit = {}
 ) {
     val clipboard = LocalClipboardManager.current
     val bubbleContext = LocalContext.current
@@ -2425,12 +2536,14 @@ private fun GroupMessageBubble(
     // one shows only its label, but forwarding would re-seal the
     // structured envelope into another tally, so forward and
     // favorite stay off for them.
+    // §86.1: a packet card is a claim credential — forward,
+    // favorite, copy, recall and translate stay off for it too.
     val isFunHeader = decoded?.isPoll == true || decoded?.isChain == true
     val canQuote = actionable &&
         (message.isImage() || message.isVoice() || message.isVideo() || decoded != null)
-    val canForward = canQuote && !isFunHeader
+    val canForward = canQuote && !isFunHeader && decoded?.isPacket != true
     // Favorites have no video kind (§13.1), so video is forward-only.
-    val canFavorite = actionable && !isFunHeader &&
+    val canFavorite = actionable && !isFunHeader && decoded?.isPacket != true &&
         (message.isImage() || message.isVoice() || decoded != null)
 
     fun quoteData(): com.tuxunchat.android.data.QuoteData =
@@ -2442,7 +2555,10 @@ private fun GroupMessageBubble(
                 isImage = message.isImage(),
                 textBody = decoded?.body,
                 isVideo = message.isVideo(),
-                hasSpoiler = decoded?.hasSpoiler == true
+                hasSpoiler = decoded?.hasSpoiler == true,
+                // §86.1: quoting a packet card quotes its kind
+                // label, never the blessing.
+                kind = decoded?.kind
             )
         )
 
@@ -2547,6 +2663,31 @@ private fun GroupMessageBubble(
             myId = myProfile?.id,
             onVote = onVote,
             onClosePoll = onClosePoll
+        )
+        return
+    }
+    if (decoded?.isPacket == true) {
+        // §86.4: the TCPay packet card. Its state comes from the
+        // host screen's server reads; the kind, skin and blessing
+        // are envelope snapshots. Tapping opens the claim sheet —
+        // the card itself never claims.
+        val packetId = decoded.packetId
+        com.tuxunchat.android.ui.chats.PacketCard(
+            mine = mine,
+            senderName = nameOf(message.senderId),
+            kind = com.tuxunchat.android.data.TcpayLogic.packetKindOf(
+                decoded.packetKind
+            ),
+            skin = if (decoded.isGift) {
+                com.tuxunchat.android.data.TcpayLogic.GiftSkin.ofKey(
+                    decoded.packetSkin
+                )
+            } else {
+                null
+            },
+            blessing = decoded.packetBlessing,
+            state = packetId?.let { packetStates[it] },
+            onOpen = { packetId?.let { onOpenPacket(it) } }
         )
         return
     }
@@ -2804,7 +2945,7 @@ private fun GroupMessageBubble(
                         }
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        if (!message.isImage() && !message.isVoice() && !message.isVideo() && plain != null) {
+                        if (!message.isImage() && !message.isVoice() && !message.isVideo() && plain != null && decoded?.isPacket != true) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(com.tuxunchat.android.R.string.chat_copy)) },
                                 onClick = {
@@ -2843,7 +2984,7 @@ private fun GroupMessageBubble(
                         if (mine && com.tuxunchat.android.data.RecallLogic.canRecall(
                                 true, message.createdMs, message.recalledAt,
                                 System.currentTimeMillis()
-                            )
+                            ) && decoded?.isPacket != true
                         ) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(com.tuxunchat.android.R.string.chat_recall)) },
@@ -2889,7 +3030,7 @@ private fun GroupMessageBubble(
                             )
                         }
                         if (actionable && plain != null && decoded?.isPat != true &&
-                            decoded?.isBurnSet != true
+                            decoded?.isBurnSet != true && decoded?.isPacket != true
                         ) {
                             // §59.6: translation, on-device only —
                             // same honest degradation as the 1:1 menu.

@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- §86 (v2.3.24): TCPay second version — red packets and gifts. -->
+<resources>
+    <!-- Packet card -->
+    <string name="main_summary_packet">[红包]</string>
+    <string name="main_summary_gift">[礼物]</string>
+    <string name="chat_attach_packet">红包</string>
+    <string name="chat_attach_gift">礼物</string>
+    <string name="tcpay_packet_default_blessing">恭喜发财</string>
+    <string name="tcpay_packet_card_from">%1$s 的红包</string>
+    <string name="tcpay_packet_card_gift_from">%1$s 送你一份礼物</string>
+    <string name="tcpay_packet_card_claimed_of">已领 %1$d/%2$d 份</string>
+    <string name="tcpay_packet_card_my_claim">你领到 %1$d 金币</string>
+    <string name="tcpay_packet_card_claimed_open">已领 %1$d/%2$d 份 · 点开领取</string>
+    <string name="tcpay_packet_card_open">点开领取</string>
+    <string name="tcpay_packet_card_drained_mine">已领完 · 你领到 %1$d 金币</string>
+    <string name="tcpay_packet_card_drained">已领完</string>
+    <string name="tcpay_packet_card_expired">已过期，剩余已退回</string>
+
+    <!-- Packet send page -->
+    <string name="tcpay_packet_title">发红包</string>
+    <string name="tcpay_gift_title">送礼物</string>
+    <string name="tcpay_packet_load_failed">红包页打不开了</string>
+    <string name="tcpay_packet_group_members">%1$d 位成员</string>
+    <string name="tcpay_packet_kind_normal">普通红包</string>
+    <string name="tcpay_packet_kind_lucky">拼手气红包</string>
+    <string name="tcpay_packet_kind_lucky_hint">拼手气：每份随机金额，总和不变，最后一份拿走剩余全部。</string>
+    <string name="tcpay_packet_count_label">红包个数</string>
+    <string name="tcpay_packet_count_less">少一份</string>
+    <string name="tcpay_packet_count_more">多一份</string>
+    <string name="tcpay_packet_count_value">%1$d 个</string>
+    <string name="tcpay_packet_count_over_group">份数不能超过群成员数（%1$d 人）。</string>
+    <string name="tcpay_packet_lucky_too_small">拼手气红包总额不能少于份数，每份至少 1 金币。</string>
+    <string name="tcpay_packet_blessing_label">祝福语</string>
+    <string name="tcpay_packet_expiry_hint">24 小时内没领完，剩下的自动退回给你。</string>
+    <string name="tcpay_packet_send_button">塞币进红包（%1$d 金币）</string>
+    <string name="tcpay_packet_confirm_title">确认发红包</string>
+    <string name="tcpay_packet_confirm_body_dm">发 %1$d 金币的红包给 %2$s？</string>
+    <string name="tcpay_packet_confirm_body_group">在 %2$s 里发一个 %1$d 金币的红包？</string>
+    <string name="tcpay_packet_card_send_failed">币已扣下，但卡片没发出去。点下面只重发卡片，不会重复扣币。</string>
+    <string name="tcpay_packet_boundary">红包里的金币是虚拟金币，不能充值、不能提现、不能兑换现金。领了就是领了，不提供强制追回。</string>
+
+    <!-- Gift send page -->
+    <string name="tcpay_gift_pick_skin">选一个礼物样子</string>
+    <string name="tcpay_gift_skin_flower">鲜花</string>
+    <string name="tcpay_gift_skin_cake">蛋糕</string>
+    <string name="tcpay_gift_skin_star">星星</string>
+    <string name="tcpay_gift_skin_trophy">奖杯</string>
+    <string name="tcpay_gift_skin_heart">爱心</string>
+    <string name="tcpay_gift_skin_rocket">火箭</string>
+    <string name="tcpay_gift_send_button">送出礼物（%1$d 金币）</string>
+    <string name="tcpay_gift_confirm_title">确认送礼物</string>
+    <string name="tcpay_gift_confirm_body">送一份 %1$d 金币的礼物给 %2$s？</string>
+
+    <!-- Packet sheet -->
+    <string name="tcpay_packet_sheet_failed">红包打不开了</string>
+    <string name="tcpay_packet_sheet_claimed_amount">你领到 %1$d 金币</string>
+    <string name="tcpay_packet_sheet_in_wallet">已存入钱包</string>
+    <string name="tcpay_packet_sheet_see_all">看看大家的手气 &gt;</string>
+    <string name="tcpay_packet_sheet_mine">你发出的红包：已领 %1$d/%2$d 份，共领走 %3$d/%4$d 金币</string>
+    <string name="tcpay_packet_sheet_drained">手慢了，红包已被领完</string>
+    <string name="tcpay_packet_sheet_expired">红包已过期，剩余已退回</string>
+    <string name="tcpay_packet_sheet_open_hint">已领 %1$d/%2$d 份</string>
+    <string name="tcpay_packet_sheet_open">开</string>
+
+    <!-- Packet detail page -->
+    <string name="tcpay_packet_detail_title">红包详情</string>
+    <string name="tcpay_packet_detail_failed">红包详情打不开了</string>
+    <string name="tcpay_packet_detail_total">%1$d 金币 · %2$d 份</string>
+    <string name="tcpay_packet_detail_drained">已领完</string>
+    <string name="tcpay_packet_detail_expired">已过期，退回 %1$d 金币</string>
+    <string name="tcpay_packet_detail_remaining">已领 %1$d/%2$d 份，剩余待领</string>
+    <string name="tcpay_packet_detail_no_claims">还没人领取</string>
+    <string name="tcpay_packet_best_luck">手气最佳</string>
+    <string name="tcpay_packet_claim_amount">%1$d 金币</string>
+    <string name="tcpay_packet_unknown_person">一位好友</string>
+
+    <!-- Forwarding -->
+    <string name="tcpay_packet_forward_skipped_all">红包卡片不能转发</string>
+    <string name="tcpay_packet_forward_skipped_some">有 %1$d 个红包卡片不会被转发</string>
+
+    <!-- Failures -->
+    <string name="tcpay_error_not_member">你已经不在这个群里了，发不了红包。</string>
+</resources>

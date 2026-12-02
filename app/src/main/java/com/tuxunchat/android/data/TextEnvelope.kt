@@ -92,7 +92,19 @@ private data class EnvelopeJson(
     /** TCPay transfer (§85.3): amount in whole coins. */
     @SerialName("ta") val transferAmount: Long? = null,
     /** TCPay transfer (§85.3): sender's note snapshot. */
-    @SerialName("tn") val transferNote: String? = null
+    @SerialName("tn") val transferNote: String? = null,
+    /** TCPay packet (§86.1): the server packet id (the claim key). */
+    @SerialName("pk") val packetId: String? = null,
+    /** TCPay packet (§86.1): total amount snapshot. */
+    @SerialName("pa") val packetAmount: Long? = null,
+    /** TCPay packet (§86.1): share count snapshot. */
+    @SerialName("pc") val packetCount: Int? = null,
+    /** TCPay packet (§86.1): kind word — normal / lucky / gift. */
+    @SerialName("pkd") val packetKind: String? = null,
+    /** TCPay packet (§86.1): gift skin key (packets carry none). */
+    @SerialName("psk") val packetSkin: String? = null,
+    /** TCPay packet (§86.1): blessing snapshot. */
+    @SerialName("pb") val packetBlessing: String? = null
 )
 
 /** A location payload carried by a kind="loc" envelope (§18.11). */
@@ -166,7 +178,19 @@ object TextEnvelope {
         /** TCPay transfer (§85.3): amount in whole coins. */
         val transferAmount: Long? = null,
         /** TCPay transfer (§85.3): sender's note snapshot. */
-        val transferNote: String? = null
+        val transferNote: String? = null,
+        /** TCPay packet (§86.1): the server packet id (the claim key). */
+        val packetId: String? = null,
+        /** TCPay packet (§86.1): total amount snapshot. */
+        val packetAmount: Long? = null,
+        /** TCPay packet (§86.1): share count snapshot. */
+        val packetCount: Int? = null,
+        /** TCPay packet (§86.1): kind word — normal / lucky / gift. */
+        val packetKind: String? = null,
+        /** TCPay packet (§86.1): gift skin key (packets carry none). */
+        val packetSkin: String? = null,
+        /** TCPay packet (§86.1): blessing snapshot. */
+        val packetBlessing: String? = null
     ) {
         val isPat: Boolean get() = kind == KIND_PAT
         val isCard: Boolean get() = kind == KIND_CARD && card != null
@@ -186,6 +210,10 @@ object TextEnvelope {
         val isShareEnd: Boolean get() = kind == KIND_SHARE_END && shareRef != null
         /** §85.3: a TCPay transfer card (the server id is the claim key). */
         val isTransfer: Boolean get() = kind == KIND_TRANSFER && transferId != null
+        /** §86.1: a TCPay packet card (the server id is the claim key). */
+        val isPacket: Boolean get() = kind == KIND_PACKET && packetId != null
+        /** §86.1: this packet card is a gift (a reskinned 1-share packet). */
+        val isGift: Boolean get() = isPacket && packetKind == "gift"
 
         /** §79: any screen-share row (the request card or one of its outcome lines). */
         val isShareRow: Boolean
@@ -212,6 +240,12 @@ object TextEnvelope {
             if (isTransfer) {
                 Str.get(R.string.main_summary_transfer)
                     .ifEmpty { TRANSFER_SUMMARY }
+            } else if (isPacket) {
+                if (isGift) {
+                    Str.get(R.string.main_summary_gift).ifEmpty { GIFT_SUMMARY }
+                } else {
+                    Str.get(R.string.main_summary_packet).ifEmpty { PACKET_SUMMARY }
+                }
             } else if (hasSpoiler) mask else summarizeText(body)
     }
 
@@ -232,6 +266,9 @@ object TextEnvelope {
     const val KIND_SHARE_END = "shareend"
     const val KIND_TRANSFER = "transfer"
     const val TRANSFER_SUMMARY = "[转账]"
+    const val KIND_PACKET = "packet"
+    const val PACKET_SUMMARY = "[红包]"
+    const val GIFT_SUMMARY = "[礼物]"
     const val LOCATION_SUMMARY = "[位置]"
     const val CALL_SUMMARY = "[通话]"
     const val POLL_SUMMARY = "[投票]"
@@ -438,6 +475,42 @@ object TextEnvelope {
         )
     }
 
+    /**
+     * A TCPay packet card (§86.1): the server packet id is the
+     * claim key; the total, the share count, the kind, the gift
+     * skin and the blessing ride as snapshots. The body carries
+     * "[红包]" / "[礼物]" (plus the blessing) so builds from
+     * before 2.3.24 — which render the envelope as plain text —
+     * still see a packet label instead of an empty bubble; current
+     * builds render the card from pk/pa/pc/pkd/psk/pb and never
+     * show the body (or the total, which stays hidden until opened).
+     */
+    fun encodePacket(
+        packetId: String,
+        totalAmount: Long,
+        totalCount: Int,
+        kind: String,
+        skin: String?,
+        blessing: String?
+    ): String {
+        val cleanBlessing = blessing?.trim()?.takeIf { it.isNotEmpty() }
+        val label = if (kind == "gift") GIFT_SUMMARY else PACKET_SUMMARY
+        val body = if (cleanBlessing != null) "$label $cleanBlessing" else label
+        return PREFIX + json.encodeToString(
+            EnvelopeJson.serializer(),
+            EnvelopeJson(
+                body = body,
+                kind = KIND_PACKET,
+                packetId = packetId,
+                packetAmount = totalAmount,
+                packetCount = totalCount,
+                packetKind = kind,
+                packetSkin = skin,
+                packetBlessing = cleanBlessing
+            )
+        )
+    }
+
     /** A contact-card message (§17.6): the profile snapshot rides the envelope. */
     fun encodeCard(card: ContactCard): String =
         PREFIX + json.encodeToString(
@@ -545,7 +618,13 @@ object TextEnvelope {
                 shareRef = parsed.shareRef,
                 transferId = parsed.transferId,
                 transferAmount = parsed.transferAmount,
-                transferNote = parsed.transferNote
+                transferNote = parsed.transferNote,
+                packetId = parsed.packetId,
+                packetAmount = parsed.packetAmount,
+                packetCount = parsed.packetCount,
+                packetKind = parsed.packetKind,
+                packetSkin = parsed.packetSkin,
+                packetBlessing = parsed.packetBlessing
             )
         }
     }
@@ -613,6 +692,18 @@ object TextEnvelope {
     ): String = when {
         kind == KIND_TRANSFER ->
             Str.get(R.string.main_summary_transfer).ifEmpty { TRANSFER_SUMMARY }
+        kind == KIND_PACKET -> {
+            // §86.1: a packet card quotes as its kind label, never
+            // the blessing — but the body alone cannot say gift
+            // from packet, so a gift snapshot quotes as [礼物]
+            // only when the caller passes the gift kind through;
+            // plain packet bodies quote as [红包].
+            if (textBody?.startsWith(GIFT_SUMMARY) == true) {
+                Str.get(R.string.main_summary_gift).ifEmpty { GIFT_SUMMARY }
+            } else {
+                Str.get(R.string.main_summary_packet).ifEmpty { PACKET_SUMMARY }
+            }
+        }
         isVideo -> Str.get(R.string.main_summary_video).ifEmpty { VIDEO_SUMMARY }
         isVoice -> Str.get(R.string.main_summary_voice).ifEmpty { VOICE_SUMMARY }
         isImage -> Str.get(R.string.main_summary_image).ifEmpty { IMAGE_SUMMARY }

@@ -5093,4 +5093,153 @@ class StructureGuardTest {
             }
         }
     }
+
+    @Test
+    fun v2324_tcpayPacketStaysWired() {
+        val root = mainSourceRoot()
+
+        // The repository: packet RPCs only, a packet-state cache
+        // and a session reset that clears it with the transfer one.
+        val repo = File(root, "data/TcpayRepository.kt").readText()
+        assertTrue(
+            "packet writes go through the schema-v19 RPCs only — no direct table writes (§86.5)",
+            repo.contains("tcpay_send_packet") &&
+                repo.contains("tcpay_claim_packet") &&
+                repo.contains("tcpay_packet_detail") &&
+                repo.contains("packetCache") &&
+                !repo.contains(".insert(") &&
+                !repo.contains(".update(") &&
+                !repo.contains(".delete(") &&
+                !repo.contains(".upsert(")
+        )
+        // The RPC parameter builders live in TcpayRpc, never as
+        // inline put("p_…") calls in the repository (§85.5's rule,
+        // extended to packets).
+        assertTrue(
+            "the repository never assembles RPC parameters inline (§86.5)",
+            !repo.contains("put(\"p_")
+        )
+        val rpc = File(root, "data/TcpayRpc.kt").readText()
+        assertTrue(
+            "the three packet builders exist with the schema-v19 names (§86.5)",
+            rpc.contains("fun sendPacket(") &&
+                rpc.contains("\"p_scope\"") &&
+                rpc.contains("\"p_peer_or_group\"") &&
+                rpc.contains("\"p_kind\"") &&
+                rpc.contains("\"p_total\"") &&
+                rpc.contains("\"p_count\"") &&
+                rpc.contains("\"p_blessing\"") &&
+                rpc.contains("\"p_skin\"") &&
+                rpc.contains("\"p_client_token\"") &&
+                rpc.contains("fun claimPacket(") &&
+                rpc.contains("fun packetDetail(") &&
+                rpc.contains("\"p_packet_id\"")
+        )
+
+        // The envelope carries the packet kind and its snapshots.
+        val envelope = File(root, "data/TextEnvelope.kt").readText()
+        assertTrue(
+            "the packet envelope kind and fields exist (§86.1)",
+            envelope.contains("KIND_PACKET") &&
+                envelope.contains("\"pk\"") &&
+                envelope.contains("\"pa\"") &&
+                envelope.contains("\"pc\"") &&
+                envelope.contains("\"pkd\"") &&
+                envelope.contains("\"psk\"") &&
+                envelope.contains("\"pb\"") &&
+                envelope.contains("fun encodePacket(") &&
+                envelope.contains("PACKET_SUMMARY") &&
+                envelope.contains("GIFT_SUMMARY")
+        )
+
+        // The routes exist: DM packet, group packet, gift, detail.
+        val main = File(root, "MainActivity.kt").readText()
+        assertTrue(
+            "the four packet routes exist (§86.2/§86.3/§86.4)",
+            main.contains("tcpay_packet_dm/{peerId}") &&
+                main.contains("tcpay_packet_group/{groupId}/{memberCount}") &&
+                main.contains("tcpay_gift/{peerId}") &&
+                main.contains("tcpay_packet_detail/{packetId}")
+        )
+
+        // The attach panel has the packet and gift tiles.
+        val bubbles = File(root, "ui/chats/ChatBubbles.kt").readText()
+        assertTrue(
+            "the attach panel has the packet and gift tiles (§86.2/§86.3)",
+            bubbles.contains("onStartPacket") &&
+                bubbles.contains("chat_attach_packet") &&
+                bubbles.contains("onStartGift") &&
+                bubbles.contains("chat_attach_gift")
+        )
+        assertTrue(
+            "the packet card branch exists (§86.4)",
+            bubbles.contains("decoded?.isPacket == true") &&
+                bubbles.contains("PacketCard(")
+        )
+        assertTrue(
+            "packet rows are excluded from copy/forward/favorite/translate/recall (§86.1)",
+            bubbles.split("decoded?.isPacket != true").size - 1 >= 5
+        )
+
+        // Both chat screens collect packet states and host the sheet.
+        val chat = File(root, "ui/chats/ChatScreen.kt").readText()
+        assertTrue(
+            "the 1:1 screen reads the packet cache and opens the sheet (§86.4)",
+            chat.contains("app.tcpay.packetCache") &&
+                chat.contains("refreshPendingPackets") &&
+                chat.contains("PacketSheet(")
+        )
+        assertTrue(
+            "multi-select forward filters packet rows (§86.1)",
+            chat.contains("ForwardBus.skippedPacketCount")
+        )
+        val group = File(root, "ui/groups/GroupChatScreen.kt").readText()
+        assertTrue(
+            "the group screen reads the packet cache and opens the sheet (§86.4)",
+            group.contains("app.tcpay.packetCache") &&
+                group.contains("refreshPendingPackets") &&
+                group.contains("PacketSheet(") &&
+                group.contains("onStartPacket")
+        )
+
+        // The packet screens exist with their fail-soft states.
+        val screens = File(root, "ui/tcpay/PacketScreens.kt").readText()
+        assertTrue(
+            "send, sheet and detail screens exist (§86.2/§86.3/§86.4)",
+            screens.contains("fun TcpayPacketSendScreen(") &&
+                screens.contains("fun PacketSheet(") &&
+                screens.contains("fun TcpayPacketDetailScreen(")
+        )
+        assertTrue(
+            "a failed card send offers a card-only retry (§86.2)",
+            screens.contains("tcpay_packet_card_send_failed") &&
+                screens.contains("tcpay_retry_card")
+        )
+        assertTrue(
+            "the detail page marks best luck only once drained (§86.4)",
+            screens.contains("tcpay_packet_best_luck") &&
+                screens.contains("PacketStatus.DRAINED")
+        )
+
+        // The new keys exist in both languages.
+        val resDir = File(root, "../../../../res").canonicalFile
+        for (dirName in listOf("values", "values-en")) {
+            val text = File(resDir, "$dirName/strings_v2324.xml").readText()
+            for (key in listOf(
+                "tcpay_packet_title", "tcpay_gift_title",
+                "tcpay_packet_kind_normal", "tcpay_packet_kind_lucky",
+                "tcpay_packet_send_button", "tcpay_gift_send_button",
+                "tcpay_packet_sheet_open", "tcpay_packet_detail_title",
+                "tcpay_packet_best_luck", "tcpay_packet_forward_skipped_all",
+                "main_summary_packet", "main_summary_gift",
+                "chat_attach_packet", "chat_attach_gift",
+                "tcpay_error_not_member", "tcpay_gift_skin_rocket"
+            )) {
+                assertTrue(
+                    "strings_v2324 carries $key in $dirName (§86)",
+                    text.contains("name=\"$key\"")
+                )
+            }
+        }
+    }
 }

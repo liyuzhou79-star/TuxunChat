@@ -1658,6 +1658,28 @@ class GroupRepository(
         TextEnvelope.encodeChainJoin(chainId, text)
     )
 
+    /**
+     * Sends a TCPay packet card into the group (§86.2): the server
+     * packet id is the claim key — the card is only the visible
+     * face of the packet row the RPC already minted. The caller
+     * keeps the packet id so a failed card send can be retried
+     * without re-charging.
+     */
+    suspend fun sendPacket(
+        groupId: String,
+        packetId: String,
+        totalAmount: Long,
+        totalCount: Int,
+        kind: String,
+        skin: String?,
+        blessing: String?
+    ): Boolean = sendGroupEnvelope(
+        groupId,
+        TextEnvelope.encodePacket(
+            packetId, totalAmount, totalCount, kind, skin, blessing
+        )
+    )
+
     private suspend fun sendGroupEnvelope(groupId: String, plaintext: String): Boolean {
         val client = Backend.client ?: return false
         val me = myId() ?: return false

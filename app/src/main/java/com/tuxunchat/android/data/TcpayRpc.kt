@@ -22,6 +22,11 @@ import kotlinx.serialization.json.put
  * Packet RPCs (tcpay_send_packet / tcpay_claim_packet /
  * tcpay_packet_detail) get their builders with the v2 red-packet
  * build, when the client first calls them — not before.
+ *
+ * - tcpay_send_packet(p_scope, p_peer_or_group, p_kind, p_total,
+ *   p_count, p_blessing, p_skin, p_client_token)
+ * - tcpay_claim_packet(p_packet_id)
+ * - tcpay_packet_detail(p_packet_id)
  */
 object TcpayRpc {
 
@@ -47,5 +52,41 @@ object TcpayRpc {
 
     fun transferStatus(transferId: String): JsonObject = buildJsonObject {
         put("p_transfer_id", transferId)
+    }
+
+    /**
+     * Sends a packet (§86.5): scope "dm" (peer id) or "group"
+     * (group id), kind "normal" / "lucky" / "gift", the total in
+     * whole coins, the share count, the blessing and (gifts only)
+     * the skin key. The client token is the idempotency key.
+     */
+    fun sendPacket(
+        scope: String,
+        peerOrGroupId: String,
+        kind: String,
+        total: Long,
+        count: Int,
+        blessing: String?,
+        skin: String?,
+        clientToken: String
+    ): JsonObject = buildJsonObject {
+        put("p_scope", scope)
+        put("p_peer_or_group", peerOrGroupId)
+        put("p_kind", kind)
+        put("p_total", total)
+        put("p_count", count)
+        put("p_blessing", blessing ?: "")
+        put("p_skin", skin ?: "")
+        put("p_client_token", clientToken)
+    }
+
+    /** Claims one share of a packet (§86.5). */
+    fun claimPacket(packetId: String): JsonObject = buildJsonObject {
+        put("p_packet_id", packetId)
+    }
+
+    /** Reads a packet's authoritative state and claim list (§86.5). */
+    fun packetDetail(packetId: String): JsonObject = buildJsonObject {
+        put("p_packet_id", packetId)
     }
 }
