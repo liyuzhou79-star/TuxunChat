@@ -117,8 +117,8 @@ class V230LogicTest {
     fun quota_stateMachine() {
         val warn = 100L
         val limit = 200L
-        val now = 1_000_000_000L
         val day = 24L * 60 * 60 * 1000
+        val now = 200L * day
         assertEquals(
             MediaQuotaLogic.State.NORMAL,
             MediaQuotaLogic.state(50, warn, limit, 0, false, now)

@@ -15,7 +15,7 @@
     <string name="chat_recall_you">You recalled a message</string>
     <string name="chat_recall_fact">recalled a message</string>
     <string name="recall_template_title">How your recall notice reads</string>
-    <string name="recall_template_desc">When you recall a message, the notice the other side sees can carry your own words. The middle part, “recalled a message”, is fixed and cannot change; you can add a line before and after it. The notice follows whoever recalls: your recalls use your wording.</string>
+    <string name="recall_template_desc">When you recall a message, the notice the other side sees can carry your own words. The middle part, "recalled a message", is fixed and cannot change; you can add a line before and after it. The notice follows whoever recalls: your recalls use your wording.</string>
     <string name="recall_prefix_label">Words before (optional)</string>
     <string name="recall_suffix_label">Words after (optional)</string>
     <string name="recall_template_preview">Preview: %1$s</string>
@@ -151,7 +151,7 @@
     <string name="temp_title">Temporary chat</string>
     <string name="temp_list_sub">Screenshots blocked · kept for 1 month</string>
     <string name="temp_allow_save">Let the other side save pictures I send</string>
-    <string name="temp_rules">Screenshots are blocked in this chat; it is kept for 1 month and then deleted entirely; pictures from the other side cannot be saved to the gallery unless the sender turns on “allow saving” here.</string>
+    <string name="temp_rules">Screenshots are blocked in this chat; it is kept for 1 month and then deleted entirely; pictures from the other side cannot be saved to the gallery unless the sender turns on "allow saving" here.</string>
     <string name="temp_expired">This temporary chat has expired or no longer exists</string>
     <!-- Image viewer save (§59.17) -->
     <string name="viewer_save">Save to gallery</string>
@@ -162,5 +162,5 @@
     <string name="common_later">Later</string>
     <string name="common_send">Send</string>
     <!-- Moments spoiler (§59.18) -->
-    <string name="moments_spoiler_on_hint">This post’s text is covered until tapped</string>
+    <string name="moments_spoiler_on_hint">This post's text is covered until tapped</string>
 </resources>

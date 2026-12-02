@@ -101,8 +101,12 @@ object RecallNoteLogic {
      * whole notice. Emoji count as content.
      */
     fun segmentValid(segment: String): Boolean {
+        if (segment.isEmpty()) return true
         val trimmed = segment.trim()
-        return trimmed.isEmpty() || !PUNCT_ONLY.matches(trimmed)
+        // A segment the user actually filled in must carry real
+        // content: all-spaces or all-punctuation does not save
+        // (the owner's "a lone dot or space cannot save" rule).
+        return trimmed.isNotEmpty() && !PUNCT_ONLY.matches(trimmed)
     }
 
     /** Both segments valid = the template may be saved. */

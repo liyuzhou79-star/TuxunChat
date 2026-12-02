@@ -1392,10 +1392,7 @@ class GroupRepository(
         val ok = runCatching {
             client.postgrest.rpc(
                 "set_group_burn",
-                kotlinx.serialization.json.buildJsonObject {
-                    put("p_group", groupId)
-                    put("p_seconds", seconds)
-                }
+                GroupRpcParams.setBurn(groupId, seconds)
             )
             true
         }.getOrDefault(false)
@@ -1431,9 +1428,7 @@ class GroupRepository(
                 runCatching {
                     client.postgrest.rpc(
                         "burn_expire_group_message",
-                        kotlinx.serialization.json.buildJsonObject {
-                            put("p_id", message.id)
-                        }
+                        GroupRpcParams.burnExpire(message.id)
                     )
                 }
             }

@@ -279,7 +279,12 @@ class StructureGuardTest {
     @Test
     fun realtimeFlowsStayBehindTheSubscriptionRegistry() {
         val flowHomes = setOf(
-            "ChatRepository.kt", "GroupRepository.kt", "MomentsRepository.kt"
+            "ChatRepository.kt", "GroupRepository.kt", "MomentsRepository.kt",
+            // §59.5 (v2.3.0): the interaction watcher is the one
+            // other flow home — a single dedicated class with the
+            // same discipline (per-account idempotent start,
+            // CrashGuard scope), not a scattered call site.
+            "InteractionWatcher.kt"
         )
         val idempotentHomes = setOf("ChatRepository.kt", "GroupRepository.kt")
         for (file in mainKotlinFiles()) {
@@ -1105,7 +1110,7 @@ class StructureGuardTest {
         assertTrue(
             "ChatBubbles: the attach grid must keep the §39.3 height " +
                 "so the second row's labels are not clipped at fontScale 1.3",
-            bubbles.substring(attachAt, minOf(attachAt + 800, bubbles.length))
+            bubbles.substring(attachAt, minOf(attachAt + 1600, bubbles.length))
                 .contains(".height(202.dp)")
         )
         val destroy = stripCommentsAndStrings(

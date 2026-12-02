@@ -71,6 +71,19 @@ object GroupRpcParams {
             put("p_group_id", groupId)
             put("p_new_owner", newOwnerId)
         }
+
+    /** set_group_burn(p_group, p_seconds) — schema-v15 (§59.16). */
+    fun setBurn(groupId: String, seconds: Int): JsonObject =
+        buildJsonObject {
+            put("p_group", groupId)
+            put("p_seconds", seconds)
+        }
+
+    /** burn_expire_group_message(p_id) — schema-v15 (§59.16). */
+    fun burnExpire(messageId: String): JsonObject =
+        buildJsonObject {
+            put("p_id", messageId)
+        }
 }
 
 /** Why a group-management RPC failed, in user-presentable classes. */
