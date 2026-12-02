@@ -169,10 +169,28 @@ object GroupLogic {
     /** Only the owner renames the group. */
     fun canRename(group: GroupRow, myId: String): Boolean = isOwner(group, myId)
 
-    /** Only the owner kicks, and never themselves (the owner dissolves instead). */
-    fun canKick(group: GroupRow, members: List<GroupMemberRow>, myId: String, targetId: String): Boolean =
-        isOwner(group, myId) && targetId != myId &&
-            members.any { it.userId == targetId }
+    /**
+     * Who may remove a member (§93.2): the owner may remove any
+     * member but themselves (the owner dissolves instead); an
+     * admin may remove plain members only — not the owner, not
+     * another admin, not themselves. A plain member removes
+     * nobody. Mirrors the server-side `group_members_delete`
+     * policy in schema-v24 (which the client gate alone must
+     * never outrun: pre-v24 the server still refuses admins).
+     */
+    fun canKick(group: GroupRow, members: List<GroupMemberRow>, myId: String, targetId: String): Boolean {
+        if (targetId == myId) return false
+        val target = members.firstOrNull { it.userId == targetId } ?: return false
+        if (isOwner(group, myId)) return true
+        val myRole = members.firstOrNull { it.userId == myId }?.role
+        if (myRole == GroupMemberRow.ROLE_ADMIN) {
+            return target.role == GroupMemberRow.ROLE_MEMBER
+        }
+        return false
+    }
+
+    /** Invitation applications refresh themselves while the review page is open (§93.4). */
+    const val JOIN_REQUESTS_POLL_MS = 20_000L
 
     /** Ordinary members may leave any time; the owner cannot leave, only dissolve. */
     fun canLeave(group: GroupRow, members: List<GroupMemberRow>, myId: String): Boolean =

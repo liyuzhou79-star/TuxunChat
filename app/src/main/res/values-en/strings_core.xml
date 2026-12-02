@@ -275,7 +275,7 @@
     <string name="gmanage_unmute">Unmute</string>
     <string name="gmanage_transfer">Transfer ownership</string>
     <string name="gmanage_transfer_title">Transfer ownership</string>
-    <string name="gmanage_transfer_body">Transfer ownership to %1$s? You\'ll become an admin.</string>
+    <string name="gmanage_transfer_body">Transfer ownership to %1$s? You will no longer be the owner — %1$s becomes the new owner, with the power to rename the group, review applications, remove members and transfer ownership. You stay in the group, and the members and the group key stay the same.</string>
     <string name="gmanage_transferred">Ownership transferred</string>
     <string name="gmanage_updated">Updated</string>
     <string name="gmanage_action_failed">Didn\'t work — try again later</string>
@@ -504,7 +504,6 @@
     <string name="group_not_member_anymore">You\'re no longer in this group</string>
     <string name="group_invite_failed">The invite didn\'t go through — try again later</string>
     <string name="group_not_found">This group can\'t be found anymore</string>
-    <string name="group_kick_owner_only">Only the group owner can remove members</string>
     <string name="group_kick_failed">Couldn\'t remove them — try again later</string>
     <string name="group_leave_failed">Couldn\'t leave — try again later</string>
     <string name="group_dissolve_failed">Couldn\'t dissolve the group — try again later</string>

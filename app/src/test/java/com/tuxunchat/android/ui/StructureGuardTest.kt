@@ -6126,13 +6126,12 @@ class StructureGuardTest {
                 File(projectRoot, "schema-v22.sql").readText().contains("tcpay_checkins")
         )
 
-        // §92.7: version bump and the bilingual string file.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.30 / versionCode 82 (§92.7)",
-            gradle.contains("versionCode = 82") &&
-                gradle.contains("versionName = \"2.3.30\"")
-        )
+        // §92.7, retired in §93: the version pin lives only in the
+        // newest guard test — v2.3.31 / versionCode 83 is pinned
+        // by v2331_groupManageCompletionStaysWired below, and this
+        // §92 test no longer gets to claim the tree is 2.3.30.
+        // (The strings_v2330 bilingual check stays: the file is
+        // still there and still has to match across locales.)
         val resDir = File(root, "../../../../res").canonicalFile
         val zhKeys = Regex("name=\"([^\"]+)\"")
             .findAll(File(resDir, "values/strings_v2330.xml").readText())
@@ -6143,6 +6142,163 @@ class StructureGuardTest {
         assertTrue(
             "strings_v2330 must exist in both locales with the same keys (§92.7)",
             zhKeys.isNotEmpty() && zhKeys == enKeys
+        )
+    }
+
+    @Test
+    fun v2331_groupManageCompletionStaysWired() {
+        val root = mainSourceRoot()
+
+        // §93.2: the kick matrix — owner any member, admin plain
+        // members only.
+        val logic = File(root, "data/GroupLogic.kt").readText()
+        assertTrue(
+            "canKick must know the admin rule (§93.2)",
+            logic.contains("fun canKick(") &&
+                logic.contains("ROLE_ADMIN") &&
+                logic.contains("target.role == GroupMemberRow.ROLE_MEMBER")
+        )
+        assertTrue(
+            "the join-request poll interval is a named constant (§93.2)",
+            logic.contains("JOIN_REQUESTS_POLL_MS = 20_000L")
+        )
+
+        // §93.2/§93.3: the repository — transfer cache demotes the
+        // old owner to a plain member, kick refuses honestly, and
+        // the join-request tick flows from realtime + decisions.
+        // (String literals live in repoRaw: the stripper blanks
+        // them out of repo, so literal checks go to repoRaw.)
+        val repoRaw = File(root, "data/GroupRepository.kt").readText()
+        val repo = stripCommentsAndStrings(repoRaw)
+        val transferStart = repo.indexOf("fun transferOwnership(")
+        assertTrue("transferOwnership must exist (§93.2)", transferStart >= 0)
+        val transferBody = functionBody(repo, transferStart)
+        assertTrue(
+            "the old owner becomes a plain member after transfer (§93.2)",
+            transferBody.contains("ROLE_MEMBER") &&
+                !transferBody.contains("ROLE_ADMIN")
+        )
+        assertTrue(
+            "kick refuses with the two new wordings (§93.2)",
+            repoRaw.contains("group_kick_admin_member_only") &&
+                repoRaw.contains("group_kick_no_permission") &&
+                !repoRaw.contains("group_kick_owner_only")
+        )
+        assertTrue(
+            "the join-request tick exists and is bumped (§93.3)",
+            repoRaw.contains("val joinRequestsChanged: StateFlow<Long>") &&
+                repoRaw.contains("fun bumpJoinRequestsChanged()") &&
+                repoRaw.contains("bumpJoinRequestsChanged()")
+        )
+        val joinFlows = Regex("table = \"group_join_requests\"")
+            .findAll(repoRaw).count()
+        assertTrue(
+            "the realtime channel watches join requests, insert + update (§93.3)",
+            joinFlows == 2
+        )
+        val decideStart = repo.indexOf("fun decideJoinRequest(")
+        assertTrue("decideJoinRequest must exist (§93.3)", decideStart >= 0)
+        assertTrue(
+            "a decision bumps the tick for the manage badge (§93.3)",
+            functionBody(repo, decideStart).contains("bumpJoinRequestsChanged()")
+        )
+
+        // §93.4: both pages follow the tick; the invite page also
+        // polls while it is open.
+        val invite = File(root, "ui/groups/GroupInviteLinkScreens.kt").readText()
+        assertTrue(
+            "the invite page follows the tick and polls (§93.4)",
+            invite.contains("joinRequestsChanged") &&
+                invite.contains("JOIN_REQUESTS_POLL_MS") &&
+                invite.contains("delay(GroupLogic.JOIN_REQUESTS_POLL_MS)")
+        )
+        val manage = File(root, "ui/groups/GroupManageScreens.kt").readText()
+        assertTrue(
+            "the manage page re-counts the badge on the tick (§93.4)",
+            manage.contains("joinRequestsChanged") &&
+                manage.contains("fun refreshPendingCount()") &&
+                manage.contains("refreshPendingCount()")
+        )
+
+        // §93.4: the transfer confirmation promises only what is
+        // true under both server generations (no "admin", no
+        // "ordinary member" in the promise itself).
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val coreZh = File(projectRoot, "app/src/main/res/values/strings_core.xml").readText()
+        val coreEn = File(projectRoot, "app/src/main/res/values-en/strings_core.xml").readText()
+        assertTrue(
+            "the transfer confirmation names the new owner's powers (§93.4)",
+            coreZh.contains("name=\"gmanage_transfer_body\"") &&
+                coreZh.contains("转让后你不再是群主") &&
+                !coreZh.contains("转让后你会变成管理员") &&
+                coreEn.contains("You will no longer be the owner")
+        )
+        assertTrue(
+            "the old kick refusal is gone (§93.2)",
+            !coreZh.contains("group_kick_owner_only") &&
+                !coreEn.contains("group_kick_owner_only")
+        )
+
+        // §93.1/§93.6: schema-v24 — transfer demotion, admin kick
+        // policies, realtime publication guard; no group_keys writes.
+        // SQL comments are `--` lines, which the Kotlin comment
+        // stripper does not know — blank them first.
+        val schemaFile = File(projectRoot, "schema-v24.sql")
+        assertTrue("schema-v24.sql must exist (§93.1)", schemaFile.exists())
+        val schemaRaw = schemaFile.readText()
+        val schemaCode = schemaRaw.replace(Regex("--[^\\n]*"), " ")
+        for (needle in listOf(
+            "group_transfer_ownership", "group_members_delete",
+            "group_keys_delete", "supabase_realtime",
+            "group_join_requests", "pg_tables"
+        )) {
+            assertTrue("schema-v24 must define $needle (§93.1)", schemaCode.contains(needle))
+        }
+        assertTrue(
+            "the transfer demotes the old owner to member (§93.1)",
+            schemaCode.contains("set role = 'member'")
+        )
+        assertTrue(
+            "the delete policies let admins act on plain members (§93.1)",
+            schemaCode.contains("role = 'admin'")
+        )
+        assertFalse(
+            "no schema-v24 statement writes group_keys (§93.1)",
+            schemaCode.contains("insert into public.group_keys") ||
+                schemaCode.contains("update public.group_keys") ||
+                schemaCode.contains("delete from public.group_keys")
+        )
+        assertTrue(
+            "schema-v19/v20/v21/v22/v23 are untouched by this version (§93.6)",
+            File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
+                File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
+                File(projectRoot, "schema-v21.sql").readText()
+                    .contains("case when p_kind = 'gift' then 'gift_out'") &&
+                File(projectRoot, "schema-v22.sql").readText().contains("tcpay_checkins") &&
+                File(projectRoot, "schema-v23.sql").readText().contains("group_join_requests")
+        )
+
+        // §93.6: version bump and the bilingual string file.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.31 / versionCode 83 (§93.6)",
+            gradle.contains("versionCode = 83") &&
+                gradle.contains("versionName = \"2.3.31\"")
+        )
+        val resDir = File(root, "../../../../res").canonicalFile
+        val zhKeys = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2331.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val enKeys = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2331.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2331 must exist in both locales with the same keys (§93.6)",
+            zhKeys.isNotEmpty() && zhKeys == enKeys &&
+                zhKeys.contains("group_kick_no_permission") &&
+                zhKeys.contains("group_kick_admin_member_only")
         )
     }
 }

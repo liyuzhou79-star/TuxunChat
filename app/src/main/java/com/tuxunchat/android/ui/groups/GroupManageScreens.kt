@@ -137,6 +137,24 @@ fun GroupManageScreen(
     val transferredText = stringResource(com.tuxunchat.android.R.string.gmanage_transferred)
     val clearedText = stringResource(com.tuxunchat.android.R.string.gmanage_cleared)
 
+    // §92.5: the pending-application badge. Only the
+    // owner/admin can read the rows server-side, so only
+    // they pay for the query. §93.4: extracted so the
+    // realtime tick can re-count it without a full reload.
+    suspend fun refreshPendingCount() {
+        val freshGroup = group
+        pendingJoinCount = if (freshGroup != null &&
+            GroupLogic.canReviewJoinRequests(freshGroup, members, myProfile.id)
+        ) {
+            when (val outcome = app.groups.loadJoinRequests(groupId)) {
+                is GroupsOutcome.Ok -> outcome.value.count { it.isPending }
+                else -> 0
+            }
+        } else {
+            0
+        }
+    }
+
     suspend fun load() {
         loading = true
         failed = null
@@ -165,20 +183,7 @@ fun GroupManageScreen(
             app.groups.refreshMyGroups()
             group = app.groups.groupById(groupId)
         }
-        // §92.5: the pending-application badge. Only the
-        // owner/admin can read the rows server-side, so only
-        // they pay for the query.
-        val freshGroup = group
-        pendingJoinCount = if (freshGroup != null &&
-            GroupLogic.canReviewJoinRequests(freshGroup, members, myProfile.id)
-        ) {
-            when (val outcome = app.groups.loadJoinRequests(groupId)) {
-                is GroupsOutcome.Ok -> outcome.value.count { it.isPending }
-                else -> 0
-            }
-        } else {
-            0
-        }
+        refreshPendingCount()
     }
 
     // Audit U11: an Error (not just an Exception) escaping an entry
@@ -197,6 +202,14 @@ fun GroupManageScreen(
     LaunchedEffect(groupsFlow) {
         val fresh = groupsFlow.firstOrNull { it.id == groupId }
         if (fresh != null) group = fresh
+    }
+    // §93.4: the pending badge follows the realtime tick — a
+    // decision or a new application elsewhere updates the
+    // number without reopening the page. No full reload, no
+    // spinner; the tick's first value (0) is skipped.
+    val joinTick by app.groups.joinRequestsChanged.collectAsState()
+    LaunchedEffect(joinTick) {
+        if (joinTick != 0L && !loading) refreshPendingCount()
     }
 
     val needsUpgradeText = stringResource(com.tuxunchat.android.R.string.gmanage_needs_upgrade)

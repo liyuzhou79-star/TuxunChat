@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- §93 (v2.3.31): group management completion — owner transfer, admin appoint/remove + admin kick, live join-request refresh. -->
+<resources>
+    <string name="group_kick_no_permission">只有群主或管理员能把成员移出群聊</string>
+    <string name="group_kick_admin_member_only">管理员只能移出普通成员</string>
+</resources>

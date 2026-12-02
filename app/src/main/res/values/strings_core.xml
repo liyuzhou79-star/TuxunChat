@@ -276,7 +276,7 @@
     <string name="gmanage_unmute">取消禁言</string>
     <string name="gmanage_transfer">转让群主</string>
     <string name="gmanage_transfer_title">转让群主</string>
-    <string name="gmanage_transfer_body">把群主转让给 %1$s？转让后你会变成管理员。</string>
+    <string name="gmanage_transfer_body">把群主转让给 %1$s？转让后你不再是群主，%1$s 会成为新群主，拿到改群名、审核申请、移出成员、转让群主这些权限；你留在群里，群成员和群密钥不变。</string>
     <string name="gmanage_transferred">已转让群主</string>
     <string name="gmanage_updated">已更新</string>
     <string name="gmanage_action_failed">没成功，稍后再试</string>
@@ -505,7 +505,6 @@
     <string name="group_not_member_anymore">你已经不在这个群里了</string>
     <string name="group_invite_failed">没邀请成功，稍后再试</string>
     <string name="group_not_found">这个群找不到了</string>
-    <string name="group_kick_owner_only">只有群主能把成员移出群聊</string>
     <string name="group_kick_failed">没移出成功，稍后再试</string>
     <string name="group_leave_failed">没退成，稍后再试</string>
     <string name="group_dissolve_failed">没解散成功，稍后再试</string>

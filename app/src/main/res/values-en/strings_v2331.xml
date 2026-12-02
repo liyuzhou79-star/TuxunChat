@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- §93 (v2.3.31): group management completion — owner transfer, admin appoint/remove + admin kick, live join-request refresh. -->
+<resources>
+    <string name="group_kick_no_permission">Only the owner or an admin can remove members from the group</string>
+    <string name="group_kick_admin_member_only">Admins can only remove ordinary members</string>
+</resources>

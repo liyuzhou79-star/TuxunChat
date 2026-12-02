@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,6 +61,7 @@ import com.tuxunchat.android.ui.common.ScrollPage
 import com.tuxunchat.android.util.GroupInviteQrContent
 import com.tuxunchat.android.util.HapticLevel
 import com.tuxunchat.android.util.QrBitmap
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -165,6 +167,26 @@ fun GroupInviteLinkScreen(
     val qrBitmap = remember(linkToken) {
         linkToken?.let {
             QrBitmap.encode(GroupInviteQrContent.build(it), 720)
+        }
+    }
+
+    // §93.4: live refresh of the pending list. The realtime tick
+    // (§93.3) reloads it the moment an application arrives or
+    // changes state; the 20 s poll below is the fallback for
+    // when realtime is not up yet (schema-v24 not run, or the
+    // socket down). Both reloads are silent — no spinner, the
+    // list just changes. Leaving the page cancels the poll.
+    val joinTick by app.groups.joinRequestsChanged.collectAsState()
+    LaunchedEffect(joinTick) {
+        if (joinTick != 0L && canReview && !loading) {
+            loadRequests()
+        }
+    }
+    LaunchedEffect(canReview) {
+        if (!canReview) return@LaunchedEffect
+        while (true) {
+            delay(GroupLogic.JOIN_REQUESTS_POLL_MS)
+            if (canReview) loadRequests()
         }
     }
 

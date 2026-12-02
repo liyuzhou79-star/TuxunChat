@@ -89,6 +89,25 @@ class GroupRepository(
     val totalGroupUnread: StateFlow<Int> = _totalGroupUnread
 
     /**
+     * Join-application activity, as a millisecond tick (§93.3):
+     * bumped whenever a `group_join_requests` insert/update
+     * arrives on the realtime channel, and locally after a
+     * successful approve/reject. Review screens collect this
+     * and re-read their own group's list; the tick carries no
+     * group id on purpose — one light re-read per event is the
+     * whole cost, and a screen never trusts the tick alone
+     * (it re-checks `canReview` on every reload). The 20 s
+     * in-page poll (§93.4) covers the tick never arriving
+     * (schema-v24 not run yet, or the socket down).
+     */
+    private val _joinRequestsChanged = MutableStateFlow(0L)
+    val joinRequestsChanged: StateFlow<Long> = _joinRequestsChanged
+
+    fun bumpJoinRequestsChanged() {
+        _joinRequestsChanged.value = System.currentTimeMillis()
+    }
+
+    /**
      * The latest background heal failure, worded by the §84.6
      * classification (step + server code), for the group chat
      * page to surface once. Consumed via [consumeHealFailure] so
@@ -840,6 +859,10 @@ class GroupRepository(
                     GroupsOutcome.NeedsUpgrade -> keysReady = false
                 }
             }
+            // §93.3: the decision changed the pending list — the
+            // manage-page badge updates without waiting for the
+            // realtime echo (or for the next page open).
+            bumpJoinRequestsChanged()
             GroupsOutcome.Ok(JoinDecideResult(groupId, userId, status, keysReady))
         } catch (e: Exception) {
             classifyJoinDecideFailure(e)
@@ -893,9 +916,10 @@ class GroupRepository(
         this[key]?.jsonPrimitive?.intOrNull
 
     /**
-     * Kicks a member (owner only) and rotates the group key: the
-     * kicked member keeps only the keys they already had (old history
-     * they had seen anyway) and cannot read anything new.
+     * Kicks a member (owner, or an admin removing a plain member —
+     * §93.2) and rotates the group key: the kicked member keeps
+     * only the keys they already had (old history they had seen
+     * anyway) and cannot read anything new.
      */
     suspend fun kickMember(groupId: String, targetId: String): GroupsOutcome<Unit> {
         val client = Backend.client ?: return GroupsOutcome.NotConfigured
@@ -906,7 +930,18 @@ class GroupRepository(
         val members = (loadMembers(groupId) as? GroupsOutcome.Ok)?.value
             ?: return GroupsOutcome.Failed(Str.get(R.string.group_members_load_failed))
         if (!GroupLogic.canKick(group, members, me, targetId)) {
-            return GroupsOutcome.Failed(Str.get(R.string.group_kick_owner_only))
+            // §93.2: two honest refusals instead of the old single
+            // "only the owner" line, which stopped being true the
+            // moment admins gained the kick.
+            val myRole = members.firstOrNull { it.userId == me }?.role
+            val targetRole = members.firstOrNull { it.userId == targetId }?.role
+            return if (myRole == GroupMemberRow.ROLE_ADMIN &&
+                targetRole != GroupMemberRow.ROLE_MEMBER
+            ) {
+                GroupsOutcome.Failed(Str.get(R.string.group_kick_admin_member_only))
+            } else {
+                GroupsOutcome.Failed(Str.get(R.string.group_kick_no_permission))
+            }
         }
         // §84.6: step tracking — a kick failure names whether the
         // removal or the rotation leg died, with the server code.
@@ -1269,8 +1304,12 @@ class GroupRepository(
             membersCache[groupId]?.let { rows ->
                 membersCache[groupId] = rows.map { row ->
                     when (row.userId) {
+                        // §93.2: the old owner becomes an ordinary
+                        // member after the transfer (schema-v24 §1
+                        // redefines the server function the same
+                        // way — v6 used to demote them to admin).
                         userId -> row.copy(role = GroupMemberRow.ROLE_OWNER)
-                        me -> row.copy(role = GroupMemberRow.ROLE_ADMIN)
+                        me -> row.copy(role = GroupMemberRow.ROLE_MEMBER)
                         else -> row
                     }
                 }
@@ -1469,6 +1508,21 @@ class GroupRepository(
             table = "group_members"
             filter("user_id", FilterOperator.EQ, me)
         }
+        // §93.3: join applications — inserts (a new application)
+        // and updates (approved/rejected elsewhere) on the groups
+        // I may review. RLS only delivers rows I can read
+        // (owner/admin of that group, or my own application), and
+        // the screens re-check canReview on every reload, so an
+        // extra bump is at most one light re-read. The table must
+        // be in the supabase_realtime publication (schema-v24 §3);
+        // until then the tick simply never fires and the in-page
+        // 20 s poll (§93.4) carries the refresh.
+        val joinRequestInserts = channel.postgresChangeFlow<PostgresAction.Insert>("public") {
+            table = "group_join_requests"
+        }
+        val joinRequestUpdates = channel.postgresChangeFlow<PostgresAction.Update>("public") {
+            table = "group_join_requests"
+        }
         inboxChannel = channel
         runCatching { channel.subscribe() }
         synchronized(realtimeJobs) {
@@ -1518,6 +1572,16 @@ class GroupRepository(
                     }
                     clearLocalGroup(groupId)
                 }
+            }
+            // §93.3: an application arrived or changed state
+            // somewhere — tell the review screens to re-read.
+            // The payload is deliberately ignored here: the tick
+            // is the signal, the list re-read is the truth.
+            realtimeJobs += scope.launch {
+                joinRequestInserts.collect { bumpJoinRequestsChanged() }
+            }
+            realtimeJobs += scope.launch {
+                joinRequestUpdates.collect { bumpJoinRequestsChanged() }
             }
         }
     }

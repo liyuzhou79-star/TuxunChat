@@ -15,6 +15,11 @@ class GroupLogicTest {
         GroupMemberRow(groupId = "g1", userId = "alice", role = GroupMemberRow.ROLE_MEMBER),
         GroupMemberRow(groupId = "g1", userId = "bob", role = GroupMemberRow.ROLE_MEMBER)
     )
+    // §93.2: one admin and a second admin, for the admin-kick matrix.
+    private val membersWithAdmins = members + listOf(
+        GroupMemberRow(groupId = "g1", userId = "carol", role = GroupMemberRow.ROLE_ADMIN),
+        GroupMemberRow(groupId = "g1", userId = "dave", role = GroupMemberRow.ROLE_ADMIN)
+    )
 
     // ---- permission matrix ----
 
@@ -31,6 +36,23 @@ class GroupLogicTest {
         assertFalse(GroupLogic.canLeave(group, members, "owner"))
         assertTrue(GroupLogic.canLeave(group, members, "alice"))
         assertFalse(GroupLogic.canLeave(group, members, "mallory"))
+    }
+
+    @Test
+    fun permissions_adminCanKickPlainMembersOnly() {
+        // §93.2: an admin removes plain members, and nothing else.
+        assertTrue(GroupLogic.canKick(group, membersWithAdmins, "carol", "alice"))
+        assertTrue(GroupLogic.canKick(group, membersWithAdmins, "carol", "bob"))
+        assertFalse(GroupLogic.canKick(group, membersWithAdmins, "carol", "owner"))
+        assertFalse(GroupLogic.canKick(group, membersWithAdmins, "carol", "dave"))
+        assertFalse(GroupLogic.canKick(group, membersWithAdmins, "carol", "carol"))
+        assertFalse(GroupLogic.canKick(group, membersWithAdmins, "carol", "mallory"))
+        // The owner may still remove an admin (just not themselves).
+        assertTrue(GroupLogic.canKick(group, membersWithAdmins, "owner", "carol"))
+        assertFalse(GroupLogic.canKick(group, membersWithAdmins, "owner", "owner"))
+        // A plain member removes nobody, even with admins around.
+        assertFalse(GroupLogic.canKick(group, membersWithAdmins, "alice", "bob"))
+        assertFalse(GroupLogic.canKick(group, membersWithAdmins, "mallory", "alice"))
     }
 
     @Test
