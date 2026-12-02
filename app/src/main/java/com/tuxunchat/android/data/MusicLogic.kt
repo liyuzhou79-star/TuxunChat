@@ -120,4 +120,26 @@ object MusicLogic {
 
     /** Human size for the ">10MB" note (§87.3): whole megabytes, e.g. 12 MB → "12". */
     fun sizeMb(bytes: Long): Long = (bytes + 1024L * 1024L - 1) / (1024L * 1024L)
+
+    /**
+     * What the system-back key does while the music editor is open
+     * (§89.2): back is "put it away for now", never "throw it
+     * away". The preview stops at once; the unsaved pick stays as
+     * a draft the user can resume; the editor closes. A second
+     * back press (editor already closed) leaves the page normally.
+     * Cancel is different on purpose — an explicit tap on Cancel
+     * discards the draft (§89.2: back ≠ cancel).
+     */
+    data class EditorBackDecision(
+        val stopPreview: Boolean,
+        val keepDraft: Boolean,
+        val closeEditor: Boolean
+    )
+
+    fun onEditorBack(hasDraft: Boolean, previewPlaying: Boolean): EditorBackDecision =
+        EditorBackDecision(
+            stopPreview = previewPlaying,
+            keepDraft = hasDraft,
+            closeEditor = true
+        )
 }

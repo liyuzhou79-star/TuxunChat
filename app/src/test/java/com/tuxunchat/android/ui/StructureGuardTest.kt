@@ -5576,4 +5576,105 @@ class StructureGuardTest {
             }
         }
     }
+
+    @Test
+    fun v2327_patchGapsStaysWired() {
+        val root = mainSourceRoot()
+
+        // §89.1: a wallet that was never opened is its own failure
+        // class, and both send pages guide the user to open it.
+        val repo = File(root, "data/TcpayRepository.kt").readText()
+        assertTrue(
+            "TcpayRepository.Failure carries NOT_OPENED (§89.1)",
+            repo.contains("NOT_OPENED")
+        )
+        val screens = File(root, "ui/tcpay/TcpayScreens.kt").readText()
+        assertTrue(
+            "tcpayFailureText maps NOT_OPENED and the transfer page shows the open guide (§89.1)",
+            screens.contains("Failure.NOT_OPENED -> R.string.tcpay_error_not_opened") &&
+                screens.contains("TcpayNeedOpenCard") &&
+                screens.contains("onOpenWallet: () -> Unit") &&
+                screens.contains("loadFailure == TcpayRepository.Failure.NOT_OPENED")
+        )
+        val packets = File(root, "ui/tcpay/PacketScreens.kt").readText()
+        assertTrue(
+            "the packet page shows the open guide before the target check (§89.1)",
+            packets.contains("TcpayNeedOpenCard") &&
+                packets.contains("onOpenWallet: () -> Unit") &&
+                packets.contains("loadFailure == TcpayRepository.Failure.NOT_OPENED")
+        )
+        val main = File(root, "MainActivity.kt").readText()
+        assertTrue(
+            "all four TCPay send routes pass onOpenWallet (§89.1)",
+            main.split("§89.1").size - 1 == 4 &&
+                main.split("onOpenWallet = { navController.navigate(\"tcpay_wallet\") }").size - 1 >= 4
+        )
+
+        // §89.2: system back in the music editor stops the preview
+        // and keeps the draft; leaving the page stops it too.
+        val musicCard = File(root, "ui/music/MusicSettingsCard.kt").readText()
+        assertTrue(
+            "the music editor intercepts system back and keeps the draft (§89.2)",
+            musicCard.contains("BackHandler(enabled = editorOpen)") &&
+                musicCard.contains("onEditorBack(") &&
+                musicCard.contains("music_editor_draft_resume") &&
+                musicCard.contains("music_editor_draft_discard") &&
+                musicCard.contains("DisposableEffect(Unit)") &&
+                musicCard.contains("remember(profile.id) { mutableStateOf<ByteArray?>")
+        )
+        val musicLogic = File(root, "data/MusicLogic.kt").readText()
+        assertTrue(
+            "MusicLogic decides the editor-back behaviour (§89.2)",
+            musicLogic.contains("fun onEditorBack(") &&
+                musicLogic.contains("EditorBackDecision")
+        )
+
+        // §89.3: a claimed gift reads as accepted on the card, the
+        // sheet and the detail page — never the packet wording.
+        val packetCard = File(root, "ui/chats/PacketCard.kt").readText()
+        assertTrue(
+            "the packet card distinguishes a claimed gift (§89.3)",
+            packetCard.contains("isGift") &&
+                packetCard.contains("tcpay_packet_card_gift_claimed") &&
+                packetCard.contains("tcpay_packet_card_gift_claimed_mine")
+        )
+        assertTrue(
+            "the packet sheet and detail page distinguish a claimed gift (§89.3)",
+            packets.contains("tcpay_packet_sheet_gift_claimed") &&
+                packets.contains("tcpay_packet_detail_gift_claimed")
+        )
+
+        // §89.4: the new strings exist in both languages, and the
+        // three schema files are untouched by this client-only patch.
+        val resDir = File(root, "../../../../res").canonicalFile
+        val keys89 = listOf(
+            "tcpay_error_not_opened", "tcpay_need_open_title",
+            "tcpay_need_open_body", "tcpay_need_open_button",
+            "tcpay_need_open_retry", "tcpay_packet_card_gift_claimed",
+            "tcpay_packet_card_gift_claimed_mine",
+            "tcpay_packet_sheet_gift_claimed",
+            "tcpay_packet_detail_gift_claimed",
+            "music_editor_draft_title", "music_editor_draft_resume",
+            "music_editor_draft_discard"
+        )
+        for (dirName in listOf("values", "values-en")) {
+            val text = File(resDir, "$dirName/strings_v2327.xml").readText()
+            for (key in keys89) {
+                assertTrue(
+                    "strings_v2327 carries $key in $dirName (§89)",
+                    text.contains("name=\"$key\"")
+                )
+            }
+        }
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        assertTrue(
+            "schema-v19/v20/v21 are untouched by this client-only patch (§89)",
+            File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
+                File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
+                File(projectRoot, "schema-v21.sql").readText()
+                    .contains("case when p_kind = 'gift' then 'gift_out'")
+        )
+    }
 }

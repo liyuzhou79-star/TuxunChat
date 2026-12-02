@@ -4,9 +4,15 @@ import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,6 +35,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +49,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tuxunchat.android.R
 import com.tuxunchat.android.TuxunChatApp
@@ -72,15 +80,17 @@ fun MusicSettingsCard(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var editorOpen by remember(profile.id) { mutableStateOf(false) }
-    var pickedBytes by remember { mutableStateOf<ByteArray?>(null) }
-    var pickedName by remember { mutableStateOf<String?>(null) }
-    var pickedDurationSec by remember { mutableStateOf<Int?>(null) }
-    var pickedWarnLarge by remember { mutableStateOf(false) }
-    var titleInput by remember { mutableStateOf("") }
-    var coverBytes by remember { mutableStateOf<ByteArray?>(null) }
-    var coverBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+    // §89.2: the draft is keyed by account like the editor flag —
+    // switching accounts never carries a picked song over.
+    var pickedBytes by remember(profile.id) { mutableStateOf<ByteArray?>(null) }
+    var pickedName by remember(profile.id) { mutableStateOf<String?>(null) }
+    var pickedDurationSec by remember(profile.id) { mutableStateOf<Int?>(null) }
+    var pickedWarnLarge by remember(profile.id) { mutableStateOf(false) }
+    var titleInput by remember(profile.id) { mutableStateOf("") }
+    var coverBytes by remember(profile.id) { mutableStateOf<ByteArray?>(null) }
+    var coverBitmap by remember(profile.id) { mutableStateOf<ImageBitmap?>(null) }
     var saving by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember(profile.id) { mutableStateOf<String?>(null) }
     var deleteOpen by remember { mutableStateOf(false) }
     val playback by app.musicPlayer.state.collectAsState()
 
@@ -98,14 +108,13 @@ fun MusicSettingsCard(
     val needsUpgradeText = stringResource(R.string.music_settings_needs_upgrade)
     val notConfiguredText = stringResource(R.string.me_not_configured)
 
-    fun resetEditor() {
-        // §88 F-M4: a cancelled editor must not leave its preview
-        // playing in the background — the notification would open
-        // a fullscreen page for a song that was never saved.
+    fun stopLocalPreview() {
         if (app.musicPlayer.state.value.song?.isLocalPreview == true) {
             app.musicPlayer.stop()
         }
-        editorOpen = false
+    }
+
+    fun clearDraft() {
         pickedBytes = null
         pickedName = null
         pickedDurationSec = null
@@ -114,6 +123,53 @@ fun MusicSettingsCard(
         coverBytes = null
         coverBitmap = null
         error = null
+    }
+
+    fun discardDraft() {
+        stopLocalPreview()
+        clearDraft()
+    }
+
+    fun resetEditor() {
+        // §88 F-M4: a cancelled editor must not leave its preview
+        // playing in the background — the notification would open
+        // a fullscreen page for a song that was never saved.
+        // Cancel is an explicit discard (§89.2: back ≠ cancel).
+        stopLocalPreview()
+        editorOpen = false
+        clearDraft()
+    }
+
+    // §89.2: system back while the editor is open puts the draft
+    // away instead of throwing it away — the preview stops at
+    // once, the picked song stays as a resumable draft below.
+    // A second back press (editor already closed) leaves the
+    // page normally.
+    BackHandler(enabled = editorOpen) {
+        val decision = MusicLogic.onEditorBack(
+            hasDraft = pickedBytes != null,
+            previewPlaying = (playback.song?.isLocalPreview == true) &&
+                playback.playing
+        )
+        if (decision.stopPreview) {
+            app.musicPlayer.stop()
+        }
+        if (decision.closeEditor) {
+            editorOpen = false
+        }
+        // keepDraft: the picked bytes stay put on purpose.
+    }
+
+    // §89.2: leaving the whole edit page never leaves a local
+    // preview playing behind (top-bar back, tab switch, account
+    // switch) — the save branch already stops it explicitly, and
+    // recomposition never triggers this dispose.
+    DisposableEffect(Unit) {
+        onDispose {
+            if (app.musicPlayer.state.value.song?.isLocalPreview == true) {
+                app.musicPlayer.stop()
+            }
+        }
     }
 
     val pickAudio = rememberLauncherForActivityResult(
@@ -239,7 +295,54 @@ fun MusicSettingsCard(
                     }
                 }
             }
-            if (editorOpen) {
+            // §89.2: a draft put away with system back — the picked
+            // song is not lost; resume it or discard it here.
+            AnimatedVisibility(
+                visible = !editorOpen && pickedBytes != null,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        stringResource(R.string.music_editor_draft_title),
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Text(
+                        (pickedName ?: "") + " · " +
+                            MusicLogic.formatDuration(pickedDurationSec ?: 0),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                app.haptics.perform(HapticLevel.L1)
+                                editorOpen = true
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(stringResource(R.string.music_editor_draft_resume))
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                app.haptics.perform(HapticLevel.L1)
+                                discardDraft()
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(stringResource(R.string.music_editor_draft_discard))
+                        }
+                    }
+                }
+            }
+            AnimatedVisibility(
+                visible = editorOpen,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
                 val durationSec = pickedDurationSec
                 if (pickedBytes != null && durationSec != null) {
                     Text(

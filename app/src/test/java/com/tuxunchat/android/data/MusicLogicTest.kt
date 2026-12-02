@@ -172,4 +172,30 @@ class MusicLogicTest {
         assertEquals(10L * 60L * 1000L, MusicLogic.PAUSED_AUTO_STOP_MS)
         assertEquals(15_000L, MusicLogic.LOAD_TIMEOUT_MS)
     }
+
+    // §89.2: system back in the music editor is "put it away",
+    // never "throw it away" — preview stops, the draft stays.
+    @Test
+    fun editorBack_withDraftAndPlaying_stopsPreviewKeepsDraftClosesEditor() {
+        val decision = MusicLogic.onEditorBack(hasDraft = true, previewPlaying = true)
+        assertTrue(decision.stopPreview)
+        assertTrue(decision.keepDraft)
+        assertTrue(decision.closeEditor)
+    }
+
+    @Test
+    fun editorBack_withDraftAndSilentPreview_keepsDraftWithoutStopping() {
+        val decision = MusicLogic.onEditorBack(hasDraft = true, previewPlaying = false)
+        assertFalse(decision.stopPreview)
+        assertTrue(decision.keepDraft)
+        assertTrue(decision.closeEditor)
+    }
+
+    @Test
+    fun editorBack_withoutDraft_justClosesEditor() {
+        val decision = MusicLogic.onEditorBack(hasDraft = false, previewPlaying = false)
+        assertFalse(decision.stopPreview)
+        assertFalse(decision.keepDraft)
+        assertTrue(decision.closeEditor)
+    }
 }

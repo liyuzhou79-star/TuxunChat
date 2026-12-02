@@ -115,7 +115,10 @@ fun TcpayPacketSendScreen(
     memberCount: Int,
     giftMode: Boolean,
     onBack: () -> Unit,
-    onSent: () -> Unit
+    onSent: () -> Unit,
+    // §89.1: a wallet that was never opened guides the user to
+    // the wallet page instead of failing blindly.
+    onOpenWallet: () -> Unit = {}
 ) {
     val scopeIsGroup = packetScope == "group"
     val scope = rememberCoroutineScope()
@@ -165,7 +168,14 @@ fun TcpayPacketSendScreen(
                 peer = if (profiles is RepoOutcome.Ok) profiles.value[peerOrGroupId] else null
             }
             when (val wallet = app.tcpay.loadWallet()) {
-                is TcpayRepository.Outcome.Ok -> balance = wallet.value?.balance
+                is TcpayRepository.Outcome.Ok -> {
+                    balance = wallet.value?.balance
+                    // §89.1: a null wallet row means the wallet was
+                    // never opened — guide, don't fail blindly.
+                    if (wallet.value == null) {
+                        loadFailure = TcpayRepository.Failure.NOT_OPENED
+                    }
+                }
                 is TcpayRepository.Outcome.Failed -> loadFailure = wallet.failure
                 TcpayRepository.Outcome.NotConfigured ->
                     loadFailure = TcpayRepository.Failure.UNKNOWN
@@ -194,6 +204,18 @@ fun TcpayPacketSendScreen(
         if (loadFailure == TcpayRepository.Failure.RPC_MISSING) {
             ScrollPage(padding) {
                 TcpayServerPendingCard(onRetry = { loading = true; loadFailure = null; reloadTick++ })
+            }
+            return@DetailScaffold
+        }
+        // §89.1: never opened — the open guide, not the generic
+        // failure card; it sits ahead of the target check because
+        // a null balance would trip that check first.
+        if (loadFailure == TcpayRepository.Failure.NOT_OPENED) {
+            ScrollPage(padding) {
+                TcpayNeedOpenCard(
+                    onOpenWallet = onOpenWallet,
+                    onRetry = { loading = true; loadFailure = null; reloadTick++ }
+                )
             }
             return@DetailScaffold
         }
@@ -962,7 +984,16 @@ fun PacketSheet(
                             }
                             display == TcpayLogic.PacketStatus.DRAINED -> {
                                 Text(
-                                    stringResource(R.string.tcpay_packet_sheet_drained),
+                                    stringResource(
+                                        // §89.3: a claimed gift was
+                                        // accepted, not "claimed"
+                                        // like a red packet.
+                                        if (isGift) {
+                                            R.string.tcpay_packet_sheet_gift_claimed
+                                        } else {
+                                            R.string.tcpay_packet_sheet_drained
+                                        }
+                                    ),
                                     style = MaterialTheme.typography.titleMedium,
                                     textAlign = TextAlign.Center
                                 )
@@ -1231,7 +1262,16 @@ fun TcpayPacketDetailScreen(
                         Text(
                             when (display) {
                                 TcpayLogic.PacketStatus.DRAINED ->
-                                    stringResource(R.string.tcpay_packet_detail_drained)
+                                    stringResource(
+                                        // §89.3: a claimed gift was
+                                        // accepted, not "claimed"
+                                        // like a red packet.
+                                        if (isGift) {
+                                            R.string.tcpay_packet_detail_gift_claimed
+                                        } else {
+                                            R.string.tcpay_packet_detail_drained
+                                        }
+                                    )
                                 TcpayLogic.PacketStatus.CLOSED ->
                                     stringResource(
                                         R.string.tcpay_packet_detail_expired,

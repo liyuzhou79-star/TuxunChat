@@ -155,7 +155,8 @@ fun PacketCard(
                         mine = mine,
                         claimedCount = state?.claimedCount ?: 0,
                         totalCount = state?.totalCount ?: 0,
-                        myClaimAmount = state?.myClaimAmount ?: 0L
+                        myClaimAmount = state?.myClaimAmount ?: 0L,
+                        isGift = isGift
                     ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onErrorContainer
@@ -172,7 +173,8 @@ private fun packetStatusText(
     mine: Boolean,
     claimedCount: Int,
     totalCount: Int,
-    myClaimAmount: Long
+    myClaimAmount: Long,
+    isGift: Boolean = false
 ): String = when (display) {
     TcpayLogic.PacketStatus.ACTIVE -> when {
         mine -> stringResource(
@@ -186,7 +188,13 @@ private fun packetStatusText(
         )
         else -> stringResource(R.string.tcpay_packet_card_open)
     }
+    // §89.3: a claimed gift was accepted — the red-packet
+    // "all claimed" wording never applies to a gift.
     TcpayLogic.PacketStatus.DRAINED -> when {
+        isGift && myClaimAmount > 0L -> stringResource(
+            R.string.tcpay_packet_card_gift_claimed_mine, myClaimAmount
+        )
+        isGift -> stringResource(R.string.tcpay_packet_card_gift_claimed)
         myClaimAmount > 0L -> stringResource(
             R.string.tcpay_packet_card_drained_mine, myClaimAmount
         )

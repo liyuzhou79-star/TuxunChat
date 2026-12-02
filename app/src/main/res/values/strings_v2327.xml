@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- §89 (v2.3.27): wallet-open guide, gift claimed wording, music editor draft. -->
+<resources>
+    <string name="tcpay_error_not_opened">钱包还没开通</string>
+    <string name="tcpay_need_open_title">还没开通钱包</string>
+    <string name="tcpay_need_open_body">开通钱包后才能转账和发红包。去钱包页点一下开通，就能用了。</string>
+    <string name="tcpay_need_open_button">去钱包开通</string>
+    <string name="tcpay_need_open_retry">已开通？重新加载</string>
+    <string name="tcpay_packet_card_gift_claimed">已被收下</string>
+    <string name="tcpay_packet_card_gift_claimed_mine">已收下 · 你收到 %1$d 金币</string>
+    <string name="tcpay_packet_sheet_gift_claimed">礼物已被收下</string>
+    <string name="tcpay_packet_detail_gift_claimed">已被收下</string>
+    <string name="music_editor_draft_title">未保存的歌</string>
+    <string name="music_editor_draft_resume">继续编辑</string>
+    <string name="music_editor_draft_discard">丢弃</string>
+</resources>

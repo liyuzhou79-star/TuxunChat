@@ -1888,7 +1888,10 @@ private fun AppRoot(app: TuxunChatApp) {
                                     inclusive = true
                                 }
                             }
-                        }
+                        },
+                        // §89.1: a wallet that was never opened
+                        // guides the user to the wallet page.
+                        onOpenWallet = { navController.navigate("tcpay_wallet") }
                     )
                 }
             }
@@ -1926,7 +1929,10 @@ private fun AppRoot(app: TuxunChatApp) {
                                     inclusive = true
                                 }
                             }
-                        }
+                        },
+                        // §89.1: a wallet that was never opened
+                        // guides the user to the wallet page.
+                        onOpenWallet = { navController.navigate("tcpay_wallet") }
                     )
                 }
             }
@@ -1955,7 +1961,10 @@ private fun AppRoot(app: TuxunChatApp) {
                                     inclusive = true
                                 }
                             }
-                        }
+                        },
+                        // §89.1: a wallet that was never opened
+                        // guides the user to the wallet page.
+                        onOpenWallet = { navController.navigate("tcpay_wallet") }
                     )
                 }
             }
@@ -1980,7 +1989,10 @@ private fun AppRoot(app: TuxunChatApp) {
                                     inclusive = true
                                 }
                             }
-                        }
+                        },
+                        // §89.1: a wallet that was never opened
+                        // guides the user to the wallet page.
+                        onOpenWallet = { navController.navigate("tcpay_wallet") }
                     )
                 }
             }

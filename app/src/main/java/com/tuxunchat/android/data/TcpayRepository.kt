@@ -88,7 +88,10 @@ class TcpayRepository {
 
     /** Why a TCPay call failed, in user-presentable classes (§75.13: typed, never a bare false). */
     enum class Failure {
-        NETWORK, NOT_FRIEND, NOT_MEMBER, INSUFFICIENT, LIMIT, RPC_MISSING, UNKNOWN
+        NETWORK, NOT_FRIEND, NOT_MEMBER, INSUFFICIENT, LIMIT, RPC_MISSING, UNKNOWN,
+        // §89.1: the wallet row does not exist yet — the page
+        // guides the user to open it instead of failing blindly.
+        NOT_OPENED
     }
 
     /** Result of a TCPay call: the value, or the failure class. */

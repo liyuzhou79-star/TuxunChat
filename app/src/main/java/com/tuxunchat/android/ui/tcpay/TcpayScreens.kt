@@ -312,6 +312,9 @@ internal fun tcpayFailureText(failure: TcpayRepository.Failure): Int =
         TcpayRepository.Failure.LIMIT -> R.string.tcpay_error_limit
         TcpayRepository.Failure.RPC_MISSING -> R.string.tcpay_server_pending_body
         TcpayRepository.Failure.UNKNOWN -> R.string.tcpay_error_unknown
+        // §89.1: the wallet was never opened — the pages answer
+        // with the open guide, never a generic failure.
+        TcpayRepository.Failure.NOT_OPENED -> R.string.tcpay_error_not_opened
     }
 
 /** The fail-soft card when schema-v19 has not run yet (§85.1): never a fake open. Shared with the packet pages (§86.2). */
@@ -333,6 +336,43 @@ internal fun TcpayServerPendingCard(onRetry: () -> Unit) {
             )
             OutlinedButton(onClick = onRetry) {
                 Text(stringResource(R.string.common_retry))
+            }
+        }
+    }
+}
+
+/**
+ * The not-opened-wallet guide (§89.1): the transfer and packet
+ * pages show this instead of a generic load failure when the
+ * wallet row does not exist yet. It says where to open the wallet
+ * and takes the user there in one tap; the secondary button
+ * reloads in place for the trip back from the wallet page after
+ * opening. Shared with the packet pages (§86.2).
+ */
+@Composable
+internal fun TcpayNeedOpenCard(
+    onOpenWallet: () -> Unit,
+    onRetry: () -> Unit
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                stringResource(R.string.tcpay_need_open_title),
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                stringResource(R.string.tcpay_need_open_body),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Button(onClick = onOpenWallet, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.tcpay_need_open_button))
+            }
+            TextButton(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.tcpay_need_open_retry))
             }
         }
     }
@@ -740,7 +780,10 @@ fun TcpayTransferScreen(
     app: TuxunChatApp,
     peerId: String,
     onBack: () -> Unit,
-    onSent: () -> Unit
+    onSent: () -> Unit,
+    // §89.1: a wallet that was never opened guides the user to
+    // the wallet page instead of failing blindly.
+    onOpenWallet: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     var peer by remember { mutableStateOf<Profile?>(null) }
@@ -773,7 +816,14 @@ fun TcpayTransferScreen(
             val profiles = app.friends.loadProfiles(listOf(peerId))
             peer = if (profiles is RepoOutcome.Ok) profiles.value[peerId] else null
             when (val wallet = app.tcpay.loadWallet()) {
-                is TcpayRepository.Outcome.Ok -> balance = wallet.value?.balance
+                is TcpayRepository.Outcome.Ok -> {
+                    balance = wallet.value?.balance
+                    // §89.1: a null wallet row means the wallet was
+                    // never opened — guide, don't fail blindly.
+                    if (wallet.value == null) {
+                        loadFailure = TcpayRepository.Failure.NOT_OPENED
+                    }
+                }
                 is TcpayRepository.Outcome.Failed -> loadFailure = wallet.failure
                 TcpayRepository.Outcome.NotConfigured ->
                     loadFailure = TcpayRepository.Failure.UNKNOWN
@@ -794,6 +844,17 @@ fun TcpayTransferScreen(
                 contentAlignment = Alignment.Center
             ) {
                 CircularProgressIndicator()
+            }
+            return@DetailScaffold
+        }
+        // §89.1: never opened — the open guide, not the generic
+        // failure card (a retry alone could never fix this).
+        if (loadFailure == TcpayRepository.Failure.NOT_OPENED) {
+            ScrollPage(padding) {
+                TcpayNeedOpenCard(
+                    onOpenWallet = onOpenWallet,
+                    onRetry = { loading = true; loadFailure = null; reloadTick++ }
+                )
             }
             return@DetailScaffold
         }

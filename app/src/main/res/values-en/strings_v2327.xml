@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- §89 (v2.3.27): wallet-open guide, gift claimed wording, music editor draft. -->
+<resources>
+    <string name="tcpay_error_not_opened">Wallet not opened yet</string>
+    <string name="tcpay_need_open_title">Wallet not opened yet</string>
+    <string name="tcpay_need_open_body">Open your wallet first to send transfers or red packets. One tap in the wallet page is all it takes.</string>
+    <string name="tcpay_need_open_button">Open my wallet</string>
+    <string name="tcpay_need_open_retry">Already opened? Reload</string>
+    <string name="tcpay_packet_card_gift_claimed">Accepted</string>
+    <string name="tcpay_packet_card_gift_claimed_mine">Accepted · you got %1$d coins</string>
+    <string name="tcpay_packet_sheet_gift_claimed">This gift has been accepted</string>
+    <string name="tcpay_packet_detail_gift_claimed">Accepted</string>
+    <string name="music_editor_draft_title">Unsaved song</string>
+    <string name="music_editor_draft_resume">Continue editing</string>
+    <string name="music_editor_draft_discard">Discard</string>
+</resources>
