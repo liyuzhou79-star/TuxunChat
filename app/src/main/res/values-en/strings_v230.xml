@@ -162,5 +162,5 @@
     <string name="common_later">Later</string>
     <string name="common_send">Send</string>
     <!-- Moments spoiler (§59.18) -->
-    <string name="moments_spoiler_on_hint">This post's text is covered until tapped</string>
+    <string name="moments_spoiler_on_hint">This post\'s text is covered until tapped</string>
 </resources>
