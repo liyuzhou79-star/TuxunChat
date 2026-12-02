@@ -86,7 +86,13 @@ private data class EnvelopeJson(
     /** Chain header: the optional format hint line. */
     @SerialName("cf") val chainFormat: String? = null,
     /** Screen-share family (§79): the request row's own message id, shared by its outcome rows. */
-    @SerialName("sr") val shareRef: String? = null
+    @SerialName("sr") val shareRef: String? = null,
+    /** TCPay transfer (§85.3): the server transfer id (the claim key). */
+    @SerialName("ti") val transferId: String? = null,
+    /** TCPay transfer (§85.3): amount in whole coins. */
+    @SerialName("ta") val transferAmount: Long? = null,
+    /** TCPay transfer (§85.3): sender's note snapshot. */
+    @SerialName("tn") val transferNote: String? = null
 )
 
 /** A location payload carried by a kind="loc" envelope (§18.11). */
@@ -154,7 +160,13 @@ object TextEnvelope {
         val chainId: String? = null,
         val chainFormat: String? = null,
         /** Screen-share family (§79): outcome rows carry the request row's id. */
-        val shareRef: String? = null
+        val shareRef: String? = null,
+        /** TCPay transfer (§85.3): the server transfer id (the claim key). */
+        val transferId: String? = null,
+        /** TCPay transfer (§85.3): amount in whole coins. */
+        val transferAmount: Long? = null,
+        /** TCPay transfer (§85.3): sender's note snapshot. */
+        val transferNote: String? = null
     ) {
         val isPat: Boolean get() = kind == KIND_PAT
         val isCard: Boolean get() = kind == KIND_CARD && card != null
@@ -172,6 +184,8 @@ object TextEnvelope {
         val isShareRej: Boolean get() = kind == KIND_SHARE_REJ && shareRef != null
         val isShareBegin: Boolean get() = kind == KIND_SHARE_BEGIN && shareRef != null
         val isShareEnd: Boolean get() = kind == KIND_SHARE_END && shareRef != null
+        /** §85.3: a TCPay transfer card (the server id is the claim key). */
+        val isTransfer: Boolean get() = kind == KIND_TRANSFER && transferId != null
 
         /** §79: any screen-share row (the request card or one of its outcome lines). */
         val isShareRow: Boolean
@@ -190,10 +204,15 @@ object TextEnvelope {
          * conversation itself may show for this text. A spoiler
          * body never appears in a summary — the caller-supplied
          * [mask] (the localized spoiler placeholder) stands in for
-         * the whole body; anything else folds as before.
+         * the whole body; anything else folds as before. A transfer
+         * card (§85.3) always previews as its kind label, never as
+         * the note — the note is a snapshot, the money is the point.
          */
         fun previewSummary(mask: String): String =
-            if (hasSpoiler) mask else summarizeText(body)
+            if (isTransfer) {
+                Str.get(R.string.main_summary_transfer)
+                    .ifEmpty { TRANSFER_SUMMARY }
+            } else if (hasSpoiler) mask else summarizeText(body)
     }
 
     const val KIND_PAT = "pat"
@@ -211,6 +230,8 @@ object TextEnvelope {
     const val KIND_SHARE_REJ = "sharerej"
     const val KIND_SHARE_BEGIN = "sharebegin"
     const val KIND_SHARE_END = "shareend"
+    const val KIND_TRANSFER = "transfer"
+    const val TRANSFER_SUMMARY = "[转账]"
     const val LOCATION_SUMMARY = "[位置]"
     const val CALL_SUMMARY = "[通话]"
     const val POLL_SUMMARY = "[投票]"
@@ -394,6 +415,29 @@ object TextEnvelope {
             EnvelopeJson(body = "", kind = KIND_SHARE_END, shareRef = requestId)
         )
 
+    /**
+     * A TCPay transfer card (§85.3): the server transfer id is the
+     * claim key, the amount and note ride as snapshots. The body
+     * carries "[转账]" (plus the note) so builds from before 2.3.23
+     * — which render the envelope as plain text — still see a
+     * transfer label instead of an empty bubble; current builds
+     * render the card from ti/ta/tn and never show the body.
+     */
+    fun encodeTransfer(transferId: String, amount: Long, note: String?): String {
+        val cleanNote = note?.trim()?.takeIf { it.isNotEmpty() }
+        val body = if (cleanNote != null) "$TRANSFER_SUMMARY $cleanNote" else TRANSFER_SUMMARY
+        return PREFIX + json.encodeToString(
+            EnvelopeJson.serializer(),
+            EnvelopeJson(
+                body = body,
+                kind = KIND_TRANSFER,
+                transferId = transferId,
+                transferAmount = amount,
+                transferNote = cleanNote
+            )
+        )
+    }
+
     /** A contact-card message (§17.6): the profile snapshot rides the envelope. */
     fun encodeCard(card: ContactCard): String =
         PREFIX + json.encodeToString(
@@ -498,7 +542,10 @@ object TextEnvelope {
                 voteSelections = parsed.voteSelections,
                 chainId = parsed.chainId,
                 chainFormat = parsed.chainFormat,
-                shareRef = parsed.shareRef
+                shareRef = parsed.shareRef,
+                transferId = parsed.transferId,
+                transferAmount = parsed.transferAmount,
+                transferNote = parsed.transferNote
             )
         }
     }
@@ -560,8 +607,12 @@ object TextEnvelope {
         isImage: Boolean,
         textBody: String?,
         isVideo: Boolean = false,
-        hasSpoiler: Boolean = false
+        hasSpoiler: Boolean = false,
+        /** §85.3: a transfer card quotes as its kind label, never the note. */
+        kind: String? = null
     ): String = when {
+        kind == KIND_TRANSFER ->
+            Str.get(R.string.main_summary_transfer).ifEmpty { TRANSFER_SUMMARY }
         isVideo -> Str.get(R.string.main_summary_video).ifEmpty { VIDEO_SUMMARY }
         isVoice -> Str.get(R.string.main_summary_voice).ifEmpty { VOICE_SUMMARY }
         isImage -> Str.get(R.string.main_summary_image).ifEmpty { IMAGE_SUMMARY }

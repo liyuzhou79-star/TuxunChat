@@ -18,6 +18,7 @@ import com.tuxunchat.android.data.GroupStore
 import com.tuxunchat.android.data.LocalChatStore
 import com.tuxunchat.android.data.MomentsRepository
 import com.tuxunchat.android.data.ProfileRepository
+import com.tuxunchat.android.data.TcpayRepository
 import com.tuxunchat.android.settings.SettingsStore
 import com.tuxunchat.android.ui.common.RemoteImageCache
 import com.tuxunchat.android.util.Haptics

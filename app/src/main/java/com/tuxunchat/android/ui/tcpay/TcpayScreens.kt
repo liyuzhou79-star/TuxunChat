@@ -668,12 +668,12 @@ private fun TcpayFriendPickerScreen(
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                items(friends, key = { it.userId }) { friend ->
+                items(friends, key = { it.id }) { friend ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .clickable { onPick(friend.userId) }
+                            .clickable { onPick(friend.id) }
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
