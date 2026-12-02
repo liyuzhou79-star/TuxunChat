@@ -113,6 +113,7 @@ import com.tuxunchat.android.ui.tcpay.TcpayPacketDetailScreen
 import com.tuxunchat.android.ui.tcpay.TcpayPacketSendScreen
 import com.tuxunchat.android.ui.tcpay.TcpayReceiveCodeScreen
 import com.tuxunchat.android.ui.tcpay.TcpayTransferScreen
+import com.tuxunchat.android.ui.tcpay.TcpayAdminScreen
 import com.tuxunchat.android.ui.tcpay.TcpayWalletScreen
 import com.tuxunchat.android.ui.theme.TuxunChatTheme
 import com.tuxunchat.android.util.CrashGuard
@@ -2219,6 +2220,14 @@ private fun AppRoot(app: TuxunChatApp) {
                     onOpenFeatures = { navController.navigate("admin_features") },
                     onOpenMaintenance = { navController.navigate("admin_maintenance") },
                     onOpenMinVersion = { navController.navigate("admin_min_version") },
+                    // §90.3: the TCPay coin-management page.
+                    onOpenTcpayAdmin = { navController.navigate("tcpay_admin") },
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable("tcpay_admin") {
+                TcpayAdminScreen(
+                    app = app,
                     onBack = { navController.popBackStack() }
                 )
             }

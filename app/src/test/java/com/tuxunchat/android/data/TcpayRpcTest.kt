@@ -65,4 +65,36 @@ class TcpayRpcTest {
             TcpayRpc.transferStatus("transfer-9")["p_transfer_id"]
         )
     }
+
+    @Test
+    fun `admin grant carries the exact schema-v19 names`() {
+        val params = TcpayRpc.adminGrant(
+            userId = "user-7",
+            amount = 500L,
+            note = "活动奖励"
+        )
+        assertEquals(
+            setOf("p_user", "p_amount", "p_note"),
+            params.keys
+        )
+        assertEquals(JsonPrimitive("user-7"), params["p_user"])
+        assertEquals(JsonPrimitive(500L), params["p_amount"])
+        assertEquals(JsonPrimitive("活动奖励"), params["p_note"])
+        // A missing note is an empty note, never an omitted key.
+        assertEquals(
+            JsonPrimitive(""),
+            TcpayRpc.adminGrant("user-7", 1L, null)["p_note"]
+        )
+    }
+
+    @Test
+    fun `admin ledger carries the exact schema-v19 names`() {
+        val params = TcpayRpc.adminLedger("user-7", 50)
+        assertEquals(
+            setOf("p_user", "p_limit"),
+            params.keys
+        )
+        assertEquals(JsonPrimitive("user-7"), params["p_user"])
+        assertEquals(JsonPrimitive(50), params["p_limit"])
+    }
 }

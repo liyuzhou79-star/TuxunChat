@@ -27,6 +27,14 @@ import kotlinx.serialization.json.put
  *   p_count, p_blessing, p_skin, p_client_token)
  * - tcpay_claim_packet(p_packet_id)
  * - tcpay_packet_detail(p_packet_id)
+ *
+ * Admin + check-in RPCs (§90.4): tcpay_checkin() /
+ * tcpay_checkin_status() / admin_tcpay_overview() take no
+ * parameters and are called as rpc(name) — the same as
+ * tcpay_open_wallet, no empty builder is minted for them.
+ *
+ * - admin_tcpay_grant(p_user, p_amount, p_note)
+ * - admin_tcpay_ledger(p_user, p_limit)
  */
 object TcpayRpc {
 
@@ -88,5 +96,27 @@ object TcpayRpc {
     /** Reads a packet's authoritative state and claim list (§86.5). */
     fun packetDetail(packetId: String): JsonObject = buildJsonObject {
         put("p_packet_id", packetId)
+    }
+
+    /**
+     * Grants coins as the admin (§90.4): the target user, the
+     * amount in whole coins and an optional note. The server
+     * re-checks the admin identity inside the function — this
+     * builder only assembles the by-name arguments.
+     */
+    fun adminGrant(
+        userId: String,
+        amount: Long,
+        note: String?
+    ): JsonObject = buildJsonObject {
+        put("p_user", userId)
+        put("p_amount", amount)
+        put("p_note", note ?: "")
+    }
+
+    /** Reads one user's ledger as the admin (§90.4). */
+    fun adminLedger(userId: String, limit: Int): JsonObject = buildJsonObject {
+        put("p_user", userId)
+        put("p_limit", limit)
     }
 }

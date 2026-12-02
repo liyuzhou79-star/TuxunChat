@@ -5677,4 +5677,167 @@ class StructureGuardTest {
                     .contains("case when p_kind = 'gift' then 'gift_out'")
         )
     }
+
+    @Test
+    fun v2328_tcpayAdminCheckinStaysWired() {
+        val root = mainSourceRoot()
+
+        // §90.4: the tentative constants, the grant verdict and the
+        // check-in ledger kind live in TcpayLogic.
+        val logic = File(root, "data/TcpayLogic.kt").readText()
+        assertTrue(
+            "TcpayLogic pins the tentative check-in amount and grant cap (§90.0)",
+            logic.contains("CHECKIN_AMOUNT: Long = 10L") &&
+                logic.contains("ADMIN_GRANT_MAX: Long = 10000L") &&
+                logic.contains("fun checkGrantAmount(") &&
+                logic.contains("GrantCheck")
+        )
+        assertTrue(
+            "check-in is an inbound ledger kind (§90.4)",
+            logic.contains("\"checkin\"")
+        )
+
+        // §90.4: the admin RPCs are typed failures and real calls.
+        val repo = File(root, "data/TcpayRepository.kt").readText()
+        assertTrue(
+            "TcpayRepository.Failure carries NOT_ADMIN (§90.4)",
+            repo.contains("NOT_ADMIN")
+        )
+        assertTrue(
+            "the admin refusal classifies from the server message (§90.4)",
+            repo.contains("tcpay: not admin") &&
+                repo.contains("Failure.NOT_ADMIN")
+        )
+        assertTrue(
+            "the check-in and admin calls exist (§90.4)",
+            repo.contains("fun checkinStatus(") &&
+                repo.contains("fun claimCheckin(") &&
+                repo.contains("fun adminOverview(") &&
+                repo.contains("fun adminGrant(") &&
+                repo.contains("fun adminLedger(") &&
+                repo.contains("tcpay_checkin_status") &&
+                repo.contains("tcpay_checkin") &&
+                repo.contains("admin_tcpay_grant") &&
+                repo.contains("admin_tcpay_overview") &&
+                repo.contains("admin_tcpay_ledger")
+        )
+        val rpc = File(root, "data/TcpayRpc.kt").readText()
+        assertTrue(
+            "TcpayRpc builds the admin grant and ledger arguments (§90.4)",
+            rpc.contains("fun adminGrant(") &&
+                rpc.contains("fun adminLedger(") &&
+                rpc.contains("\"p_user\"") &&
+                rpc.contains("\"p_amount\"") &&
+                rpc.contains("\"p_note\"") &&
+                rpc.contains("\"p_limit\"")
+        )
+
+        // §90.2: the wallet carries its own check-in card with its
+        // own failure channel, and the ledger knows the new kind.
+        val screens = File(root, "ui/tcpay/TcpayScreens.kt").readText()
+        assertTrue(
+            "the wallet shows a check-in card under the balance (§90.2)",
+            screens.contains("TcpayCheckinCard") &&
+                screens.contains("TcpayCheckinUi") &&
+                screens.contains("checkinUi") &&
+                screens.contains("tcpay_checkin_button") &&
+                screens.contains("tcpay_checkin_claimed") &&
+                screens.contains("\"checkin\" -> R.string.tcpay_ledger_checkin")
+        )
+        assertTrue(
+            "tcpayFailureText maps NOT_ADMIN (§90.4)",
+            screens.contains("Failure.NOT_ADMIN -> R.string.tcpay_error_not_admin")
+        )
+        assertTrue(
+            "the ledger row and detail dialog are reusable by the admin page (§90.4)",
+            screens.contains("internal fun TcpayLedgerRowView(") &&
+                screens.contains("internal fun TcpayLedgerDetailDialog(")
+        )
+
+        // §90.3: the admin page has all three sections, the menu
+        // links it, and the route exists.
+        val adminScreens = File(root, "ui/tcpay/TcpayAdminScreens.kt").readText()
+        assertTrue(
+            "the admin page has totals, grants and ledgers (§90.3)",
+            adminScreens.contains("fun TcpayAdminScreen(") &&
+                adminScreens.contains("tcpay_admin_overview_title") &&
+                adminScreens.contains("tcpay_admin_grant_title") &&
+                adminScreens.contains("tcpay_admin_ledger_title") &&
+                adminScreens.contains("tcpay_admin_not_admin_title") &&
+                adminScreens.contains("TcpayLedgerRowView(") &&
+                adminScreens.contains("TcpayLedgerDetailDialog(")
+        )
+        val menu = File(root, "ui/me/AdminScreens.kt").readText()
+        assertTrue(
+            "the admin menu links the coin-management page (§90.3)",
+            menu.contains("onOpenTcpayAdmin") &&
+                menu.contains("tcpay_admin_menu_title")
+        )
+        val main = File(root, "MainActivity.kt").readText()
+        assertTrue(
+            "the tcpay_admin route exists and the menu navigates to it (§90.3)",
+            main.contains("composable(\"tcpay_admin\")") &&
+                main.contains("navController.navigate(\"tcpay_admin\")")
+        )
+
+        // §90.1/§90.5: the new strings exist in both languages, the
+        // new schema file holds the check-in table and functions,
+        // and v19/v20/v21 are untouched.
+        val resDir = File(root, "../../../../res").canonicalFile
+        val keys90 = listOf(
+            "tcpay_ledger_checkin", "tcpay_checkin_title",
+            "tcpay_checkin_body", "tcpay_checkin_button",
+            "tcpay_checkin_claimed", "tcpay_error_not_admin",
+            "tcpay_admin_title", "tcpay_admin_menu_title",
+            "tcpay_admin_menu_sub", "tcpay_admin_overview_title",
+            "tcpay_admin_overview_balance", "tcpay_admin_overview_welcome",
+            "tcpay_admin_overview_granted", "tcpay_admin_overview_checkin",
+            "tcpay_admin_overview_escrow", "tcpay_admin_grant_title",
+            "tcpay_admin_grant_search_hint", "tcpay_admin_grant_no_match",
+            "tcpay_admin_grant_selected", "tcpay_admin_grant_amount_label",
+            "tcpay_admin_grant_note_label", "tcpay_admin_grant_over_max",
+            "tcpay_admin_grant_too_small", "tcpay_admin_grant_no_user",
+            "tcpay_admin_grant_button", "tcpay_admin_grant_confirm_title",
+            "tcpay_admin_grant_confirm_body", "tcpay_admin_grant_success",
+            "tcpay_admin_ledger_title", "tcpay_admin_ledger_hint",
+            "tcpay_admin_ledger_button", "tcpay_admin_ledger_empty",
+            "tcpay_admin_not_admin_title", "tcpay_admin_not_admin_body",
+            "tcpay_admin_load_failed"
+        )
+        for (dirName in listOf("values", "values-en")) {
+            val text = File(resDir, "$dirName/strings_v2328.xml").readText()
+            for (key in keys90) {
+                assertTrue(
+                    "strings_v2328 carries $key in $dirName (§90)",
+                    text.contains("name=\"$key\"")
+                )
+            }
+        }
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val schema22 = File(projectRoot, "schema-v22.sql").readText()
+        assertTrue(
+            "schema-v22 holds the check-in table, both RPCs and the overview top-up (§90.1)",
+            schema22.contains("tcpay_checkins") &&
+                schema22.contains("primary key (user_id, checkin_date)") &&
+                schema22.contains("tcpay_checkin()") &&
+                schema22.contains("tcpay_checkin_status()") &&
+                schema22.contains("'total_checkin'") &&
+                schema22.contains("'checkin'") &&
+                schema22.contains("grant select on public.tcpay_checkins") &&
+                schema22.contains("revoke insert, update, delete on public.tcpay_checkins") &&
+                schema22.contains("where kind in ('welcome', 'admin_grant', 'checkin')")
+        )
+        assertTrue(
+            "schema-v19/v20/v21 are untouched by this version (§90.5)",
+            File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
+                !File(projectRoot, "schema-v19.sql").readText().contains("tcpay_checkin") &&
+                File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
+                !File(projectRoot, "schema-v20.sql").readText().contains("tcpay_checkin") &&
+                File(projectRoot, "schema-v21.sql").readText()
+                    .contains("case when p_kind = 'gift' then 'gift_out'") &&
+                !File(projectRoot, "schema-v21.sql").readText().contains("tcpay_checkin")
+        )
+    }
 }

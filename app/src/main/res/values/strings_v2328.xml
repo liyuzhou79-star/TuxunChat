@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- §90 (v2.3.28): daily check-in, admin coin management. -->
+<resources>
+    <string name="tcpay_ledger_checkin">每日签到</string>
+    <string name="tcpay_checkin_title">每日签到</string>
+    <string name="tcpay_checkin_body">每天签到领 %1$d 金币，一天只能领一次。</string>
+    <string name="tcpay_checkin_button">签到领金币</string>
+    <string name="tcpay_checkin_claimed">今天已领 · +%1$d 金币</string>
+    <string name="tcpay_error_not_admin">不是管理员</string>
+    <string name="tcpay_admin_title">金币管理</string>
+    <string name="tcpay_admin_menu_title">TCPay 金币管理</string>
+    <string name="tcpay_admin_menu_sub">发币、查账、对账</string>
+    <string name="tcpay_admin_overview_title">金币对账</string>
+    <string name="tcpay_admin_overview_balance">全站余额：%1$d 金币</string>
+    <string name="tcpay_admin_overview_welcome">欢迎金币已发：%1$d 金币</string>
+    <string name="tcpay_admin_overview_granted">站长已发：%1$d 金币</string>
+    <string name="tcpay_admin_overview_checkin">签到已发：%1$d 金币</string>
+    <string name="tcpay_admin_overview_escrow">托管中：%1$d 金币</string>
+    <string name="tcpay_admin_grant_title">发币给用户</string>
+    <string name="tcpay_admin_grant_search_hint">输入昵称或 TChatID 搜索</string>
+    <string name="tcpay_admin_grant_no_match">没有找到这个人</string>
+    <string name="tcpay_admin_grant_selected">已选</string>
+    <string name="tcpay_admin_grant_amount_label">金额（金币）</string>
+    <string name="tcpay_admin_grant_note_label">备注（选填）</string>
+    <string name="tcpay_admin_grant_over_max">单次最多发 %1$d 金币</string>
+    <string name="tcpay_admin_grant_too_small">金额至少 1 金币</string>
+    <string name="tcpay_admin_grant_no_user">先选一个人</string>
+    <string name="tcpay_admin_grant_button">发币</string>
+    <string name="tcpay_admin_grant_confirm_title">确认发币</string>
+    <string name="tcpay_admin_grant_confirm_body">给 %1$s 发 %2$d 金币？</string>
+    <string name="tcpay_admin_grant_success">已发 %1$d 金币给 %2$s</string>
+    <string name="tcpay_admin_ledger_title">查某人流水</string>
+    <string name="tcpay_admin_ledger_hint">先在上面选一个人，再看他的流水。</string>
+    <string name="tcpay_admin_ledger_button">查看流水</string>
+    <string name="tcpay_admin_ledger_empty">这个人还没有流水。</string>
+    <string name="tcpay_admin_not_admin_title">只有站长能打开金币管理</string>
+    <string name="tcpay_admin_not_admin_body">金币管理是站长的口子，普通账号打不开。</string>
+    <string name="tcpay_admin_load_failed">加载失败</string>
+</resources>

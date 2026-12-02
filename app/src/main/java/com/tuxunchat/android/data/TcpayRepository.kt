@@ -86,12 +86,47 @@ class TcpayRepository {
         val amount: Long
     )
 
+    // ---- Daily check-in + admin coin management (§90.4) ----
+
+    /** Today's check-in state, as the server reports it (§90.1). */
+    data class CheckinStatus(
+        val checkedIn: Boolean,
+        /** Coins granted today, when already checked in (null otherwise). */
+        val amount: Long? = null,
+        /** The server date the gate runs on (YYYY-MM-DD). */
+        val serverDate: String = ""
+    )
+
+    /** The result of [claimCheckin]: [already] is true on a replay. */
+    data class CheckinResult(
+        val already: Boolean,
+        val amount: Long,
+        val balance: Long
+    )
+
+    /** The admin coin overview: site-wide totals (§90.1). */
+    data class TcpayAdminOverview(
+        val totalBalance: Long = 0L,
+        val totalWelcome: Long = 0L,
+        val totalAdminGranted: Long = 0L,
+        /** Missing (0) on a server that still runs the v19 overview. */
+        val totalCheckin: Long = 0L,
+        val escrowPending: Long = 0L
+    )
+
+    /** The result of [adminGrant]: the target's new balance. */
+    data class GrantResult(val balance: Long)
+
     /** Why a TCPay call failed, in user-presentable classes (§75.13: typed, never a bare false). */
     enum class Failure {
         NETWORK, NOT_FRIEND, NOT_MEMBER, INSUFFICIENT, LIMIT, RPC_MISSING, UNKNOWN,
         // §89.1: the wallet row does not exist yet — the page
         // guides the user to open it instead of failing blindly.
-        NOT_OPENED
+        NOT_OPENED,
+        // §90.4: the caller is not the admin — the admin RPCs
+        // refuse inside the function, so this is a server verdict,
+        // never a client-side role guess.
+        NOT_ADMIN
     }
 
     /** Result of a TCPay call: the value, or the failure class. */
@@ -131,6 +166,9 @@ class TcpayRepository {
                 Failure.RPC_MISSING
             raw.contains("tcpay: not a friend") -> Failure.NOT_FRIEND
             raw.contains("tcpay: not a group member") -> Failure.NOT_MEMBER
+            // §90.4: the admin RPCs' own guard message — the server
+            // refused because the caller is not the admin.
+            raw.contains("tcpay: not admin") -> Failure.NOT_ADMIN
             raw.contains("tcpay: insufficient balance") -> Failure.INSUFFICIENT
             raw.contains("tcpay: daily limit exceeded") ||
                 raw.contains("tcpay: amount out of range") -> Failure.LIMIT
@@ -143,7 +181,15 @@ class TcpayRepository {
                 raw.contains("tcpay_transfer_status") ||
                 raw.contains("tcpay_send_packet") ||
                 raw.contains("tcpay_claim_packet") ||
-                raw.contains("tcpay_packet_detail") -> Failure.RPC_MISSING
+                raw.contains("tcpay_packet_detail") ||
+                // §90.4: the check-in / admin functions are missing
+                // when schema-v22 (check-in) or schema-v19 (admin)
+                // has not run yet — same honest "server still needs
+                // one step" answer as the older RPCs.
+                raw.contains("tcpay_checkin") ||
+                raw.contains("admin_tcpay_grant") ||
+                raw.contains("admin_tcpay_overview") ||
+                raw.contains("admin_tcpay_ledger") -> Failure.RPC_MISSING
             else -> Failure.UNKNOWN
         }
     }
@@ -493,6 +539,122 @@ class TcpayRepository {
                 continue
             }
             refreshPacketDetail(id)
+        }
+    }
+
+    // ---- Daily check-in + admin coin management (§90.4) ----
+
+    /**
+     * Today's check-in state (§90.1): the server date is the gate,
+     * so the client never computes "have I checked in today" from
+     * the local clock. A missing function (schema-v22 not run yet)
+     * classifies as RPC_MISSING, never as "not checked in".
+     */
+    suspend fun checkinStatus(): Outcome<CheckinStatus> {
+        val client = Backend.client ?: return Outcome.NotConfigured
+        return try {
+            val obj = parseObject(client.postgrest.rpc("tcpay_checkin_status"))
+                ?: return Outcome.Failed(Failure.UNKNOWN)
+            Outcome.Ok(
+                CheckinStatus(
+                    checkedIn = obj["checked_in"]?.jsonPrimitive?.content == "true",
+                    amount = obj.long("amount"),
+                    serverDate = obj.text("checkin_date") ?: ""
+                )
+            )
+        } catch (e: Exception) {
+            Outcome.Failed(classify(e))
+        }
+    }
+
+    /**
+     * Claims today's check-in coins (§90.1). The server enforces
+     * once-per-day per account; a replay returns already=true with
+     * the original amount instead of granting twice.
+     */
+    suspend fun claimCheckin(): Outcome<CheckinResult> {
+        val client = Backend.client ?: return Outcome.NotConfigured
+        return try {
+            val obj = parseObject(client.postgrest.rpc("tcpay_checkin"))
+                ?: return Outcome.Failed(Failure.UNKNOWN)
+            Outcome.Ok(
+                CheckinResult(
+                    already = obj["already"]?.jsonPrimitive?.content == "true",
+                    amount = obj.long("amount") ?: 0L,
+                    balance = obj.long("balance") ?: 0L
+                )
+            )
+        } catch (e: Exception) {
+            Outcome.Failed(classify(e))
+        }
+    }
+
+    /**
+     * The admin coin overview (§90.1): site-wide totals. The server
+     * refuses non-admins inside the function (Failure.NOT_ADMIN);
+     * the missing `total_checkin` key on a v19 server reads as 0.
+     */
+    suspend fun adminOverview(): Outcome<TcpayAdminOverview> {
+        val client = Backend.client ?: return Outcome.NotConfigured
+        return try {
+            val obj = parseObject(client.postgrest.rpc("admin_tcpay_overview"))
+                ?: return Outcome.Failed(Failure.UNKNOWN)
+            Outcome.Ok(
+                TcpayAdminOverview(
+                    totalBalance = obj.long("total_balance") ?: 0L,
+                    totalWelcome = obj.long("total_welcome") ?: 0L,
+                    totalAdminGranted = obj.long("total_admin_granted") ?: 0L,
+                    totalCheckin = obj.long("total_checkin") ?: 0L,
+                    escrowPending = obj.long("escrow_pending") ?: 0L
+                )
+            )
+        } catch (e: Exception) {
+            Outcome.Failed(classify(e))
+        }
+    }
+
+    /**
+     * Grants coins to [userId] as the admin (§90.1): the server
+     * checks the admin identity and writes the admin_grant ledger
+     * row. The returned balance is the target's new balance.
+     */
+    suspend fun adminGrant(
+        userId: String,
+        amount: Long,
+        note: String?
+    ): Outcome<GrantResult> {
+        val client = Backend.client ?: return Outcome.NotConfigured
+        return try {
+            val obj = parseObject(
+                client.postgrest.rpc(
+                    "admin_tcpay_grant",
+                    TcpayRpc.adminGrant(userId, amount, note)
+                )
+            ) ?: return Outcome.Failed(Failure.UNKNOWN)
+            Outcome.Ok(GrantResult(balance = obj.long("balance") ?: 0L))
+        } catch (e: Exception) {
+            Outcome.Failed(classify(e))
+        }
+    }
+
+    /**
+     * Reads [userId]'s newest-first ledger as the admin (§90.1).
+     * The RPC returns a setof row array, decoded like the other
+     * admin list RPCs — never through the wallet's own-ledger path.
+     */
+    suspend fun adminLedger(
+        userId: String,
+        limit: Int = 50
+    ): Outcome<List<TcpayLedgerRow>> {
+        val client = Backend.client ?: return Outcome.NotConfigured
+        return try {
+            val rows = client.postgrest.rpc(
+                "admin_tcpay_ledger",
+                TcpayRpc.adminLedger(userId, limit)
+            ).decodeList<TcpayLedgerRow>()
+            Outcome.Ok(rows)
+        } catch (e: Exception) {
+            Outcome.Failed(classify(e))
         }
     }
 }

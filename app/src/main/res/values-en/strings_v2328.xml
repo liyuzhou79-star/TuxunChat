@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- §90 (v2.3.28): daily check-in, admin coin management. -->
+<resources>
+    <string name="tcpay_ledger_checkin">Daily check-in</string>
+    <string name="tcpay_checkin_title">Daily check-in</string>
+    <string name="tcpay_checkin_body">Check in once a day for %1$d coins.</string>
+    <string name="tcpay_checkin_button">Check in for coins</string>
+    <string name="tcpay_checkin_claimed">Claimed today · +%1$d coins</string>
+    <string name="tcpay_error_not_admin">Not an admin</string>
+    <string name="tcpay_admin_title">Coin management</string>
+    <string name="tcpay_admin_menu_title">TCPay coin management</string>
+    <string name="tcpay_admin_menu_sub">Grants, ledgers, totals</string>
+    <string name="tcpay_admin_overview_title">Coin overview</string>
+    <string name="tcpay_admin_overview_balance">Total balance: %1$d coins</string>
+    <string name="tcpay_admin_overview_welcome">Welcome coins granted: %1$d</string>
+    <string name="tcpay_admin_overview_granted">Admin grants: %1$d coins</string>
+    <string name="tcpay_admin_overview_checkin">Check-in coins: %1$d coins</string>
+    <string name="tcpay_admin_overview_escrow">In escrow: %1$d coins</string>
+    <string name="tcpay_admin_grant_title">Grant coins</string>
+    <string name="tcpay_admin_grant_search_hint">Search by nickname or TChatID</string>
+    <string name="tcpay_admin_grant_no_match">No one matches that search</string>
+    <string name="tcpay_admin_grant_selected">Selected</string>
+    <string name="tcpay_admin_grant_amount_label">Amount (coins)</string>
+    <string name="tcpay_admin_grant_note_label">Note (optional)</string>
+    <string name="tcpay_admin_grant_over_max">At most %1$d coins per grant</string>
+    <string name="tcpay_admin_grant_too_small">Amount must be at least 1 coin</string>
+    <string name="tcpay_admin_grant_no_user">Pick someone first</string>
+    <string name="tcpay_admin_grant_button">Grant coins</string>
+    <string name="tcpay_admin_grant_confirm_title">Confirm grant</string>
+    <string name="tcpay_admin_grant_confirm_body">Grant %2$d coins to %1$s?</string>
+    <string name="tcpay_admin_grant_success">Granted %1$d coins to %2$s</string>
+    <string name="tcpay_admin_ledger_title">Check someone\'s ledger</string>
+    <string name="tcpay_admin_ledger_hint">Pick someone above to see their ledger.</string>
+    <string name="tcpay_admin_ledger_button">View ledger</string>
+    <string name="tcpay_admin_ledger_empty">No ledger entries yet.</string>
+    <string name="tcpay_admin_not_admin_title">Only the stationmaster can open coin management</string>
+    <string name="tcpay_admin_not_admin_body">Coin management is for the stationmaster only.</string>
+    <string name="tcpay_admin_load_failed">Failed to load</string>
+</resources>

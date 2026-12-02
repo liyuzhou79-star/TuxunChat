@@ -190,4 +190,57 @@ class TcpayLogicTest {
         assertFalse(TcpayLogic.isSchemaMissing(null, "tcpay: insufficient balance"))
         assertFalse(TcpayLogic.isSchemaMissing(null, null))
     }
+
+    @Test
+    fun `check-in amount and grant cap are the tentative section-90 values`() {
+        // §90.0: both tentative, never ratified — the server
+        // check-in literal and this constant move together; the
+        // test pins the current values so a silent drift is caught.
+        assertEquals(10L, TcpayLogic.CHECKIN_AMOUNT)
+        assertEquals(10000L, TcpayLogic.ADMIN_GRANT_MAX)
+    }
+
+    @Test
+    fun `grant amount check rejects blank and non-positive amounts`() {
+        assertEquals(
+            TcpayLogic.GrantCheck.EMPTY,
+            TcpayLogic.checkGrantAmount(null)
+        )
+        assertEquals(
+            TcpayLogic.GrantCheck.NOT_POSITIVE,
+            TcpayLogic.checkGrantAmount(0L)
+        )
+        assertEquals(
+            TcpayLogic.GrantCheck.NOT_POSITIVE,
+            TcpayLogic.checkGrantAmount(-5L)
+        )
+    }
+
+    @Test
+    fun `grant amount check caps at the single-grant maximum`() {
+        assertEquals(
+            TcpayLogic.GrantCheck.OK,
+            TcpayLogic.checkGrantAmount(10000L)
+        )
+        assertEquals(
+            TcpayLogic.GrantCheck.OVER_MAX,
+            TcpayLogic.checkGrantAmount(10001L)
+        )
+    }
+
+    @Test
+    fun `grant amount check accepts one coin`() {
+        assertEquals(
+            TcpayLogic.GrantCheck.OK,
+            TcpayLogic.checkGrantAmount(1L)
+        )
+    }
+
+    @Test
+    fun `check-in is an inbound ledger kind`() {
+        assertTrue(TcpayLogic.isInboundKind("checkin"))
+        assertTrue(TcpayLogic.isInboundKind("welcome"))
+        assertFalse(TcpayLogic.isInboundKind("transfer_out"))
+        assertFalse(TcpayLogic.isInboundKind("packet_out"))
+    }
 }

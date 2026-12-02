@@ -97,6 +97,36 @@ fun TcpayWalletScreen(
     var detailRow by remember {
         mutableStateOf<com.tuxunchat.android.data.TcpayLedgerRow?>(null)
     }
+    // §90.2: the check-in card's own state — it loads beside the
+    // wallet and fails on its own, so a missing schema-v22 never
+    // drags the balance and ledger down with it.
+    var checkinUi by remember { mutableStateOf<TcpayCheckinUi>(TcpayCheckinUi.Loading) }
+    var claiming by remember { mutableStateOf(false) }
+    var checkinError by remember {
+        mutableStateOf<TcpayRepository.Failure?>(null)
+    }
+
+    // §90.2: reads today's check-in state from the server (the
+    // server date is the gate — the client never decides from the
+    // local clock whether today is claimed already).
+    suspend fun loadCheckin() {
+        checkinUi = TcpayCheckinUi.Loading
+        when (val status = app.tcpay.checkinStatus()) {
+            is TcpayRepository.Outcome.Ok ->
+                checkinUi = TcpayCheckinUi.Ready(status.value)
+            is TcpayRepository.Outcome.Failed ->
+                checkinUi =
+                    if (status.failure == TcpayRepository.Failure.RPC_MISSING) {
+                        TcpayCheckinUi.ServerPending
+                    } else {
+                        TcpayCheckinUi.Failed(status.failure)
+                    }
+            TcpayRepository.Outcome.NotConfigured ->
+                checkinUi = TcpayCheckinUi.Failed(
+                    TcpayRepository.Failure.UNKNOWN
+                )
+        }
+    }
 
     // §88 F-T2: the loading body is a suspend function — the
     // pull-to-refresh handler awaits it, so the spinner spins
@@ -110,8 +140,13 @@ fun TcpayWalletScreen(
                     ui = TcpayWalletUi.NeedOpen
                 } else {
                     when (val ledger = app.tcpay.loadLedger()) {
-                        is TcpayRepository.Outcome.Ok ->
+                        is TcpayRepository.Outcome.Ok -> {
                             ui = TcpayWalletUi.Ready(row, ledger.value)
+                            // §90.2: the check-in state rides along
+                            // with the wallet load (and the pull-to-
+                            // refresh), on its own failure channel.
+                            loadCheckin()
+                        }
                         is TcpayRepository.Outcome.Failed ->
                             ui = TcpayWalletUi.Failed(ledger.failure)
                         TcpayRepository.Outcome.NotConfigured ->
@@ -180,10 +215,15 @@ fun TcpayWalletScreen(
                                 when (val opened = app.tcpay.openWallet()) {
                                     is TcpayRepository.Outcome.Ok -> {
                                         when (val ledger = app.tcpay.loadLedger()) {
-                                            is TcpayRepository.Outcome.Ok ->
+                                            is TcpayRepository.Outcome.Ok -> {
                                                 ui = TcpayWalletUi.Ready(
                                                     opened.value, ledger.value
                                                 )
+                                                // §90.2: same check-in
+                                                // read as the first
+                                                // load, after opening.
+                                                loadCheckin()
+                                            }
                                             // §88 F-T3: a ledger read that
                                             // fails after a successful
                                             // open is a load failure,
@@ -256,6 +296,29 @@ fun TcpayWalletScreen(
                                 onReceiveCode = onOpenReceiveCode
                             )
                         }
+                        item(key = "checkin") {
+                            TcpayCheckinCard(
+                                ui = checkinUi,
+                                claiming = claiming,
+                                error = checkinError,
+                                onClaim = {
+                                    scope.launch {
+                                        claiming = true
+                                        checkinError = null
+                                        when (val claimed = app.tcpay.claimCheckin()) {
+                                            is TcpayRepository.Outcome.Ok -> loadSuspend()
+                                            is TcpayRepository.Outcome.Failed ->
+                                                checkinError = claimed.failure
+                                            TcpayRepository.Outcome.NotConfigured ->
+                                                checkinError =
+                                                    TcpayRepository.Failure.UNKNOWN
+                                        }
+                                        claiming = false
+                                    }
+                                },
+                                onRetry = { scope.launch { loadCheckin() } }
+                            )
+                        }
                         if (current.ledger.isEmpty()) {
                             item(key = "ledger-empty") {
                                 TcpayLedgerEmptyCard()
@@ -315,6 +378,9 @@ internal fun tcpayFailureText(failure: TcpayRepository.Failure): Int =
         // §89.1: the wallet was never opened — the pages answer
         // with the open guide, never a generic failure.
         TcpayRepository.Failure.NOT_OPENED -> R.string.tcpay_error_not_opened
+        // §90.4: the admin RPCs refused — only the stationmaster
+        // may call them.
+        TcpayRepository.Failure.NOT_ADMIN -> R.string.tcpay_error_not_admin
     }
 
 /** The fail-soft card when schema-v19 has not run yet (§85.1): never a fake open. Shared with the packet pages (§86.2). */
@@ -373,6 +439,107 @@ internal fun TcpayNeedOpenCard(
             }
             TextButton(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.tcpay_need_open_retry))
+            }
+        }
+    }
+}
+
+/** The check-in card's own states (§90.2): its own failure channel, never the wallet's. */
+private sealed interface TcpayCheckinUi {
+    data object Loading : TcpayCheckinUi
+    data object ServerPending : TcpayCheckinUi
+    data class Failed(val failure: TcpayRepository.Failure) : TcpayCheckinUi
+    data class Ready(val status: TcpayRepository.CheckinStatus) : TcpayCheckinUi
+}
+
+/**
+ * The daily check-in card (§90.2): one card under the balance,
+ * one claim a day — the server date is the gate, so reinstalling
+ * or switching devices cannot claim twice. A claimed day reads
+ * as claimed text, never as a greyed-out button with no reason.
+ */
+@Composable
+private fun TcpayCheckinCard(
+    ui: TcpayCheckinUi,
+    claiming: Boolean,
+    error: TcpayRepository.Failure?,
+    onClaim: () -> Unit,
+    onRetry: () -> Unit
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                stringResource(R.string.tcpay_checkin_title),
+                style = MaterialTheme.typography.titleMedium
+            )
+            when (ui) {
+                TcpayCheckinUi.Loading -> {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                }
+                TcpayCheckinUi.ServerPending -> {
+                    Text(
+                        stringResource(R.string.tcpay_server_pending_body),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedButton(onClick = onRetry) {
+                        Text(stringResource(R.string.common_retry))
+                    }
+                }
+                is TcpayCheckinUi.Failed -> {
+                    Text(
+                        stringResource(tcpayFailureText(ui.failure)),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedButton(onClick = onRetry) {
+                        Text(stringResource(R.string.common_retry))
+                    }
+                }
+                is TcpayCheckinUi.Ready -> {
+                    Text(
+                        stringResource(
+                            R.string.tcpay_checkin_body,
+                            TcpayLogic.CHECKIN_AMOUNT
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (ui.status.checkedIn) {
+                        Text(
+                            stringResource(
+                                R.string.tcpay_checkin_claimed,
+                                ui.status.amount ?: TcpayLogic.CHECKIN_AMOUNT
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    } else {
+                        Button(
+                            onClick = onClaim,
+                            enabled = !claiming,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            if (claiming) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            } else {
+                                Text(stringResource(R.string.tcpay_checkin_button))
+                            }
+                        }
+                    }
+                    if (error != null) {
+                        Text(
+                            stringResource(tcpayFailureText(error)),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
             }
         }
     }
@@ -500,7 +667,7 @@ private fun TcpayBalanceCard(
 
 /** One ledger row: direction icon, kind title, signed amount, time. */
 @Composable
-private fun TcpayLedgerRowView(
+internal fun TcpayLedgerRowView(
     row: com.tuxunchat.android.data.TcpayLedgerRow,
     onClick: () -> Unit
 ) {
@@ -565,10 +732,13 @@ private fun TcpayLedgerRowView(
     }
 }
 
-private fun tcpayLedgerKindText(kind: String): Int =
+internal fun tcpayLedgerKindText(kind: String): Int =
     when (kind) {
         "welcome" -> R.string.tcpay_ledger_welcome
         "admin_grant" -> R.string.tcpay_ledger_admin_grant
+        // §90.4: a check-in grant reads as its own kind once
+        // schema-v22 has run; before that no such row exists.
+        "checkin" -> R.string.tcpay_ledger_checkin
         "transfer_out" -> R.string.tcpay_ledger_transfer_out
         "transfer_in" -> R.string.tcpay_ledger_transfer_in
         "transfer_refund" -> R.string.tcpay_ledger_transfer_refund
@@ -613,7 +783,7 @@ private fun TcpayLedgerEmptyCard() {
 
 /** The ledger detail dialog: kind, amount, balance after, time, note. */
 @Composable
-private fun TcpayLedgerDetailDialog(
+internal fun TcpayLedgerDetailDialog(
     row: com.tuxunchat.android.data.TcpayLedgerRow,
     onDismiss: () -> Unit
 ) {

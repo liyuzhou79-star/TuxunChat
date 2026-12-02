@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.ChevronRight
@@ -155,6 +156,10 @@ fun AdminToolsScreen(
     onOpenFeatures: () -> Unit,
     onOpenMaintenance: () -> Unit,
     onOpenMinVersion: () -> Unit,
+    // §90.3: the TCPay coin-management page (totals, grants,
+    // per-user ledgers) — the menu itself is already admin-gated;
+    // the RPCs re-check the admin identity server-side.
+    onOpenTcpayAdmin: () -> Unit,
     onBack: () -> Unit
 ) {
     var check by remember { mutableStateOf<AdminCheck?>(null) }
@@ -244,7 +249,8 @@ fun AdminToolsScreen(
                 onOpenRegistration = onOpenRegistration,
                 onOpenFeatures = onOpenFeatures,
                 onOpenMaintenance = onOpenMaintenance,
-                onOpenMinVersion = onOpenMinVersion
+                onOpenMinVersion = onOpenMinVersion,
+                onOpenTcpayAdmin = onOpenTcpayAdmin
             )
         }
     }
@@ -267,7 +273,8 @@ private fun AdminMenuContent(
     onOpenRegistration: () -> Unit,
     onOpenFeatures: () -> Unit,
     onOpenMaintenance: () -> Unit,
-    onOpenMinVersion: () -> Unit
+    onOpenMinVersion: () -> Unit,
+    onOpenTcpayAdmin: () -> Unit
 ) {
     ScrollPage(padding) {
         Card {
@@ -399,6 +406,15 @@ private fun AdminMenuContent(
                 ) {
                     app.haptics.perform(HapticLevel.L1)
                     onOpenMinVersion()
+                }
+                GroupDivider(56.dp)
+                AdminMenuRow(
+                    icon = Icons.Filled.AccountBalanceWallet,
+                    title = stringResource(R.string.tcpay_admin_menu_title),
+                    subtitle = stringResource(R.string.tcpay_admin_menu_sub)
+                ) {
+                    app.haptics.perform(HapticLevel.L1)
+                    onOpenTcpayAdmin()
                 }
             }
         }

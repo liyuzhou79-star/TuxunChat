@@ -22,6 +22,17 @@ object TcpayLogic {
     /** Per-person daily send cap (transfers + packets), tentative (design §85.0). */
     const val DAILY_SEND_MAX: Long = 5000L
 
+    /** Daily check-in grant, tentative (design §90.0: design doc suggests 5–10, takes 10). */
+    const val CHECKIN_AMOUNT: Long = 10L
+
+    /**
+     * Single admin-grant cap, tentative (design §90.0: no suggested
+     * value in the design doc — a client-side fat-finger guard
+     * only; the server only refuses amounts below 1, and the admin
+     * can always grant again for more).
+     */
+    const val ADMIN_GRANT_MAX: Long = 10000L
+
     /** A pending transfer / packet lives this long before auto-refund. */
     const val CLAIM_WINDOW_HOURS: Long = 24L
 
@@ -103,9 +114,27 @@ object TcpayLogic {
 
     /** Ledger kinds that put coins INTO the wallet (the rest take them out). */
     fun isInboundKind(kind: String): Boolean = when (kind) {
-        "welcome", "admin_grant", "transfer_in", "packet_in",
+        "welcome", "admin_grant", "checkin", "transfer_in", "packet_in",
         "packet_refund", "transfer_refund", "gift_in" -> true
         else -> false
+    }
+
+    /** What is wrong with a typed admin-grant amount, if anything (§90.4). */
+    enum class GrantCheck {
+        OK, EMPTY, NOT_POSITIVE, OVER_MAX
+    }
+
+    /**
+     * Client-side admin-grant verdict against the single-grant cap.
+     * The balance plays no part — a grant mints coins, it does not
+     * deduct them from the admin's own wallet; the server re-checks
+     * the range and the admin identity.
+     */
+    fun checkGrantAmount(amount: Long?): GrantCheck = when {
+        amount == null -> GrantCheck.EMPTY
+        amount < 1 -> GrantCheck.NOT_POSITIVE
+        amount > ADMIN_GRANT_MAX -> GrantCheck.OVER_MAX
+        else -> GrantCheck.OK
     }
 
     /**
