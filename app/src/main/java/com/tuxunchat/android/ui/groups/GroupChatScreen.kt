@@ -1211,6 +1211,7 @@ fun GroupChatScreen(
                     myId = myProfile.id,
                     myName = myProfile.shownName,
                     messages = messages,
+                    ownBubblePaint = ownBubblePaint,
                     senderProfiles = senderDisplay,
                     hasKey = hasKey,
                     multiSelect = multiSelect,
@@ -1856,6 +1857,8 @@ private fun GroupMessageList(
     onRemind: (LocalGroupMessage) -> Unit = {},
     groupNicknames: Map<String, String> = emptyMap(),
     mentionNames: Map<String, String> = emptyMap(),
+    /** §74.7: the host's own-bubble colour paint, threaded to each bubble. */
+    ownBubblePaint: com.tuxunchat.android.util.OwnBubbleColors.Paint? = null,
     myProfile: Profile? = null,
     jumpMessageId: String? = null,
     onJumpHandled: () -> Unit = {}
