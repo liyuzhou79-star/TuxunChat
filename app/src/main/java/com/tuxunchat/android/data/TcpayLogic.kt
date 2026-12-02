@@ -197,7 +197,7 @@ object TcpayLogic {
     fun splitNormal(total: Long, count: Int): List<Long> {
         if (count < 1 || total < 1) return emptyList()
         val base = total / count
-        val remainder = (total % count).toInt()
+        val remainder = total % count
         return List(count) { index ->
             base + if (index == count - 1) remainder else 0L
         }

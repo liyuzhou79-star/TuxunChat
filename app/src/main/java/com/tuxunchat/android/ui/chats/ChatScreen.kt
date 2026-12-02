@@ -2469,7 +2469,10 @@ private fun MessageList(
     claimErrorByTransfer: Map<String, com.tuxunchat.android.data.TcpayRepository.Failure> = emptyMap(),
     onClaimTransfer: (String) -> Unit = {},
     onRetryTransferStatus: (String) -> Unit = {},
-    onOpenWallet: () -> Unit = {}
+    onOpenWallet: () -> Unit = {},
+    // §86.4: packet-card states by packet id + tap opens the sheet.
+    packetStates: Map<String, com.tuxunchat.android.data.TcpayRepository.PacketState> = emptyMap(),
+    onOpenPacket: (String) -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     // §74.7: the host collects the own-bubble colour once and
@@ -2635,6 +2638,8 @@ private fun MessageList(
                         onClaimTransfer = onClaimTransfer,
                         onRetryTransferStatus = onRetryTransferStatus,
                         onOpenWallet = onOpenWallet,
+                        packetStates = packetStates,
+                        onOpenPacket = onOpenPacket,
                         onOpenCard = { card ->
                             onOpenCardProfile(card.userId)
                         },

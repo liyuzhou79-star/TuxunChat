@@ -719,7 +719,7 @@ private sealed interface PacketSheetUi {
 fun PacketSheet(
     app: TuxunChatApp,
     packetId: String,
-    senderName: String,
+    senderName: String?,
     senderAvatarPath: String?,
     senderUsername: String?,
     onDismiss: () -> Unit,
