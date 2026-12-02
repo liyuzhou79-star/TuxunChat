@@ -84,6 +84,7 @@ class InteractionWatcher(
                             if (row.status != Friendship.STATUS_PENDING) return@collect
                             if (!fresh(row.createdAt)) return@collect
                             if (!gatesPass()) return@collect
+                            if (!stillWatching(me)) return@collect
                             notifier.notify(
                                 InteractionNotifier.Kind.FRIEND_REQUEST,
                                 row.requesterId,
@@ -98,6 +99,7 @@ class InteractionWatcher(
                             if (!fresh(row.createdAt)) return@collect
                             if (!parentIsMine("moments", row.momentId, me)) return@collect
                             if (!gatesPass()) return@collect
+                            if (!stillWatching(me)) return@collect
                             notifier.notify(
                                 InteractionNotifier.Kind.MOMENT_LIKE,
                                 row.userId,
@@ -112,6 +114,7 @@ class InteractionWatcher(
                             if (!fresh(row.createdAt)) return@collect
                             if (!parentIsMine("moments", row.momentId, me)) return@collect
                             if (!gatesPass()) return@collect
+                            if (!stillWatching(me)) return@collect
                             notifier.notify(
                                 InteractionNotifier.Kind.MOMENT_COMMENT,
                                 row.authorId,
@@ -126,6 +129,7 @@ class InteractionWatcher(
                             if (!fresh(row.createdAt)) return@collect
                             if (!parentIsMine("statuses", row.statusId, me)) return@collect
                             if (!gatesPass()) return@collect
+                            if (!stillWatching(me)) return@collect
                             notifier.notify(
                                 InteractionNotifier.Kind.STATUS_LIKE,
                                 row.userId,
@@ -140,6 +144,7 @@ class InteractionWatcher(
                             if (!fresh(row.createdAt)) return@collect
                             if (!parentIsMine("statuses", row.statusId, me)) return@collect
                             if (!gatesPass()) return@collect
+                            if (!stillWatching(me)) return@collect
                             notifier.notify(
                                 InteractionNotifier.Kind.STATUS_COMMENT,
                                 row.authorId,
@@ -167,6 +172,17 @@ class InteractionWatcher(
             }
         }
     }
+
+
+    /**
+     * True while this watcher is still the live one for [me]
+     * (§62 F4): stop() cancels the collect jobs, but a collector
+     * already parked inside a network check (parentIsMine) can
+     * still walk on to its notify afterwards — re-checking the
+     * binding at the last moment keeps a switched-away account's
+     * interactions from popping up under the new one.
+     */
+    private fun stillWatching(me: String): Boolean = watchingFor == me
 
     private fun fresh(createdAt: String?): Boolean {
         val ms = ChatLogic.parseIsoMs(createdAt)

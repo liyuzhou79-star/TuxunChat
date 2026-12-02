@@ -3063,4 +3063,77 @@ class StructureGuardTest {
                 statusRepo.contains("fun statusOf")
         )
     }
+
+    @Test
+    fun v235_syncIntegrityFixesStayWired() {
+        val root = mainSourceRoot()
+        val chatRepo = File(root, "data/ChatRepository.kt").readText()
+        val groupRepo = File(root, "data/GroupRepository.kt").readText()
+        // F1: temp rows stay out of the badge, the ordinary
+        // markRead and the notification path; the room stamps
+        // its own rows through its own door.
+        val badgeRegion = File(root, "data/ChatLogic.kt").readText()
+            .substringAfter("fun totalUnreadBadge")
+            .substringBefore("fun unreadFor")
+        assertTrue(
+            "Badge leaves temp rows out (§62 F1)",
+            badgeRegion.contains("tempId")
+        )
+        assertTrue(
+            "Temp rows: own read door, no ordinary leaks (§62 F1)",
+            chatRepo.contains("fun markTempRoomRead") &&
+                chatRepo.contains("it.tempId == null") &&
+                chatRepo.contains("if (row.tempId != null) return") &&
+                File(root, "ui/chats/TempChatScreen.kt").readText()
+                    .contains("markTempRoomRead(roomId, pid)")
+        )
+        // F2: the wipe barrier is the server's stamp, read back.
+        assertTrue(
+            "Wipe barrier read back from the server (§62 F2)",
+            chatRepo.contains("readWipeStampMs(client, me, peerId)") &&
+                chatRepo.contains("fun readWipeStampMs")
+        )
+        // F3: refreshes never publish across an account switch.
+        val refreshRegion = groupRepo.substringAfter("suspend fun refreshMyGroups")
+            .substringBefore("fun groupById")
+        assertTrue(
+            "Group/temp refresh ownership gates (§62 F3)",
+            refreshRegion.contains("SyncOwnership.isCurrent") &&
+                File(root, "data/TempRepository.kt").readText()
+                    .contains("SyncOwnership.isCurrent(me, AccountScope.currentUid)")
+        )
+        // F4: the interaction watcher re-checks its binding at
+        // the last moment before notifying.
+        assertTrue(
+            "Interaction watcher still-watching check (§62 F4)",
+            File(root, "data/InteractionWatcher.kt").readText()
+                .contains("stillWatching(me)")
+        )
+        // F5: a 1:1 retry reads back before it inserts.
+        val retryRegion = chatRepo.substringAfter("suspend fun retrySend")
+            .substringBefore("private fun attachmentPaths")
+        assertTrue(
+            "Retry reads back before inserting (§62 F5)",
+            retryRegion.contains("findLandedRow(client, local)") &&
+                retryRegion.indexOf("findLandedRow") <
+                retryRegion.indexOf("insertAndSwap")
+        )
+        // F6: the forward picker remembers landed pairs.
+        assertTrue(
+            "Forward picker completed pairs (§62 F6)",
+            File(root, "ui/chats/ForwardPickerScreen.kt").readText()
+                .contains("completedPairs")
+        )
+        // F7: both outbox flushes may skip a permanently
+        // rejected row; the group side classifies its failures
+        // with the shared classifier.
+        assertTrue(
+            "Outbox permanent-failure skip, both stores (§62 F7)",
+            File(root, "data/OutboxLogic.kt").readText()
+                .contains("fun maySkipFailedRow") &&
+                chatRepo.contains("OutboxLogic.maySkipFailedRow(lastSendFailure)") &&
+                groupRepo.contains("OutboxLogic.maySkipFailedRow(lastSendFailureKind)") &&
+                groupRepo.contains("SendFailureLogic.classify")
+        )
+    }
 }

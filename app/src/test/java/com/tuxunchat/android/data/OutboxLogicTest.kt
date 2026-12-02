@@ -1,6 +1,7 @@
 package com.tuxunchat.android.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -76,6 +77,23 @@ class OutboxLogicTest {
         // The cap keeps the OLDEST rows, never the newest.
         assertEquals("m1", picked.first().id)
         assertTrue(picked.none { it.id == "m${OutboxLogic.MAX_PER_ROUND + 1}" })
+    }
+
+    // ---- permanent-failure skip (§62 F7) ----
+
+    @Test
+    fun maySkipFailedRow_onlyPermanentRejections() {
+        // A row the server permanently refuses can never land;
+        // the round may move past it so it cannot starve the
+        // rows queued behind it.
+        assertTrue(OutboxLogic.maySkipFailedRow(SendFailureKind.SERVER_REJECTED))
+        // Everything else still stops the round: a dead network
+        // must not be hammered, and an unclassified failure keeps
+        // the strict reading.
+        assertFalse(OutboxLogic.maySkipFailedRow(SendFailureKind.NETWORK))
+        assertFalse(OutboxLogic.maySkipFailedRow(SendFailureKind.KEY))
+        assertFalse(OutboxLogic.maySkipFailedRow(SendFailureKind.UNKNOWN))
+        assertFalse(OutboxLogic.maySkipFailedRow(null))
     }
 
     @Test

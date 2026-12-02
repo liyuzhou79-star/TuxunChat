@@ -42,6 +42,7 @@ import androidx.compose.ui.res.stringResource
 import com.tuxunchat.android.R
 import com.tuxunchat.android.TuxunChatApp
 import com.tuxunchat.android.data.ForwardBus
+import com.tuxunchat.android.data.ForwardSource
 import com.tuxunchat.android.data.ForwardTarget
 import com.tuxunchat.android.data.Friendship
 import com.tuxunchat.android.data.GroupRow
@@ -168,6 +169,21 @@ fun ForwardPickerScreen(
 
     val selectedCount = selectedPeers.size + selectedGroups.size
 
+    // §62 F6: (message × target) pairs that already landed in
+    // this picker session. A partial failure keeps the sources
+    // and the selection so the user can retry — without this
+    // record the retry would re-send the pairs that already
+    // succeeded and duplicate them in the target conversations.
+    val completedPairs = remember { mutableSetOf<String>() }
+
+    fun pairKey(source: ForwardSource, targetKey: String): String {
+        val messageId = when (source) {
+            is ForwardSource.Peer -> source.message.id
+            is ForwardSource.Group -> source.message.id
+        }
+        return "$messageId→$targetKey"
+    }
+
     fun sendAll() {
         if (sources.isEmpty()) return
         sending = true
@@ -176,7 +192,10 @@ fun ForwardPickerScreen(
             var failCount = 0
             for (peerId in selectedPeers) {
                 for (src in sources) {
+                    val key = pairKey(src, "peer:$peerId")
+                    if (key in completedPairs) continue
                     if (app.forwarder.forward(src, ForwardTarget.Peer(peerId))) {
+                        completedPairs += key
                         okCount++
                     } else {
                         failCount++
@@ -185,7 +204,10 @@ fun ForwardPickerScreen(
             }
             for (groupId in selectedGroups) {
                 for (src in sources) {
+                    val key = pairKey(src, "group:$groupId")
+                    if (key in completedPairs) continue
                     if (app.forwarder.forward(src, ForwardTarget.Group(groupId))) {
+                        completedPairs += key
                         okCount++
                     } else {
                         failCount++

@@ -357,7 +357,10 @@ class ChatRepository(
      * then it keeps its red mark and never pretends to be sent.
      * Stops at the round's first failure (order is preserved and a
      * dead server is not hammered) and the moment the account
-     * changes under it.
+     * changes under it — with one exception (§62 F7): a row the
+     * server permanently rejects is skipped for the round, its
+     * conversation with it, so it cannot starve the rows behind
+     * it forever.
      */
     suspend fun flushOutbox() {
         val me = myId() ?: return
@@ -367,13 +370,24 @@ class ChatRepository(
             val candidates = store.messages.value
                 .filter { it.failed && !it.pending && it.senderId == me }
                 .map { OutboxLogic.Entry(it.id, it.senderId, it.createdMs) }
+            // §62 F7: conversations whose row failed permanently
+            // this round — their later rows wait for the next
+            // round rather than jumping the dead one.
+            val blockedPeers = mutableSetOf<String>()
             for (entry in OutboxLogic.pickRetryable(candidates, me)) {
                 if (AccountScope.currentUid != me || myId() != me) break
                 val row = store.messages.value.firstOrNull { it.id == entry.id }
                     ?: continue
                 if (!row.failed || row.pending) continue
+                if (row.peerId(me) in blockedPeers) continue
                 val sent = runCatching { retrySend(row) }.getOrDefault(false)
-                if (!sent) break
+                if (!sent) {
+                    if (OutboxLogic.maySkipFailedRow(lastSendFailure)) {
+                        blockedPeers += row.peerId(me)
+                        continue
+                    }
+                    break
+                }
                 delay(OutboxLogic.BETWEEN_SENDS_MS)
             }
         } finally {
@@ -561,6 +575,14 @@ class ChatRepository(
         // no notification, no unread — the merge above is all they need.
         if (row.senderId == me) return
         markDelivered(row)
+        // §62 F1: a temp-room row is discreet by design (§59.17) —
+        // it never raises an ordinary notification (the tap would
+        // land in the ordinary conversation, where this row is not
+        // shown) and it is never marked read from here, not even
+        // when the ordinary conversation with its sender is open;
+        // the room screen stamps its own rows (markTempRoomRead).
+        // The delivered stamp above stays: arrival is a fact.
+        if (row.tempId != null) return
         if (openPeerId == row.senderId) {
             markRead(row.senderId)
         }
@@ -715,6 +737,12 @@ class ChatRepository(
         } ?: true
         val targets = store.messages.value.filter {
             it.senderId == peerId && it.recipientId == me && it.readAt == null &&
+                // §62 F1: temp-room rows are read by entering the
+                // room (markTempRoomRead), never as a side effect
+                // of opening the ordinary conversation — the peer
+                // must not see a read receipt for room messages
+                // this device has not actually shown.
+                it.tempId == null &&
                 !it.id.startsWith(LocalChatStore.LOCAL_ID_PREFIX)
         }
         // §53 F1: being marked read drops the conversation's posted
@@ -731,6 +759,62 @@ class ChatRepository(
         // conversation with a few hundred unread cost hundreds of
         // both. The end state per row is unchanged, and the IS-null
         // filters keep audit D18's rule per stamp kind.
+        store.updateLocalMany(targets.map { it.id }.toSet()) {
+            it.copy(
+                readAt = it.readAt ?: stamp,
+                deliveredAt = it.deliveredAt ?: stamp
+            )
+        }
+        val plan = ReceiptStampPlan.plan(targets)
+        if (receiptsOn) {
+            for (chunk in ReceiptStampPlan.chunked(plan.needsReadStamp)) {
+                runCatching {
+                    client.from("messages").update({
+                        set("read_at", stamp)
+                    }) {
+                        filter {
+                            isIn("id", chunk)
+                            filter("read_at", FilterOperator.IS, "null")
+                        }
+                    }
+                }
+            }
+        }
+        for (chunk in ReceiptStampPlan.chunked(plan.needsDeliveredStamp)) {
+            runCatching {
+                client.from("messages").update({
+                    set("delivered_at", stamp)
+                }) {
+                    filter {
+                        isIn("id", chunk)
+                        filter("delivered_at", FilterOperator.IS, "null")
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Stamps the temp room's incoming rows as read (§62 F1): the
+     * room's twin of [markRead], called by the room screen while
+     * it is showing. Same discipline — local batch first, server
+     * stamps chunked behind IS-null filters, and the read stamp
+     * stays on this device when read receipts are off (the
+     * delivered stamp still travels).
+     */
+    suspend fun markTempRoomRead(roomId: String, peerId: String) {
+        val client = Backend.client ?: return
+        val me = myId() ?: return
+        val stamp = ChatLogic.nowIso()
+        val receiptsOn = settings?.let {
+            runCatching { it.sendReadReceipts.first() }.getOrDefault(true)
+        } ?: true
+        val targets = store.messages.value.filter {
+            it.tempId == roomId && it.senderId == peerId &&
+                it.recipientId == me && it.readAt == null &&
+                !it.id.startsWith(LocalChatStore.LOCAL_ID_PREFIX)
+        }
+        if (targets.isEmpty()) return
         store.updateLocalMany(targets.map { it.id }.toSet()) {
             it.copy(
                 readAt = it.readAt ?: stamp,
@@ -1074,9 +1158,40 @@ class ChatRepository(
         if (!ok) return false
         wipeCapable = true
         convBurnCache.remove(peerId)
-        store.applyWipe(peerId, me, System.currentTimeMillis(), byMe = true)
+        // §62 F2: the barrier must be the SERVER's wipe moment,
+        // not this device's clock — mergeServerRows judges rows
+        // by their server created_at against it, so a fast local
+        // clock would swallow messages sent right after the wipe
+        // (their server stamps fall inside the skew window) and
+        // a slow one would leave just-wiped rows standing until
+        // the next pull corrected the barrier. Fall back to the
+        // local clock only when the read-back yields no stamp.
+        val barrierMs = readWipeStampMs(client, me, peerId)
+            ?: System.currentTimeMillis()
+        store.applyWipe(peerId, me, barrierMs, byMe = true)
         onConversationWiped?.let { hook -> runCatching { hook(peerId) } }
         return true
+    }
+
+    /** The server-side wipe moment for one pair (§62 F2); null when unreadable. */
+    private suspend fun readWipeStampMs(
+        client: io.github.jan.supabase.SupabaseClient,
+        me: String,
+        peerId: String
+    ): Long? {
+        val low = minOf(me, peerId)
+        val high = maxOf(me, peerId)
+        val rows = runCatching {
+            client.from("conv_wipes").select {
+                filter {
+                    eq("low_id", low)
+                    eq("high_id", high)
+                }
+            }.decodeList<ConvWipeRow>()
+        }.getOrNull() ?: return null
+        return rows.firstOrNull()
+            ?.let { ChatLogic.parseIsoMs(it.wipedAt) }
+            ?.takeIf { it > 0L }
     }
 
     /** Pulls conv_wipes for my pairs and applies any new wipe locally. */
@@ -1358,6 +1473,15 @@ class ChatRepository(
     suspend fun retrySend(local: LocalMessage): Boolean {
         lastSendFailure = null
         val client = Backend.client ?: return false
+        // §62 F5: the original attempt may have landed while its
+        // ack — and insertAndSwap's own in-call read-back — were
+        // both lost to the same dead connection. Read back by
+        // natural key BEFORE inserting anything: a landed row is
+        // swapped in and never duplicated. (The group side is
+        // immune by construction: client-generated ids meet the
+        // primary key on re-insert.)
+        val landed = runCatching { findLandedRow(client, local) }.getOrNull()
+        if (landed != null) return swapInLanded(local, landed)
         store.updateLocal(local.id) { it.copy(pending = true, failed = false) }
         if (local.msgType == MessageRow.TYPE_IMAGE && !ensureAttachmentUploaded(client, local)) {
             store.updateLocal(local.id) { it.copy(pending = false, failed = true) }

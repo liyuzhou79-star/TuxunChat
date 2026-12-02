@@ -127,6 +127,22 @@ fun TempChatScreen(
             .sortedWith(compareBy<com.tuxunchat.android.data.LocalMessage> { it.createdMs }.thenBy { it.id })
     }
 
+    // §62 F1: the room stamps its own rows read while it is on
+    // screen — on entry and whenever a new room row lands. (The
+    // ordinary conversation's markRead deliberately never touches
+    // room rows, so without this the peer would never see a room
+    // message as read, and the rows would sit "unread" forever.)
+    val unreadRoomRows = messages.count {
+        it.recipientId == myProfile.id && it.readAt == null &&
+            !it.id.startsWith(com.tuxunchat.android.data.LocalChatStore.LOCAL_ID_PREFIX)
+    }
+    LaunchedEffect(roomId, peerId, unreadRoomRows) {
+        val pid = peerId ?: return@LaunchedEffect
+        if (unreadRoomRows > 0) {
+            runCatching { app.chat.markTempRoomRead(roomId, pid) }
+        }
+    }
+
     var input by remember { mutableStateOf(TextFieldValue("")) }
     val sendFailedText = stringResource(R.string.chat_send_failed_snack)
 

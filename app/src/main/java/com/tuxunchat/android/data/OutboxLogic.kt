@@ -45,4 +45,18 @@ object OutboxLogic {
         entries.filter { it.senderId == myId }
             .sortedWith(compareBy<Entry> { it.createdMs }.thenBy { it.id })
             .take(MAX_PER_ROUND)
+
+    /**
+     * Whether a flush round may move past a row that just failed
+     * (§62 F7). Only a permanent server rejection qualifies: the
+     * row can never land as-is (its temp room was cleaned up, its
+     * recipient's account is gone, a policy refuses it), so
+     * stopping the round on it — the rule for every other failure
+     * kind — would starve every later waiting row forever. The
+     * row itself stays failed and is attempted once per round
+     * like any other, so a rejection that later heals (room
+     * restored, friend re-added) still self-recovers.
+     */
+    fun maySkipFailedRow(kind: SendFailureKind?): Boolean =
+        kind == SendFailureKind.SERVER_REJECTED
 }

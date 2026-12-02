@@ -110,6 +110,17 @@ class GroupRepository(
 
     private val outboxMutex = Mutex()
 
+    /**
+     * Why the most recent group send failed (§62 F7): the group
+     * twin of ChatRepository's lastSendFailure, classified by the
+     * same [SendFailureLogic] so the outbox flush can tell a
+     * permanent rejection (skippable for the round) from a dead
+     * network (stop the round). Null after a successful send.
+     */
+    @Volatile
+    var lastSendFailureKind: SendFailureKind? = null
+        private set
+
     init {
         scope.launch {
             store.messages.collect { recomputeUnread() }
@@ -180,8 +191,20 @@ class GroupRepository(
                     filter { isIn("id", ids) }
                 }.decodeList<GroupRow>()
             }
+            // §62 F3: this refresh captured its account at entry;
+            // if the binding moved on while the queries were in
+            // flight, publishing the old account's group list (and
+            // merging its rows into the newly bound store) would
+            // leak it into the new account's session — the group
+            // collectors take their membership gate from this very
+            // list. Abort silently instead: the new account's own
+            // startSync refreshes for itself.
+            if (!SyncOwnership.isCurrent(me, AccountScope.currentUid)) {
+                return GroupsOutcome.Ok(groups)
+            }
             _myGroups.value = groups.sortedBy { it.name }
             for (group in groups) {
+                if (!SyncOwnership.isCurrent(me, AccountScope.currentUid)) break
                 runCatching { ensureMyKeys(group.id) }
                 runCatching { fetchAndMergeMessages(group.id) }
             }
@@ -890,6 +913,7 @@ class GroupRepository(
         membersCache.clear()
         senderNames.clear()
         lastAdminFailure = null
+        lastSendFailureKind = null
     }
 
     /**
@@ -944,7 +968,10 @@ class GroupRepository(
      * existing [retrySend] — client-generated ids plus the landed
      * re-check inside insertGroupMessage keep a re-send from ever
      * duplicating a row. Same guards: only my own rows, stop at
-     * the round's first failure, stop if the account changes.
+     * the round's first failure, stop if the account changes —
+     * with the same §62 F7 exception as the one-to-one side: a
+     * permanently rejected row is skipped for the round, its
+     * group with it, instead of starving the rows behind it.
      */
     suspend fun flushOutbox() {
         val me = myId() ?: return
@@ -954,13 +981,24 @@ class GroupRepository(
             val candidates = store.messages.value
                 .filter { it.failed && !it.pending && it.senderId == me }
                 .map { OutboxLogic.Entry(it.id, it.senderId, it.createdMs) }
+            // §62 F7: groups whose row failed permanently this
+            // round — their later rows wait for the next round
+            // rather than jumping the dead one.
+            val blockedGroups = mutableSetOf<String>()
             for (entry in OutboxLogic.pickRetryable(candidates, me)) {
                 if (AccountScope.currentUid != me || myId() != me) break
                 val row = store.messages.value.firstOrNull { it.id == entry.id }
                     ?: continue
                 if (!row.failed || row.pending) continue
+                if (row.groupId in blockedGroups) continue
                 val sent = runCatching { retrySend(row) }.getOrDefault(false)
-                if (!sent) break
+                if (!sent) {
+                    if (OutboxLogic.maySkipFailedRow(lastSendFailureKind)) {
+                        blockedGroups += row.groupId
+                        continue
+                    }
+                    break
+                }
                 delay(OutboxLogic.BETWEEN_SENDS_MS)
             }
         } finally {
@@ -1664,9 +1702,14 @@ class GroupRepository(
      */
     suspend fun retrySend(local: LocalGroupMessage): Boolean {
         val client = Backend.client ?: return false
+        lastSendFailureKind = null
         store.updateLocal(local.id) { it.copy(pending = true, failed = false) }
         if (local.msgType == MessageRow.TYPE_IMAGE && !ensureAttachmentUploaded(client, local)) {
             store.updateLocal(local.id) { it.copy(pending = false, failed = true) }
+            // §62 F7: an attachment that cannot be re-upped is
+            // not a proven permanent rejection — the flush must
+            // treat it as a round-stopping failure.
+            lastSendFailureKind = SendFailureKind.UNKNOWN
             return false
         }
         return insertGroupMessage(client, local.copy(pending = true, failed = false))
@@ -1733,6 +1776,7 @@ class GroupRepository(
             }
             store.updateLocal(local.id) { it.copy(pending = false, failed = false) }
             pendingImageBytes.remove(local.id)
+            lastSendFailureKind = null
             true
         } catch (e: Exception) {
             // A retry after an insert that actually landed hits the PK:
@@ -1747,9 +1791,18 @@ class GroupRepository(
             if (landed) {
                 store.updateLocal(local.id) { it.copy(pending = false, failed = false) }
                 pendingImageBytes.remove(local.id)
+                lastSendFailureKind = null
                 true
             } else {
                 store.updateLocal(local.id) { it.copy(pending = false, failed = true) }
+                // §62 F7: classify for the outbox flush (same
+                // classifier as the one-to-one side).
+                val rest = e as? RestException
+                lastSendFailureKind = SendFailureLogic.classify(
+                    errorCode = rest?.error,
+                    errorText = rest?.description ?: e.message,
+                    isIoError = e is java.io.IOException
+                )
                 false
             }
         }

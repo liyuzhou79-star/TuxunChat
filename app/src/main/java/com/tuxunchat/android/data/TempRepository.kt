@@ -53,6 +53,14 @@ class TempRepository {
             val expires = ChatLogic.parseIsoMs(row.expiresAt)
             expires <= 0L || expires > now
         }
+        // §62 F3: never publish one account's room list into
+        // another account's session — if the binding moved on
+        // while the queries were in flight, keep the previously
+        // published list (the new account's own refresh follows
+        // at its main-screen entry).
+        if (!SyncOwnership.isCurrent(me, AccountScope.currentUid)) {
+            return _rooms.value
+        }
         _rooms.value = live
         return live
     }

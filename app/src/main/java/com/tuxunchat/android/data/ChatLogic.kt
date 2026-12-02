@@ -253,7 +253,11 @@ object ChatLogic {
         convStates: Map<String, ConvState>
     ): Int = messages.count {
         // The self-chat never contributes to the badge (§17.6).
-        it.peerId(myId) != myId &&
+        // Temp-room rows never do either (§62 F1): the ordinary
+        // list leaves them out and the room rows show no count,
+        // so a badge share for them could never be reconciled
+        // with anything on screen.
+        it.tempId == null && it.peerId(myId) != myId &&
             isUnreadIncoming(it, myId) && convStates[it.peerId(myId)]?.muted != true
     }
 

@@ -140,6 +140,19 @@ class ChatLogicTest {
     }
 
     @Test
+    fun unreadBadge_leavesOutTempRoomRows() {
+        // §62 F1: a temp-room row is unread in the ordinary sense
+        // (no readAt) but must never reach the nav badge — the
+        // ordinary list excludes it and the room row shows no
+        // count, so a badge share could never be reconciled.
+        val ordinary = msg("o1", peer, me, 1)
+        val temp = msg("t1", peer, me, 2).copy(tempId = "room-1")
+        assertEquals(2, ChatLogic.totalUnread(listOf(ordinary, temp), me))
+        assertEquals(1, ChatLogic.totalUnreadBadge(listOf(ordinary, temp), me, emptyMap()))
+        assertEquals(0, ChatLogic.totalUnreadBadge(listOf(temp), me, emptyMap()))
+    }
+
+    @Test
     fun voiceDetection_byCiphertextPrefix() {
         val voice = msg("v", peer, me, 1, type = MessageRow.TYPE_IMAGE)
             .copy(ciphertext = "aud1:AAAA:BBBB:me/peer/v.bin:5")
