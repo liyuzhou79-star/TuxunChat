@@ -132,7 +132,11 @@ fun ChatScreen(
     onOpenLocationPicker: () -> Unit = {},
     onOpenLocationView: () -> Unit = {},
     // §79: the share card's Agree opens the risk-confirmation page.
-    onOpenShareRisk: (peerId: String, requestId: String) -> Unit = { _, _ -> }
+    onOpenShareRisk: (peerId: String, requestId: String) -> Unit = { _, _ -> },
+    // §85.2/§85.3: the transfer page entry (attach tile) and the
+    // wallet entry (tap a transfer card).
+    onStartTransfer: () -> Unit = {},
+    onOpenWallet: () -> Unit = {}
 ) {
     // Self-chat (§17.6): the peer is myself — the conversation runs
     // through the same encrypted pipeline with my own key.
@@ -534,6 +538,9 @@ fun ChatScreen(
     val tooShortSnackText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_too_short)
     val operationFailedSnackText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.common_operation_failed)
     val quoteMissingSnackText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_quote_missing)
+    // §85.3: every selected row was a transfer card — nothing
+    // forwardable, so the forward is refused out loud, here.
+    val transferForwardSkippedAllText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.tcpay_forward_skipped_all)
 
     fun reportSendFailure() {
         app.haptics.perform(HapticLevel.L4)
@@ -1132,6 +1139,51 @@ fun ChatScreen(
             }
         }
     }
+    // §85.3: transfer-card states live in the TCPay cache (server
+    // reads). On entry and on new messages, re-read every
+    // still-pending transfer in this conversation; settled ones
+    // are never re-read.
+    val transferStates by app.tcpay.statusCache.collectAsState()
+    var claimingTransferIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var claimErrorByTransfer by remember {
+        mutableStateOf<Map<String, com.tuxunchat.android.data.TcpayRepository.Failure>>(emptyMap())
+    }
+    LaunchedEffect(messages, peerKey) {
+        val key = peerKey ?: return@LaunchedEffect
+        val ids = kotlinx.coroutines.withContext(
+            kotlinx.coroutines.Dispatchers.Default
+        ) {
+            messages.mapNotNull { message ->
+                val decoded = app.chat.decryptEnvelope(message, key)
+                    ?: return@mapNotNull null
+                if (decoded.isTransfer) decoded.transferId else null
+            }.toSet()
+        }
+        if (ids.isNotEmpty()) {
+            app.tcpay.refreshPendingStatuses(ids)
+        }
+    }
+
+    fun claimTransfer(transferId: String) {
+        if (transferId in claimingTransferIds) return
+        scope.launch {
+            claimingTransferIds += transferId
+            when (val result = app.tcpay.claimTransfer(transferId)) {
+                is com.tuxunchat.android.data.TcpayRepository.Outcome.Ok ->
+                    claimErrorByTransfer -= transferId
+                is com.tuxunchat.android.data.TcpayRepository.Outcome.Failed ->
+                    claimErrorByTransfer += transferId to result.failure
+                com.tuxunchat.android.data.TcpayRepository.Outcome.NotConfigured ->
+                    claimErrorByTransfer += transferId to
+                        com.tuxunchat.android.data.TcpayRepository.Failure.UNKNOWN
+            }
+            claimingTransferIds -= transferId
+        }
+    }
+
+    fun retryTransferStatus(transferId: String) {
+        scope.launch { app.tcpay.refreshTransferStatus(transferId) }
+    }
     val selectableIds = remember(messages, systemTextIds) {
         messages.filter { message ->
             !message.isRecalled && !message.isFriendNotice() &&
@@ -1197,7 +1249,24 @@ fun ChatScreen(
     fun multiForward() {
         val picked = selectedMessages()
         if (picked.isEmpty()) return
-        val sources = picked.map { forwardSourceOf(it) }
+        // §85.3: a transfer card is the claim credential — it never
+        // leaves this conversation. Filter it out here and say so
+        // once on the picker (ForwardBus.skippedTransferCount).
+        val key = peerKey
+        val (forwardable, skipped) = picked.partition { message ->
+            key?.let { app.chat.decryptEnvelope(message, it) }?.isTransfer != true
+        }
+        if (forwardable.isEmpty()) {
+            // Nothing left to forward: stay here and say so, instead
+            // of opening the picker with no source at all.
+            exitMultiSelect()
+            scope.launch {
+                snackbar.showSnackbar(transferForwardSkippedAllText)
+            }
+            return
+        }
+        val sources = forwardable.map { forwardSourceOf(it) }
+        com.tuxunchat.android.data.ForwardBus.skippedTransferCount = skipped.size
         com.tuxunchat.android.data.ForwardBus.sources = sources
         com.tuxunchat.android.data.ForwardBus.source = sources.first()
         exitMultiSelect()
@@ -1467,6 +1536,16 @@ fun ChatScreen(
                         // any frame leaving the device.
                         attachOpen = false
                         scope.launch { app.chat.sendShareReq(peerId) }
+                    }
+                },
+                // §85.2: the transfer tile — 1:1 only, never the
+                // self chat (you cannot pay yourself).
+                onStartTransfer = if (isSelfChat) {
+                    null
+                } else {
+                    {
+                        attachOpen = false
+                        onStartTransfer()
                     }
                 },
                 onSendSticker = { bytes -> sendStickerBytes(bytes) },
@@ -2450,6 +2529,14 @@ private fun MessageList(
                         shareState = shareStates[item.message.id],
                         onAgreeShare = onAgreeShare,
                         onRefuseShare = onRefuseShare,
+                        transferStates = transferStates,
+                        claimingTransferIds = claimingTransferIds,
+                        claimErrorByTransfer = claimErrorByTransfer,
+                        onClaimTransfer = { transferId -> claimTransfer(transferId) },
+                        onRetryTransferStatus = { transferId ->
+                            retryTransferStatus(transferId)
+                        },
+                        onOpenWallet = onOpenWallet,
                         onOpenCard = { card ->
                             onOpenCardProfile(card.userId)
                         },

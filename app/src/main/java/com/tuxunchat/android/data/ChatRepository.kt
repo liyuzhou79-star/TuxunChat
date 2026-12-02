@@ -1352,6 +1352,23 @@ class ChatRepository(
     suspend fun sendShareEnd(peerId: String, requestId: String): Boolean =
         sendEnvelopePlaintext(peerId, TextEnvelope.encodeShareEnd(requestId))
 
+    /**
+     * Sends a TCPay transfer card (§85.3): the server transfer id
+     * is the claim key — the card is only the visible face of the
+     * pending row the RPC already minted. The caller keeps the
+     * transfer id so a failed card send can be retried without
+     * re-charging (the money is already deducted server-side).
+     */
+    suspend fun sendTransfer(
+        peerId: String,
+        transferId: String,
+        amount: Long,
+        note: String?
+    ): Boolean = sendEnvelopePlaintext(
+        peerId,
+        TextEnvelope.encodeTransfer(transferId, amount, note)
+    )
+
     /** Shared body of every text-row send: seal [plaintext] (already enveloped) and insert. */
     private suspend fun sendEnvelopePlaintext(
         peerId: String,

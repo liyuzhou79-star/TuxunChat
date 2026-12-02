@@ -267,6 +267,30 @@ data class FriendshipInsert(
     val status: String = Friendship.STATUS_PENDING
 )
 
+/** Row of the `tcpay_wallets` table (schema-v19, §85.5). */
+@Serializable
+data class TcpayWalletRow(
+    @SerialName("user_id") val userId: String,
+    val balance: Long = 0,
+    val welcomed: Boolean = false,
+    @SerialName("updated_at") val updatedAt: String? = null
+)
+
+/** Row of the `tcpay_ledger` table (schema-v19, §85.5). Append-only by design. */
+@Serializable
+data class TcpayLedgerRow(
+    val id: String,
+    @SerialName("user_id") val userId: String,
+    val delta: Long = 0,
+    @SerialName("balance_after") val balanceAfter: Long = 0,
+    val kind: String = "",
+    @SerialName("ref_id") val refId: String? = null,
+    val counterparty: String? = null,
+    val note: String? = null,
+    @SerialName("client_token") val clientToken: String? = null,
+    @SerialName("created_at") val createdAt: String? = null
+)
+
 /** Row of the `moments` table (see schema-v2.sql). Body is plaintext, friends-only via RLS. */
 @Serializable
 data class Moment(

@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.Campaign
@@ -154,7 +155,13 @@ fun MainScreen(
     onOpenTags: () -> Unit,
     onOpenBroadcast: () -> Unit,
     onOpenTempRoom: (String) -> Unit = {},
-    onOpenVideos: () -> Unit = {}
+    onOpenVideos: () -> Unit = {},
+    // §85.1: the TCPay wallet entry — the reference's "服务" group,
+    // holding only what we actually have.
+    onOpenWallet: () -> Unit = {},
+    // §85.4: a scanned TCPay receive code lands on the
+    // transfer-to-them page.
+    onOpenTransferTo: (String) -> Unit = {}
 ) {
     // §67 F6: the tab must survive this destination being
     // disposed while a detail page is open — a plain remember
@@ -298,6 +305,58 @@ fun MainScreen(
                     mainContext, friendCodeFailedText,
                     android.widget.Toast.LENGTH_SHORT
                 ).show()
+            }
+        }
+    }
+
+    // TCPay receive-code deep link (§85.4): a tuxunchat://tcpay
+    // link (e.g. scanned by TuxunQR) resolves the identifier the
+    // same way — username door first, then the TChatID resolver —
+    // and lands on the transfer-to-them page. A non-friend lands on
+    // their profile instead (add first, no silent failure); my own
+    // code says so out loud.
+    val tcpayCodeId by com.tuxunchat.android.util.OpenTcpayCodeBus.pending.collectAsState()
+    val tcpaySelfCodeText = stringResource(R.string.tcpay_self_code)
+    LaunchedEffect(tcpayCodeId) {
+        val identifier = tcpayCodeId ?: return@LaunchedEffect
+        com.tuxunchat.android.util.OpenTcpayCodeBus.pending.value = null
+        mainScope.launch {
+            var target = app.friends.profileByUsername(identifier)
+            if (target == null) {
+                val resolved = app.auth.resolveLoginId(
+                    com.tuxunchat.android.util.LoginIdRules.normalize(identifier)
+                )
+                if (resolved is com.tuxunchat.android.data.LoginResolution.Found) {
+                    target = app.friends.profileByUsername(resolved.username)
+                }
+            }
+            when {
+                target == null -> {
+                    android.widget.Toast.makeText(
+                        mainContext, friendCodeFailedText,
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
+                target.id == profile.id -> {
+                    android.widget.Toast.makeText(
+                        mainContext, tcpaySelfCodeText,
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
+                else -> {
+                    val friendships = app.friends.loadFriendships()
+                    val isFriend =
+                        friendships is com.tuxunchat.android.data.RepoOutcome.Ok &&
+                            friendships.value.any {
+                                it.status == com.tuxunchat.android.data.Friendship.STATUS_ACCEPTED &&
+                                    it.otherId(profile.id) == target.id
+                            }
+                    if (isFriend) {
+                        onOpenTransferTo(target.id)
+                    } else {
+                        onOpenFriendProfile(target.id)
+                    }
+                }
             }
         }
     }
@@ -481,7 +540,8 @@ fun MainScreen(
                     onOpenMyQr = onOpenMyQr,
                     onOpenFavorites = onOpenFavorites,
                     onOpenSettings = onOpenSettings,
-                    onOpenStatusFeed = onOpenStatusFeed
+                    onOpenStatusFeed = onOpenStatusFeed,
+                    onOpenWallet = onOpenWallet
                 )
             }
         }
@@ -1034,6 +1094,9 @@ private fun summaryTextFor(
         stringResource(R.string.main_summary_chain)
     // §79: share rows preview as their kind label too.
     decoded?.isShareRow == true -> stringResource(R.string.main_summary_share)
+    // §85.3: a transfer previews as its kind label, never as the
+    // note or the raw payload.
+    decoded?.isTransfer == true -> stringResource(R.string.main_summary_transfer)
     decoded?.isCard == true -> stringResource(R.string.main_summary_card)
     decoded?.isLoc == true -> stringResource(R.string.main_summary_loc)
     decoded?.isCallLog == true -> stringResource(R.string.main_summary_call)
@@ -2277,7 +2340,9 @@ private fun MeTab(
     onOpenMyQr: () -> Unit,
     onOpenFavorites: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenStatusFeed: () -> Unit = {}
+    onOpenStatusFeed: () -> Unit = {},
+    // §85.1: the TCPay wallet entry.
+    onOpenWallet: () -> Unit = {}
 ) {
     // My status (§59.13) and the friends-in-status heads for the
     // second capsule (§84.1); both refresh together.
@@ -2416,10 +2481,44 @@ private fun MeTab(
                     }
                 }
             }
-            // Groups: favorites alone, settings alone — the
-            // reference's standalone-group rhythm. (The TCPay
-            // service group takes the reference's service slot
-            // when that version lands; no placeholder is shown.)
+            // Groups: service, favorites and settings, each alone
+            // — the reference's standalone-group rhythm.
+            Spacer(Modifier.height(10.dp))
+            // §85.1: the service group, in the reference's service
+            // slot: one row, the TCPay wallet. No other service is
+            // invented; the group grows only when a real one lands.
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                ListItem(
+                    headlineContent = {
+                        Text(
+                            stringResource(R.string.tcpay_wallet_title),
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                    },
+                    leadingContent = {
+                        Icon(
+                            Icons.Filled.AccountBalanceWallet,
+                            contentDescription = null,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    },
+                    trailingContent = {
+                        Icon(
+                            Icons.Filled.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    colors = CardRowColors(),
+                    modifier = Modifier.clickableRow {
+                        app.haptics.perform(HapticLevel.L1)
+                        onOpenWallet()
+                    }
+                )
+            }
             Spacer(Modifier.height(10.dp))
             Surface(
                 color = MaterialTheme.colorScheme.surface,

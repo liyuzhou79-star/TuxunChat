@@ -4940,4 +4940,154 @@ class StructureGuardTest {
             repo.contains("fun healWraps(groupId: String): GroupsOutcome<Unit>")
         )
     }
+
+    @Test
+    fun v2323_tcpayStaysWired() {
+        val root = mainSourceRoot()
+
+        // The repository: RPC-only access, a card-status cache and
+        // a session reset the app calls on account switch.
+        val repo = File(root, "data/TcpayRepository.kt").readText()
+        assertTrue(
+            "TCPay goes through the schema-v19 RPCs only (§85.5)",
+            repo.contains("tcpay_open_wallet") &&
+                repo.contains("tcpay_transfer") &&
+                repo.contains("tcpay_claim_transfer") &&
+                repo.contains("tcpay_transfer_status") &&
+                !repo.contains(".from(\"tcpay_")
+        )
+        assertTrue(
+            "the card cache and the session reset exist (§85.3/§85.5)",
+            repo.contains("statusCache") &&
+                repo.contains("fun resetSessionState()")
+        )
+
+        // The app owns one TCPay repository and resets it when the
+        // account changes, before the scope switch (§32.4 order).
+        val app = File(root, "TuxunChatApp.kt").readText()
+        assertTrue(
+            "TuxunChatApp wires tcpay (§85.5)",
+            app.contains("lateinit var tcpay: TcpayRepository") &&
+                app.contains("tcpay = TcpayRepository()")
+        )
+        val bindBody = app.substringAfter("fun bindAccount(")
+        assertTrue(
+            "bindAccount resets tcpay state (§85.5)",
+            bindBody.contains("tcpay.resetSessionState()")
+        )
+
+        // The routes exist and the chat + wallet hand off to them.
+        val main = File(root, "MainActivity.kt").readText()
+        assertTrue(
+            "the three TCPay routes exist (§85.1/§85.2/§85.4)",
+            main.contains("composable(\"tcpay_wallet\")") &&
+                main.contains("tcpay_transfer/{peerId}") &&
+                main.contains("composable(\"tcpay_receive_code\")")
+        )
+        assertTrue(
+            "the chat opens the wallet and the transfer page (§85.2/§85.3)",
+            main.contains("onStartTransfer = {") &&
+                main.contains("onOpenWallet = {")
+        )
+        assertTrue(
+            "the tcpay deep link is parsed at the intent gate (§85.4)",
+            main.contains("TcpayQrContent.parseIdentifier") &&
+                main.contains("OpenTcpayCodeBus.pending")
+        )
+
+        // The Me tab carries the service group with one wallet row.
+        val meTab = File(root, "ui/main/MainScreen.kt").readText()
+        assertTrue(
+            "the Me tab has the service group and the wallet entry (§85.1)",
+            meTab.contains("tcpay_wallet_title") &&
+                meTab.contains("onOpenWallet")
+        )
+        assertTrue(
+            "transfer previews as its kind label (§85.3)",
+            meTab.contains("main_summary_transfer")
+        )
+        assertTrue(
+            "receive codes land on the transfer page (§85.4)",
+            meTab.contains("OpenTcpayCodeBus") &&
+                meTab.contains("onOpenTransferTo")
+        )
+
+        // The chat: the transfer tile, the card branch and the
+        // long-press exclusions (no copy / forward / favorite /
+        // translate / recall on a claim credential).
+        val bubbles = File(root, "ui/chats/ChatBubbles.kt").readText()
+        assertTrue(
+            "the attach panel has the transfer tile (§85.2)",
+            bubbles.contains("onStartTransfer") &&
+                bubbles.contains("chat_attach_transfer")
+        )
+        assertTrue(
+            "the transfer card branch exists (§85.3)",
+            bubbles.contains("decoded?.isTransfer == true") &&
+                bubbles.contains("TransferCard(")
+        )
+        assertTrue(
+            "transfer rows are excluded from copy/forward/favorite/translate/recall (§85.3)",
+            bubbles.count("decoded?.isTransfer != true") >= 5
+        )
+
+        // The chat screen collects card states, claims and retries.
+        val chat = File(root, "ui/chats/ChatScreen.kt").readText()
+        assertTrue(
+            "the chat screen reads the TCPay cache and claims (§85.3)",
+            chat.contains("app.tcpay.statusCache") &&
+                chat.contains("claimTransfer(") &&
+                chat.contains("refreshPendingStatuses")
+        )
+        assertTrue(
+            "multi-select forward filters transfer rows (§85.3)",
+            chat.contains("ForwardBus.skippedTransferCount")
+        )
+
+        // The scanner routes receive codes before friend codes.
+        val scan = File(root, "ui/contacts/ScanScreen.kt").readText()
+        assertTrue(
+            "the scanner checks the tcpay parser first (§85.4)",
+            scan.contains("TcpayQrContent.parseIdentifier") &&
+                scan.contains("onOpenTransferTo")
+        )
+
+        // The screens exist with their fail-soft states.
+        val screens = File(root, "ui/tcpay/TcpayScreens.kt").readText()
+        assertTrue(
+            "wallet, transfer and receive-code screens exist (§85.1/§85.2/§85.4)",
+            screens.contains("fun TcpayWalletScreen(") &&
+                screens.contains("fun TcpayTransferScreen(") &&
+                screens.contains("fun TcpayReceiveCodeScreen(")
+        )
+        assertTrue(
+            "the wallet has the server-pending fail-soft card (§85.1)",
+            screens.contains("TcpayServerPendingCard") &&
+                screens.contains("tcpay_server_pending_title")
+        )
+        assertTrue(
+            "a failed card send offers a card-only retry (§85.2)",
+            screens.contains("tcpay_card_send_failed") &&
+                screens.contains("tcpay_retry_card")
+        )
+
+        // The new keys exist in both languages.
+        val resDir = File(root, "../../../../res").canonicalFile
+        for (dirName in listOf("values", "values-en")) {
+            val text = File(resDir, "$dirName/strings_v2323.xml").readText()
+            for (key in listOf(
+                "tcpay_wallet_title", "tcpay_server_pending_title",
+                "tcpay_open_title", "tcpay_transfer_title",
+                "tcpay_receive_code_title", "tcpay_card_claim",
+                "tcpay_card_refunded", "tcpay_forward_skipped_all",
+                "main_summary_transfer", "chat_attach_transfer",
+                "tcpay_ledger_transfer_refund", "tcpay_error_insufficient"
+            )) {
+                assertTrue(
+                    "strings_v2323 carries $key in $dirName (§85)",
+                    text.contains("name=\"$key\"")
+                )
+            }
+        }
+    }
 }

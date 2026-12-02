@@ -52,6 +52,7 @@ import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.ScreenShare
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Button
@@ -539,6 +540,16 @@ fun MessageBubble(
     /** §79: the share card's Agree (opens the risk page) / Refuse actions. */
     onAgreeShare: (String) -> Unit = {},
     onRefuseShare: (String) -> Unit = {},
+    /** §85.3: transfer-card states by transfer id (the TCPay cache — server reads). */
+    transferStates: Map<String, com.tuxunchat.android.data.TcpayRepository.TransferState> = emptyMap(),
+    /** §85.3: transfer ids whose claim RPC is in flight right now. */
+    claimingTransferIds: Set<String> = emptySet(),
+    /** §85.3: the last claim failure per transfer id, in plain-language classes. */
+    claimErrorByTransfer: Map<String, com.tuxunchat.android.data.TcpayRepository.Failure> = emptyMap(),
+    /** §85.3: claim this card's transfer / re-read its status / open the wallet. */
+    onClaimTransfer: (String) -> Unit = {},
+    onRetryTransferStatus: (String) -> Unit = {},
+    onOpenWallet: () -> Unit = {},
     /**
      * §74.7: the user's own-bubble colour paint, resolved by the
      * host screen from the setting + the theme in force. Null =
@@ -604,9 +615,14 @@ fun MessageBubble(
     val canQuoteInRoom = tempRoom && !message.pending && !message.failed &&
         (message.isImage() || message.isVoice() || message.isVideo() || decoded != null)
     val canForward = actionable &&
-        (message.isImage() || message.isVoice() || message.isVideo() || decoded != null)
+        (message.isImage() || message.isVoice() || message.isVideo() || decoded != null) &&
+        // §85.3: a transfer card is the claim credential — it never
+        // leaves this conversation (the receiver check would refuse
+        // a stranger anyway, but the sender side must not offer it).
+        decoded?.isTransfer != true
     val canFavorite = actionable &&
-        (message.isImage() || message.isVoice() || decoded != null)
+        (message.isImage() || message.isVoice() || decoded != null) &&
+        decoded?.isTransfer != true
 
     val peerFallback = androidx.compose.ui.res.stringResource(
         com.tuxunchat.android.R.string.chat_peer_fallback
@@ -621,7 +637,10 @@ fun MessageBubble(
                 isImage = message.isImage(),
                 textBody = decoded?.body,
                 isVideo = message.isVideo(),
-                hasSpoiler = decoded?.hasSpoiler == true
+                hasSpoiler = decoded?.hasSpoiler == true,
+                // §85.3: quoting a transfer card quotes its kind
+                // label, never the note.
+                kind = decoded?.kind
             )
         )
 
@@ -813,6 +832,28 @@ fun MessageBubble(
             androidx.compose.ui.res.stringResource(
                 com.tuxunchat.android.R.string.share_line_end
             )
+        )
+        return
+    }
+    if (decoded?.isTransfer == true) {
+        // §85.3: the TCPay transfer card. Its state comes from the
+        // host screen's server reads (the card itself only renders
+        // and reports); the amount and note are envelope snapshots.
+        val transferId = decoded.transferId
+        TransferCard(
+            mine = mine,
+            senderName = if (mine) myName else peer?.shownName ?: peerFallback,
+            receiverName = if (mine) peer?.shownName ?: peerFallback else myName,
+            amount = decoded.transferAmount ?: 0L,
+            note = decoded.transferNote,
+            state = transferId?.let { transferStates[it] },
+            claiming = transferId in claimingTransferIds,
+            claimError = transferId?.let { claimErrorByTransfer[it] }?.let {
+                stringResource(com.tuxunchat.android.ui.tcpay.tcpayFailureText(it))
+            },
+            onClaim = { transferId?.let { onClaimTransfer(it) } },
+            onRetryStatus = { transferId?.let { onRetryTransferStatus(it) } },
+            onOpenWallet = onOpenWallet
         )
         return
     }
@@ -1099,7 +1140,7 @@ fun MessageBubble(
                 // (sticker, transcribe) / multi-select / delete.
                 // Items that cannot apply simply do not appear.
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    if (!tempRoom && !message.isImage() && !message.isVoice() && !message.isVideo() && plain != null) {
+                    if (!tempRoom && !message.isImage() && !message.isVoice() && !message.isVideo() && plain != null && decoded?.isTransfer != true) {
                         DropdownMenuItem(
                             text = {
                                 Text(
@@ -1162,7 +1203,7 @@ fun MessageBubble(
                     if (actionable && com.tuxunchat.android.data.RecallLogic.canRecall(
                             mine, message.createdMs, message.recalledAt,
                             System.currentTimeMillis()
-                        )
+                        ) && decoded?.isTransfer != true
                     ) {
                         DropdownMenuItem(
                             text = {
@@ -1229,7 +1270,8 @@ fun MessageBubble(
                         )
                     }
                     if (actionable && plain != null && decoded?.isPat != true &&
-                        decoded?.isCallLog != true && decoded?.isBurnSet != true
+                        decoded?.isCallLog != true && decoded?.isBurnSet != true &&
+                        decoded?.isTransfer != true
                     ) {
                         // §59.6 translation: on-device only; the
                         // honest unavailable text is what shows on
@@ -2308,6 +2350,9 @@ fun ChatInputBar(
     // (one-to-one pages and temp rooms never pass these).
     onStartPoll: (() -> Unit)? = null,
     onStartChain: (() -> Unit)? = null,
+    // §85.2: the 1:1 transfer entry; null hides it (self chat,
+    // group pages and temp rooms never pass it).
+    onStartTransfer: (() -> Unit)? = null,
     // §79: the screen-share request entry (one-to-one only; the
     // group page and temp rooms never pass it).
     onShareScreen: (() -> Unit)? = null,
@@ -2952,6 +2997,20 @@ fun ChatInputBar(
                                 label = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_attach_location),
                                 onClick = onPickLocation
                             )
+                        }
+                        if (onStartTransfer != null) {
+                            attachItems += {
+                                // §85.2: 1:1 transfer — the tile only
+                                // opens the send page; the money
+                                // moves in the RPC, the card is the
+                                // receipt. First page, right after
+                                // location, before screen share.
+                                AttachItem(
+                                    icon = { Icon(Icons.Filled.SwapHoriz, contentDescription = null, modifier = Modifier.size(28.dp)) },
+                                    label = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_attach_transfer),
+                                    onClick = onStartTransfer
+                                )
+                            }
                         }
                         if (onShareScreen != null) {
                             attachItems += {

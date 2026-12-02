@@ -109,6 +109,9 @@ import com.tuxunchat.android.ui.me.DataExportDestroyScreen
 import com.tuxunchat.android.ui.me.DestroyDueHost
 import com.tuxunchat.android.ui.me.SettingsDataScreen
 import com.tuxunchat.android.ui.me.SwitchAccountScreen
+import com.tuxunchat.android.ui.tcpay.TcpayReceiveCodeScreen
+import com.tuxunchat.android.ui.tcpay.TcpayTransferScreen
+import com.tuxunchat.android.ui.tcpay.TcpayWalletScreen
 import com.tuxunchat.android.ui.theme.TuxunChatTheme
 import com.tuxunchat.android.util.CrashGuard
 import com.tuxunchat.android.util.StoreRecovery
@@ -399,6 +402,11 @@ class MainActivity : ComponentActivity() {
         intent?.data?.toString()?.let { uri ->
             com.tuxunchat.android.util.QrContent.parseIdentifier(uri)?.let {
                 com.tuxunchat.android.util.OpenFriendCodeBus.pending.value = it
+            }
+            // §85.4: a TCPay receive-code VIEW link — same gate,
+            // the tcpay parser only accepts its own path.
+            com.tuxunchat.android.util.TcpayQrContent.parseIdentifier(uri)?.let {
+                com.tuxunchat.android.util.OpenTcpayCodeBus.pending.value = it
             }
         }
         // §59.24: a video link shared INTO the app (ACTION_SEND).
@@ -1148,7 +1156,11 @@ private fun AppRoot(app: TuxunChatApp) {
                         onOpenTags = { navController.navigate("tags") },
                         onOpenBroadcast = { navController.navigate("broadcast") },
                         onOpenTempRoom = { navController.navigate("temp_chat/$it") },
-                        onOpenVideos = { navController.navigate("videos") }
+                        onOpenVideos = { navController.navigate("videos") },
+                        onOpenWallet = { navController.navigate("tcpay_wallet") },
+                        onOpenTransferTo = { peerId ->
+                            navController.navigate("tcpay_transfer/$peerId")
+                        }
                     )
                 }
             }
@@ -1206,6 +1218,9 @@ private fun AppRoot(app: TuxunChatApp) {
                         myProfile = current,
                         onOpenFriendProfile = { navController.navigate("friend_profile/$it") },
                         onOpenMyQr = { navController.navigate("my_qr") },
+                        onOpenTransferTo = { peerId ->
+                            navController.navigate("tcpay_transfer/$peerId")
+                        },
                         onBack = { navController.popBackStack() }
                     )
                 }
@@ -1459,6 +1474,14 @@ private fun AppRoot(app: TuxunChatApp) {
                             navController.navigate(
                                 "share_risk/$sharePeerId/$requestId"
                             )
+                        },
+                        // §85.2/§85.3: the transfer page (attach
+                        // tile) and the wallet (tap a transfer card).
+                        onStartTransfer = {
+                            navController.navigate("tcpay_transfer/$userId")
+                        },
+                        onOpenWallet = {
+                            navController.navigate("tcpay_wallet")
                         }
                     )
                 }
@@ -1775,6 +1798,53 @@ private fun AppRoot(app: TuxunChatApp) {
                         app = app,
                         profile = current,
                         onOpenScan = { navController.navigate("scan") },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            // §85: TCPay — the wallet, the transfer page and my
+            // receive code. The transfer page pops back into the
+            // chat it was sent from.
+            composable("tcpay_wallet") {
+                TcpayWalletScreen(
+                    app = app,
+                    onBack = { navController.popBackStack() },
+                    onOpenTransfer = { peerId ->
+                        navController.navigate("tcpay_transfer/$peerId")
+                    },
+                    onOpenReceiveCode = {
+                        navController.navigate("tcpay_receive_code")
+                    }
+                )
+            }
+            composable(
+                route = "tcpay_transfer/{peerId}",
+                arguments = listOf(
+                    navArgument("peerId") { type = NavType.StringType }
+                )
+            ) { entry ->
+                val transferPeerId = entry.arguments?.getString("peerId")
+                if (transferPeerId != null) {
+                    TcpayTransferScreen(
+                        app = app,
+                        peerId = transferPeerId,
+                        onBack = { navController.popBackStack() },
+                        onSent = {
+                            navController.navigate("chat/$transferPeerId") {
+                                popUpTo("tcpay_transfer/$transferPeerId") {
+                                    inclusive = true
+                                }
+                            }
+                        }
+                    )
+                }
+            }
+            composable("tcpay_receive_code") {
+                val current = profile
+                if (current != null) {
+                    TcpayReceiveCodeScreen(
+                        app = app,
+                        profile = current,
                         onBack = { navController.popBackStack() }
                     )
                 }

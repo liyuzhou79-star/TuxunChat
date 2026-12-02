@@ -1,0 +1,1174 @@
+package com.tuxunchat.android.ui.tcpay
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.tuxunchat.android.R
+import com.tuxunchat.android.TuxunChatApp
+import com.tuxunchat.android.data.ChatLogic
+import com.tuxunchat.android.data.Profile
+import com.tuxunchat.android.data.RepoOutcome
+import com.tuxunchat.android.data.TcpayLogic
+import com.tuxunchat.android.data.TcpayRepository
+import com.tuxunchat.android.ui.common.AvatarBlock
+import com.tuxunchat.android.ui.common.DetailScaffold
+import com.tuxunchat.android.ui.common.EmptyState
+import com.tuxunchat.android.ui.common.ScrollPage
+import com.tuxunchat.android.util.QrBitmap
+import com.tuxunchat.android.util.QrContent
+import com.tuxunchat.android.util.QrSave
+import com.tuxunchat.android.util.TcpayQrContent
+import kotlinx.coroutines.launch
+
+/**
+ * TCPay wallet (§85.1): the balance card on top (the WeChat
+ * wallet-balance rhythm — coin mark, "我的余额", one big number,
+ * "金币"), two equal buttons under it (转账 / 我的收款码 — v1 has
+ * no red-packet button), then the ledger inline on the same page.
+ *
+ * States: loading skeleton → not-opened open card → balance +
+ * ledger → load failure (honest empty-state card + retry, never a
+ * fake balance) → server-pending fail-soft card when schema-v19
+ * has not run yet. The balance always comes from a server read;
+ * the client never computes it.
+ */
+@Composable
+fun TcpayWalletScreen(
+    app: TuxunChatApp,
+    onBack: () -> Unit,
+    onOpenTransfer: (String) -> Unit,
+    onOpenReceiveCode: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var ui by remember { mutableStateOf<TcpayWalletUi>(TcpayWalletUi.Loading) }
+    var refreshing by remember { mutableStateOf(false) }
+    var showPicker by remember { mutableStateOf(false) }
+    var detailRow by remember {
+        mutableStateOf<com.tuxunchat.android.data.TcpayLedgerRow?>(null)
+    }
+
+    fun load() {
+        scope.launch {
+            when (val wallet = app.tcpay.loadWallet()) {
+                is TcpayRepository.Outcome.Ok -> {
+                    val row = wallet.value
+                    if (row == null) {
+                        ui = TcpayWalletUi.NeedOpen
+                    } else {
+                        when (val ledger = app.tcpay.loadLedger()) {
+                            is TcpayRepository.Outcome.Ok ->
+                                ui = TcpayWalletUi.Ready(row, ledger.value)
+                            is TcpayRepository.Outcome.Failed ->
+                                ui = TcpayWalletUi.Failed(ledger.failure)
+                            TcpayRepository.Outcome.NotConfigured ->
+                                ui = TcpayWalletUi.Failed(
+                                    TcpayRepository.Failure.UNKNOWN
+                                )
+                        }
+                    }
+                }
+                is TcpayRepository.Outcome.Failed ->
+                    ui = if (wallet.failure == TcpayRepository.Failure.RPC_MISSING) {
+                        TcpayWalletUi.ServerPending
+                    } else {
+                        TcpayWalletUi.Failed(wallet.failure)
+                    }
+                TcpayRepository.Outcome.NotConfigured ->
+                    ui = TcpayWalletUi.Failed(TcpayRepository.Failure.UNKNOWN)
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) { load() }
+    BackHandler(enabled = showPicker) { showPicker = false }
+
+    if (showPicker) {
+        TcpayFriendPickerScreen(
+            app = app,
+            onPick = { peerId ->
+                showPicker = false
+                onOpenTransfer(peerId)
+            },
+            onBack = { showPicker = false }
+        )
+        return
+    }
+
+    DetailScaffold(
+        title = stringResource(R.string.tcpay_wallet_title),
+        onBack = onBack
+    ) { padding ->
+        when (val current = ui) {
+            TcpayWalletUi.Loading -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator()
+                }
+            }
+            TcpayWalletUi.ServerPending -> {
+                ScrollPage(padding) {
+                    TcpayServerPendingCard(onRetry = { load() })
+                }
+            }
+            TcpayWalletUi.NeedOpen -> {
+                ScrollPage(padding) {
+                    TcpayOpenCard(
+                        onOpen = {
+                            scope.launch {
+                                ui = TcpayWalletUi.Loading
+                                when (val opened = app.tcpay.openWallet()) {
+                                    is TcpayRepository.Outcome.Ok -> {
+                                        val ledger = app.tcpay.loadLedger()
+                                        val rows = if (ledger is TcpayRepository.Outcome.Ok) {
+                                            ledger.value
+                                        } else {
+                                            emptyList()
+                                        }
+                                        ui = TcpayWalletUi.Ready(opened.value, rows)
+                                    }
+                                    is TcpayRepository.Outcome.Failed ->
+                                        ui = if (opened.failure == TcpayRepository.Failure.RPC_MISSING) {
+                                            TcpayWalletUi.ServerPending
+                                        } else {
+                                            TcpayWalletUi.Failed(opened.failure)
+                                        }
+                                    TcpayRepository.Outcome.NotConfigured ->
+                                        ui = TcpayWalletUi.Failed(
+                                            TcpayRepository.Failure.UNKNOWN
+                                        )
+                                }
+                            }
+                        }
+                    )
+                }
+            }
+            is TcpayWalletUi.Failed -> {
+                ScrollPage(padding) {
+                    EmptyState(
+                        icon = Icons.Filled.AccountBalanceWallet,
+                        title = stringResource(R.string.tcpay_wallet_load_failed),
+                        subtitle = stringResource(
+                            tcpayFailureText(current.failure)
+                        ),
+                        buttonText = stringResource(R.string.common_retry),
+                        onButton = { load() }
+                    )
+                }
+            }
+            is TcpayWalletUi.Ready -> {
+                PullToRefreshBox(
+                    isRefreshing = refreshing,
+                    onRefresh = {
+                        scope.launch {
+                            refreshing = true
+                            load()
+                            refreshing = false
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding)
+                ) {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 16.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        item(key = "balance") {
+                            TcpayBalanceCard(
+                                balance = current.wallet.balance,
+                                welcomed = current.wallet.welcomed,
+                                granted = current.wallet.granted,
+                                onTransfer = { showPicker = true },
+                                onReceiveCode = onOpenReceiveCode
+                            )
+                        }
+                        if (current.ledger.isEmpty()) {
+                            item(key = "ledger-empty") {
+                                TcpayLedgerEmptyCard()
+                            }
+                        } else {
+                            items(
+                                current.ledger,
+                                key = { it.id }
+                            ) { row ->
+                                TcpayLedgerRowView(
+                                    row = row,
+                                    onClick = { detailRow = row }
+                                )
+                            }
+                        }
+                        item(key = "boundary") {
+                            Text(
+                                stringResource(R.string.tcpay_wallet_boundary),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    detailRow?.let { row ->
+        TcpayLedgerDetailDialog(row = row, onDismiss = { detailRow = null })
+    }
+}
+
+private sealed interface TcpayWalletUi {
+    data object Loading : TcpayWalletUi
+    data object ServerPending : TcpayWalletUi
+    data object NeedOpen : TcpayWalletUi
+    data class Failed(val failure: TcpayRepository.Failure) : TcpayWalletUi
+    data class Ready(
+        val wallet: TcpayRepository.WalletState,
+        val ledger: List<com.tuxunchat.android.data.TcpayLedgerRow>
+    ) : TcpayWalletUi
+}
+
+/** The plain-language string for a TCPay failure class (§85.2/§85.3). Shared by the wallet, the transfer page and the chat card. */
+internal fun tcpayFailureText(failure: TcpayRepository.Failure): Int =
+    when (failure) {
+        TcpayRepository.Failure.NETWORK -> R.string.tcpay_error_network
+        TcpayRepository.Failure.NOT_FRIEND -> R.string.tcpay_error_not_friend
+        TcpayRepository.Failure.INSUFFICIENT -> R.string.tcpay_error_insufficient
+        TcpayRepository.Failure.LIMIT -> R.string.tcpay_error_limit
+        TcpayRepository.Failure.RPC_MISSING -> R.string.tcpay_server_pending_body
+        TcpayRepository.Failure.UNKNOWN -> R.string.tcpay_error_unknown
+    }
+
+/** The fail-soft card when schema-v19 has not run yet (§85.1): never a fake open. */
+@Composable
+private fun TcpayServerPendingCard(onRetry: () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                stringResource(R.string.tcpay_server_pending_title),
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                stringResource(R.string.tcpay_server_pending_body),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedButton(onClick = onRetry) {
+                Text(stringResource(R.string.common_retry))
+            }
+        }
+    }
+}
+
+/** The not-opened wallet: one tap opens it (and grants the welcome coins once). */
+@Composable
+private fun TcpayOpenCard(onOpen: () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                stringResource(R.string.tcpay_open_title),
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                stringResource(R.string.tcpay_open_body),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                stringResource(
+                    R.string.tcpay_open_welcome_hint,
+                    com.tuxunchat.android.data.TcpayLogic.WELCOME_AMOUNT
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Button(onClick = onOpen, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.tcpay_open_button))
+            }
+        }
+    }
+}
+
+/** The balance card: coin mark + "我的余额" + the big animated number + "金币". */
+@Composable
+private fun TcpayBalanceCard(
+    balance: Long,
+    welcomed: Boolean,
+    granted: Long,
+    onTransfer: () -> Unit,
+    onReceiveCode: () -> Unit
+) {
+    val animated by animateIntAsState(
+        targetValue = balance.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+        label = "tcpay-balance"
+    )
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    "￥",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                stringResource(R.string.tcpay_balance_label),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    animated.toString(),
+                    style = MaterialTheme.typography.displayMedium
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    stringResource(R.string.tcpay_coins_unit),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 6.dp)
+                )
+            }
+            if (granted > 0L) {
+                Text(
+                    stringResource(R.string.tcpay_welcome_granted, granted),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            } else if (welcomed) {
+                Text(
+                    stringResource(R.string.tcpay_welcomed_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Button(
+                    onClick = onTransfer,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(stringResource(R.string.tcpay_transfer_button))
+                }
+                OutlinedButton(
+                    onClick = onReceiveCode,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(stringResource(R.string.tcpay_receive_code_button))
+                }
+            }
+        }
+    }
+}
+
+/** One ledger row: direction icon, kind title, signed amount, time. */
+@Composable
+private fun TcpayLedgerRowView(
+    row: com.tuxunchat.android.data.TcpayLedgerRow,
+    onClick: () -> Unit
+) {
+    val incoming = row.delta > 0
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                contentAlignment = Alignment.Center
+            ) {
+                androidx.compose.material3.Icon(
+                    if (incoming) Icons.Filled.ArrowDownward else Icons.Filled.ArrowUpward,
+                    contentDescription = null,
+                    tint = if (incoming) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    stringResource(tcpayLedgerKindText(row.kind)),
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    ChatLogic.separatorLabel(
+                        TcpayLogic.parseIsoMs(row.createdAt),
+                        java.time.ZoneId.systemDefault(),
+                        System.currentTimeMillis()
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Text(
+                (if (incoming) "+" else "") + row.delta.toString(),
+                style = MaterialTheme.typography.titleMedium,
+                color = if (incoming) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                }
+            )
+        }
+    }
+}
+
+private fun tcpayLedgerKindText(kind: String): Int =
+    when (kind) {
+        "welcome" -> R.string.tcpay_ledger_welcome
+        "admin_grant" -> R.string.tcpay_ledger_admin_grant
+        "transfer_out" -> R.string.tcpay_ledger_transfer_out
+        "transfer_in" -> R.string.tcpay_ledger_transfer_in
+        "transfer_refund" -> R.string.tcpay_ledger_transfer_refund
+        "packet_out" -> R.string.tcpay_ledger_packet_out
+        "packet_in" -> R.string.tcpay_ledger_packet_in
+        "packet_refund" -> R.string.tcpay_ledger_packet_refund
+        "gift_in" -> R.string.tcpay_ledger_gift_in
+        else -> R.string.tcpay_ledger_other
+    }
+
+/** The empty ledger: a real empty state, not a blank page. */
+@Composable
+private fun TcpayLedgerEmptyCard() {
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                stringResource(R.string.tcpay_ledger_empty_title),
+                style = MaterialTheme.typography.titleSmall
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                stringResource(R.string.tcpay_ledger_empty_body),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
+/** The ledger detail dialog: kind, amount, balance after, time, note. */
+@Composable
+private fun TcpayLedgerDetailDialog(
+    row: com.tuxunchat.android.data.TcpayLedgerRow,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(stringResource(tcpayLedgerKindText(row.kind)))
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    stringResource(
+                        R.string.tcpay_ledger_detail_amount,
+                        (if (row.delta > 0) "+" else "") + row.delta.toString()
+                    ),
+                    style = MaterialTheme.typography.bodyLarge
+                )
+                Text(
+                    stringResource(
+                        R.string.tcpay_ledger_detail_balance,
+                        row.balanceAfter
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    ChatLogic.separatorLabel(
+                        TcpayLogic.parseIsoMs(row.createdAt),
+                        java.time.ZoneId.systemDefault(),
+                        System.currentTimeMillis()
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (!row.note.isNullOrBlank()) {
+                    Text(
+                        row.note,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.common_close))
+            }
+        }
+    )
+}
+
+/**
+ * The friend picker for a wallet transfer (§85.2): accepted
+ * friends only (the RPC refuses non-friends anyway, so the list
+ * never offers a dead end). The wallet shows it inline and hands
+ * the chosen peer to the transfer route.
+ */
+@Composable
+private fun TcpayFriendPickerScreen(
+    app: TuxunChatApp,
+    onPick: (String) -> Unit,
+    onBack: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var friends by remember { mutableStateOf<List<Profile>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+
+    LaunchedEffect(Unit) {
+        scope.launch {
+            when (val fr = app.friends.loadFriendships()) {
+                is RepoOutcome.Ok -> {
+                    val me = app.chat.myId()
+                    val ids = fr.value
+                        .filter { it.status == com.tuxunchat.android.data.Friendship.STATUS_ACCEPTED }
+                        .map { it.otherId(me ?: "") }
+                    val profiles = app.friends.loadProfiles(ids)
+                    friends = if (profiles is RepoOutcome.Ok) {
+                        ids.mapNotNull { profiles.value[it] }
+                    } else {
+                        emptyList()
+                    }
+                }
+                else -> friends = emptyList()
+            }
+            loading = false
+        }
+    }
+
+    DetailScaffold(
+        title = stringResource(R.string.tcpay_pick_friend_title),
+        onBack = onBack
+    ) { padding ->
+        if (loading) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator()
+            }
+        } else if (friends.isEmpty()) {
+            ScrollPage(padding) {
+                EmptyState(
+                    icon = Icons.Filled.SwapHoriz,
+                    title = stringResource(R.string.tcpay_pick_friend_empty),
+                    subtitle = stringResource(R.string.tcpay_pick_friend_empty_body)
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                items(friends, key = { it.userId }) { friend ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onPick(friend.userId) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AvatarBlock(
+                            displayName = friend.shownName,
+                            username = friend.username,
+                            size = 48,
+                            avatarPath = friend.avatarPath,
+                            localAvatarFile = null
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            friend.shownName,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The transfer page (§85.2): the receiver is fixed at the top
+ * (avatar + name + TChatID, never changeable), one big integer
+ * amount field, an optional note (40 chars), the "unclaimed in
+ * 24 hours returns automatically" line, and a confirm dialog that
+ * re-reads the amount and the name before any money moves.
+ *
+ * Failure classes, in plain words: not a friend any more, not
+ * enough coins (with how much is short and where coins come
+ * from), the daily cap, the network, the server not ready yet.
+ * When the debit succeeded but the card send failed, the page
+ * keeps "the coins were deducted but the card did not go out"
+ * with a [retry the card] button — the retry sends only the card,
+ * never a second debit.
+ */
+@Composable
+fun TcpayTransferScreen(
+    app: TuxunChatApp,
+    peerId: String,
+    onBack: () -> Unit,
+    onSent: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var peer by remember { mutableStateOf<Profile?>(null) }
+    var balance by remember { mutableStateOf<Long?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var loadFailure by remember { mutableStateOf<TcpayRepository.Failure?>(null) }
+    var amountText by remember { mutableStateOf("") }
+    var noteText by remember { mutableStateOf("") }
+    var showConfirm by remember { mutableStateOf(false) }
+    var sending by remember { mutableStateOf(false) }
+    var sendError by remember { mutableStateOf<TcpayRepository.Failure?>(null) }
+    var cardFailed by remember { mutableStateOf<TcpayRepository.TransferCreated?>(null) }
+    var cardRetrying by remember { mutableStateOf(false) }
+
+    val amount = TcpayLogic.parseAmountInput(amountText)
+    val note = TcpayLogic.sanitizeNote(noteText)
+    val shortfall = if (amount != null && balance != null && amount > balance!!) {
+        amount - balance!!
+    } else {
+        0L
+    }
+
+    LaunchedEffect(peerId) {
+        scope.launch {
+            val profiles = app.friends.loadProfiles(listOf(peerId))
+            peer = if (profiles is RepoOutcome.Ok) profiles.value[peerId] else null
+            when (val wallet = app.tcpay.loadWallet()) {
+                is TcpayRepository.Outcome.Ok -> balance = wallet.value?.balance
+                is TcpayRepository.Outcome.Failed -> loadFailure = wallet.failure
+                TcpayRepository.Outcome.NotConfigured ->
+                    loadFailure = TcpayRepository.Failure.UNKNOWN
+            }
+            loading = false
+        }
+    }
+
+    DetailScaffold(
+        title = stringResource(R.string.tcpay_transfer_title),
+        onBack = onBack
+    ) { padding ->
+        if (loading) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator()
+            }
+            return@DetailScaffold
+        }
+        val receiver = peer
+        if (receiver == null || balance == null) {
+            ScrollPage(padding) {
+                EmptyState(
+                    icon = Icons.Filled.SwapHoriz,
+                    title = stringResource(R.string.tcpay_transfer_load_failed),
+                    subtitle = stringResource(
+                        tcpayFailureText(loadFailure ?: TcpayRepository.Failure.UNKNOWN)
+                    ),
+                    buttonText = stringResource(R.string.common_retry),
+                    onButton = { onBack() }
+                )
+            }
+            return@DetailScaffold
+        }
+        ScrollPage(padding) {
+            // The receiver, fixed (§85.2): no changing it mid-send.
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AvatarBlock(
+                        displayName = receiver.shownName,
+                        username = receiver.username,
+                        size = 56,
+                        avatarPath = receiver.avatarPath,
+                        localAvatarFile = null
+                    )
+                    Column(modifier = Modifier.padding(start = 12.dp)) {
+                        Text(
+                            receiver.shownName,
+                            style = MaterialTheme.typography.titleLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            stringResource(
+                                R.string.me_tchatid_line, receiver.shownTChatId
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+            OutlinedTextField(
+                value = amountText,
+                onValueChange = { text ->
+                    amountText = text.filter { it.isDigit() }.take(9)
+                },
+                label = { Text(stringResource(R.string.tcpay_amount_label)) },
+                placeholder = { Text(stringResource(R.string.tcpay_amount_hint)) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text(
+                stringResource(R.string.tcpay_balance_now, balance!!),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (shortfall > 0L) {
+                Text(
+                    stringResource(R.string.tcpay_shortfall, shortfall),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error
+                )
+                Text(
+                    stringResource(R.string.tcpay_shortfall_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            OutlinedTextField(
+                value = noteText,
+                onValueChange = { text ->
+                    noteText = text.take(TcpayLogic.NOTE_MAX)
+                },
+                label = { Text(stringResource(R.string.tcpay_note_label)) },
+                placeholder = { Text(stringResource(R.string.tcpay_note_hint)) },
+                singleLine = true,
+                supportingText = {
+                    Text(
+                        stringResource(
+                            R.string.tcpay_note_count,
+                            noteText.length, TcpayLogic.NOTE_MAX
+                        )
+                    )
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text(
+                stringResource(R.string.tcpay_expiry_hint),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (cardFailed != null) {
+                // §85.2: the money already moved; only the card is
+                // missing. Say so plainly and offer one retry that
+                // sends only the card.
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            stringResource(R.string.tcpay_card_send_failed),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                        Button(
+                            onClick = {
+                                val created = cardFailed ?: return@Button
+                                scope.launch {
+                                    cardRetrying = true
+                                    val ok = app.chat.sendTransfer(
+                                        peerId, created.transferId,
+                                        amount ?: 0L, note.ifBlank { null }
+                                    )
+                                    cardRetrying = false
+                                    if (ok) {
+                                        cardFailed = null
+                                        onSent()
+                                    }
+                                }
+                            },
+                            enabled = !cardRetrying,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            if (cardRetrying) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(Modifier.width(8.dp))
+                            }
+                            Text(stringResource(R.string.tcpay_retry_card))
+                        }
+                    }
+                }
+            } else {
+                Button(
+                    onClick = { showConfirm = true },
+                    enabled = amount != null &&
+                        TcpayLogic.checkAmount(amount, balance) == TcpayLogic.AmountCheck.OK &&
+                        !sending,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (sending) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(stringResource(R.string.tcpay_confirm_send))
+                }
+            }
+            if (sendError != null) {
+                Text(
+                    stringResource(tcpayFailureText(sendError!!)),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+            Text(
+                stringResource(R.string.tcpay_transfer_boundary),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+
+    if (showConfirm && amount != null && peer != null) {
+        AlertDialog(
+            onDismissRequest = { if (!sending) showConfirm = false },
+            title = {
+                Text(stringResource(R.string.tcpay_confirm_title))
+            },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.tcpay_confirm_body,
+                        amount!!, peer!!.shownName
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        scope.launch {
+                            sending = true
+                            sendError = null
+                            when (val result = app.tcpay.sendTransfer(
+                                peerId, amount!!, note.ifBlank { null }
+                            )) {
+                                is TcpayRepository.Outcome.Ok -> {
+                                    val created = result.value
+                                    val cardOk = app.chat.sendTransfer(
+                                        peerId, created.transferId,
+                                        amount!!, note.ifBlank { null }
+                                    )
+                                    sending = false
+                                    showConfirm = false
+                                    if (cardOk) {
+                                        onSent()
+                                    } else {
+                                        cardFailed = created
+                                    }
+                                }
+                                is TcpayRepository.Outcome.Failed -> {
+                                    sending = false
+                                    showConfirm = false
+                                    sendError = result.failure
+                                }
+                                TcpayRepository.Outcome.NotConfigured -> {
+                                    sending = false
+                                    showConfirm = false
+                                    sendError = TcpayRepository.Failure.UNKNOWN
+                                }
+                            }
+                        }
+                    },
+                    enabled = !sending
+                ) {
+                    Text(stringResource(R.string.tcpay_confirm_yes))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showConfirm = false },
+                    enabled = !sending
+                ) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            }
+        )
+    }
+}
+
+/**
+ * My TCPay receive code (§85.4): the white card with the avatar,
+ * the nickname, the TChatID and the big QR with viewfinder
+ * corners — the reference's rhythm, our own white card (the
+ * reference's yellow background is WeChat's, not ours). A friend
+ * scanning it lands on the transfer-to-me page; the code itself
+ * is only the plumbing.
+ */
+@Composable
+fun TcpayReceiveCodeScreen(
+    app: TuxunChatApp,
+    profile: Profile,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var saveResult by remember { mutableStateOf<Boolean?>(null) }
+    val payloadId = QrContent.friendCodeId(profile.tchatId, profile.username)
+    val qrBitmap = remember(payloadId) {
+        QrBitmap.encode(TcpayQrContent.build(payloadId), 720)
+    }
+
+    DetailScaffold(
+        title = stringResource(R.string.tcpay_receive_code_title),
+        onBack = onBack
+    ) { padding ->
+        ScrollPage(padding) {
+            Card(
+                shape = RoundedCornerShape(28.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        AvatarBlock(
+                            displayName = profile.shownName,
+                            username = profile.username,
+                            size = 56,
+                            avatarPath = profile.avatarPath,
+                            localAvatarFile = if (profile.avatarPath == null) {
+                                app.localAvatarFile()
+                            } else {
+                                null
+                            }
+                        )
+                        Column(modifier = Modifier.padding(start = 12.dp)) {
+                            Text(
+                                profile.shownName,
+                                style = MaterialTheme.typography.titleLarge
+                            )
+                            Text(
+                                stringResource(
+                                    R.string.me_tchatid_line, profile.shownTChatId
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    TcpayQrWithCorners(qrBitmap)
+                    Text(
+                        stringResource(R.string.tcpay_receive_code_hint),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val bitmap = qrBitmap ?: return@OutlinedButton
+                            scope.launch {
+                                saveResult = QrSave.saveBitmap(
+                                    context, bitmap, "tuxunchat-tcpay"
+                                )
+                            }
+                        },
+                        enabled = qrBitmap != null,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(stringResource(R.string.tcpay_save_code))
+                    }
+                    if (saveResult == true) {
+                        Text(
+                            stringResource(R.string.qr_saved),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    } else if (saveResult == false) {
+                        Text(
+                            stringResource(R.string.qr_save_failed),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
+            Text(
+                stringResource(R.string.tcpay_receive_code_boundary),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+/** The QR with viewfinder corners (the MyQrScreen pattern, reused for the receive code). */
+@Composable
+private fun TcpayQrWithCorners(bitmap: android.graphics.Bitmap?) {
+    val corner = MaterialTheme.colorScheme.primary
+    Box(
+        modifier = Modifier
+            .size(248.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color.White)
+            .padding(10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        if (bitmap != null) {
+            androidx.compose.foundation.Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = stringResource(R.string.qr_image_desc),
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+            val len = 28.dp.toPx()
+            val stroke = 4.dp.toPx()
+            val c = corner
+            fun cornerLines(x0: Float, y0: Float, dx: Float, dy: Float) {
+                drawLine(
+                    c, androidx.compose.ui.geometry.Offset(x0, y0),
+                    androidx.compose.ui.geometry.Offset(x0 + dx * len, y0),
+                    strokeWidth = stroke
+                )
+                drawLine(
+                    c, androidx.compose.ui.geometry.Offset(x0, y0),
+                    androidx.compose.ui.geometry.Offset(x0, y0 + dy * len),
+                    strokeWidth = stroke
+                )
+            }
+            cornerLines(0f, 0f, 1f, 1f)
+            cornerLines(size.width, 0f, -1f, 1f)
+            cornerLines(0f, size.height, 1f, -1f)
+            cornerLines(size.width, size.height, -1f, -1f)
+        }
+    }
+}

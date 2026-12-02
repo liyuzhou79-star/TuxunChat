@@ -126,7 +126,10 @@ fun ScanScreen(
     myProfile: Profile,
     onOpenFriendProfile: (String) -> Unit,
     onOpenMyQr: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    // §85.4: a scanned TCPay receive code lands on the
+    // transfer-to-them page.
+    onOpenTransferTo: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -136,6 +139,8 @@ fun ScanScreen(
     val albumNoCodeText = stringResource(R.string.scan_album_no_code)
     val albumUnreadableText = stringResource(R.string.scan_album_unreadable)
     val pickerFailedText = stringResource(R.string.scan_picker_failed)
+    // §85.4: scanning my own receive code says so out loud.
+    val tcpaySelfText = stringResource(R.string.tcpay_self_code)
     var hasPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
@@ -206,6 +211,51 @@ fun ScanScreen(
         if (paused.get()) return
         paused.set(true)
         app.haptics.perform(HapticLevel.L2)
+        // §85.4: the TCPay receive code is checked first — the
+        // parsers are mutually exclusive, so a tcpay code can
+        // never fall through to the friend-code path. It resolves
+        // through the same two doors, then lands on the transfer
+        // page (friend), the profile (not a friend yet) or a toast
+        // (my own code).
+        val tcpayIdentifier =
+            com.tuxunchat.android.util.TcpayQrContent.parseIdentifier(content)
+        if (tcpayIdentifier != null) {
+            scope.launch {
+                var tcpayProfile = app.friends.profileByUsername(tcpayIdentifier)
+                if (tcpayProfile == null) {
+                    val resolved = app.auth.resolveLoginId(
+                        com.tuxunchat.android.util.LoginIdRules.normalize(tcpayIdentifier)
+                    )
+                    if (resolved is com.tuxunchat.android.data.LoginResolution.Found) {
+                        tcpayProfile = app.friends.profileByUsername(resolved.username)
+                    }
+                }
+                if (tcpayProfile == null) {
+                    outcome = ScanOutcome.Failed(notFoundText)
+                    return@launch
+                }
+                if (tcpayProfile.id == myProfile.id) {
+                    android.widget.Toast.makeText(
+                        context, tcpaySelfText,
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                    resumeScanning()
+                    return@launch
+                }
+                val relation = when (val rel = app.friends.loadFriendships()) {
+                    is RepoOutcome.Ok -> Relations.stateBetween(
+                        myProfile.id, tcpayProfile.id, rel.value
+                    )
+                    else -> RelationState.NONE
+                }
+                if (relation == RelationState.FRIEND) {
+                    onOpenTransferTo(tcpayProfile.id)
+                } else {
+                    onOpenFriendProfile(tcpayProfile.id)
+                }
+            }
+            return
+        }
         val identifier = QrContent.parseIdentifier(content)
         if (identifier == null) {
             outcome = ScanOutcome.Foreign(content)

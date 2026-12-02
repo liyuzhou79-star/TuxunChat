@@ -48,6 +48,14 @@ object ForwardBus {
      * falls back to the single [source] for the long-press path.
      */
     var sources: List<ForwardSource> = emptyList()
+
+    /**
+     * §85.3: how many transfer cards the multi-select forward
+     * filtered out on the way here (they are claim credentials and
+     * never leave the conversation). The picker reads this once
+     * and says it out loud; 0 means nothing was skipped.
+     */
+    var skippedTransferCount: Int = 0
 }
 
 /**

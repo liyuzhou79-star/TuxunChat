@@ -1,0 +1,166 @@
+package com.tuxunchat.android.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TcpayLogicTest {
+
+    @Test
+    fun `welcome amount is the tentative 200 default`() {
+        // §85.0: tentative, never ratified — the server default and
+        // this constant move together; the test pins the current
+        // value so a silent drift is caught.
+        assertEquals(200L, TcpayLogic.WELCOME_AMOUNT)
+        assertEquals(1000L, TcpayLogic.MAX_TRANSFER)
+        assertEquals(5000L, TcpayLogic.DAILY_SEND_MAX)
+        assertEquals(24L, TcpayLogic.CLAIM_WINDOW_HOURS)
+        assertEquals(40, TcpayLogic.NOTE_MAX)
+    }
+
+    @Test
+    fun `amount parsing accepts digits only`() {
+        assertEquals(7L, TcpayLogic.parseAmountInput("007"))
+        assertEquals(1000L, TcpayLogic.parseAmountInput("1000"))
+        assertNull(TcpayLogic.parseAmountInput(""))
+        assertNull(TcpayLogic.parseAmountInput("   "))
+        assertNull(TcpayLogic.parseAmountInput("12a"))
+        assertNull(TcpayLogic.parseAmountInput("-5"))
+        assertNull(TcpayLogic.parseAmountInput("1.5"))
+        assertNull(TcpayLogic.parseAmountInput("99999999999999999999999999"))
+    }
+
+    @Test
+    fun `amount check covers every client-side verdict`() {
+        assertEquals(
+            TcpayLogic.AmountCheck.EMPTY,
+            TcpayLogic.checkAmount(null, 100L)
+        )
+        assertEquals(
+            TcpayLogic.AmountCheck.NOT_POSITIVE,
+            TcpayLogic.checkAmount(0L, 100L)
+        )
+        assertEquals(
+            TcpayLogic.AmountCheck.OVER_SINGLE_MAX,
+            TcpayLogic.checkAmount(1001L, 5000L)
+        )
+        assertEquals(
+            TcpayLogic.AmountCheck.OVER_BALANCE,
+            TcpayLogic.checkAmount(500L, 100L)
+        )
+        assertEquals(
+            TcpayLogic.AmountCheck.OK,
+            TcpayLogic.checkAmount(1000L, 1000L)
+        )
+        assertEquals(
+            TcpayLogic.AmountCheck.OK,
+            TcpayLogic.checkAmount(1L, 0L)
+        )
+        // Unknown balance never blocks the page — the server decides.
+        assertEquals(
+            TcpayLogic.AmountCheck.OK,
+            TcpayLogic.checkAmount(500L, null)
+        )
+    }
+
+    @Test
+    fun `status parsing never lies about an unknown word`() {
+        assertEquals(
+            TcpayLogic.TransferStatus.PENDING,
+            TcpayLogic.statusOf("pending")
+        )
+        assertEquals(
+            TcpayLogic.TransferStatus.CLAIMED,
+            TcpayLogic.statusOf("claimed")
+        )
+        assertEquals(
+            TcpayLogic.TransferStatus.REFUNDED,
+            TcpayLogic.statusOf("refunded")
+        )
+        // The server's lazy-settle may report an expired row this way.
+        assertEquals(
+            TcpayLogic.TransferStatus.REFUNDED,
+            TcpayLogic.statusOf("expired")
+        )
+        assertEquals(
+            TcpayLogic.TransferStatus.UNKNOWN,
+            TcpayLogic.statusOf("banana")
+        )
+        assertEquals(
+            TcpayLogic.TransferStatus.UNKNOWN,
+            TcpayLogic.statusOf(null)
+        )
+    }
+
+    @Test
+    fun `display status flips pending to refunded past expiry`() {
+        val now = 1_700_000_000_000L
+        assertEquals(
+            TcpayLogic.TransferStatus.REFUNDED,
+            TcpayLogic.displayStatus(
+                TcpayLogic.TransferStatus.PENDING,
+                now - 1L, now
+            )
+        )
+        assertEquals(
+            TcpayLogic.TransferStatus.PENDING,
+            TcpayLogic.displayStatus(
+                TcpayLogic.TransferStatus.PENDING,
+                now + 3_600_000L, now
+            )
+        )
+        // Settled states never flip back.
+        assertEquals(
+            TcpayLogic.TransferStatus.CLAIMED,
+            TcpayLogic.displayStatus(
+                TcpayLogic.TransferStatus.CLAIMED,
+                now - 1L, now
+            )
+        )
+        assertEquals(
+            TcpayLogic.TransferStatus.UNKNOWN,
+            TcpayLogic.displayStatus(
+                TcpayLogic.TransferStatus.UNKNOWN,
+                0L, now
+            )
+        )
+    }
+
+    @Test
+    fun `iso parsing handles postgrest instants and garbage`() {
+        assertEquals(
+            1_700_000_000_000L,
+            TcpayLogic.parseIsoMs("2023-11-14T22:13:20Z")
+        )
+        assertEquals(0L, TcpayLogic.parseIsoMs("not-a-date"))
+        assertEquals(0L, TcpayLogic.parseIsoMs(null))
+        assertEquals(0L, TcpayLogic.parseIsoMs(""))
+    }
+
+    @Test
+    fun `note sanitising trims and caps at 40 chars`() {
+        assertEquals("谢谢", TcpayLogic.sanitizeNote("  谢谢  "))
+        assertEquals(40, TcpayLogic.sanitizeNote("a".repeat(100)).length)
+        assertEquals("", TcpayLogic.sanitizeNote("   "))
+    }
+
+    @Test
+    fun `inbound kinds are the ones that put coins in`() {
+        assertTrue(TcpayLogic.isInboundKind("welcome"))
+        assertTrue(TcpayLogic.isInboundKind("transfer_in"))
+        assertTrue(TcpayLogic.isInboundKind("transfer_refund"))
+        assertTrue(TcpayLogic.isInboundKind("packet_refund"))
+        assertFalse(TcpayLogic.isInboundKind("transfer_out"))
+        assertFalse(TcpayLogic.isInboundKind("packet_out"))
+        assertFalse(TcpayLogic.isInboundKind("mystery"))
+    }
+
+    @Test
+    fun `month key groups ledger rows by local month`() {
+        assertEquals("2023-11", TcpayLogic.monthKeyOf("2023-11-14T22:13:20Z"))
+        assertEquals("", TcpayLogic.monthKeyOf("garbage"))
+        assertEquals("", TcpayLogic.monthKeyOf(null))
+    }
+}

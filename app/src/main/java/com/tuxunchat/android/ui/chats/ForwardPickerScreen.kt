@@ -88,6 +88,15 @@ fun ForwardPickerScreen(
         ForwardBus.sources.ifEmpty { listOfNotNull(ForwardBus.source) }
     }
     val source = sources.firstOrNull()
+    // §85.3: the multi-select forward may have filtered transfer
+    // cards out — read the count once here, then clear the bus so
+    // the next forward starts clean.
+    val skippedTransfers = remember {
+        ForwardBus.skippedTransferCount
+    }
+    LaunchedEffect(Unit) {
+        ForwardBus.skippedTransferCount = 0
+    }
 
     var ui by remember { mutableStateOf<PickerUi>(PickerUi.Loading) }
     var friends by remember { mutableStateOf<List<Profile>>(emptyList()) }
@@ -317,6 +326,23 @@ fun ForwardPickerScreen(
                             )
                     }
                     LazyColumn(modifier = Modifier.fillMaxSize()) {
+                        // §85.3: the multi-select forward filtered
+                        // transfer cards out — one line says how many.
+                        if (skippedTransfers > 0) {
+                            item(key = "forward-skipped-transfers") {
+                                Text(
+                                    stringResource(
+                                        R.string.tcpay_forward_skipped_some,
+                                        skippedTransfers
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(
+                                        horizontal = 16.dp, vertical = 8.dp
+                                    )
+                                )
+                            }
+                        }
                         item(key = "picker-search") {
                             androidx.compose.material3.OutlinedTextField(
                                 value = query,

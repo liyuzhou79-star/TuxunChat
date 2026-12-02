@@ -56,6 +56,9 @@ class TuxunChatApp : Application() {
         private set
     lateinit var moments: MomentsRepository
         private set
+    /** TCPay wallet / transfers / ledger (§85.5). */
+    lateinit var tcpay: TcpayRepository
+        private set
     lateinit var favorites: com.tuxunchat.android.data.FavoritesStore
         private set
     lateinit var stickers: com.tuxunchat.android.data.StickersStore
@@ -150,6 +153,10 @@ class TuxunChatApp : Application() {
         // runCatching covers the theoretical early call.)
         runCatching { chat.resetSessionState() }
         runCatching { groups.resetSessionState() }
+        // §85.5: the outgoing account's transfer-card states go
+        // with it — a pending card must never render under the
+        // new account.
+        runCatching { tcpay.resetSessionState() }
         runCatching { moments.stopWatching() }
         runCatching { interactionWatcher.stop() }
         // §36.1: preview decryptions are account-bound too — void
@@ -260,6 +267,7 @@ class TuxunChatApp : Application() {
         chatStore = LocalChatStore(this)
         destroySchedule = com.tuxunchat.android.data.DestroyScheduleStore(this)
         moments = MomentsRepository()
+        tcpay = TcpayRepository()
         profileRepo = ProfileRepository()
         notifier = MessageNotifier(this)
         notifier.ensureChannel()

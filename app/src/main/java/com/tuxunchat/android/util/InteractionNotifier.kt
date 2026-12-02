@@ -27,6 +27,16 @@ object OpenFriendCodeBus {
     val pending = MutableStateFlow<String?>(null)
 }
 
+/**
+ * A TCPay receive-code deep link landed (§85.4): another app
+ * fired VIEW on `tuxunchat://tcpay/<identifier>`; the identifier
+ * waits here until the main UI can resolve it to a person and
+ * land on the transfer-to-them page.
+ */
+object OpenTcpayCodeBus {
+    val pending = MutableStateFlow<String?>(null)
+}
+
 /** "Open the friend-requests page" from a notification tap (§59.5). */
 object OpenRequestsBus {
     val pending = MutableStateFlow(false)

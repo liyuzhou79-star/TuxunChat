@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- §85 (v2.3.23): TCPay first version — wallet, transfers and
+     the personal receive code. -->
+<resources>
+    <!-- Wallet -->
+    <string name="tcpay_wallet_title">TCPay Wallet</string>
+    <string name="tcpay_server_pending_title">One step left on the server</string>
+    <string name="tcpay_server_pending_body">The wallet isn\'t open yet: the server still needs one update. It will work here once that lands, and nothing will be lost.</string>
+    <string name="tcpay_open_title">Open your TCPay wallet</string>
+    <string name="tcpay_open_body">TCPay is virtual coins inside the app, for sending between friends only. No top-ups, no withdrawals, no cash exchange.</string>
+    <string name="tcpay_open_welcome_hint">Opening grants %1$d welcome coins, once per account.</string>
+    <string name="tcpay_open_button">Open wallet</string>
+    <string name="tcpay_wallet_load_failed">The wallet wouldn\'t open</string>
+    <string name="tcpay_balance_label">My balance</string>
+    <string name="tcpay_coins_unit">coins</string>
+    <string name="tcpay_welcome_granted">Welcome coins received: %1$d</string>
+    <string name="tcpay_welcomed_note">Welcome coins already claimed</string>
+    <string name="tcpay_transfer_button">Transfer</string>
+    <string name="tcpay_receive_code_button">My receive code</string>
+    <string name="tcpay_wallet_boundary">TCPay is virtual coins: no top-ups, no withdrawals, no cash exchange. Coins only arrive as welcome rewards or admin grants.</string>
+
+    <!-- Ledger -->
+    <string name="tcpay_ledger_welcome">Welcome coins</string>
+    <string name="tcpay_ledger_admin_grant">Admin grant</string>
+    <string name="tcpay_ledger_transfer_out">Sent</string>
+    <string name="tcpay_ledger_transfer_in">Transfer received</string>
+    <string name="tcpay_ledger_transfer_refund">Transfer refunded</string>
+    <string name="tcpay_ledger_packet_out">Red packet sent</string>
+    <string name="tcpay_ledger_packet_in">Red packet received</string>
+    <string name="tcpay_ledger_packet_refund">Red packet refunded</string>
+    <string name="tcpay_ledger_gift_in">Gift received</string>
+    <string name="tcpay_ledger_other">Coin change</string>
+    <string name="tcpay_ledger_empty_title">No activity yet</string>
+    <string name="tcpay_ledger_empty_body">Sent and received transfers and welcome coins will be listed here.</string>
+    <string name="tcpay_ledger_detail_amount">Change: %1$s coins</string>
+    <string name="tcpay_ledger_detail_balance">Balance after: %1$d coins</string>
+
+    <!-- Friend picker -->
+    <string name="tcpay_pick_friend_title">Transfer to whom</string>
+    <string name="tcpay_pick_friend_empty">No friends yet</string>
+    <string name="tcpay_pick_friend_empty_body">Add a friend first, then you can send them coins.</string>
+
+    <!-- Failures -->
+    <string name="tcpay_error_network">The network is flaky — try again in a bit</string>
+    <string name="tcpay_error_not_friend">They are no longer your friend, so this can\'t go through</string>
+    <string name="tcpay_error_insufficient">Not enough coins for this transfer</string>
+    <string name="tcpay_error_limit">You\'ve hit today\'s sending limit — try again tomorrow</string>
+    <string name="tcpay_error_unknown">Something went wrong — try again in a bit</string>
+
+    <!-- Transfer page -->
+    <string name="tcpay_transfer_title">Transfer</string>
+    <string name="tcpay_transfer_load_failed">The transfer page wouldn\'t open</string>
+    <string name="tcpay_amount_label">Amount (coins)</string>
+    <string name="tcpay_amount_hint">Enter a whole number</string>
+    <string name="tcpay_balance_now">Current balance: %1$d coins</string>
+    <string name="tcpay_shortfall">Not enough coins — short by %1$d</string>
+    <string name="tcpay_shortfall_hint">Coins only arrive as welcome rewards or admin grants. There is no top-up.</string>
+    <string name="tcpay_note_label">Note (optional)</string>
+    <string name="tcpay_note_hint">Leave a line for them, up to 40 characters</string>
+    <string name="tcpay_note_count">%1$d / %2$d</string>
+    <string name="tcpay_expiry_hint">Unclaimed coins return automatically after 24 hours</string>
+    <string name="tcpay_card_send_failed">The coins were deducted, but the card didn\'t go out</string>
+    <string name="tcpay_retry_card">Retry sending the card</string>
+    <string name="tcpay_confirm_send">Confirm transfer</string>
+    <string name="tcpay_confirm_title">Confirm transfer</string>
+    <string name="tcpay_confirm_body">Send %1$d coins to %2$s?</string>
+    <string name="tcpay_confirm_yes">Confirm</string>
+    <string name="tcpay_transfer_boundary">TCPay is virtual coins: no top-ups, no withdrawals, no cash exchange.</string>
+
+    <!-- Receive code -->
+    <string name="tcpay_receive_code_title">My receive code</string>
+    <string name="tcpay_receive_code_hint">Let a friend scan this to send you coins</string>
+    <string name="tcpay_save_code">Save receive code</string>
+    <string name="tcpay_receive_code_boundary">This is your personal receive code, for friend transfers only — not a merchant code.</string>
+    <string name="tcpay_self_code">That\'s your own receive code</string>
+
+    <!-- Transfer card -->
+    <string name="tcpay_card_to">Transfer to %1$s</string>
+    <string name="tcpay_card_from">Transfer from %1$s</string>
+    <string name="tcpay_card_coins">%1$d coins</string>
+    <string name="tcpay_card_pending_hint">Tap Claim and the coins land in your wallet</string>
+    <string name="tcpay_card_claim">Claim</string>
+    <string name="tcpay_card_waiting">Waiting for them to claim</string>
+    <string name="tcpay_card_claimed_at">Claimed · %1$s</string>
+    <string name="tcpay_card_claimed">Claimed</string>
+    <string name="tcpay_card_refunded">Expired — coins returned</string>
+    <string name="tcpay_card_status_unknown">Status not loaded yet</string>
+    <string name="tcpay_card_retry_status">Tap to retry</string>
+
+    <!-- Chat integration -->
+    <string name="chat_attach_transfer">Transfer</string>
+    <string name="main_summary_transfer">[Transfer]</string>
+    <string name="tcpay_forward_skipped_all">Transfer cards can\'t be forwarded</string>
+    <string name="tcpay_forward_skipped_some">%1$d transfer card(s) won\'t be forwarded</string>
+</resources>

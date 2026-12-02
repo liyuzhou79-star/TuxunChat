@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- §85 (v2.3.23): TCPay first version — wallet, transfers and
+     the personal receive code. -->
+<resources>
+    <!-- Wallet -->
+    <string name="tcpay_wallet_title">TCPay 钱包</string>
+    <string name="tcpay_server_pending_title">服务器还差一步</string>
+    <string name="tcpay_server_pending_body">钱包功能还没开通：服务器那边还差一个更新。等开通后这里就能用了，之前的数据不会丢。</string>
+    <string name="tcpay_open_title">开通 TCPay 钱包</string>
+    <string name="tcpay_open_body">TCPay 是 App 里的虚拟金币，只能在好友之间转来转去。不能充值、不能提现、不能换成现金。</string>
+    <string name="tcpay_open_welcome_hint">开通就送 %1$d 金币欢迎奖励，每个账号只送一次。</string>
+    <string name="tcpay_open_button">开通钱包</string>
+    <string name="tcpay_wallet_load_failed">钱包打不开了</string>
+    <string name="tcpay_balance_label">我的余额</string>
+    <string name="tcpay_coins_unit">金币</string>
+    <string name="tcpay_welcome_granted">已领取欢迎金币 %1$d</string>
+    <string name="tcpay_welcomed_note">欢迎金币已领取过</string>
+    <string name="tcpay_transfer_button">转账</string>
+    <string name="tcpay_receive_code_button">我的收款码</string>
+    <string name="tcpay_wallet_boundary">TCPay 是虚拟金币，不能充值、不能提现、不能兑换现金。金币只通过欢迎奖励和管理员发放获得。</string>
+
+    <!-- Ledger -->
+    <string name="tcpay_ledger_welcome">欢迎金币</string>
+    <string name="tcpay_ledger_admin_grant">管理员发放</string>
+    <string name="tcpay_ledger_transfer_out">转出</string>
+    <string name="tcpay_ledger_transfer_in">收到转账</string>
+    <string name="tcpay_ledger_transfer_refund">转账退回</string>
+    <string name="tcpay_ledger_packet_out">发出红包</string>
+    <string name="tcpay_ledger_packet_in">收到红包</string>
+    <string name="tcpay_ledger_packet_refund">红包退回</string>
+    <string name="tcpay_ledger_gift_in">收到礼物</string>
+    <string name="tcpay_ledger_other">金币变动</string>
+    <string name="tcpay_ledger_empty_title">还没有流水</string>
+    <string name="tcpay_ledger_empty_body">转出、收到或者领取欢迎金币之后，这里会记下来。</string>
+    <string name="tcpay_ledger_detail_amount">变动 %1$s 金币</string>
+    <string name="tcpay_ledger_detail_balance">变动后余额 %1$d 金币</string>
+
+    <!-- Friend picker -->
+    <string name="tcpay_pick_friend_title">转账给谁</string>
+    <string name="tcpay_pick_friend_empty">还没有好友</string>
+    <string name="tcpay_pick_friend_empty_body">先加个好友，才能给他转账。</string>
+
+    <!-- Failures -->
+    <string name="tcpay_error_network">网络不太好，稍后再试</string>
+    <string name="tcpay_error_not_friend">对方已经不是你的好友了，转不过去</string>
+    <string name="tcpay_error_insufficient">余额不够，转不过去</string>
+    <string name="tcpay_error_limit">超过今天能转的上限了，明天再试</string>
+    <string name="tcpay_error_unknown">出了点问题，稍后再试</string>
+
+    <!-- Transfer page -->
+    <string name="tcpay_transfer_title">转账</string>
+    <string name="tcpay_transfer_load_failed">转账页打不开了</string>
+    <string name="tcpay_amount_label">金额（金币）</string>
+    <string name="tcpay_amount_hint">输入整数金额</string>
+    <string name="tcpay_balance_now">当前余额 %1$d 金币</string>
+    <string name="tcpay_shortfall">余额不够，还差 %1$d 金币</string>
+    <string name="tcpay_shortfall_hint">金币只能通过欢迎奖励和管理员发放获得，不能充值。</string>
+    <string name="tcpay_note_label">备注（可选）</string>
+    <string name="tcpay_note_hint">给对方留句话，最多 40 个字</string>
+    <string name="tcpay_note_count">%1$d / %2$d</string>
+    <string name="tcpay_expiry_hint">对方 24 小时内未领取将自动退回</string>
+    <string name="tcpay_card_send_failed">转账已扣账，但卡片没发出去</string>
+    <string name="tcpay_retry_card">重试发卡片</string>
+    <string name="tcpay_confirm_send">确认转账</string>
+    <string name="tcpay_confirm_title">确认转账</string>
+    <string name="tcpay_confirm_body">给 %2$s 转 %1$d 金币？</string>
+    <string name="tcpay_confirm_yes">确认</string>
+    <string name="tcpay_transfer_boundary">TCPay 是虚拟金币，不能充值、不能提现、不能兑换现金。</string>
+
+    <!-- Receive code -->
+    <string name="tcpay_receive_code_title">我的收款码</string>
+    <string name="tcpay_receive_code_hint">让好友扫码向你转账</string>
+    <string name="tcpay_save_code">保存收款码</string>
+    <string name="tcpay_receive_code_boundary">这是你的个人收款码，只用来收好友的转账，不是商家收款码。</string>
+    <string name="tcpay_self_code">这是你自己的收款码</string>
+
+    <!-- Transfer card -->
+    <string name="tcpay_card_to">转账给 %1$s</string>
+    <string name="tcpay_card_from">%1$s 的转账</string>
+    <string name="tcpay_card_coins">%1$d 金币</string>
+    <string name="tcpay_card_pending_hint">点领取，钱就到你的钱包</string>
+    <string name="tcpay_card_claim">领取</string>
+    <string name="tcpay_card_waiting">待对方领取</string>
+    <string name="tcpay_card_claimed_at">已领取 · %1$s</string>
+    <string name="tcpay_card_claimed">已领取</string>
+    <string name="tcpay_card_refunded">已过期，币已退回</string>
+    <string name="tcpay_card_status_unknown">状态还没读到</string>
+    <string name="tcpay_card_retry_status">点一下重试</string>
+
+    <!-- Chat integration -->
+    <string name="chat_attach_transfer">转账</string>
+    <string name="main_summary_transfer">[转账]</string>
+    <string name="tcpay_forward_skipped_all">转账卡片不能转发</string>
+    <string name="tcpay_forward_skipped_some">有 %1$d 条转账卡片不会被转发</string>
+</resources>
