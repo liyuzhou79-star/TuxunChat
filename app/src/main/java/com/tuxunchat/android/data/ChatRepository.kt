@@ -1113,18 +1113,26 @@ class ChatRepository(
             readMs > 0L && readMs + burn * 1000L <= now
         }
         if (doomed.isEmpty()) return
-        val client = Backend.client
-        for (message in doomed) {
-            store.deleteLocal(message.id)
-            plainCache.remove(message.id)
-            if (client != null && !message.id.startsWith(LocalChatStore.LOCAL_ID_PREFIX)) {
-                runCatching {
-                    client.postgrest.rpc(
-                        "burn_expire_message",
-                        kotlinx.serialization.json.buildJsonObject {
-                            put("p_id", message.id)
-                        }
-                    )
+        // §64 F3: one batched local delete (one persist instead
+        // of one per row), and the whole deletion + RPC run sits
+        // on Default — this sweep is also called from chat pages
+        // (main thread), which must not carry N full-file writes.
+        withContext(Dispatchers.Default) {
+            store.deleteLocalMany(doomed.mapTo(HashSet()) { it.id })
+            val client = Backend.client
+            for (message in doomed) {
+                plainCache.remove(message.id)
+                if (client != null &&
+                    !message.id.startsWith(LocalChatStore.LOCAL_ID_PREFIX)
+                ) {
+                    runCatching {
+                        client.postgrest.rpc(
+                            "burn_expire_message",
+                            kotlinx.serialization.json.buildJsonObject {
+                                put("p_id", message.id)
+                            }
+                        )
+                    }
                 }
             }
         }

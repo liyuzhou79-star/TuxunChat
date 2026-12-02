@@ -26,7 +26,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.random.Random
 
@@ -65,10 +64,23 @@ fun SpoilerText(
     // Shimmer clock: ticks while anything is still covered.
     var tick by remember { mutableStateOf(0L) }
     val anyCovered = safeRanges.indices.any { (progress[it] ?: 0f) < 1f }
+    // §64 F2: frame-driven clock. The old delay(66) loop kept
+    // waking ~15x/s for as long as the page stayed composed,
+    // even when the window produced no frames (screen off, app
+    // in the background). withFrameMillis suspends until a frame
+    // is actually drawn; the 66 ms phase bucket keeps the
+    // visible shimmer cadence unchanged.
     LaunchedEffect(anyCovered) {
-        while (anyCovered) {
-            tick = System.currentTimeMillis()
-            delay(66)
+        if (anyCovered) {
+            var lastBucket = Long.MIN_VALUE
+            while (true) {
+                val frameMs = androidx.compose.runtime.withFrameMillis { it }
+                val bucket = frameMs / 66
+                if (bucket != lastBucket) {
+                    lastBucket = bucket
+                    tick = frameMs
+                }
+            }
         }
     }
     val annotated = remember(text, safeRanges, progress.entries.associate { it.key to it.value }) {
@@ -97,14 +109,20 @@ fun SpoilerText(
         )
         val result = layout
         if (result != null) {
+            // §64 F2: the per-character rect walk is memoized on
+            // the layout — the draw lambda used to redo it on
+            // every shimmer redraw and every scroll pass.
+            val rects = remember(result, safeRanges) {
+                segmentRects(result, safeRanges)
+            }
             Canvas(
                 modifier = Modifier
                     .matchParentSize()
-                    .pointerInput(safeRanges, result) {
+                    .pointerInput(rects) {
                         detectTapGestures { offset ->
-                            val hit = segmentRects(result, safeRanges)
-                                .entries.firstOrNull { (_, rects) ->
-                                    rects.any { it.contains(offset) }
+                            val hit = rects
+                                .entries.firstOrNull { (_, boxes) ->
+                                    boxes.any { it.contains(offset) }
                                 }?.key ?: return@detectTapGestures
                             if ((progress[hit] ?: 0f) >= 1f) return@detectTapGestures
                             scope.launch {
@@ -116,7 +134,6 @@ fun SpoilerText(
                         }
                     }
             ) {
-                val rects = segmentRects(result, safeRanges)
                 val densityPx = 3.2.dp.toPx()
                 for ((index, boxes) in rects) {
                     val p = progress[index] ?: 0f

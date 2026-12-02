@@ -209,6 +209,29 @@ class LocalChatStore(context: Context) {
     }
 
     /**
+     * Batch form of [deleteLocal] (§64 F3): every id in [ids]
+     * goes in ONE lock pass and the store persists ONCE — the
+     * burn sweep used to persist the whole file per expired row.
+     * Same deleted-set semantics as the single form; nothing is
+     * written when no id actually hits a row.
+     */
+    suspend fun deleteLocalMany(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        mutex.withLock {
+            val doomed = data.messages.filter { it.id in ids }
+            if (doomed.isEmpty()) return@withLock
+            val doomedIds = doomed.mapTo(HashSet()) { it.id }
+            data = data.copy(
+                messages = data.messages.filterNot { it.id in doomedIds },
+                deletedIds = data.deletedIds + doomedIds.filterNot {
+                    it.startsWith(LOCAL_ID_PREFIX)
+                }
+            )
+            persist()
+        }
+    }
+
+    /**
      * "Clear chat history" (design card §17.6): every local row of
      * the conversation goes, and the server ids are remembered in
      * the deleted set so the next sync does not resurrect them. New

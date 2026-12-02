@@ -1466,15 +1466,22 @@ class GroupRepository(
             GroupLogic.burnExpired(message, me, now)
         }
         if (doomed.isEmpty()) return
-        val client = Backend.client
-        for (message in doomed) {
-            store.deleteLocal(message.id)
+        // §64 F3: one batched local delete (one persist instead
+        // of one per row), and the whole deletion + RPC run sits
+        // on Default — this sweep is also called from the group
+        // page (main thread), which must not carry N full-file
+        // writes.
+        withContext(Dispatchers.Default) {
+            store.deleteLocalMany(doomed.mapTo(HashSet()) { it.id })
+            val client = Backend.client
             if (client != null) {
-                runCatching {
-                    client.postgrest.rpc(
-                        "burn_expire_group_message",
-                        GroupRpcParams.burnExpire(message.id)
-                    )
+                for (message in doomed) {
+                    runCatching {
+                        client.postgrest.rpc(
+                            "burn_expire_group_message",
+                            GroupRpcParams.burnExpire(message.id)
+                        )
+                    }
                 }
             }
         }

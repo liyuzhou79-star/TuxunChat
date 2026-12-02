@@ -1,7 +1,6 @@
 package com.tuxunchat.android.ui.videos
 
 import android.annotation.SuppressLint
-import android.graphics.BitmapFactory
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -899,7 +898,29 @@ private fun ShareVideoDialog(
 
 /** Tiny in-memory image cache for cover art (no new image library). */
 private object UrlImageCache {
-    val cache = android.util.LruCache<String, ImageBitmap>(24)
+    // §64 F1: byte-bounded, like RemoteImageCache — the old
+    // entry-count cache (24 entries, default sizeOf 1) had no
+    // relationship to the memory it actually held.
+    val cache = object : android.util.LruCache<String, ImageBitmap>(16 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: ImageBitmap): Int =
+            (value.width * value.height * 4).coerceAtLeast(1)
+    }
+}
+
+/** Cover/avatar bodies are thumbnails; anything past this is not one. */
+private const val MAX_COVER_BYTES = 8 * 1024 * 1024
+
+/** Reads at most [cap] bytes from [stream]; null when the body runs past it. */
+private fun readCapped(stream: java.io.InputStream, cap: Int): ByteArray? {
+    val out = java.io.ByteArrayOutputStream()
+    val buffer = ByteArray(16 * 1024)
+    while (true) {
+        val read = stream.read(buffer)
+        if (read < 0) break
+        if (out.size() + read > cap) return null
+        out.write(buffer, 0, read)
+    }
+    return out.toByteArray()
 }
 
 /** Minimal URL image: fetch on IO, decode bounded, cache in memory. */
@@ -915,8 +936,16 @@ internal fun UrlImage(url: String, modifier: Modifier = Modifier) {
                     val conn = URL(url).openConnection() as HttpURLConnection
                     conn.connectTimeout = 6_000
                     conn.readTimeout = 6_000
-                    conn.inputStream.use { stream ->
-                        BitmapFactory.decodeStream(stream)?.asImageBitmap()
+                    val bytes = conn.inputStream.use { stream ->
+                        readCapped(stream, MAX_COVER_BYTES)
+                    }
+                    // §64 F1: the bounded decode this comment always
+                    // promised — a raw decodeStream of whatever the
+                    // URL serves is a full-size decode waiting for a
+                    // big thumbnail; the shared ruler caps the edge.
+                    bytes?.let {
+                        com.tuxunchat.android.util.ImageShrink
+                            .decodeBounded(it, 1024)?.asImageBitmap()
                     }
                 } catch (e: Exception) {
                     null

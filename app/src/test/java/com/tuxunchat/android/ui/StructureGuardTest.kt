@@ -3195,4 +3195,69 @@ class StructureGuardTest {
                 sizesRegion.contains("stickers_\$uid")
         )
     }
+
+    @Test
+    fun v237_performanceFixesStayWired() {
+        val root = mainSourceRoot()
+        // F1: video covers/avatars decode through the shared
+        // bounded ruler and sit in a byte-bounded cache — no raw
+        // stream decode anywhere in the videos surface.
+        val videos = File(root, "ui/videos/VideosScreen.kt").readText()
+        assertTrue(
+            "Video covers: bounded decode + byte cache (§64 F1)",
+            videos.contains(".decodeBounded(it, 1024)") &&
+                videos.contains("readCapped(stream, MAX_COVER_BYTES)") &&
+                videos.contains(
+                    "override fun sizeOf(key: String, value: ImageBitmap): Int"
+                ) &&
+                !videos.contains("BitmapFactory.decodeStream")
+        )
+        // F2: the spoiler shimmer is frame-driven (no wall-clock
+        // delay loop) and the per-character rect walk happens
+        // once per layout, inside the memoized call.
+        val spoiler = File(root, "util/Spoiler.kt").readText()
+        assertTrue(
+            "Spoiler: frame clock + memoized rects (§64 F2)",
+            spoiler.contains("withFrameMillis") &&
+                spoiler.contains("remember(result, safeRanges)") &&
+                !spoiler.contains("System.currentTimeMillis()") &&
+                spoiler.split("segmentRects(result, safeRanges)").size - 1 == 1
+        )
+        // F3: both stores expose the one-persist batch delete
+        // and both burn sweeps use it inside a Default hop.
+        assertTrue(
+            "Stores: batch delete exists (§64 F3)",
+            File(root, "data/LocalChatStore.kt").readText()
+                .contains("suspend fun deleteLocalMany(ids: Set<String>)") &&
+                File(root, "data/GroupStore.kt").readText()
+                    .contains("suspend fun deleteLocalMany(ids: Set<String>)")
+        )
+        val chatSweep = File(root, "data/ChatRepository.kt").readText()
+            .substringAfter("suspend fun sweepBurns()").take(2600)
+        assertTrue(
+            "1:1 burn sweep: batched + off main (§64 F3)",
+            chatSweep.contains("store.deleteLocalMany(") &&
+                chatSweep.contains("withContext(Dispatchers.Default)")
+        )
+        val groupSweep = File(root, "data/GroupRepository.kt").readText()
+            .substringAfter("suspend fun sweepGroupBurns()").take(2200)
+        assertTrue(
+            "Group burn sweep: batched + off main (§64 F3)",
+            groupSweep.contains("store.deleteLocalMany(") &&
+                groupSweep.contains("withContext(Dispatchers.Default)")
+        )
+        // F4: the files/history thumbnails use the bounded
+        // decode, not the fixed-sample decode.
+        assertTrue(
+            "Files/history thumbs: bounded decode (§64 F4)",
+            File(root, "ui/chats/ChatFilesScreen.kt").readText()
+                .contains("decodeBounded(it, 512)") &&
+                !File(root, "ui/chats/ChatFilesScreen.kt").readText()
+                    .contains("inSampleSize = 4") &&
+                File(root, "ui/chats/ChatHistoryScreen.kt").readText()
+                    .contains("decodeBounded(it, 512)") &&
+                !File(root, "ui/chats/ChatHistoryScreen.kt").readText()
+                    .contains("inSampleSize = 4")
+        )
+    }
 }

@@ -1,6 +1,5 @@
 package com.tuxunchat.android.ui.chats
 
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -409,8 +408,11 @@ private fun FileRow(
     val bitmap = remember(thumb) {
         thumb?.let {
             runCatching {
-                val options = BitmapFactory.Options().apply { inSampleSize = 4 }
-                BitmapFactory.decodeByteArray(it, 0, it.size, options)?.asImageBitmap()
+                // §64 F4: bounded decode like every other surface
+                // (§54 F2) — a fixed inSampleSize does not cap the
+                // output edge, and §59.3 originals can be huge.
+                com.tuxunchat.android.util.ImageShrink.decodeBounded(it, 512)
+                    ?.asImageBitmap()
             }.getOrNull()
         }
     }

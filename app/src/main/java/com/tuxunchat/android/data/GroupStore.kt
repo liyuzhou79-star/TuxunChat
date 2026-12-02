@@ -154,6 +154,26 @@ class GroupStore(context: Context) {
     }
 
     /**
+     * Batch form of [deleteLocal] (§64 F3): every id in [ids]
+     * goes in ONE lock pass and the store persists ONCE — the
+     * group burn sweep used to persist the whole file per
+     * expired row. Nothing is written when no id hits a row.
+     */
+    suspend fun deleteLocalMany(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        mutex.withLock {
+            val doomed = data.messages.filter { it.id in ids }
+            if (doomed.isEmpty()) return@withLock
+            val doomedIds = doomed.mapTo(HashSet()) { it.id }
+            data = data.copy(
+                messages = data.messages.filterNot { it.id in doomedIds },
+                deletedIds = data.deletedIds + doomedIds
+            )
+            persist()
+        }
+    }
+
+    /**
      * Marks a group read up to now (opening the group page calls
      * this). §60 F1: this is also the moment burn messages of the
      * group are first *seen* by me, so every unstamped burn row
