@@ -84,7 +84,9 @@ private data class EnvelopeJson(
     /** Chain / chain-join (§76.4): the chain's id (sender-minted UUID). */
     @SerialName("ci") val chainId: String? = null,
     /** Chain header: the optional format hint line. */
-    @SerialName("cf") val chainFormat: String? = null
+    @SerialName("cf") val chainFormat: String? = null,
+    /** Screen-share family (§79): the request row's own message id, shared by its outcome rows. */
+    @SerialName("sr") val shareRef: String? = null
 )
 
 /** A location payload carried by a kind="loc" envelope (§18.11). */
@@ -150,7 +152,9 @@ object TextEnvelope {
         val voteSelections: List<Int> = emptyList(),
         /** Chain family (§76.4): the chain id shared by header/join rows. */
         val chainId: String? = null,
-        val chainFormat: String? = null
+        val chainFormat: String? = null,
+        /** Screen-share family (§79): outcome rows carry the request row's id. */
+        val shareRef: String? = null
     ) {
         val isPat: Boolean get() = kind == KIND_PAT
         val isCard: Boolean get() = kind == KIND_CARD && card != null
@@ -164,6 +168,14 @@ object TextEnvelope {
         val isPollClose: Boolean get() = kind == KIND_POLL_CLOSE && pollId != null
         val isChain: Boolean get() = kind == KIND_CHAIN && chainId != null
         val isChainJoin: Boolean get() = kind == KIND_CHAIN_JOIN && chainId != null
+        val isShareReq: Boolean get() = kind == KIND_SHARE_REQ
+        val isShareRej: Boolean get() = kind == KIND_SHARE_REJ && shareRef != null
+        val isShareBegin: Boolean get() = kind == KIND_SHARE_BEGIN && shareRef != null
+        val isShareEnd: Boolean get() = kind == KIND_SHARE_END && shareRef != null
+
+        /** §79: any screen-share row (the request card or one of its outcome lines). */
+        val isShareRow: Boolean
+            get() = isShareReq || isShareRej || isShareBegin || isShareEnd
 
         /**
          * §76.3/§76.4: rows that exist only to feed a poll/chain
@@ -195,10 +207,15 @@ object TextEnvelope {
     const val KIND_POLL_CLOSE = "pollclose"
     const val KIND_CHAIN = "chain"
     const val KIND_CHAIN_JOIN = "chainjoin"
+    const val KIND_SHARE_REQ = "sharereq"
+    const val KIND_SHARE_REJ = "sharerej"
+    const val KIND_SHARE_BEGIN = "sharebegin"
+    const val KIND_SHARE_END = "shareend"
     const val LOCATION_SUMMARY = "[位置]"
     const val CALL_SUMMARY = "[通话]"
     const val POLL_SUMMARY = "[投票]"
     const val CHAIN_SUMMARY = "[接龙]"
+    const val SHARE_SUMMARY = "[屏幕共享]"
     const val UNDECRYPTABLE_SUMMARY = "这条消息解不开"
     const val SPOILER_SUMMARY = "剧透消息，点开查看"
 
@@ -346,6 +363,37 @@ object TextEnvelope {
             EnvelopeJson(body = text, kind = KIND_CHAIN_JOIN, chainId = chainId)
         )
 
+    /**
+     * A screen-share request card (§79): no body — the row's own
+     * message id is the request id every outcome row references.
+     */
+    fun encodeShareReq(): String =
+        PREFIX + json.encodeToString(
+            EnvelopeJson.serializer(),
+            EnvelopeJson(body = "", kind = KIND_SHARE_REQ)
+        )
+
+    /** The peer declined a screen-share request (§79). */
+    fun encodeShareRej(requestId: String): String =
+        PREFIX + json.encodeToString(
+            EnvelopeJson.serializer(),
+            EnvelopeJson(body = "", kind = KIND_SHARE_REJ, shareRef = requestId)
+        )
+
+    /** Sharing actually started (§79): sent by the sharer once the session is up. */
+    fun encodeShareBegin(requestId: String): String =
+        PREFIX + json.encodeToString(
+            EnvelopeJson.serializer(),
+            EnvelopeJson(body = "", kind = KIND_SHARE_BEGIN, shareRef = requestId)
+        )
+
+    /** Sharing ended or never connected (§79): sent once, by the sharer side. */
+    fun encodeShareEnd(requestId: String): String =
+        PREFIX + json.encodeToString(
+            EnvelopeJson.serializer(),
+            EnvelopeJson(body = "", kind = KIND_SHARE_END, shareRef = requestId)
+        )
+
     /** A contact-card message (§17.6): the profile snapshot rides the envelope. */
     fun encodeCard(card: ContactCard): String =
         PREFIX + json.encodeToString(
@@ -449,7 +497,8 @@ object TextEnvelope {
                 pollExpiresMs = parsed.pollExpiresMs,
                 voteSelections = parsed.voteSelections,
                 chainId = parsed.chainId,
-                chainFormat = parsed.chainFormat
+                chainFormat = parsed.chainFormat,
+                shareRef = parsed.shareRef
             )
         }
     }

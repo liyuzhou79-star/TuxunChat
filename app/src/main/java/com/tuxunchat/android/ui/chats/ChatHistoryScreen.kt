@@ -274,6 +274,8 @@ private fun peerHistoryItem(
         else -> {
             val decoded = app.chat.decryptEnvelope(message, peerKey) ?: return null
             if (decoded.isPat || decoded.isCallLog) return null
+            // §79: share rows are system rows, not history entries.
+            if (decoded.isShareRow) return null
             HItem(
                 entry = HistoryLogic.Entry(
                     id = message.id,

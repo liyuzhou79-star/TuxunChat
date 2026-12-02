@@ -85,7 +85,7 @@ class InteractionNotifier(private val context: Context) {
         }
     }
 
-    enum class Kind { FRIEND_REQUEST, MOMENT_LIKE, MOMENT_COMMENT, STATUS_LIKE, STATUS_COMMENT }
+    enum class Kind { FRIEND_REQUEST, MOMENT_LIKE, MOMENT_COMMENT, STATUS_LIKE, STATUS_COMMENT, SHARE_REQUEST }
 
     /** Stable notification id per (kind, actor): repeats refresh instead of stacking. */
     fun notificationId(kind: Kind, actorId: String): Int =
@@ -101,6 +101,7 @@ class InteractionNotifier(private val context: Context) {
             Kind.MOMENT_COMMENT -> Str.get(R.string.notif_interact_moment_comment, name)
             Kind.STATUS_LIKE -> Str.get(R.string.notif_interact_status_like, name)
             Kind.STATUS_COMMENT -> Str.get(R.string.notif_interact_status_comment, name)
+            Kind.SHARE_REQUEST -> Str.get(R.string.notif_interact_share_request, name)
         }
         val intent = Intent(appContext, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -110,6 +111,8 @@ class InteractionNotifier(private val context: Context) {
                     putExtra(MainActivity.EXTRA_OPEN_MOMENTS, true)
                 Kind.STATUS_LIKE, Kind.STATUS_COMMENT ->
                     putExtra(EXTRA_OPEN_STATUS, true)
+                // §79: a share request lives in its conversation.
+                Kind.SHARE_REQUEST -> putExtra(MainActivity.EXTRA_OPEN_PEER, actorId)
             }
         }
         val pendingIntent = PendingIntent.getActivity(

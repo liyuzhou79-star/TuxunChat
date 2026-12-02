@@ -3,4 +3,55 @@
      their tiles cannot load instead of showing a silent grey grid. -->
 <resources>
     <string name="loc_tiles_failed">地图图片没加载出来，多半是网络不通；拖动或缩放地图会重新加载，选点和发送不受影响。</string>
+    <!-- §79: chat screen-share requests. -->
+    <string name="chat_attach_share">共享屏幕</string>
+    <string name="main_summary_share">[共享屏幕]</string>
+    <string name="notif_interact_share_request">%1$s 请求你共享屏幕</string>
+    <string name="share_card_title">屏幕共享申请</string>
+    <string name="share_card_ask_mine">你请求查看对方的屏幕</string>
+    <string name="share_card_ask_other">对方请求查看你的屏幕</string>
+    <string name="share_card_hint">同意后还要再确认一次风险，确认前对方什么都看不到。</string>
+    <string name="share_card_waiting">等待对方回应（5 分钟内有效）</string>
+    <string name="share_card_agree">同意</string>
+    <string name="share_card_refuse">拒绝</string>
+    <string name="share_state_rejected">已拒绝</string>
+    <string name="share_state_expired">已过期</string>
+    <string name="share_state_sharing">共享中</string>
+    <string name="share_state_ended">已结束</string>
+    <string name="share_line_rejected_other">对方拒绝了屏幕共享</string>
+    <string name="share_line_rejected_mine">你拒绝了对方的共享请求</string>
+    <string name="share_line_begin">屏幕共享已开始</string>
+    <string name="share_line_end">屏幕共享已结束</string>
+    <string name="share_risk_title">共享屏幕前，先说清楚</string>
+    <string name="share_risk_1">对方将能看到你屏幕上的全部内容，包括其他 App 的画面、弹出的通知和你输入的文字。</string>
+    <string name="share_risk_2">共享时不要打开银行、支付、密码类 App。切到支付类 App 时共享会自动暂停，但其他敏感内容不会自动遮挡。</string>
+    <string name="share_risk_3">如果对方是陌生人，或对方以「客服」「退款」「解冻账户」等理由要求你共享屏幕，请马上拒绝——这是常见的诈骗手法，正规客服不会这样要求。</string>
+    <string name="share_risk_4">共享期间，通知栏会一直有共享提示，你随时可以停止共享。</string>
+    <string name="share_risk_5">只有你点下面「我已了解，开始共享」并通过系统授权后，共享才会开始；没开始之前，对方什么都看不到。</string>
+    <string name="share_risk_confirm">我已了解，开始共享</string>
+    <string name="share_consent_denied">没有取得屏幕录制授权，共享没有开始</string>
+    <string name="share_fail_in_call">正在通话中，结束通话后再试</string>
+    <string name="share_fail_generic">共享没能开始，请再试一次</string>
+    <string name="share_host_title">你正在向 %1$s 共享屏幕</string>
+    <string name="share_host_stop">停止共享</string>
+    <string name="share_view_title">%1$s 的屏幕</string>
+    <string name="share_view_waiting">正在等待画面…</string>
+    <string name="share_view_end">结束观看</string>
+    <!-- §81: friend moments, WeChat-reference layout. -->
+    <string name="friend_moments_today">今天</string>
+    <string name="friend_moments_yesterday">昨天</string>
+    <string-array name="friend_moments_months">
+        <item>一月</item>
+        <item>二月</item>
+        <item>三月</item>
+        <item>四月</item>
+        <item>五月</item>
+        <item>六月</item>
+        <item>七月</item>
+        <item>八月</item>
+        <item>九月</item>
+        <item>十月</item>
+        <item>十一月</item>
+        <item>十二月</item>
+    </string-array>
 </resources>

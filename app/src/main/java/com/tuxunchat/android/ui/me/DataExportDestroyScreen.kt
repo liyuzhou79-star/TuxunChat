@@ -444,6 +444,9 @@ private suspend fun buildExportZip(
                             envelope.isCallLog -> labels.typeCallLog to labels.callLine(
                                 formatCallDuration(envelope.callDurationSec ?: 0)
                             )
+                            // §79: share rows export as their kind label, never an empty body.
+                            envelope.isShareRow -> labels.typeText to
+                                com.tuxunchat.android.data.TextEnvelope.SHARE_SUMMARY
                             else -> labels.typeText to envelope.body
                         }
                         rows += listOf(

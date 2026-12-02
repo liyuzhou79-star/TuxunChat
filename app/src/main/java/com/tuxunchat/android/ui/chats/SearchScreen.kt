@@ -265,6 +265,8 @@ fun SearchScreen(
                 // chain join's body is the member's filled line and
                 // must never surface here as a text hit.
                 if (decoded.isGroupDataRow) continue
+                // §79: share rows are system rows, not searchable text.
+                if (decoded.isShareRow) continue
                 if (SearchLogic.matches(decoded.body, trimmed)) {
                     groupHits.add(
                         GroupRecordHit(

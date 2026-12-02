@@ -1025,6 +1025,8 @@ private fun summaryTextFor(
         stringResource(R.string.main_summary_poll)
     decoded?.isChain == true || decoded?.isChainJoin == true ->
         stringResource(R.string.main_summary_chain)
+    // §79: share rows preview as their kind label too.
+    decoded?.isShareRow == true -> stringResource(R.string.main_summary_share)
     decoded?.isCard == true -> stringResource(R.string.main_summary_card)
     decoded?.isLoc == true -> stringResource(R.string.main_summary_loc)
     decoded?.isCallLog == true -> stringResource(R.string.main_summary_call)

@@ -908,6 +908,24 @@ private fun AppRoot(app: TuxunChatApp) {
             }
         }
     }
+    // §79: share-session facts become the conversation's share
+    // rows — "started" writes sharebegin, either terminal outcome
+    // writes shareend (the controller guarantees the sharer side
+    // emits each exactly once).
+    LaunchedEffect(gate) {
+        if (gate == Gate.Main) {
+            app.callController.shareSessionEvents.collect { event ->
+                when (event.outcome) {
+                    "started" -> app.chat.sendShareBegin(
+                        event.peerId, event.requestId
+                    )
+                    else -> app.chat.sendShareEnd(
+                        event.peerId, event.requestId
+                    )
+                }
+            }
+        }
+    }
     val callPeerId = when (val state = callState) {
         is com.tuxunchat.android.data.CallState.Outgoing -> state.peerId
         is com.tuxunchat.android.data.CallState.Incoming -> state.peerId
@@ -1409,7 +1427,32 @@ private fun AppRoot(app: TuxunChatApp) {
                         },
                         onOpenLocationView = {
                             navController.navigate("location_view")
+                        },
+                        onOpenShareRisk = { sharePeerId, requestId ->
+                            navController.navigate(
+                                "share_risk/$sharePeerId/$requestId"
+                            )
                         }
+                    )
+                }
+            }
+            composable(
+                // §79: the screen-share risk gate — the sharer
+                // reads the risks and confirms before any capture.
+                route = "share_risk/{peerId}/{requestId}",
+                arguments = listOf(
+                    navArgument("peerId") { type = NavType.StringType },
+                    navArgument("requestId") { type = NavType.StringType }
+                )
+            ) { entry ->
+                val sharePeerId = entry.arguments?.getString("peerId")
+                val shareRequestId = entry.arguments?.getString("requestId")
+                if (sharePeerId != null && shareRequestId != null) {
+                    com.tuxunchat.android.ui.chats.ShareRiskScreen(
+                        app = app,
+                        peerId = sharePeerId,
+                        requestId = shareRequestId,
+                        onBack = { navController.popBackStack() }
                     )
                 }
             }

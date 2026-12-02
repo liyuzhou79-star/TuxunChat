@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.ScreenShare
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.VideoLibrary
@@ -312,6 +313,113 @@ fun SystemLine(text: String) {
 }
 
 /**
+ * The screen-share request card (§79): renders the state
+ * [com.tuxunchat.android.data.ShareLogic] derived for this
+ * request. The peer's side, while PENDING, carries the Agree /
+ * Refuse pair — Agree only opens the risk page; nothing is
+ * captured from this card.
+ */
+@Composable
+fun ShareRequestCard(
+    mine: Boolean,
+    state: com.tuxunchat.android.data.ShareLogic.State?,
+    onAgree: () -> Unit,
+    onRefuse: () -> Unit
+) {
+    val pending = state == com.tuxunchat.android.data.ShareLogic.State.PENDING
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        androidx.compose.material3.Card(
+            colors = androidx.compose.material3.CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+            ),
+            modifier = Modifier.fillMaxWidth(0.86f)
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Filled.ScreenShare,
+                        contentDescription = null,
+                        modifier = Modifier.size(22.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        androidx.compose.ui.res.stringResource(
+                            com.tuxunchat.android.R.string.share_card_title
+                        ),
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    androidx.compose.ui.res.stringResource(
+                        if (mine) {
+                            com.tuxunchat.android.R.string.share_card_ask_mine
+                        } else {
+                            com.tuxunchat.android.R.string.share_card_ask_other
+                        }
+                    ),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                if (!mine && pending) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        androidx.compose.ui.res.stringResource(
+                            com.tuxunchat.android.R.string.share_card_hint
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        androidx.compose.material3.Button(onClick = onAgree) {
+                            Text(
+                                androidx.compose.ui.res.stringResource(
+                                    com.tuxunchat.android.R.string.share_card_agree
+                                )
+                            )
+                        }
+                        androidx.compose.material3.OutlinedButton(onClick = onRefuse) {
+                            Text(
+                                androidx.compose.ui.res.stringResource(
+                                    com.tuxunchat.android.R.string.share_card_refuse
+                                )
+                            )
+                        }
+                    }
+                } else {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        androidx.compose.ui.res.stringResource(
+                            when (state) {
+                                com.tuxunchat.android.data.ShareLogic.State.PENDING ->
+                                    com.tuxunchat.android.R.string.share_card_waiting
+                                com.tuxunchat.android.data.ShareLogic.State.REJECTED ->
+                                    com.tuxunchat.android.R.string.share_state_rejected
+                                com.tuxunchat.android.data.ShareLogic.State.EXPIRED ->
+                                    com.tuxunchat.android.R.string.share_state_expired
+                                com.tuxunchat.android.data.ShareLogic.State.SHARING ->
+                                    com.tuxunchat.android.R.string.share_state_sharing
+                                com.tuxunchat.android.data.ShareLogic.State.ENDED ->
+                                    com.tuxunchat.android.R.string.share_state_ended
+                                null -> com.tuxunchat.android.R.string.share_card_waiting
+                            }
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
  * The key-gate authorization card (§75.6): sits in the timeline
  * where the peer's key change was observed. The button runs the
  * host's authorize flow (adopt the new key + re-share history);
@@ -424,6 +532,11 @@ fun MessageBubble(
     onOpenTemp: (String) -> Unit = {},
     /** §75.6: the key-gate card's authorize button (1:1 chats only). */
     onAuthorizeKeyGate: () -> Unit = {},
+    /** §79: this row's share-card state when it is a share request (null otherwise). */
+    shareState: com.tuxunchat.android.data.ShareLogic.State? = null,
+    /** §79: the share card's Agree (opens the risk page) / Refuse actions. */
+    onAgreeShare: (String) -> Unit = {},
+    onRefuseShare: (String) -> Unit = {},
     /**
      * §74.7: the user's own-bubble colour paint, resolved by the
      * host screen from the setting + the theme in force. Null =
@@ -658,6 +771,46 @@ fun MessageBubble(
                     decoded.burnFrom ?: ""
                 )
             }
+        )
+        return
+    }
+    if (decoded?.isShareReq == true) {
+        // §79: the screen-share request card. Its state comes from
+        // ShareLogic over the whole conversation (the host screen
+        // computes it); the card itself only renders and reports.
+        ShareRequestCard(
+            mine = mine,
+            state = shareState,
+            onAgree = { onAgreeShare(message.id) },
+            onRefuse = { onRefuseShare(message.id) }
+        )
+        return
+    }
+    if (decoded?.isShareRej == true) {
+        SystemLine(
+            androidx.compose.ui.res.stringResource(
+                if (mine) {
+                    com.tuxunchat.android.R.string.share_line_rejected_mine
+                } else {
+                    com.tuxunchat.android.R.string.share_line_rejected_other
+                }
+            )
+        )
+        return
+    }
+    if (decoded?.isShareBegin == true) {
+        SystemLine(
+            androidx.compose.ui.res.stringResource(
+                com.tuxunchat.android.R.string.share_line_begin
+            )
+        )
+        return
+    }
+    if (decoded?.isShareEnd == true) {
+        SystemLine(
+            androidx.compose.ui.res.stringResource(
+                com.tuxunchat.android.R.string.share_line_end
+            )
         )
         return
     }
@@ -2115,6 +2268,9 @@ fun ChatInputBar(
     // (one-to-one pages and temp rooms never pass these).
     onStartPoll: (() -> Unit)? = null,
     onStartChain: (() -> Unit)? = null,
+    // §79: the screen-share request entry (one-to-one only; the
+    // group page and temp rooms never pass it).
+    onShareScreen: (() -> Unit)? = null,
     // §74.8: inside a temp room the attach grid drops the
     // contact-card and location items — a card is a third
     // person's identity and a location is a keepable record;
@@ -2557,20 +2713,12 @@ fun ChatInputBar(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(4),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        // §39.3: at fontScale 1.3 a cell is 83dp
-                        // (56 icon + 6 gap + scaled label), so two
-                        // rows + gap + padding need 194dp — 190
-                        // clipped the second row's labels. 202
-                        // leaves margin; at 1.0 it is just a bit
-                        // of same-colour space at the bottom.
-                        // §76.3: with the group poll/chain items
-                        // the grid grows a third row.
-                        .height(
-                            if (onStartPoll != null || onStartChain != null) {
+                // §81.2: the attach grid is paged — four columns by
+                // two rows per page, page dots below (WeChat
+                // references 5407/5408). The items below keep their
+                // order and their conditions; they are collected
+                // first, then dealt into pages of eight.
+                val attachItems = mutableListOf<@Composable () -> Unit>()
                                 296.dp
                             } else {
                                 202.dp
@@ -2580,28 +2728,28 @@ fun ChatInputBar(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    item {
+                    attachItems += {
                         AttachItem(
                             icon = { Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(28.dp)) },
                             label = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_attach_album),
                             onClick = onPickAlbum
                         )
                     }
-                    item {
+                    attachItems += {
                         AttachItem(
                             icon = { Icon(Icons.Filled.CameraAlt, contentDescription = null, modifier = Modifier.size(28.dp)) },
                             label = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_attach_camera),
                             onClick = onTakePhoto
                         )
                     }
-                    item {
+                    attachItems += {
                         AttachItem(
                             icon = { Icon(Icons.Filled.VideoLibrary, contentDescription = null, modifier = Modifier.size(28.dp)) },
                             label = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_attach_video),
                             onClick = onPickVideo
                         )
                     }
-                    item {
+                    attachItems += {
                         AttachItem(
                             icon = { Icon(Icons.Filled.Videocam, contentDescription = null, modifier = Modifier.size(28.dp)) },
                             label = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_attach_record),
@@ -2609,22 +2757,35 @@ fun ChatInputBar(
                         )
                     }
                     if (!roomRestricted) {
-                        item {
+                        attachItems += {
                             AttachItem(
                                 icon = { Icon(Icons.Filled.Person, contentDescription = null, modifier = Modifier.size(28.dp)) },
                                 label = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_attach_card),
                                 onClick = onPickContactCard
                             )
                         }
-                        item {
+                        attachItems += {
                             AttachItem(
                                 icon = { Icon(Icons.Filled.Place, contentDescription = null, modifier = Modifier.size(28.dp)) },
                                 label = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_attach_location),
                                 onClick = onPickLocation
                             )
                         }
+                        if (onShareScreen != null) {
+                            attachItems += {
+                                // §79: screen-share request — sends
+                                // the application card, nothing more;
+                                // sharing itself needs the peer's
+                                // agreement and the risk gate.
+                                AttachItem(
+                                    icon = { Icon(Icons.Filled.ScreenShare, contentDescription = null, modifier = Modifier.size(28.dp)) },
+                                    label = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_attach_share),
+                                    onClick = onShareScreen
+                                )
+                            }
+                        }
                     }
-                    item {
+                    attachItems += {
                         // §59.18: spoiler typing toggle — lit while on.
                         AttachItem(
                             icon = {
@@ -2644,7 +2805,7 @@ fun ChatInputBar(
                         )
                     }
                     if (tempCapable) {
-                        item {
+                        attachItems += {
                             // §59.17: screenshot-blocked temp session.
                             AttachItem(
                                 icon = { Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(28.dp)) },
@@ -2654,7 +2815,7 @@ fun ChatInputBar(
                         }
                     }
                     if (!roomRestricted && onStartPoll != null) {
-                        item {
+                        attachItems += {
                             // §76.3: group poll.
                             AttachItem(
                                 icon = { Icon(Icons.Filled.HowToVote, contentDescription = null, modifier = Modifier.size(28.dp)) },
@@ -2664,12 +2825,70 @@ fun ChatInputBar(
                         }
                     }
                     if (!roomRestricted && onStartChain != null) {
-                        item {
+                        attachItems += {
                             // §76.4: group chain.
                             AttachItem(
                                 icon = { Icon(Icons.Filled.FormatListNumbered, contentDescription = null, modifier = Modifier.size(28.dp)) },
                                 label = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_attach_chain),
                                 onClick = onStartChain
+                            )
+                        }
+                    }
+                val attachPages = attachItems.chunked(8)
+                val attachPagerState =
+                    androidx.compose.foundation.pager.rememberPagerState(
+                        pageCount = { attachPages.size }
+                    )
+                androidx.compose.foundation.pager.HorizontalPager(
+                    state = attachPagerState,
+                    modifier = Modifier.fillMaxWidth()
+                ) { page ->
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(4),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            // §39.3: two rows at fontScale 1.3 need
+                            // 194dp; 202 leaves margin.
+                            .height(202.dp)
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        userScrollEnabled = false
+                    ) {
+                        items(attachPages[page]) { attachItem ->
+                            attachItem()
+                        }
+                    }
+                }
+                if (attachPages.size > 1) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(
+                            5.dp, Alignment.CenterHorizontally
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 10.dp)
+                    ) {
+                        repeat(attachPages.size) { index ->
+                            val selected = attachPagerState.currentPage == index
+                            val dotWidth by androidx.compose.animation.core
+                                .animateDpAsState(
+                                    targetValue = if (selected) 18.dp else 6.dp,
+                                    label = "attachPageDot"
+                                )
+                            Box(
+                                modifier = Modifier
+                                    .size(width = dotWidth, height = 6.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(
+                                        if (selected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme
+                                                .onSurfaceVariant
+                                                .copy(alpha = 0.45f)
+                                        }
+                                    )
                             )
                         }
                     }

@@ -51,9 +51,23 @@ import org.webrtc.VideoTrack
 /** Call lifecycle, driven entirely by [CallController.state]. */
 sealed interface CallState {
     data object Idle : CallState
-    data class Outgoing(val peerId: String, val video: Boolean) : CallState
-    data class Incoming(val peerId: String, val video: Boolean) : CallState
-    data class InCall(val peerId: String, val video: Boolean, val startedMs: Long) : CallState
+    data class Outgoing(
+        val peerId: String,
+        val video: Boolean,
+        /** §79: a screen-share session (§79), not a call — no audio/camera tracks. */
+        val shareOnly: Boolean = false
+    ) : CallState
+    data class Incoming(
+        val peerId: String,
+        val video: Boolean,
+        val shareOnly: Boolean = false
+    ) : CallState
+    data class InCall(
+        val peerId: String,
+        val video: Boolean,
+        val startedMs: Long,
+        val shareOnly: Boolean = false
+    ) : CallState
 
     /** Transient end marker; the controller returns to [Idle] right away. */
     data class Ended(val reason: EndReason) : CallState
@@ -129,6 +143,33 @@ class CallController(context: Context) {
 
     private val _callLogEvents = MutableSharedFlow<CallLogEvent>(extraBufferCapacity = 16)
     val callLogEvents: SharedFlow<CallLogEvent> = _callLogEvents
+
+    /**
+     * §79: one screen-share session's lifecycle facts for the
+     * conversation's share rows. The sharer side (the session's
+     * caller) emits exactly one "started" (when the session
+     * connects) and exactly one terminal event ("ended" /
+     * "failed"); the main agent turns them into the sharebegin /
+     * shareend envelope rows — the same single-writer convention
+     * as [callLogEvents].
+     */
+    data class ShareSessionEvent(
+        val peerId: String,
+        val requestId: String,
+        val outcome: String
+    )
+
+    private val _shareSessionEvents =
+        MutableSharedFlow<ShareSessionEvent>(extraBufferCapacity = 16)
+    val shareSessionEvents: SharedFlow<ShareSessionEvent> = _shareSessionEvents
+
+    /** §79: the chat request row id of the live share session, if any. */
+    private var shareRequestId: String? = null
+
+    private val _shareHost = MutableStateFlow(false)
+
+    /** §79: true on the side whose screen is being shared in a share session. */
+    val shareHost: StateFlow<Boolean> = _shareHost
 
     /**
      * §71 F1: the controller→UI outcome channel (§57 left this on
@@ -323,13 +364,14 @@ class CallController(context: Context) {
             return
         }
         val peerId = incoming.peerId
-        val pc = buildPeerConnection(incoming.video) ?: run {
+        val pc = buildPeerConnection(incoming.video, shareOnly = incoming.shareOnly) ?: run {
             _notices.tryEmit(EndReason.FAILED)
             endLocally()
             return
         }
         activePeerId = peerId
-        enterCallAudioMode(speaker = incoming.video)
+        // §79: a share session never takes the call audio mode.
+        if (!incoming.shareOnly) enterCallAudioMode(speaker = incoming.video)
         pc.setRemoteDescription(object : SimpleSdpObserver() {
             override fun onSetSuccess() {
                 remoteDescriptionSet = true
@@ -346,7 +388,8 @@ class CallController(context: Context) {
                         }
                         cancelRingTimeout()
                         _state.value = CallState.InCall(
-                            peerId, incoming.video, System.currentTimeMillis()
+                            peerId, incoming.video, System.currentTimeMillis(),
+                            shareOnly = incoming.shareOnly
                         )
                     }
 
@@ -384,18 +427,31 @@ class CallController(context: Context) {
         when (val current = _state.value) {
             is CallState.Outgoing -> {
                 sendSignal(current.peerId) { put("type", "cancel") }
-                _callLogEvents.tryEmit(CallLogEvent(current.peerId, "cancelled", 0))
+                // §79: a share session writes share rows, never call-log rows.
+                if (current.shareOnly) {
+                    emitShareEvent("failed")
+                } else {
+                    _callLogEvents.tryEmit(CallLogEvent(current.peerId, "cancelled", 0))
+                }
                 endLocally()
             }
             is CallState.InCall -> {
                 sendSignal(current.peerId) { put("type", "hangup") }
                 // §57: only the caller side writes the "ended" row;
                 // when the callee hangs up, the caller writes it as
-                // this hangup lands (see onSignal).
+                // this hangup lands (see onSignal). §79: in a share
+                // session the caller is the sharer — same single
+                // writer, share row instead of call-log row.
                 if (iAmCaller) {
-                    _callLogEvents.tryEmit(
-                        CallLogEvent(current.peerId, "ended", durationSec(current.startedMs))
-                    )
+                    if (current.shareOnly) {
+                        emitShareEvent("ended")
+                    } else {
+                        _callLogEvents.tryEmit(
+                            CallLogEvent(
+                                current.peerId, "ended", durationSec(current.startedMs)
+                            )
+                        )
+                    }
                 }
                 endLocally()
             }
@@ -544,13 +600,38 @@ class CallController(context: Context) {
         if (_screenSharing.value) return
         if (peerConnection == null || factory == null) return
         screenConsent = resultCode to data
+        armShareCapture()
+    }
+
+    /**
+     * Starts the foreground service that hosts the capture; its
+     * onReady builds the screen track. Shared by the in-call share
+     * (§59.12) and the share-only session (§79) — the consent pair
+     * must already sit in [screenConsent].
+     */
+    private fun armShareCapture() {
         ScreenShareService.onReady = { createScreenTrack() }
-        ScreenShareService.onStopRequested = { stopScreenShare() }
+        ScreenShareService.onStopRequested = { onCaptureRevoked() }
         ScreenShareService.onPaymentForeground = { foreground ->
             _screenSharePaused.value = foreground
             runCatching { screenTrack?.setEnabled(!foreground) }
         }
         ScreenShareService.start(appContext)
+    }
+
+    /**
+     * The capture's own stop doors (the service's stop action, the
+     * system revoking the projection): inside a call they end just
+     * the share; in a share-only session (§79) the share IS the
+     * session, so they end the session.
+     */
+    private fun onCaptureRevoked() {
+        val inCall = _state.value as? CallState.InCall
+        if (inCall?.shareOnly == true) {
+            hangup()
+        } else {
+            stopScreenShare()
+        }
     }
 
     private fun createScreenTrack() {
@@ -565,7 +646,7 @@ class CallController(context: Context) {
                         // The system revoked the projection (user
                         // stopped it from the system UI): end the
                         // share cleanly instead of freezing.
-                        stopScreenShare()
+                        onCaptureRevoked()
                     }
                 }
             )
@@ -720,6 +801,12 @@ class CallController(context: Context) {
                 val offerSdp =
                     message["sdp"]?.jsonPrimitive?.contentOrNull ?: return
                 val video = message["video"]?.jsonPrimitive?.booleanOrNull ?: false
+                // §79: a share-session invite. The viewer already
+                // agreed in chat (and the sharer passed the risk
+                // gate), so an idle device answers it itself — no
+                // ringing, no call page.
+                val isShareInvite =
+                    message["kind"]?.jsonPrimitive?.contentOrNull == "share"
                 when (val current = _state.value) {
                     is CallState.Idle -> {
                         pendingOfferSdp = offerSdp
@@ -728,8 +815,18 @@ class CallController(context: Context) {
                         activePeerId = from
                         iAmCaller = false
                         callOwnerId = myId()
-                        _state.value = CallState.Incoming(from, video)
-                        armRingTimeout()
+                        if (isShareInvite) {
+                            shareRequestId =
+                                message["sr"]?.jsonPrimitive?.contentOrNull
+                            _shareHost.value = false
+                            _state.value = CallState.Incoming(
+                                from, video = false, shareOnly = true
+                            )
+                            accept()
+                        } else {
+                            _state.value = CallState.Incoming(from, video)
+                            armRingTimeout()
+                        }
                     }
                     is CallState.Outgoing -> {
                         if (current.peerId != from) {
@@ -782,8 +879,17 @@ class CallController(context: Context) {
                         flushQueuedRemoteCandidates()
                         cancelRingTimeout()
                         _state.value = CallState.InCall(
-                            from, outgoing.video, System.currentTimeMillis()
+                            from, outgoing.video, System.currentTimeMillis(),
+                            shareOnly = outgoing.shareOnly
                         )
+                        if (outgoing.shareOnly) {
+                            // §79: the session is connected — only
+                            // NOW does the screen capture start and
+                            // the sharebegin row get written. Before
+                            // this moment the peer saw nothing.
+                            emitShareEvent("started")
+                            armShareCapture()
+                        }
                     }
 
                     override fun onSetFailure(error: String?) {
@@ -797,8 +903,12 @@ class CallController(context: Context) {
             "reject" -> {
                 val outgoing = _state.value as? CallState.Outgoing ?: return
                 if (outgoing.peerId != from) return
-                _callLogEvents.tryEmit(CallLogEvent(from, "rejected", 0))
-                _notices.tryEmit(EndReason.REJECTED)
+                if (outgoing.shareOnly) {
+                    emitShareEvent("failed")
+                } else {
+                    _callLogEvents.tryEmit(CallLogEvent(from, "rejected", 0))
+                    _notices.tryEmit(EndReason.REJECTED)
+                }
                 endLocally()
             }
             "cancel" -> {
@@ -832,18 +942,27 @@ class CallController(context: Context) {
                 if (inCall.peerId != from) return
                 // §57: the caller side alone writes "ended" — that is
                 // me exactly when the callee is the one hanging up.
+                // §79: share sessions write the share row instead.
                 if (iAmCaller) {
-                    _callLogEvents.tryEmit(
-                        CallLogEvent(from, "ended", durationSec(inCall.startedMs))
-                    )
+                    if (inCall.shareOnly) {
+                        emitShareEvent("ended")
+                    } else {
+                        _callLogEvents.tryEmit(
+                            CallLogEvent(from, "ended", durationSec(inCall.startedMs))
+                        )
+                    }
                 }
                 endLocally()
             }
             "busy" -> {
                 val outgoing = _state.value as? CallState.Outgoing ?: return
                 if (outgoing.peerId != from) return
-                _callLogEvents.tryEmit(CallLogEvent(from, "missed", 0))
-                _notices.tryEmit(EndReason.BUSY)
+                if (outgoing.shareOnly) {
+                    emitShareEvent("failed")
+                } else {
+                    _callLogEvents.tryEmit(CallLogEvent(from, "missed", 0))
+                    _notices.tryEmit(EndReason.BUSY)
+                }
                 endLocally()
             }
             "reoffer" -> {
@@ -920,7 +1039,7 @@ class CallController(context: Context) {
         }
     }
 
-    private fun buildPeerConnection(video: Boolean): PeerConnection? {
+    private fun buildPeerConnection(video: Boolean, shareOnly: Boolean = false): PeerConnection? {
         ensureWebRtc()
         val currentFactory = factory ?: return null
         val pc = runCatching {
@@ -934,13 +1053,71 @@ class CallController(context: Context) {
         // §57: every new call starts from the same toggle truth.
         _muted.value = false
         _cameraOn.value = true
-        runCatching {
-            audioSource = currentFactory.createAudioSource(MediaConstraints())
-            audioTrack = currentFactory.createAudioTrack(AUDIO_TRACK_ID, audioSource)
-            audioTrack?.let { pc.addTrack(it, listOf(STREAM_ID)) }
+        // §79: a share session carries no microphone and no camera —
+        // the only track it ever gets is the screen track.
+        if (!shareOnly) {
+            runCatching {
+                audioSource = currentFactory.createAudioSource(MediaConstraints())
+                audioTrack = currentFactory.createAudioTrack(AUDIO_TRACK_ID, audioSource)
+                audioTrack?.let { pc.addTrack(it, listOf(STREAM_ID)) }
+            }
         }
         if (video) startVideoCapture(currentFactory, pc)
         return pc
+    }
+
+    /**
+     * §79: starts a share-only session as the SHARER (the chat
+     * request was agreed and risk-confirmed, and the system's
+     * MediaProjection consent just came back in [resultCode] /
+     * [data]). The peer connection carries no audio and no camera;
+     * the screen track joins once the peer's answer lands (see
+     * the "accept" signal). Returns false without touching
+     * anything when a call or session already owns the controller,
+     * or when the media stack will not build — the caller reports
+     * the failure honestly and no share row claims a start.
+     */
+    fun startShareSession(
+        peerId: String,
+        requestId: String,
+        resultCode: Int,
+        data: android.content.Intent?
+    ): Boolean {
+        if (_state.value !is CallState.Idle) return false
+        val pc = buildPeerConnection(video = false, shareOnly = true) ?: run {
+            _notices.tryEmit(EndReason.FAILED)
+            return false
+        }
+        activePeerId = peerId
+        iAmCaller = true
+        callOwnerId = myId()
+        shareRequestId = requestId
+        _shareHost.value = true
+        screenConsent = resultCode to data
+        _state.value = CallState.Outgoing(peerId, video = false, shareOnly = true)
+        armRingTimeout()
+        pc.createOffer(object : SimpleSdpObserver() {
+            override fun onCreateSuccess(desc: SessionDescription?) {
+                if (desc == null) return
+                pc.setLocalDescription(SimpleSdpObserver(), desc)
+                sendSignal(peerId) {
+                    put("type", "invite")
+                    put("kind", "share")
+                    put("sr", requestId)
+                    put("video", false)
+                    put("sdp", desc.description)
+                    put("sdpType", desc.type.canonicalForm())
+                }
+            }
+
+            override fun onCreateFailure(error: String?) {
+                if (activePeerId == peerId) {
+                    emitShareEvent("failed")
+                    endLocally()
+                }
+            }
+        }, MediaConstraints())
+        return true
     }
 
     /**
@@ -993,21 +1170,31 @@ class CallController(context: Context) {
                 // caller write it; if I am the caller, I write it here.
                 when (val current = _state.value) {
                     is CallState.InCall -> {
-                        if (iAmCaller) {
-                            _callLogEvents.tryEmit(
-                                CallLogEvent(
-                                    current.peerId, "ended",
-                                    durationSec(current.startedMs)
+                        // §79: a dropped share session reports the
+                        // share "failed" fact, not a call record.
+                        if (current.shareOnly) {
+                            if (iAmCaller) emitShareEvent("failed")
+                        } else {
+                            if (iAmCaller) {
+                                _callLogEvents.tryEmit(
+                                    CallLogEvent(
+                                        current.peerId, "ended",
+                                        durationSec(current.startedMs)
+                                    )
                                 )
-                            )
+                            }
+                            // §71 F1: a dropped connection must not read
+                            // as the peer hanging up.
+                            _notices.tryEmit(EndReason.DROPPED)
                         }
-                        // §71 F1: a dropped connection must not read
-                        // as the peer hanging up.
-                        _notices.tryEmit(EndReason.DROPPED)
                         sendSignal(current.peerId) { put("type", "hangup") }
                     }
                     is CallState.Outgoing -> {
-                        _notices.tryEmit(EndReason.FAILED)
+                        if (current.shareOnly) {
+                            emitShareEvent("failed")
+                        } else {
+                            _notices.tryEmit(EndReason.FAILED)
+                        }
                         sendSignal(current.peerId) { put("type", "cancel") }
                     }
                     else -> Unit
@@ -1090,7 +1277,16 @@ class CallController(context: Context) {
         iAmCaller = false
         callOwnerId = null
         pendingOfferSdp = null
+        shareRequestId = null
+        _shareHost.value = false
         _state.value = CallState.Idle
+    }
+
+    /** §79: the sharer side reports a share-session fact (see [shareSessionEvents]). */
+    private fun emitShareEvent(outcome: String) {
+        val peer = activePeerId ?: return
+        val request = shareRequestId ?: return
+        _shareSessionEvents.tryEmit(ShareSessionEvent(peer, request, outcome))
     }
 
     /**
@@ -1109,9 +1305,16 @@ class CallController(context: Context) {
                     // writes the record ("missed", the same kind the
                     // busy path uses — the callee reads it as the
                     // missed call it was).
+                    // §79: a share session times out into a share
+                    // "failed" fact instead — no call-log row, no
+                    // missed-call toast for a screen share.
                     sendSignal(current.peerId) { put("type", "cancel") }
-                    _callLogEvents.tryEmit(CallLogEvent(current.peerId, "missed", 0))
-                    _notices.tryEmit(EndReason.MISSED)
+                    if (current.shareOnly) {
+                        emitShareEvent("failed")
+                    } else {
+                        _callLogEvents.tryEmit(CallLogEvent(current.peerId, "missed", 0))
+                        _notices.tryEmit(EndReason.MISSED)
+                    }
                     endLocally()
                 }
                 is CallState.Incoming -> {

@@ -3,4 +3,55 @@
      their tiles cannot load instead of showing a silent grey grid. -->
 <resources>
     <string name="loc_tiles_failed">The map pictures did not load — usually a network problem. Dragging or zooming the map loads them again; picking and sending still work.</string>
+    <!-- §79: chat screen-share requests. -->
+    <string name="chat_attach_share">Share screen</string>
+    <string name="main_summary_share">[Screen share]</string>
+    <string name="notif_interact_share_request">%1$s asked you to share your screen</string>
+    <string name="share_card_title">Screen share request</string>
+    <string name="share_card_ask_mine">You asked to see their screen</string>
+    <string name="share_card_ask_other">They asked to see your screen</string>
+    <string name="share_card_hint">After you agree there is one more risk check — they see nothing before it.</string>
+    <string name="share_card_waiting">Waiting for their reply (valid for 5 minutes)</string>
+    <string name="share_card_agree">Agree</string>
+    <string name="share_card_refuse">Decline</string>
+    <string name="share_state_rejected">Declined</string>
+    <string name="share_state_expired">Expired</string>
+    <string name="share_state_sharing">Sharing</string>
+    <string name="share_state_ended">Ended</string>
+    <string name="share_line_rejected_other">They declined the screen share</string>
+    <string name="share_line_rejected_mine">You declined the screen share request</string>
+    <string name="share_line_begin">Screen sharing started</string>
+    <string name="share_line_end">Screen sharing ended</string>
+    <string name="share_risk_title">Before you share your screen</string>
+    <string name="share_risk_1">They will see everything on your screen, including other apps, pop-up notifications and anything you type.</string>
+    <string name="share_risk_2">Do not open banking, payment or password apps while sharing. Switching to a payment app pauses the share automatically, but other private content is not hidden automatically.</string>
+    <string name="share_risk_3">If they are a stranger, or they ask you to share your screen as “support”, for a “refund” or to “unfreeze an account”, decline at once — this is a common scam, and real support never asks for this.</string>
+    <string name="share_risk_4">While sharing, a notice stays in your notification shade, and you can stop sharing at any time.</string>
+    <string name="share_risk_5">Sharing only starts after you tap “I understand, start sharing” below and pass the system permission prompt; before that, they see nothing.</string>
+    <string name="share_risk_confirm">I understand, start sharing</string>
+    <string name="share_consent_denied">Screen recording permission was not granted, so sharing did not start</string>
+    <string name="share_fail_in_call">You are in a call — end it and try again</string>
+    <string name="share_fail_generic">Sharing could not start — please try again</string>
+    <string name="share_host_title">You are sharing your screen with %1$s</string>
+    <string name="share_host_stop">Stop sharing</string>
+    <string name="share_view_title">%1$s’s screen</string>
+    <string name="share_view_waiting">Waiting for the picture…</string>
+    <string name="share_view_end">Stop watching</string>
+    <!-- §81: friend moments, WeChat-reference layout. -->
+    <string name="friend_moments_today">Today</string>
+    <string name="friend_moments_yesterday">Yesterday</string>
+    <string-array name="friend_moments_months">
+        <item>Jan</item>
+        <item>Feb</item>
+        <item>Mar</item>
+        <item>Apr</item>
+        <item>May</item>
+        <item>Jun</item>
+        <item>Jul</item>
+        <item>Aug</item>
+        <item>Sep</item>
+        <item>Oct</item>
+        <item>Nov</item>
+        <item>Dec</item>
+    </string-array>
 </resources>

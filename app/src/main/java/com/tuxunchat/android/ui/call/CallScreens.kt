@@ -135,9 +135,25 @@ fun CallHost(
     when (val current = state) {
         is CallState.Idle, is CallState.Ended -> Unit
         is CallState.Incoming -> IncomingCallPage(app, current, peerProfile(current.peerId))
-        is CallState.Outgoing -> OutgoingCallPage(app, current, peerProfile(current.peerId))
+        is CallState.Outgoing ->
+            if (current.shareOnly) {
+                // §79: the sharer waits for the viewer's automatic
+                // answer — a plain waiting page, no call chrome.
+                ShareConnectingPage(app, peerProfile(current.peerId))
+            } else {
+                OutgoingCallPage(app, current, peerProfile(current.peerId))
+            }
         is CallState.InCall ->
-            if (minimized) {
+            if (current.shareOnly) {
+                // §79: share sessions have their own two pages and
+                // no mini window.
+                val amHost by app.callController.shareHost.collectAsState()
+                if (amHost) {
+                    ShareHostPage(app, current, peerProfile(current.peerId))
+                } else {
+                    ShareViewPage(app, current, peerProfile(current.peerId))
+                }
+            } else if (minimized) {
                 CallMiniWindow(
                     app = app,
                     state = current,
@@ -956,6 +972,208 @@ private fun CallFunctionButton(
             softWrap = false,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
         )
+    }
+}
+
+/**
+ * §79: the sharer waits here while the viewer's side answers the
+ * share invite automatically. A plain waiting page with a cancel
+ * — no call chrome, because this is not a call.
+ */
+@Composable
+private fun ShareConnectingPage(
+    app: TuxunChatApp,
+    peer: com.tuxunchat.android.data.Profile?
+) {
+    val controller = app.callController
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Spacer(Modifier.height(88.dp))
+            PeerHeader(peer, peer?.id ?: "", app, avatarSize = 96)
+            Spacer(Modifier.height(24.dp))
+            Text(
+                stringResource(R.string.share_view_waiting),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Button(
+            onClick = { controller.hangup() },
+            shape = CircleShape,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = CallRed,
+                contentColor = Color.White
+            ),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 48.dp)
+                .size(72.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
+        ) {
+            Icon(
+                Icons.Filled.CallEnd,
+                contentDescription = stringResource(R.string.common_cancel),
+                modifier = Modifier.size(32.dp)
+            )
+        }
+    }
+}
+
+/**
+ * §79: the sharer's page during a share session — who the screen
+ * is going to, how long it has run, the paused note while a
+ * payment app is in front, and the stop button. Leaving the app
+ * keeps sharing (the foreground service carries it); this page is
+ * a door back, not the share itself.
+ */
+@Composable
+private fun ShareHostPage(
+    app: TuxunChatApp,
+    state: CallState.InCall,
+    peer: com.tuxunchat.android.data.Profile?
+) {
+    val controller = app.callController
+    val sharePaused by controller.screenSharePaused.collectAsState()
+    var elapsedSec by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(state.startedMs) {
+        while (true) {
+            elapsedSec = (System.currentTimeMillis() - state.startedMs) / 1000
+            kotlinx.coroutines.delay(500)
+        }
+    }
+    // The renderers still attach: the screen track's preview sink
+    // hangs off the local renderer, and detaching on exit must
+    // pair with the §77 identity-checked detach.
+    val localRenderer = remember {
+        SurfaceViewRenderer(app.applicationContext)
+    }
+    val remoteRenderer = remember {
+        SurfaceViewRenderer(app.applicationContext)
+    }
+    DisposableEffect(localRenderer, remoteRenderer) {
+        controller.attachSurfaces(localRenderer, remoteRenderer)
+        onDispose {
+            controller.detachSurfaces(localRenderer, remoteRenderer)
+        }
+    }
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Spacer(Modifier.height(88.dp))
+            PeerHeader(peer, state.peerId, app, avatarSize = 96)
+            Spacer(Modifier.height(24.dp))
+            Text(
+                stringResource(
+                    R.string.share_host_title,
+                    peer?.shownName
+                        ?: stringResource(R.string.chat_peer_fallback)
+                ),
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                formatCallDuration(elapsedSec),
+                style = MaterialTheme.typography.titleLarge
+            )
+            if (sharePaused) {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    stringResource(R.string.share_paused_chip),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+        }
+        Button(
+            onClick = { controller.hangup() },
+            colors = ButtonDefaults.buttonColors(
+                containerColor = CallRed,
+                contentColor = Color.White
+            ),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 48.dp)
+        ) {
+            Text(stringResource(R.string.share_host_stop))
+        }
+    }
+}
+
+/**
+ * §79: the viewer's page during a share session — the peer's
+ * screen full-bleed, a small title, and the end-watching button.
+ * No call controls: there is no call.
+ */
+@Composable
+private fun ShareViewPage(
+    app: TuxunChatApp,
+    state: CallState.InCall,
+    peer: com.tuxunchat.android.data.Profile?
+) {
+    val controller = app.callController
+    val remoteSharing by controller.remoteSharing.collectAsState()
+    val localRenderer = remember {
+        SurfaceViewRenderer(app.applicationContext)
+    }
+    val remoteRenderer = remember {
+        SurfaceViewRenderer(app.applicationContext)
+    }
+    DisposableEffect(localRenderer, remoteRenderer) {
+        controller.attachSurfaces(localRenderer, remoteRenderer)
+        onDispose {
+            controller.detachSurfaces(localRenderer, remoteRenderer)
+        }
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+    ) {
+        AndroidView(
+            factory = { remoteRenderer },
+            modifier = Modifier.fillMaxSize()
+        )
+        if (!remoteSharing) {
+            Text(
+                stringResource(R.string.share_view_waiting),
+                style = MaterialTheme.typography.bodyLarge,
+                color = Color.White,
+                modifier = Modifier.align(Alignment.Center)
+            )
+        }
+        Text(
+            stringResource(
+                R.string.share_view_title,
+                peer?.shownName ?: stringResource(R.string.chat_peer_fallback)
+            ),
+            style = MaterialTheme.typography.titleMedium,
+            color = Color.White,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 32.dp)
+        )
+        Button(
+            onClick = { controller.hangup() },
+            colors = ButtonDefaults.buttonColors(
+                containerColor = CallRed,
+                contentColor = Color.White
+            ),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 40.dp)
+        ) {
+            Text(stringResource(R.string.share_view_end))
+        }
     }
 }
 

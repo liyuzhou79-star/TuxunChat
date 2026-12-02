@@ -11,8 +11,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -50,6 +52,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -329,17 +333,22 @@ fun FriendMomentsScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(title) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.common_back)
-                        )
+            // §81.1: the Ready state is full-bleed — the cover
+            // header carries its own back button (reference 5404
+            // has no title bar). The other states keep the bar.
+            if (ui !is FriendMomentsUi.Ready) {
+                TopAppBar(
+                    title = { Text(title) },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.common_back)
+                            )
+                        }
                     }
-                }
-            )
+                )
+            }
         },
         bottomBar = {
             if (commentTarget != null) {
@@ -461,9 +470,10 @@ fun FriendMomentsScreen(
                     },
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    // §76.7: one scroll column — the profile header
-                    // first, then the feed grouped by month (the
-                    // feed's own cards and paths unchanged).
+                    // §81.1: one scroll column — the cover header
+                    // first, then the timeline in the left-date-
+                    // column layout (the feed's own cards and
+                    // interaction paths unchanged).
                     val convStates by app.chatStore.convStates.collectAsState()
                     val friendDays = remember(convStates, friendshipCreatedMs) {
                         val since = convStates[userId]?.friendNoticeMs
@@ -475,27 +485,28 @@ fun FriendMomentsScreen(
                             null
                         }
                     }
-                    val grouped = remember(feedItems, zone) {
-                        feedItems.groupBy { item ->
+                    // §81.1: the timeline's day heads — the first
+                    // item of each local day carries its date in
+                    // the left column; the rest of that day leaves
+                    // the column empty (WeChat reference 5404).
+                    val dayHeads = remember(feedItems, zone) {
+                        val seenDays = mutableSetOf<java.time.LocalDate>()
+                        feedItems.map { item ->
                             val ms = com.tuxunchat.android.data.ChatLogic
                                 .parseIsoMs(item.moment.createdAt) ?: 0L
-                            java.time.YearMonth.from(
-                                java.time.Instant.ofEpochMilli(ms).atZone(zone)
-                            )
+                            val date = java.time.Instant.ofEpochMilli(ms)
+                                .atZone(zone).toLocalDate()
+                            if (seenDays.add(date)) date else null
                         }
                     }
                     LazyColumn(modifier = Modifier.fillMaxSize()) {
                         item(key = "fm-header") {
-                            FriendMomentsHeader(
+                            FriendMomentsCoverHeader(
                                 app = app,
                                 author = authorProfile,
                                 displayName = title,
                                 friendDays = friendDays,
-                                totalCount = feedItems.size,
-                                recentPaths = feedItems
-                                    .flatMap { it.moment.imagePaths }
-                                    .take(4),
-                                onOpenImage = onOpenImage
+                                onBack = onBack
                             )
                         }
                         if (feedItems.isEmpty()) {
@@ -513,21 +524,16 @@ fun FriendMomentsScreen(
                                 )
                             }
                         }
-                        grouped.forEach { (month, monthItems) ->
-                            item(key = "fm-month-$month") {
-                                Text(
-                                    text = stringResource(
-                                        R.string.friend_moments_month,
-                                        month.year, month.monthValue
-                                    ),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(
-                                        horizontal = 16.dp, vertical = 10.dp
-                                    )
+                        itemsIndexed(
+                            feedItems,
+                            key = { _, it -> it.moment.id }
+                        ) { index, item ->
+                            Row(modifier = Modifier.fillMaxWidth()) {
+                                FriendMomentDateColumn(
+                                    date = dayHeads[index],
+                                    zone = zone
                                 )
-                            }
-                            items(monthItems, key = { it.moment.id }) { item ->
+                                Box(modifier = Modifier.weight(1f)) {
                                 MomentCard(
                                     app = app,
                                     item = item,
@@ -594,6 +600,7 @@ fun FriendMomentsScreen(
                                     onOpenVideo = onOpenVideo,
                                     modifier = Modifier.animateItem()
                                 )
+                                }
                             }
                         }
                         item(key = "tail") { Spacer(modifier = Modifier.height(24.dp)) }
@@ -605,193 +612,195 @@ fun FriendMomentsScreen(
 }
 
 /**
- * The friend-moments header (§76.7). The layout rhythm follows
- * the only WeChat references the 站长 supplied: the profile
- * page's header (big avatar left, name with a gender mark, the
- * TChatID and region as grey lines under the name) and its
- * moments entry row (up to four recent thumbnails). There is NO
- * WeChat reference for this feed page itself, so there is no
- * invented cover-photo header — the chips (friend days, post
- * count) and the month grouping below are this app's own M3
- * elements, named as such in the delivery report.
+ * The friend-moments cover header (§81.1, WeChat reference 5404):
+ * the author's real cover full-bleed, the nickname in white at
+ * the cover's lower right, the avatar square straddling the
+ * cover's bottom-right corner, and the signature right-aligned
+ * below it. No cover set (or a failed load) leaves a plain M3
+ * colour field — never an invented picture. The chips and the
+ * recent-photos strip of the §76.7 header are gone: the timeline
+ * below is the content now.
  */
 @Composable
-private fun FriendMomentsHeader(
+private fun FriendMomentsCoverHeader(
     app: TuxunChatApp,
     author: Profile?,
     displayName: String,
     friendDays: Int?,
-    totalCount: Int,
-    recentPaths: List<String>,
-    onOpenImage: () -> Unit
+    onBack: () -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 16.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            com.tuxunchat.android.ui.common.AvatarBlock(
-                displayName = displayName,
-                username = author?.username ?: "",
-                size = 64,
-                avatarPath = author?.avatarPath
-            )
-            Spacer(Modifier.width(14.dp))
-            Column {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        displayName,
-                        style = MaterialTheme.typography.titleLarge
-                    )
-                    if (author?.gender == Profile.GENDER_MALE) {
-                        Icon(
-                            Icons.Filled.Male,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .padding(start = 6.dp)
-                                .size(18.dp)
-                        )
-                    }
-                    if (author?.gender == Profile.GENDER_FEMALE) {
-                        Icon(
-                            Icons.Filled.Female,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.tertiary,
-                            modifier = Modifier
-                                .padding(start = 6.dp)
-                                .size(18.dp)
-                        )
-                    }
-                }
-                Text(
-                    stringResource(
-                        R.string.friend_moments_id_line,
-                        author?.shownTChatId ?: ""
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                author?.region?.takeIf { it.isNotBlank() }?.let { region ->
-                    Text(
-                        stringResource(R.string.friend_moments_region_line, region),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+    val coverPath = remember(author?.id) {
+        author?.let {
+            com.tuxunchat.android.util.ProfileMediaPaths.coverPath(it.id)
+        }
+    }
+    var coverBitmap by remember(coverPath) {
+        mutableStateOf(
+            coverPath?.let {
+                com.tuxunchat.android.ui.common.RemoteImageCache.cached(it)
             }
+        )
+    }
+    LaunchedEffect(coverPath) {
+        if (coverBitmap == null && coverPath != null) {
+            runCatching {
+                com.tuxunchat.android.ui.common.RemoteImageCache.load(coverPath)
+            }.getOrNull()?.let { coverBitmap = it }
         }
-        author?.bio?.takeIf { it.isNotBlank() }?.let { bio ->
-            Spacer(Modifier.height(10.dp))
-            Text(bio, style = MaterialTheme.typography.bodyMedium)
-        }
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (friendDays != null) {
-                androidx.compose.material3.AssistChip(
-                    onClick = {},
-                    label = {
-                        Text(
-                            stringResource(
-                                R.string.friend_moments_friend_days, friendDays
+    }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(264.dp)
+        ) {
+            val shown = coverBitmap
+            if (shown != null) {
+                Image(
+                    bitmap = shown,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.primaryContainer)
+                )
+            }
+            // Bottom scrim: the white name stays readable on any cover.
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(96.dp)
+                    .background(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            listOf(
+                                androidx.compose.ui.graphics.Color.Transparent,
+                                androidx.compose.ui.graphics.Color.Black
+                                    .copy(alpha = 0.38f)
                             )
                         )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            Icons.Filled.Groups,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
+                    )
+            )
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .statusBarsPadding()
+                    .padding(4.dp)
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = stringResource(R.string.common_back),
+                    tint = androidx.compose.ui.graphics.Color.White
                 )
             }
-            androidx.compose.material3.AssistChip(
-                onClick = {},
-                label = {
-                    Text(
-                        stringResource(R.string.friend_moments_total, totalCount)
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        Icons.Filled.PhotoLibrary,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-            )
-        }
-        if (recentPaths.isNotEmpty()) {
-            Spacer(Modifier.height(14.dp))
             Text(
-                stringResource(R.string.friend_moments_recent),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                text = displayName,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = androidx.compose.ui.graphics.Color.White,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 116.dp, bottom = 12.dp)
             )
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                recentPaths.forEach { path ->
-                    FriendMomentThumb(app = app, path = path, onOpenImage = onOpenImage)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 16.dp)
+                    .offset(y = 42.dp)
+                    .size(84.dp)
+                    .clip(RoundedCornerShape(8.dp))
+            ) {
+                com.tuxunchat.android.ui.common.AvatarBlock(
+                    displayName = displayName,
+                    username = author?.username ?: "",
+                    size = 84,
+                    avatarPath = author?.avatarPath
+                )
+            }
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 50.dp, bottom = 8.dp),
+            horizontalAlignment = Alignment.End
+        ) {
+            author?.bio?.takeIf { it.isNotBlank() }?.let { bio ->
+                Text(
+                    bio,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.End
+                )
+            }
+            val meta = listOfNotNull(
+                author?.region?.takeIf { it.isNotBlank() },
+                friendDays?.let {
+                    stringResource(R.string.friend_moments_friend_days, it)
                 }
+            )
+            if (meta.isNotEmpty()) {
+                Text(
+                    meta.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
             }
         }
     }
 }
 
-/** One recent-photo thumbnail in the header (§76.7). */
+/**
+ * The timeline's left date column (§81.1, reference 5404): the
+ * first item of a day carries the date — 今天/昨天 as one big
+ * word, older days as a small month name over a big day number —
+ * and the rest of the day leaves the column empty. The Moment
+ * model carries no location, so the reference's location line
+ * under the date has no data here and is omitted, not invented.
+ */
 @Composable
-private fun FriendMomentThumb(
-    app: TuxunChatApp,
-    path: String,
-    onOpenImage: () -> Unit
+private fun FriendMomentDateColumn(
+    date: java.time.LocalDate?,
+    zone: ZoneId
 ) {
-    var bitmap by remember(path) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(path) {
-        bitmap = kotlinx.coroutines.withContext(
-            kotlinx.coroutines.Dispatchers.Default
-        ) {
-            RemoteImageCache.load(path)
-        }
-    }
-    Box(
+    val monthNames = androidx.compose.ui.res.stringArrayResource(
+        R.array.friend_moments_months
+    )
+    Column(
         modifier = Modifier
-            .size(64.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .clickable(enabled = bitmap != null) {
-                val current = bitmap ?: return@clickable
-                com.tuxunchat.android.ui.chats.ImageViewerState.open(
-                    bitmap = current,
-                    bytes = null,
-                    saveAllowed = true,
-                    title = com.tuxunchat.android.util.Str.get(
-                        R.string.moments_image
-                    ),
-                    secure = false
-                )
-                app.haptics.perform(
-                    com.tuxunchat.android.util.HapticLevel.L1
-                )
-                onOpenImage()
-            },
-        contentAlignment = Alignment.Center
+            .width(88.dp)
+            .padding(start = 16.dp, top = 16.dp)
     ) {
-        val current = bitmap
-        if (current != null) {
-            Image(
-                bitmap = current,
-                contentDescription = stringResource(R.string.moments_image),
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            Icon(
-                Icons.Filled.PhotoLibrary,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        if (date != null) {
+            val today = remember(zone) { java.time.LocalDate.now(zone) }
+            when (date) {
+                today -> Text(
+                    stringResource(R.string.friend_moments_today),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                today.minusDays(1) -> Text(
+                    stringResource(R.string.friend_moments_yesterday),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                else -> {
+                    Text(
+                        monthNames.getOrElse(date.monthValue - 1) { "" },
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        date.dayOfMonth.toString(),
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         }
     }
 }

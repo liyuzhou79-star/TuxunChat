@@ -60,6 +60,10 @@ class ChatRepository(
         SupervisorJob() + Dispatchers.Default +
             com.tuxunchat.android.util.CrashGuard.backgroundHandler
     )
+
+    /** §79: share-request notices ride the interaction channel (see maybeNotify). */
+    private val interactionNotifier =
+        com.tuxunchat.android.util.InteractionNotifier(context)
     private val imageCacheDir = File(context.applicationContext.filesDir, "imgcache")
         .apply { mkdirs() }
 
@@ -983,6 +987,29 @@ class ChatRepository(
         } else {
             notifier.notifyIncoming(row.senderId, name)
         }
+        // §79: a screen-share request ALSO raises the interaction
+        // notice — the same treatment a friend request gets — so it
+        // is findable outside the conversation. Same gates as the
+        // message notification above (this runs only after
+        // shouldNotify passed); the notice names the requester and
+        // the kind, never any content.
+        runCatching {
+            val local = store.messages.value.firstOrNull { it.id == row.id }
+                ?: return@runCatching
+            val profile = (friends.profileById(row.senderId) as? RepoOutcome.Ok)?.value
+                ?: return@runCatching
+            val keyBytes = runCatching {
+                java.util.Base64.getDecoder().decode(profile.publicKey)
+            }.getOrNull() ?: return@runCatching
+            val decoded = decryptEnvelope(local, keyBytes) ?: return@runCatching
+            if (decoded.isShareReq) {
+                interactionNotifier.notify(
+                    com.tuxunchat.android.util.InteractionNotifier.Kind.SHARE_REQUEST,
+                    row.senderId,
+                    name
+                )
+            }
+        }
     }
 
     // ---- opening a conversation ----
@@ -1308,6 +1335,22 @@ class ChatRepository(
     /** Sends a call-log system entry (§18.16) after a call ends. */
     suspend fun sendCallog(peerId: String, subKind: String, durationSec: Int): Boolean =
         sendEnvelopePlaintext(peerId, TextEnvelope.encodeCallLog(subKind, durationSec))
+
+    /** Sends a screen-share request card (§79): the row's own id becomes the request id. */
+    suspend fun sendShareReq(peerId: String): Boolean =
+        sendEnvelopePlaintext(peerId, TextEnvelope.encodeShareReq())
+
+    /** Declines a screen-share request (§79), referencing the request row's id. */
+    suspend fun sendShareRej(peerId: String, requestId: String): Boolean =
+        sendEnvelopePlaintext(peerId, TextEnvelope.encodeShareRej(requestId))
+
+    /** Marks a screen-share request as actually started (§79; sharer side only). */
+    suspend fun sendShareBegin(peerId: String, requestId: String): Boolean =
+        sendEnvelopePlaintext(peerId, TextEnvelope.encodeShareBegin(requestId))
+
+    /** Marks a screen-share request as ended / never connected (§79; sharer side only). */
+    suspend fun sendShareEnd(peerId: String, requestId: String): Boolean =
+        sendEnvelopePlaintext(peerId, TextEnvelope.encodeShareEnd(requestId))
 
     /** Shared body of every text-row send: seal [plaintext] (already enveloped) and insert. */
     private suspend fun sendEnvelopePlaintext(

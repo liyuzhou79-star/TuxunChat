@@ -4619,4 +4619,82 @@ class StructureGuardTest {
                 !workflow.readText().contains("apk/twin/")
         )
     }
+
+    /**
+     * §79/§81 guards (v2.3.20): the chat screen-share request
+     * flow (envelope family, "+" entry, paged panel, risk gate,
+     * share session in the call controller, interaction notice)
+     * and the friend-moments reference layout (cover header +
+     * date column) stay wired.
+     */
+    @Test
+    fun v2320_shareFlowAndMomentsLayoutStayWired() {
+        val root = mainSourceRoot()
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        val envelope = File(root, "data/TextEnvelope.kt").readText()
+        assertTrue(
+            "the share envelope family exists (§79)",
+            envelope.contains("KIND_SHARE_REQ = \"sharereq\"") &&
+                envelope.contains("fun encodeShareBegin") &&
+                envelope.contains("fun encodeShareEnd") &&
+                envelope.contains("val isShareRow")
+        )
+        val bubbles = File(root, "ui/chats/ChatBubbles.kt").readText()
+        assertTrue(
+            "the + panel has the share entry and is paged (§79/§81.2)",
+            bubbles.contains("onShareScreen") &&
+                bubbles.contains("chat_attach_share") &&
+                bubbles.contains("attachItems.chunked(8)") &&
+                bubbles.contains("ShareRequestCard(")
+        )
+        val chatScreen = File(root, "ui/chats/ChatScreen.kt").readText()
+        assertTrue(
+            "the chat screen sends requests and excludes share rows (§79)",
+            chatScreen.contains("sendShareReq(peerId)") &&
+                chatScreen.contains("decoded.isShareRow") &&
+                chatScreen.contains("ShareLogic.stateOf")
+        )
+        val controller = File(root, "data/CallController.kt").readText()
+        assertTrue(
+            "share sessions ride the call controller (§79.5)",
+            controller.contains("fun startShareSession(") &&
+                controller.contains("put(\"kind\", \"share\")") &&
+                controller.contains("shareSessionEvents") &&
+                controller.contains("emitShareEvent(\"started\")")
+        )
+        val risk = File(root, "ui/chats/ShareRiskScreen.kt").readText()
+        assertTrue(
+            "the risk gate carries all five lines (§79.4)",
+            risk.contains("R.string.share_risk_1") &&
+                risk.contains("R.string.share_risk_3") &&
+                risk.contains("R.string.share_risk_5") &&
+                risk.contains("startShareSession(")
+        )
+        assertTrue(
+            "share requests raise the interaction notice (§79.3)",
+            File(root, "util/InteractionNotifier.kt").readText()
+                .contains("SHARE_REQUEST") &&
+                File(root, "data/ChatRepository.kt").readText()
+                    .contains("Kind.SHARE_REQUEST")
+        )
+        val friendMoments = File(
+            root, "ui/contacts/FriendProfileExtras.kt"
+        ).readText()
+        assertTrue(
+            "friend moments use the reference layout (§81.1)",
+            friendMoments.contains("FriendMomentsCoverHeader(") &&
+                friendMoments.contains("FriendMomentDateColumn(") &&
+                friendMoments.contains("R.array.friend_moments_months") &&
+                !friendMoments.contains("grouped.forEach")
+        )
+        for (dirName in listOf("values", "values-en")) {
+            val text = File(resDir, "$dirName/strings_v2320.xml").readText()
+            assertTrue(
+                "strings_v2320 carries the §79/§81 keys in $dirName",
+                text.contains("name=\"share_risk_title\"") &&
+                    text.contains("name=\"friend_moments_months\"")
+            )
+        }
+    }
 }

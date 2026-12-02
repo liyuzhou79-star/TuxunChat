@@ -130,7 +130,9 @@ fun ChatScreen(
     onOpenTempRoom: (String) -> Unit = {},
     // §76.6: the map picker (send) and map viewer (tap a bubble).
     onOpenLocationPicker: () -> Unit = {},
-    onOpenLocationView: () -> Unit = {}
+    onOpenLocationView: () -> Unit = {},
+    // §79: the share card's Agree opens the risk-confirmation page.
+    onOpenShareRisk: (peerId: String, requestId: String) -> Unit = { _, _ -> }
 ) {
     // Self-chat (§17.6): the peer is myself — the conversation runs
     // through the same encrypted pipeline with my own key.
@@ -1081,10 +1083,53 @@ fun ChatScreen(
                 .filter { message ->
                     val decoded = key?.let { app.chat.decryptEnvelope(message, it) }
                     decoded == null || decoded.isPat || decoded.isCallLog ||
-                        decoded.isBurnSet || decoded.isTempInvite
+                        decoded.isBurnSet || decoded.isTempInvite ||
+                        // §79: share cards and their outcome lines
+                        // are system rows too — never selectable.
+                        decoded.isShareRow
                 }
                 .map { it.id }
                 .toSet()
+        }
+    }
+    // §79: share-card states, derived off the main thread from the
+    // same rows both sides hold (ShareLogic) — plus a slow ticker
+    // so a pending card flips to EXPIRED while the page sits open.
+    var shareStates by remember {
+        mutableStateOf<Map<String, com.tuxunchat.android.data.ShareLogic.State>>(emptyMap())
+    }
+    var shareTick by remember { mutableStateOf(0) }
+    LaunchedEffect(peerId) {
+        while (true) {
+            kotlinx.coroutines.delay(30_000)
+            shareTick++
+        }
+    }
+    LaunchedEffect(messages, peerKey, shareTick) {
+        val key = peerKey
+        shareStates = kotlinx.coroutines.withContext(
+            kotlinx.coroutines.Dispatchers.Default
+        ) {
+            val rows = messages.mapNotNull { message ->
+                val decoded = key?.let { app.chat.decryptEnvelope(message, it) }
+                    ?: return@mapNotNull null
+                if (!decoded.isShareRow) return@mapNotNull null
+                com.tuxunchat.android.data.ShareLogic.Row(
+                    message.id, message.senderId, message.createdMs, decoded
+                )
+            }
+            if (rows.isEmpty()) {
+                emptyMap()
+            } else {
+                val now = System.currentTimeMillis()
+                rows.filter { it.decoded.isShareReq }
+                    .associate { request ->
+                        request.messageId to
+                            com.tuxunchat.android.data.ShareLogic.stateOf(
+                                request, rows, now
+                            )
+                    }
+            }
         }
     }
     val selectableIds = remember(messages, systemTextIds) {
@@ -1412,6 +1457,18 @@ fun ChatScreen(
                     cardPickerOpen = true
                 },
                 onPickLocation = { pickLocation() },
+                onShareScreen = if (isSelfChat) {
+                    null
+                } else {
+                    {
+                        // §79: the entry only files the request
+                        // card — agreement, the risk gate and the
+                        // system consent all stand between here and
+                        // any frame leaving the device.
+                        attachOpen = false
+                        scope.launch { app.chat.sendShareReq(peerId) }
+                    }
+                },
                 onSendSticker = { bytes -> sendStickerBytes(bytes) },
                 onAddStickerFromAlbum = {
                     com.tuxunchat.android.util.SafeLaunch.launch(
@@ -1620,7 +1677,14 @@ fun ChatScreen(
                             com.tuxunchat.android.data.ChatJumpBus.consume(it)
                         }
                     },
-                    onOpenLocationView = onOpenLocationView
+                    onOpenLocationView = onOpenLocationView,
+                    shareStates = shareStates,
+                    onAgreeShare = { requestId ->
+                        onOpenShareRisk(peerId, requestId)
+                    },
+                    onRefuseShare = { requestId ->
+                        scope.launch { app.chat.sendShareRej(peerId, requestId) }
+                    }
                 )
             }
         }
@@ -2222,7 +2286,11 @@ private fun MessageList(
     jumpMessageId: String? = null,
     onJumpHandled: () -> Unit = {},
     // §76.6: tap on a location bubble opens the in-app map page.
-    onOpenLocationView: () -> Unit = {}
+    onOpenLocationView: () -> Unit = {},
+    // §79: share-card states + the card's two actions.
+    shareStates: Map<String, com.tuxunchat.android.data.ShareLogic.State> = emptyMap(),
+    onAgreeShare: (String) -> Unit = {},
+    onRefuseShare: (String) -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     // §74.7: the host collects the own-bubble colour once and
@@ -2379,6 +2447,9 @@ private fun MessageList(
                         onRemind = onRemind,
                         onOpenTemp = onOpenTemp,
                         onAuthorizeKeyGate = onAuthorizeKeyGate,
+                        shareState = shareStates[item.message.id],
+                        onAgreeShare = onAgreeShare,
+                        onRefuseShare = onRefuseShare,
                         onOpenCard = { card ->
                             onOpenCardProfile(card.userId)
                         },
