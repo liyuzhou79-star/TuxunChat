@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.11 strings (§68): one shared truthful line for a server
+     setup gap on any write surface, plus the status-sheet failure
+     lines that replace silent failures. -->
+<resources>
+    <string name="write_permission_denied">The server needs one more setup step, so this could not be completed</string>
+    <string name="moments_post_failed">It did not post. Please try again later</string>
+    <string name="status_interaction_failed">It did not go through. Please try again later</string>
+    <string name="status_clear_failed">It could not be cleared. Please try again later</string>
+    <string name="about_log_2311">This release audited every place the app saves something to the server, one by one. In a few places the error message did not match the real cause: when the server was missing an authorization step, Moments and group actions reported it as \"the server has not been upgraded yet\". Now the whole app tells the truth in one voice: a server setup gap says exactly that, a network problem says network, and a refusal from the server is shown as one — no more placeholder wording. Three silent failures are fixed too: liking or commenting on a status used to fail without any message (and a failed comment took your typed words with it); now a failure shows a notice and your words stay put for a retry, and clearing a status no longer pretends it worked when it did not. Also, the grace-period clock for exceeding the storage limit used to live only on the server, so one failed save could quietly restart it; the phone now keeps its own copy, so the clock can no longer be reset by accident. Installing over the top is fine — chats, keys and settings are untouched. This release ships with a one-time server setup patch that is applied on the server side; there is nothing you need to do.</string>
+</resources>

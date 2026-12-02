@@ -160,11 +160,9 @@ class StatusRepository(context: Context) {
                     text.contains("does not exist") ||
                     text.contains("schema cache") ->
                     StatusOutcome.NeedsUpgrade
-                e is java.io.IOException ||
-                    text.contains("unable to resolve host") ||
-                    text.contains("timeout") ||
-                    text.contains("connection") ||
-                    text.contains("network") ->
+                // §68 F1: the shared network ruler instead of the
+                // hand-matched text subset this branch used to keep.
+                NetErrorLogic.isNetworkError(e) ->
                     StatusOutcome.Failed(Str.get(R.string.common_network_error))
                 else -> StatusOutcome.Failed(
                     Str.get(R.string.status_publish_failed)

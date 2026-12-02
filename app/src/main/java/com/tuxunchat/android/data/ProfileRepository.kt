@@ -160,19 +160,27 @@ class ProfileRepository {
 
     /**
      * Stamps (or clears, with null) my media-quota red-line
-     * crossing (§59.19). Fail-soft: quota bookkeeping must never
-     * break anything else, so errors are swallowed by callers.
+     * crossing (§59.19). Returns true when the server row now
+     * holds the stamp. §68 F2: this used to swallow every error
+     * and return Unit — a failed stamp write (offline, or the
+     * pre-grants-fix 42501) silently reset the quota grace clock
+     * on the next launch, because the server column was the only
+     * place the stamp lived. The caller (MediaPolicyRepository)
+     * now keeps a persisted local mirror and retries the server
+     * write on a later pass; the Boolean is what lets it know
+     * the mirror is still ahead of the server.
      */
-    suspend fun setMediaOverSince(iso: String?) {
-        val client = Backend.client ?: return
-        val me = myId() ?: return
-        runCatching {
+    suspend fun setMediaOverSince(iso: String?): Boolean {
+        val client = Backend.client ?: return false
+        val me = myId() ?: return false
+        return runCatching {
             client.from("profiles").update({
                 set("media_over_since", iso)
             }) {
                 filter { eq("id", me) }
             }
-        }
+            true
+        }.getOrDefault(false)
     }
 
     /**
@@ -298,11 +306,10 @@ class ProfileRepository {
             // Bucket missing => schema-v2 storage part has not run yet.
             text.contains("bucket") && text.contains("not found") ->
                 MomentsOutcome.NeedsUpgrade
-            e is java.io.IOException ||
-                text.contains("unable to resolve host") ||
-                text.contains("timeout") ||
-                text.contains("connection") ||
-                text.contains("network") ->
+            // §68 F1: the shared network ruler (cause-chain walk,
+            // full pattern set) instead of this file's old
+            // hand-matched text subset.
+            NetErrorLogic.isNetworkError(e) ->
                 MomentsOutcome.Failed(Str.get(R.string.common_network_error))
             else -> MomentsOutcome.Failed(fallback)
         }

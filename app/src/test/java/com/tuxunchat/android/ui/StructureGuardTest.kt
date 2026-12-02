@@ -3556,4 +3556,80 @@ class StructureGuardTest {
                     .contains("username = friend.shownTChatId")
         )
     }
+
+    /**
+     * §68 (v2.3.11, backend write-surface patrol): every write
+     * surface classifies failures with the one shared ruler, a
+     * 42501 is never again a "not upgraded" page state on the
+     * moments/groups writers, the quota stamp reports its result
+     * and keeps a persisted local mirror, and the status sheet
+     * answers failed likes/comments/clears instead of swallowing
+     * them.
+     */
+    @Test
+    fun v2311_writeSurfacePatrolStaysWired() {
+        val root = mainSourceRoot()
+        val momentsRepo = File(root, "data/MomentsRepository.kt").readText()
+        val groupRepo = File(root, "data/GroupRepository.kt").readText()
+        assertTrue(
+            "Moments writes: shared ruler, 42501 is its own line (§68 F1)",
+            momentsRepo.contains("WriteErrorKind.PERMISSION_DENIED") &&
+                momentsRepo.contains("R.string.write_permission_denied") &&
+                !momentsRepo.contains("MomentsLogic.isPermissionDenied")
+        )
+        assertTrue(
+            "Group writes: shared ruler, 42501 is its own line (§68 F1)",
+            groupRepo.contains("WriteErrorKind.PERMISSION_DENIED") &&
+                groupRepo.contains("R.string.write_permission_denied") &&
+                !groupRepo.contains("MomentsLogic.isPermissionDenied")
+        )
+        assertTrue(
+            "Group admin calls: shared network ruler (§68 F1)",
+            groupRepo.contains("NetErrorLogic.isNetworkError(e)")
+        )
+        assertTrue(
+            "Moment publish: post fallback, not the comment one (§68 F1)",
+            momentsRepo.contains("R.string.moments_post_failed")
+        )
+        val profileRepo = File(root, "data/ProfileRepository.kt").readText()
+        assertTrue(
+            "Profile writes: shared network ruler (§68 F1)",
+            profileRepo.contains("NetErrorLogic.isNetworkError(e)")
+        )
+        assertTrue(
+            "Status publish: shared network ruler (§68 F1)",
+            File(root, "data/StatusRepository.kt").readText()
+                .contains("NetErrorLogic.isNetworkError(e)")
+        )
+        assertTrue(
+            "Friends errors: 42501 judged by code too (§68 F1)",
+            File(root, "data/FriendsRepository.kt").readText()
+                .contains(
+                    "MomentsLogic.isPermissionDenied((e as? RestException)?.error, raw)"
+                )
+        )
+        // F2: the quota stamp reports and mirrors.
+        assertTrue(
+            "Quota stamp: reports its result (§68 F2)",
+            profileRepo.contains(
+                "suspend fun setMediaOverSince(iso: String?): Boolean"
+            )
+        )
+        assertTrue(
+            "Quota stamp: persisted local mirror (§68 F2)",
+            File(root, "settings/SettingsStore.kt").readText()
+                .contains("media_oversince_stamp_") &&
+                File(root, "data/MediaPolicyRepository.kt").readText()
+                    .contains("onOverSinceStamp") &&
+                File(root, "data/MediaPolicyRepository.kt").readText()
+                    .contains("seedOverSinceStamp")
+        )
+        // F3: the status sheet answers failures.
+        val statusScreens = File(root, "ui/me/StatusScreens.kt").readText()
+        assertTrue(
+            "Status sheet: failed like/comment/clear speak up (§68 F3)",
+            statusScreens.contains("R.string.status_interaction_failed") &&
+                statusScreens.contains("R.string.status_clear_failed")
+        )
+    }
 }

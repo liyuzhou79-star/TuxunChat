@@ -62,6 +62,35 @@ class MediaPolicyRepository(
         if (stampMs > 0L) autoCleanedForStamp = stampMs
     }
 
+    /**
+     * Local mirror of the red-line crossing stamp (§68 F2).
+     * The server column is the shared record, but its write used
+     * to fail silently (ProfileRepository.setMediaOverSince
+     * swallowed every error), and the pass below took the stamp
+     * from the server alone — one failed write and the grace
+     * month restarted from zero at the next launch, forever.
+     * The mirror is persisted per account through the hook; a
+     * pass prefers the server value when it has one, falls back
+     * to the mirror when it does not, and retries the server
+     * write whenever the mirror is ahead.
+     */
+    @Volatile
+    private var localOverSinceStamp: Long = 0
+
+    /** Wired by the app container to persist the mirror. */
+    @Volatile
+    var onOverSinceStamp: ((Long) -> Unit)? = null
+
+    /** Seeds the mirror from durable storage before a policy pass. */
+    fun seedOverSinceStamp(stampMs: Long) {
+        if (stampMs > 0L) localOverSinceStamp = stampMs
+    }
+
+    private fun persistOverSinceLocal(stampMs: Long) {
+        localOverSinceStamp = stampMs
+        onOverSinceStamp?.let { hook -> runCatching { hook(stampMs) } }
+    }
+
     private fun setAutoCleanedStamp(stampMs: Long) {
         autoCleanedForStamp = stampMs
         onAutoCleanedStamp?.let { hook -> runCatching { hook(stampMs) } }
@@ -102,16 +131,31 @@ class MediaPolicyRepository(
         // warning system, and next launch re-totals exactly).
         val remaining = entries - expired.toSet()
         val usage = ServerFilesLogic.knownSizeTotal(remaining)
+        // §68 F2: the effective stamp is the server's when it has
+        // one, else the persisted local mirror — and the two are
+        // reconciled here: server value flows into the mirror,
+        // a mirror ahead of the server earns a write retry.
         var overSinceMs = ChatLogic.parseIsoMs(myProfile?.mediaOverSince)
+        if (overSinceMs > 0L && overSinceMs != localOverSinceStamp) {
+            persistOverSinceLocal(overSinceMs)
+        }
+        if (overSinceMs <= 0L && localOverSinceStamp > 0L) {
+            overSinceMs = localOverSinceStamp
+            profiles.setMediaOverSince(ChatLogic.isoOf(overSinceMs))
+        }
         val wasOver = usage >= limitBytes
         if (wasOver && overSinceMs <= 0L) {
             overSinceMs = now
+            // Local first (survives even if the server write
+            // fails), then the server record.
+            persistOverSinceLocal(now)
             profiles.setMediaOverSince(ChatLogic.isoOf(now))
         }
         if (!wasOver && overSinceMs > 0L && usage < warnBytes) {
             // Cleaned well below the line: the crossing is over.
             overSinceMs = 0
             setAutoCleanedStamp(0)
+            persistOverSinceLocal(0)
             profiles.setMediaOverSince(null)
         }
 

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.11 strings (§68): one shared truthful line for a server
+     setup gap on any write surface, plus the status-sheet failure
+     lines that replace silent failures. -->
+<resources>
+    <string name="write_permission_denied">服务器还差一步设置，这个操作暂时没完成</string>
+    <string name="moments_post_failed">没发出去，稍后再试</string>
+    <string name="status_interaction_failed">没发出去，稍后再试</string>
+    <string name="status_clear_failed">没清掉，稍后再试</string>
+    <string name="about_log_2311">这一版把「往服务器存东西」的所有入口逐个查了一遍。以前有些地方存不上时，报的错和真正的原因对不上：比如服务器有一项授权设置没补齐时，朋友圈和群聊那边会说成「服务器还没升级好」。现在全 App 统一成说实话：是服务器设置没弄好就明说「服务器还差一步设置」，是网络问题就说网络，被服务器拒绝也会如实显示，不再拿假话糊弄。还修了三个不吭声的失败：给状态点赞或评论没成功时以前什么提示都没有、评论还会把你打好的字一起清掉，现在失败会弹出提示、字也会留着等你重发；清除状态失败时也不会再假装清好了。另外，存储用量超过上限后的宽限期计时以前只存在服务器一处，万一某次没存上，计时就会悄悄从头开始，现在手机本地也留了一份，计时不会再被重置。覆盖安装即可，聊天记录、密钥和设置都不受影响。本版附带一份一次性的服务器设置补丁，装好后由服务器侧执行，不需要你做任何事。</string>
+</resources>

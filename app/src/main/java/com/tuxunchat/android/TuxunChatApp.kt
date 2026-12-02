@@ -343,6 +343,12 @@ class TuxunChatApp : Application() {
         mediaPolicy.onAutoCleanedStamp = { stampMs ->
             settings.persistMediaAutocleanStamp(stampMs)
         }
+        // §68 F2: same treatment for the crossing stamp itself —
+        // its local mirror is what keeps the grace clock running
+        // when a server write fails (see MediaPolicyRepository).
+        mediaPolicy.onOverSinceStamp = { stampMs ->
+            settings.persistMediaOversinceStamp(stampMs)
+        }
         videos = com.tuxunchat.android.data.VideosRepository()
         videoSubs = com.tuxunchat.android.data.VideoSubscriptionsStore(this)
         subscriptions = com.tuxunchat.android.data.SubscriptionsRepository(videoSubs)

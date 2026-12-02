@@ -133,6 +133,7 @@ fun StatusEditorSheet(
     var publishing by remember { mutableStateOf(false) }
     val publishedText = stringResource(R.string.status_published)
     val failedText = stringResource(R.string.status_publish_failed)
+    val clearFailedText = stringResource(R.string.status_clear_failed)
     val needsUpgradeText = stringResource(R.string.status_needs_upgrade)
     val mediaBlockedText = stringResource(R.string.media_blocked_notice)
     val pickImage = rememberLauncherForActivityResult(
@@ -330,9 +331,18 @@ fun StatusEditorSheet(
                 TextButton(
                     onClick = {
                         scope.launch {
-                            app.statuses.clearMine()
-                            onChanged()
-                            onDismiss()
+                            // §68 F3: the sheet used to dismiss
+                            // unconditionally — a failed clear left
+                            // the status standing with no word said.
+                            if (app.statuses.clearMine()) {
+                                onChanged()
+                                onDismiss()
+                            } else {
+                                Toast.makeText(
+                                    context, clearFailedText,
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
                         }
                     },
                     modifier = Modifier.fillMaxWidth()
@@ -357,6 +367,8 @@ fun StatusViewSheet(
     onDismiss: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val interactionFailedText = stringResource(R.string.status_interaction_failed)
     var likes by remember { mutableStateOf<List<StatusLike>>(emptyList()) }
     var comments by remember { mutableStateOf<List<StatusComment>>(emptyList()) }
     var commentInput by remember { mutableStateOf("") }
@@ -459,8 +471,16 @@ fun StatusViewSheet(
                 IconButton(
                     onClick = {
                         scope.launch {
+                            // §68 F3: a failed like used to fail
+                            // silently — say so instead of leaving
+                            // the tap unanswered.
                             if (app.statuses.setLiked(status.id, !likedByMe)) {
                                 likes = app.statuses.likesOf(status.id)
+                            } else {
+                                Toast.makeText(
+                                    context, interactionFailedText,
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             }
                         }
                     }
@@ -524,10 +544,20 @@ fun StatusViewSheet(
                     onClick = {
                         val text = commentInput.trim()
                         if (text.isEmpty()) return@Button
-                        commentInput = ""
                         scope.launch {
+                            // §68 F3: the input used to be cleared
+                            // BEFORE the send — a failed comment
+                            // vanished with no trace and no message.
+                            // Clear only on success; on failure the
+                            // words stay and a toast says why not.
                             if (app.statuses.addComment(status.id, text)) {
+                                commentInput = ""
                                 comments = app.statuses.commentsOf(status.id)
+                            } else {
+                                Toast.makeText(
+                                    context, interactionFailedText,
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             }
                         }
                     }

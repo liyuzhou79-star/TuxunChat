@@ -747,7 +747,11 @@ class GroupRepository(
         lastAdminFailure = GroupAdminFailureLogic.classify(
             (e as? io.github.jan.supabase.exceptions.RestException)?.description
                 ?: e.message,
-            e is java.io.IOException
+            // §68 F1: the shared network ruler (cause-chain walk
+            // included) — a bare `e is IOException` missed the
+            // SDK-wrapped transport failures and filed them as
+            // UNKNOWN instead of NETWORK.
+            NetErrorLogic.isNetworkError(e)
         )
         return false
     }
@@ -1901,12 +1905,16 @@ class GroupRepository(
         val rest = e as? RestException
         val code = rest?.error
         val text = ((rest?.description ?: e.message) ?: "")
-        return when {
-            MomentsLogic.isSchemaMissing(code, text) -> GroupsOutcome.NeedsUpgrade
-            // C4: missing table grants (42501) map to the same
-            // "server needs a patch" state as a missing table.
-            MomentsLogic.isPermissionDenied(code, text) -> GroupsOutcome.NeedsUpgrade
-            NetErrorLogic.isNetworkError(e) -> GroupsOutcome.Failed(Str.get(R.string.common_network_error))
+        // §68 F1: one shared ruler (WriteErrorLogic), same as
+        // Moments — a 42501 is the server missing a setup step
+        // (its own honest line), NeedsUpgrade is reserved for a
+        // table/column that genuinely does not exist.
+        return when (WriteErrorLogic.kind(code, text, NetErrorLogic.isNetworkError(e))) {
+            WriteErrorKind.PERMISSION_DENIED ->
+                GroupsOutcome.Failed(Str.get(R.string.write_permission_denied))
+            WriteErrorKind.SCHEMA_MISSING -> GroupsOutcome.NeedsUpgrade
+            WriteErrorKind.NETWORK ->
+                GroupsOutcome.Failed(Str.get(R.string.common_network_error))
             else -> GroupsOutcome.Failed(fallback)
         }
     }

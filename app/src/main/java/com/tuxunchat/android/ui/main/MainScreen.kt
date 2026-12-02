@@ -201,6 +201,12 @@ fun MainScreen(
                 app.settings.mediaAutocleanStamp.first()
             )
         }
+        // §68 F2: seed the crossing-stamp mirror the same way.
+        runCatching {
+            app.mediaPolicy.seedOverSinceStamp(
+                app.settings.mediaOversinceStamp.first()
+            )
+        }
         val cfg = app.siteConfig.state.value
         app.mediaPolicy.runPolicyPass(
             profile.id,

@@ -456,7 +456,7 @@ class MomentsRepository {
             )
             MomentsOutcome.Ok(Unit)
         } catch (e: Exception) {
-            classify(e, Str.get(R.string.moments_comment_failed))
+            classify(e, Str.get(R.string.moments_post_failed))
         }
     }
 
@@ -533,13 +533,16 @@ class MomentsRepository {
         val rest = e as? RestException
         val code = rest?.error
         val text = ((rest?.description ?: e.message) ?: "")
-        return when {
-            MomentsLogic.isSchemaMissing(code, text) -> MomentsOutcome.NeedsUpgrade
-            // C4: missing table grants (42501) get their own message,
-            // not a generic "try later" — only the admin can fix it.
-            MomentsLogic.isPermissionDenied(code, text) ->
-                MomentsOutcome.NeedsUpgrade
-            NetErrorLogic.isNetworkError(e) -> MomentsOutcome.Failed(Str.get(R.string.common_network_error))
+        // §68 F1: one shared ruler (WriteErrorLogic). A 42501 is
+        // the server missing a setup step — its own honest line,
+        // NOT the NeedsUpgrade page state (that state is reserved
+        // for a table/column that genuinely does not exist).
+        return when (WriteErrorLogic.kind(code, text, NetErrorLogic.isNetworkError(e))) {
+            WriteErrorKind.PERMISSION_DENIED ->
+                MomentsOutcome.Failed(Str.get(R.string.write_permission_denied))
+            WriteErrorKind.SCHEMA_MISSING -> MomentsOutcome.NeedsUpgrade
+            WriteErrorKind.NETWORK ->
+                MomentsOutcome.Failed(Str.get(R.string.common_network_error))
             else -> MomentsOutcome.Failed(fallback)
         }
     }

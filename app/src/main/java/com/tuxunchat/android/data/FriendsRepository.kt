@@ -271,7 +271,11 @@ class FriendsRepository {
         return when {
             // C4: missing table grants (42501) are an admin-side fix;
             // say so instead of blaming the network or the user.
-            raw.contains("42501") || raw.contains("permission denied") ->
+            // §68 F1: judge by the error CODE as well as the text —
+            // a RestException's description does not always carry
+            // the "42501" digits the old check relied on.
+            MomentsLogic.isPermissionDenied((e as? RestException)?.error, raw) ||
+                raw.contains("42501") ->
                 Str.get(R.string.friends_grant_patch)
             NetErrorLogic.isNetworkError(e) -> Str.get(R.string.common_network_error)
             else -> fallback

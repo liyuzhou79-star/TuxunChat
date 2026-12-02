@@ -70,6 +70,7 @@ class SettingsStore(context: Context) {
                 adopt(prefs, KEY_RECENT_SEARCHES, stringPreferencesKey("recent_searches_$uid"))
                 adopt(prefs, KEY_CALL_RINGTONE, stringPreferencesKey("call_ringtone_uri_$uid"))
                 adopt(prefs, KEY_MEDIA_AUTOCLEAN, longPreferencesKey("media_autoclean_stamp_$uid"))
+                adopt(prefs, KEY_MEDIA_OVERSINCE, longPreferencesKey("media_oversince_stamp_$uid"))
             }
         }
     }
@@ -89,6 +90,7 @@ class SettingsStore(context: Context) {
                 prefs.remove(stringPreferencesKey("recent_searches_$uid"))
                 prefs.remove(stringPreferencesKey("call_ringtone_uri_$uid"))
                 prefs.remove(longPreferencesKey("media_autoclean_stamp_$uid"))
+                prefs.remove(longPreferencesKey("media_oversince_stamp_$uid"))
             }
         }
     }
@@ -126,6 +128,9 @@ class SettingsStore(context: Context) {
     private fun mediaAutocleanKey(): Preferences.Key<Long> =
         boundUid?.let { longPreferencesKey("media_autoclean_stamp_$it") } ?: KEY_MEDIA_AUTOCLEAN
 
+    private fun mediaOversinceKey(): Preferences.Key<Long> =
+        boundUid?.let { longPreferencesKey("media_oversince_stamp_$it") } ?: KEY_MEDIA_OVERSINCE
+
     /**
      * When the media-quota auto-clean last ran for the bound
      * account, epoch ms (§60 F9 — the quota grace month must
@@ -141,6 +146,26 @@ class SettingsStore(context: Context) {
     /** Fire-and-forget variant for non-suspend callbacks (§60 F9). */
     fun persistMediaAutocleanStamp(stampMs: Long) {
         scope.launch { setMediaAutocleanStamp(stampMs) }
+    }
+
+    /**
+     * Local mirror of the media-quota red-line crossing stamp
+     * (§68 F2): the server column profiles.media_over_since is
+     * the shared record, but a failed write to it must not reset
+     * the grace clock — this per-account copy survives restarts
+     * and the policy pass prefers whichever side has the stamp.
+     * 0 = not over the line.
+     */
+    val mediaOversinceStamp: Flow<Long> =
+        store.data.map { it[mediaOversinceKey()] ?: 0L }
+
+    suspend fun setMediaOversinceStamp(stampMs: Long) {
+        store.edit { it[mediaOversinceKey()] = stampMs }
+    }
+
+    /** Fire-and-forget variant for non-suspend callbacks (§68 F2). */
+    fun persistMediaOversinceStamp(stampMs: Long) {
+        scope.launch { setMediaOversinceStamp(stampMs) }
     }
 
     val vibrationEnabled: Flow<Boolean> =
@@ -422,6 +447,7 @@ class SettingsStore(context: Context) {
         val KEY_RECENT_SEARCHES = stringPreferencesKey("recent_searches")
         val KEY_CALL_RINGTONE = stringPreferencesKey("call_ringtone_uri")
         val KEY_MEDIA_AUTOCLEAN = longPreferencesKey("media_autoclean_stamp")
+        val KEY_MEDIA_OVERSINCE = longPreferencesKey("media_oversince_stamp")
         val KEY_ANNOUNCEMENT_DISMISSED = stringPreferencesKey("announcement_dismissed")
         val KEY_RECALL_PREFIX = stringPreferencesKey("recall_note_prefix")
         val KEY_RECALL_SUFFIX = stringPreferencesKey("recall_note_suffix")
