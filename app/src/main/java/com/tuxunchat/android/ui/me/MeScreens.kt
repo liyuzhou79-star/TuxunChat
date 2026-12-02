@@ -13,21 +13,26 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.drawWithContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ContentCopy
@@ -89,6 +94,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tuxunchat.android.BuildConfig
 import com.tuxunchat.android.R
@@ -2354,142 +2360,275 @@ fun SwitchAccountScreen(
     var removeTarget by remember { mutableStateOf<SavedAccount?>(null) }
 
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { _ ->
-        DetailScaffold(
-            title = stringResource(R.string.account_switch_title),
-            onBack = onBack
-        ) { padding ->
-            if (accounts.isEmpty()) {
-                Box(modifier = Modifier.padding(padding)) {
-                    EmptyState(
-                        icon = Icons.Filled.SwapHoriz,
-                        title = stringResource(R.string.account_empty_title),
-                        subtitle = stringResource(R.string.account_empty_sub)
+        // §84.4: the reference's switch-account page (5412) has
+        // no title bar — a back arrow, a faint watermark icon over
+        // a centered hint, then account cards. Functions are
+        // unchanged: tap to switch, expired goes to re-login, the
+        // small red action removes a saved account.
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+        ) {
+            androidx.compose.foundation.layout.Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 4.dp, top = 8.dp)
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.common_back)
                     )
                 }
+            }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp)
+            ) {
+                Icon(
+                    Icons.Filled.ChatBubble,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        .copy(alpha = 0.16f),
+                    modifier = Modifier.size(56.dp)
+                )
+                Text(
+                    stringResource(R.string.account_switch_hint),
+                    style = MaterialTheme.typography.titleLarge,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+                Box(
+                    modifier = Modifier
+                        .padding(top = 12.dp)
+                        .width(40.dp)
+                        .height(2.dp)
+                        .background(
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                                .copy(alpha = 0.35f),
+                            androidx.compose.foundation.shape.RoundedCornerShape(1.dp)
+                        )
+                )
+            }
+            if (switchingUid != null) {
+                Text(
+                    stringResource(R.string.account_switching),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 14.dp)
+                )
+            }
+            if (accounts.isEmpty()) {
+                EmptyState(
+                    icon = Icons.Filled.SwapHoriz,
+                    title = stringResource(R.string.account_empty_title),
+                    subtitle = stringResource(R.string.account_empty_sub),
+                    modifier = Modifier.padding(top = 32.dp)
+                )
             } else {
                 LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding),
+                    modifier = Modifier.fillMaxSize(),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                        vertical = 8.dp
-                    )
+                        horizontal = 16.dp, vertical = 16.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    if (switchingUid != null) {
-                        item(key = "switching") {
-                            Text(
-                                stringResource(R.string.account_switching),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(
-                                    horizontal = 16.dp, vertical = 8.dp
-                                )
-                            )
-                        }
-                    }
                     itemsIndexed(accounts, key = { _, account -> account.uid }) { index, account ->
                         val isCurrent = account.uid == currentProfile.id
-                        Column(modifier = Modifier.animateItem()) {
-                        ListItem(
-                            headlineContent = { Text(account.displayName) },
-                            supportingContent = {
-                                Column {
-                                    Text(account.username)
-                                    if (account.expired) {
+                        Card(
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                            colors = androidx.compose.material3.CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surface
+                            ),
+                            modifier = Modifier.animateItem()
+                        ) {
+                            Column {
+                                androidx.compose.foundation.layout.Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(88.dp)
+                                        .clickableRow {
+                                            if (isCurrent || switchingUid != null) {
+                                                return@clickableRow
+                                            }
+                                            if (account.expired) {
+                                                // §28.5: an expired account
+                                                // cannot be switched into — go
+                                                // straight to the login page
+                                                // with its username filled in,
+                                                // instead of failing with a toast.
+                                                app.haptics.perform(HapticLevel.L1)
+                                                onRelogin(account.username)
+                                                return@clickableRow
+                                            }
+                                            app.haptics.perform(HapticLevel.L1)
+                                            switchingUid = account.uid
+                                            scope.launch {
+                                                when (val result =
+                                                    app.auth.switchToAccount(account.uid)) {
+                                                    is SwitchResult.Ok -> {
+                                                        app.haptics.perform(HapticLevel.L3)
+                                                        onAccountSwitched(result.profile)
+                                                    }
+                                                    is SwitchResult.Failed -> {
+                                                        switchingUid = null
+                                                        app.haptics.perform(HapticLevel.L4)
+                                                        snackbar.showSnackbar(result.message)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        .padding(horizontal = 16.dp)
+                                ) {
+                                    AvatarBlock(
+                                        displayName = account.displayName,
+                                        username = account.username,
+                                        size = 56,
+                                        avatarPath = account.avatarPath
+                                    )
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(start = 14.dp)
+                                    ) {
+                                        androidx.compose.foundation.layout.Row(
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                account.displayName,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            if (isCurrent) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .padding(start = 8.dp)
+                                                        .size(8.dp)
+                                                        .background(
+                                                            androidx.compose.ui.graphics.Color(
+                                                                0xFF2E9E4F
+                                                            ),
+                                                            androidx.compose.foundation.shape
+                                                                .CircleShape
+                                                        )
+                                                )
+                                                Text(
+                                                    stringResource(
+                                                        R.string.account_current_use
+                                                    ),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = androidx.compose.ui.graphics.Color(
+                                                        0xFF2E9E4F
+                                                    ),
+                                                    modifier = Modifier.padding(start = 6.dp)
+                                                )
+                                            }
+                                        }
                                         Text(
-                                            stringResource(R.string.account_expired),
-                                            color = MaterialTheme.colorScheme.error
+                                            account.username,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (account.expired) {
+                                            Text(
+                                                stringResource(R.string.account_expired),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.error
+                                            )
+                                        }
+                                    }
+                                    if (switchingUid == account.uid) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(20.dp)
                                         )
                                     }
                                 }
-                            },
-                            leadingContent = {
-                                AvatarBlock(
-                                    displayName = account.displayName,
-                                    username = account.username,
-                                    size = 48,
-                                    avatarPath = account.avatarPath
-                                )
-                            },
-                            trailingContent = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    when {
-                                        switchingUid == account.uid ->
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        isCurrent -> Icon(
-                                            Icons.Filled.Check,
-                                            contentDescription = stringResource(
-                                                R.string.account_current
-                                            ),
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
+                                androidx.compose.foundation.layout.Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(end = 8.dp, bottom = 4.dp),
+                                    horizontalArrangement = Arrangement.End
+                                ) {
                                     TextButton(
                                         onClick = { removeTarget = account },
-                                        enabled = switchingUid == null
+                                        enabled = switchingUid == null,
+                                        contentPadding = androidx.compose.foundation.layout
+                                            .PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                                     ) {
                                         Text(
                                             stringResource(R.string.account_remove),
+                                            style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.error
                                         )
                                     }
                                 }
-                            },
-                            modifier = Modifier
-                                
-                                .clickableRow {
-                                    if (isCurrent || switchingUid != null) {
-                                        return@clickableRow
-                                    }
-                                    if (account.expired) {
-                                        // §28.5: an expired account cannot be
-                                        // switched into — go straight to the
-                                        // login page with its username filled
-                                        // in, instead of failing with a toast.
-                                        app.haptics.perform(HapticLevel.L1)
-                                        onRelogin(account.username)
-                                        return@clickableRow
-                                    }
-                                    app.haptics.perform(HapticLevel.L1)
-                                    switchingUid = account.uid
-                                    scope.launch {
-                                        when (val result =
-                                            app.auth.switchToAccount(account.uid)) {
-                                            is SwitchResult.Ok -> {
-                                                app.haptics.perform(HapticLevel.L3)
-                                                onAccountSwitched(result.profile)
-                                            }
-                                            is SwitchResult.Failed -> {
-                                                switchingUid = null
-                                                app.haptics.perform(HapticLevel.L4)
-                                                snackbar.showSnackbar(result.message)
-                                            }
-                                        }
-                                    }
-                                }
-                        )
-                            if (index < accounts.lastIndex) {
-                                GroupDivider(72.dp)
                             }
                         }
                     }
                     item(key = "add") {
-                        Column {
-                            GroupDivider(72.dp)
-                            ListItem(
-                                headlineContent = {
-                                    Text(stringResource(R.string.account_add))
-                                },
-                                leadingContent = {
-                                    Icon(Icons.Filled.PersonAdd, contentDescription = null)
-                                },
-                                modifier = Modifier.clickableRow {
-                                    app.haptics.perform(HapticLevel.L1)
-                                    onAddAccount()
+                        Card(
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                            colors = androidx.compose.material3.CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surface
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            androidx.compose.foundation.layout.Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(88.dp)
+                                    .clickableRow {
+                                        app.haptics.perform(HapticLevel.L1)
+                                        onAddAccount()
+                                    }
+                                    .padding(horizontal = 16.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(56.dp)
+                                        .drawWithContent {
+                                            drawContent()
+                                            drawRoundRect(
+                                                color = androidx.compose.ui.graphics.Color(
+                                                    0xFF8A8A8A
+                                                ),
+                                                style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                                    width = 1.5.dp.toPx(),
+                                                    pathEffect = androidx.compose.ui.graphics
+                                                        .PathEffect.dashPathEffect(
+                                                            floatArrayOf(8f, 6f), 0f
+                                                        )
+                                                ),
+                                                cornerRadius = androidx.compose.ui.geometry
+                                                    .CornerRadius(12.dp.toPx())
+                                            )
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        "＋",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
-                            )
+                                Text(
+                                    stringResource(R.string.account_add_card),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    modifier = Modifier.padding(start = 14.dp)
+                                )
+                            }
                         }
                     }
                 }

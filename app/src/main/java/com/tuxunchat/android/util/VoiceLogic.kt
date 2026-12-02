@@ -22,22 +22,59 @@ object VoiceLogic {
     /** Dragging the finger up past this many dp arms "release to cancel". */
     const val CANCEL_ARM_DP = 80f
 
+    /** Sliding right past this many dp (with some lift) arms "turn into text" (§84.5). */
+    const val TRANSCRIBE_ARM_DX_DP = 60f
+
+    /** The lift that must accompany the right slide to arm "turn into text". */
+    const val TRANSCRIBE_ARM_DY_DP = 40f
+
     // ---- recording gesture / state machine ----
 
     /** What letting go of the "hold to talk" bar should do. */
-    enum class ReleaseAction { SEND, CANCEL, TOO_SHORT }
+    enum class ReleaseAction { SEND, CANCEL, TOO_SHORT, TRANSCRIBE }
+
+    /**
+     * Which release zone the dragging finger is in (§84.5, the
+     * recording overlay's three zones — cancel / send / turn into
+     * text — follow the WeChat reference's分区）.
+     */
+    enum class Zone { SEND, CANCEL, TRANSCRIBE }
 
     /** True once the finger has dragged far enough up to arm cancel. */
     fun cancelArmed(dragUpDp: Float): Boolean = dragUpDp >= CANCEL_ARM_DP
+
+    /**
+     * The armed zone for a finger dragged [dxDp] right (negative =
+     * left) and [dragUpDp] up from the press point. Straight up (or
+     * up-left) past the cancel line is CANCEL; right-and-up is
+     * TRANSCRIBE; anything else stays SEND. A far-right drag never
+     * falls into CANCEL: the cancel branch requires the finger to
+     * be left of the transcribe line.
+     */
+    fun armedZone(dxDp: Float, dragUpDp: Float): Zone = when {
+        dragUpDp >= CANCEL_ARM_DP && dxDp < TRANSCRIBE_ARM_DX_DP -> Zone.CANCEL
+        dxDp >= TRANSCRIBE_ARM_DX_DP && dragUpDp >= TRANSCRIBE_ARM_DY_DP ->
+            Zone.TRANSCRIBE
+        else -> Zone.SEND
+    }
 
     /**
      * Decides the outcome of releasing the bar after [elapsedMs] of
      * recording. Under a second is too short to send; an armed cancel
      * always wins over sending.
      */
-    fun onRelease(elapsedMs: Long, cancelArmed: Boolean): ReleaseAction {
-        if (cancelArmed) return ReleaseAction.CANCEL
+    fun onRelease(elapsedMs: Long, cancelArmed: Boolean): ReleaseAction =
+        onRelease(elapsedMs, if (cancelArmed) Zone.CANCEL else Zone.SEND)
+
+    /**
+     * Zone form (§84.5): CANCEL beats everything; a too-short clip
+     * is discarded next (a half-second blip must not be transcribed
+     * either); then the armed TRANSCRIBE; otherwise SEND.
+     */
+    fun onRelease(elapsedMs: Long, zone: Zone): ReleaseAction {
+        if (zone == Zone.CANCEL) return ReleaseAction.CANCEL
         if (elapsedMs < MIN_DURATION_SEC * 1000L) return ReleaseAction.TOO_SHORT
+        if (zone == Zone.TRANSCRIBE) return ReleaseAction.TRANSCRIBE
         return ReleaseAction.SEND
     }
 

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.EmojiEmotions
@@ -110,6 +111,7 @@ import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.text.style.TextOverflow
 import com.tuxunchat.android.data.ChatLogic
 import com.tuxunchat.android.data.PreviewKeys
@@ -140,6 +142,7 @@ fun MainScreen(
     onOpenProfile: () -> Unit,
     onOpenFavorites: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenStatusFeed: () -> Unit = {},
     onOpenFriendProfile: (String) -> Unit,
     onOpenChat: (String) -> Unit,
     onOpenCreateGroup: () -> Unit,
@@ -474,7 +477,8 @@ fun MainScreen(
                     onOpenProfile = onOpenProfile,
                     onOpenMyQr = onOpenMyQr,
                     onOpenFavorites = onOpenFavorites,
-                    onOpenSettings = onOpenSettings
+                    onOpenSettings = onOpenSettings,
+                    onOpenStatusFeed = onOpenStatusFeed
                 )
             }
         }
@@ -2269,35 +2273,60 @@ private fun MeTab(
     onOpenProfile: () -> Unit,
     onOpenMyQr: () -> Unit,
     onOpenFavorites: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenStatusFeed: () -> Unit = {}
 ) {
-    Column(modifier = Modifier.fillMaxSize()) {
-        TopAppBar(title = { Text(stringResource(R.string.main_tab_me)) })
+    // My status (§59.13) and the friends-in-status heads for the
+    // second capsule (§84.1); both refresh together.
+    var myStatus by remember {
+        mutableStateOf<com.tuxunchat.android.data.StatusRow?>(null)
+    }
+    var statusTick by remember { mutableIntStateOf(0) }
+    var statusEditorOpen by remember { mutableStateOf(false) }
+    var statusViewOpen by remember { mutableStateOf(false) }
+    var friendsInStatus by remember {
+        mutableStateOf<List<com.tuxunchat.android.data.StatusFeedLogic.Entry>>(
+            emptyList()
+        )
+    }
+    LaunchedEffect(statusTick) {
+        myStatus = app.statuses.myStatus()
+        friendsInStatus = runCatching {
+            com.tuxunchat.android.ui.me.loadFriendsInStatus(app)
+        }.getOrDefault(emptyList())
+    }
+    // §84.1: the Me tab follows the WeChat reference's layout —
+    // no top bar, a full-width identity block (avatar 72 + name +
+    // TChatID line, QR glyph top-right, chevron at the edge), the
+    // status capsules under the text column, then full-width
+    // groups on the gray page ground. Functions are unchanged.
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Profile card (§17.7, modelled on the owner's WeChat
-            // reference): avatar + nickname + TChatID line; the row
-            // opens the profile, the QR glyph opens My QR directly.
-            Card {
-                ListItem(
-                    headlineContent = { Text(profile.shownName) },
-                    supportingContent = {
-                        Text(
-                            stringResource(
-                                R.string.me_tchatid_line, profile.shownTChatId
-                            )
-                        )
-                    },
-                    leadingContent = {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .clickableRow {
+                            app.haptics.perform(HapticLevel.L1)
+                            onOpenProfile()
+                        }
+                        .padding(start = 20.dp, end = 8.dp, top = 30.dp, bottom = 18.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.Top) {
                         AvatarBlock(
                             displayName = profile.shownName,
                             username = profile.username,
-                            size = 56,
+                            size = 72,
                             avatarPath = profile.avatarPath,
                             localAvatarFile = if (profile.avatarPath == null) {
                                 app.localAvatarFile()
@@ -2305,8 +2334,24 @@ private fun MeTab(
                                 null
                             }
                         )
-                    },
-                    trailingContent = {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(start = 16.dp, top = 4.dp)
+                        ) {
+                            Text(
+                                profile.shownName,
+                                style = MaterialTheme.typography.headlineSmall
+                            )
+                            Text(
+                                stringResource(
+                                    R.string.me_tchatid_line, profile.shownTChatId
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 6.dp)
+                            )
+                        }
                         IconButton(onClick = {
                             app.haptics.perform(HapticLevel.L1)
                             onOpenMyQr()
@@ -2316,94 +2361,87 @@ private fun MeTab(
                                 contentDescription = stringResource(R.string.main_my_qr)
                             )
                         }
-                    },
-                    colors = CardRowColors(),
-                    modifier = Modifier.clickableRow {
-                        app.haptics.perform(HapticLevel.L1)
-                        onOpenProfile()
+                        Icon(
+                            Icons.Filled.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .padding(top = 12.dp, end = 8.dp)
+                                .size(20.dp)
+                        )
                     }
-                )
-            }
-            // Status row (§59.13): my current status (or the set
-            // prompt); tapping opens the viewer when one is live,
-            // the editor when there is none. The editor is also
-            // reachable from the viewer's owner actions via the
-            // profile page — here a long row keeps it one tap away.
-            var myStatus by remember {
-                mutableStateOf<com.tuxunchat.android.data.StatusRow?>(null)
-            }
-            var statusTick by remember { mutableIntStateOf(0) }
-            var statusEditorOpen by remember { mutableStateOf(false) }
-            var statusViewOpen by remember { mutableStateOf(false) }
-            LaunchedEffect(statusTick) {
-                myStatus = app.statuses.myStatus()
-            }
-            Card {
-                ListItem(
-                    headlineContent = {
-                        Text(stringResource(R.string.status_row_title))
-                    },
-                    supportingContent = {
-                        val current = myStatus
-                        if (current != null) {
-                            com.tuxunchat.android.ui.me.StatusLineText(current)
-                        } else {
-                            Text(stringResource(R.string.status_row_empty))
-                        }
-                    },
-                    leadingContent = {
-                        Icon(Icons.Filled.EmojiEmotions, contentDescription = null)
-                    },
-                    trailingContent = {
-                        IconButton(onClick = {
-                            app.haptics.perform(HapticLevel.L1)
-                            statusEditorOpen = true
-                        }) {
-                            Icon(
-                                Icons.Filled.AddCircleOutline,
-                                contentDescription =
-                                    stringResource(R.string.status_set_title)
+                    // Status capsules, aligned with the text column
+                    // (avatar 72 + gap 16 = 88dp in).
+                    Row(
+                        modifier = Modifier.padding(start = 88.dp, top = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        MeStatusCapsule(
+                            label = if (myStatus != null) {
+                                buildString {
+                                    if (myStatus!!.emoji.isNotEmpty()) {
+                                        append(myStatus!!.emoji).append(' ')
+                                    }
+                                    append(myStatus!!.body)
+                                }
+                            } else {
+                                stringResource(R.string.status_capsule_set)
+                            },
+                            onClick = {
+                                app.haptics.perform(HapticLevel.L1)
+                                if (myStatus != null) {
+                                    statusViewOpen = true
+                                } else {
+                                    statusEditorOpen = true
+                                }
+                            }
+                        )
+                        if (friendsInStatus.isNotEmpty()) {
+                            MeStatusCapsule(
+                                label = stringResource(
+                                    R.string.me_status_friends_live,
+                                    friendsInStatus.size
+                                ),
+                                leadingEmoji = friendsInStatus.first()
+                                    .status.emoji.takeIf { it.isNotEmpty() },
+                                onClick = {
+                                    app.haptics.perform(HapticLevel.L1)
+                                    onOpenStatusFeed()
+                                }
                             )
                         }
-                    },
-                    colors = CardRowColors(),
-                    modifier = Modifier.clickableRow {
-                        app.haptics.perform(HapticLevel.L1)
-                        if (myStatus != null) {
-                            statusViewOpen = true
-                        } else {
-                            statusEditorOpen = true
-                        }
                     }
-                )
+                }
             }
-            if (statusEditorOpen) {
-                com.tuxunchat.android.ui.me.StatusEditorSheet(
-                    app = app,
-                    current = myStatus,
-                    onDismiss = { statusEditorOpen = false },
-                    onChanged = { statusTick++ }
-                )
-            }
-            if (statusViewOpen && myStatus != null) {
-                com.tuxunchat.android.ui.me.StatusViewSheet(
-                    app = app,
-                    status = myStatus!!,
-                    author = profile,
-                    myId = profile.id,
-                    onDismiss = { statusViewOpen = false }
-                )
-            }
-            // Favorites stands alone as its own group, Settings as
-            // another (§17.7).
-            Card {
+            // Groups: favorites alone, settings alone — the
+            // reference's standalone-group rhythm. (The TCPay
+            // service group takes the reference's service slot
+            // when that version lands; no placeholder is shown.)
+            Spacer(Modifier.height(10.dp))
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 ListItem(
-                    headlineContent = { Text(stringResource(R.string.main_favorites)) },
-                    supportingContent = {
-                        Text(stringResource(R.string.main_favorites_sub))
+                    headlineContent = {
+                        Text(
+                            stringResource(R.string.main_favorites),
+                            style = MaterialTheme.typography.bodyLarge
+                        )
                     },
                     leadingContent = {
-                        Icon(Icons.Filled.Star, contentDescription = null)
+                        Icon(
+                            Icons.Filled.Star,
+                            contentDescription = null,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    },
+                    trailingContent = {
+                        Icon(
+                            Icons.Filled.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     },
                     colors = CardRowColors(),
                     modifier = Modifier.clickableRow {
@@ -2412,11 +2450,31 @@ private fun MeTab(
                     }
                 )
             }
-            Card {
+            Spacer(Modifier.height(10.dp))
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 ListItem(
-                    headlineContent = { Text(stringResource(R.string.main_settings)) },
+                    headlineContent = {
+                        Text(
+                            stringResource(R.string.main_settings),
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                    },
                     leadingContent = {
-                        Icon(Icons.Filled.Settings, contentDescription = null)
+                        Icon(
+                            Icons.Filled.Settings,
+                            contentDescription = null,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    },
+                    trailingContent = {
+                        Icon(
+                            Icons.Filled.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     },
                     colors = CardRowColors(),
                     modifier = Modifier.clickableRow {
@@ -2425,6 +2483,68 @@ private fun MeTab(
                     }
                 )
             }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+    if (statusEditorOpen) {
+        com.tuxunchat.android.ui.me.StatusEditorSheet(
+            app = app,
+            current = myStatus,
+            onDismiss = { statusEditorOpen = false },
+            onChanged = { statusTick++ }
+        )
+    }
+    if (statusViewOpen && myStatus != null) {
+        com.tuxunchat.android.ui.me.StatusViewSheet(
+            app = app,
+            status = myStatus!!,
+            author = profile,
+            myId = profile.id,
+            onDismiss = { statusViewOpen = false }
+        )
+    }
+}
+
+/**
+ * One outlined status capsule on the Me tab (§84.1): the
+ * reference's pill under the identity text column — my own
+ * status (or the set prompt), and the friends-in-status pill
+ * when any friend is in one.
+ */
+@Composable
+private fun MeStatusCapsule(
+    label: String,
+    leadingEmoji: String? = null,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(15.dp),
+        color = androidx.compose.ui.graphics.Color.Transparent,
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp, MaterialTheme.colorScheme.outline
+        ),
+        modifier = Modifier
+            .height(30.dp)
+            .clickableRow(onClick = onClick)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 12.dp)
+        ) {
+            if (leadingEmoji != null) {
+                Text(
+                    leadingEmoji,
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(end = 6.dp)
+                )
+            }
+            Text(
+                label,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 170.dp)
+            )
         }
     }
 }

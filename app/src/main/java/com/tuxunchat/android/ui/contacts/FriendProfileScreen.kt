@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PersonOff
@@ -91,6 +90,8 @@ fun FriendProfileScreen(
     userId: String,
     onOpenChat: (String) -> Unit,
     onOpenPermissions: () -> Unit = {},
+    /** Friend settings page (§84.2b), wired by the nav host. */
+    onOpenFriendSettings: () -> Unit = {},
     /** Mutual-groups page (§37.2), wired by the nav host. */
     onOpenCommonGroups: () -> Unit = {},
     /** This friend's moments page (§37.3), wired by the nav host. */
@@ -101,19 +102,15 @@ fun FriendProfileScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val convStates by app.chatStore.convStates.collectAsState()
     val siteConfig by app.siteConfig.state.collectAsState()
     val remarksMap by app.remarks.remarks.collectAsState()
     val tagsData by app.tags.state.collectAsState()
     var ui by remember { mutableStateOf<FriendProfileUi>(FriendProfileUi.Loading) }
     var busy by remember { mutableStateOf(false) }
-    var confirmDelete by remember { mutableStateOf(false) }
-    var editRemark by remember { mutableStateOf(false) }
-    var remarkInput by remember { mutableStateOf("") }
-    var editTags by remember { mutableStateOf(false) }
-    var tagChecked by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var newTagInput by remember { mutableStateOf("") }
-    var newTagError by remember { mutableStateOf(false) }
+    // §84.2b: remark/tag editing, mute and delete live on the
+    // friend settings page now; the profile keeps display + the
+    // call chooser state.
+    var callChooserOpen by remember { mutableStateOf(false) }
     var fingerprintExpanded by remember { mutableStateOf(false) }
     // §37.1: the two new rows' assembly, keyed by user so one
     // friend's count/thumbnails never bleed into the next profile.
@@ -131,9 +128,7 @@ fun FriendProfileScreen(
     val withdrawnText = stringResource(R.string.contacts_withdrawn)
     val rejectedText = stringResource(R.string.contacts_rejected)
     val fingerprintCopiedText = stringResource(R.string.profile_fingerprint_copied)
-    val remarkSavedText = stringResource(R.string.profile_remark_saved)
     val loadFailedText = stringResource(R.string.common_load_failed)
-    val deletedText = stringResource(R.string.profile_deleted)
     val acceptedText = stringResource(R.string.profile_accepted)
     val fingerprintClipLabel = stringResource(R.string.profile_clip_label)
 
@@ -231,7 +226,31 @@ fun FriendProfileScreen(
         }
     }
 
-    DetailScaffold(title = stringResource(R.string.profile_title), onBack = onBack) { padding ->
+    // §84.2: the reference's profile page has no title text —
+    // the header block speaks for itself — and friends get the
+    // "···" entry to the friend settings page in the top bar.
+    DetailScaffold(
+        title = "",
+        onBack = onBack,
+        actions = {
+            val state = ui
+            if (state is FriendProfileUi.Loaded &&
+                state.relation == RelationState.FRIEND
+            ) {
+                androidx.compose.material3.IconButton(onClick = {
+                    app.haptics.perform(HapticLevel.L1)
+                    onOpenFriendSettings()
+                }) {
+                    Icon(
+                        androidx.compose.material.icons.Icons.Filled.MoreHoriz,
+                        contentDescription = stringResource(
+                            R.string.friend_settings_title
+                        )
+                    )
+                }
+            }
+        }
+    ) { padding ->
         when (val state = ui) {
             FriendProfileUi.Loading -> Box(
                 modifier = Modifier
@@ -260,47 +279,103 @@ fun FriendProfileScreen(
                     .resolve(profile, remark)
                 val fingerprint = PublicKeyFingerprint.ofBase64(profile.publicKey)
                 ScrollPage(padding) {
+                    // §84.2: header as a row block (reference
+                    // 5405) — big avatar left, the text column
+                    // right: name with the gender mark inline,
+                    // TChatID line, region line; the bio spans
+                    // the full width underneath.
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(
                             modifier = Modifier.padding(20.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            AvatarBlock(
-                                displayName = displayName,
-                                username = profile.username,
-                                size = 72,
-                                avatarPath = profile.avatarPath
-                            )
-                            Text(
-                                displayName,
-                                style = MaterialTheme.typography.headlineSmall
-                            )
-                            if (remark != null) {
-                                Text(
-                                    stringResource(R.string.profile_nickname_line, profile.shownName),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                            androidx.compose.foundation.layout.Row {
+                                AvatarBlock(
+                                    displayName = displayName,
+                                    username = profile.username,
+                                    size = 76,
+                                    avatarPath = profile.avatarPath
                                 )
+                                Column(
+                                    modifier = Modifier.padding(start = 16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    androidx.compose.foundation.layout.Row(
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            displayName,
+                                            style = MaterialTheme.typography.headlineSmall
+                                        )
+                                        // Gender (§59.8) as the
+                                        // reference's inline mark
+                                        // next to the name.
+                                        when (profile.gender) {
+                                            Profile.GENDER_MALE -> Icon(
+                                                androidx.compose.material.icons.Icons
+                                                    .Filled.Male,
+                                                contentDescription = stringResource(
+                                                    R.string.profile_gender_male
+                                                ),
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier
+                                                    .padding(start = 6.dp)
+                                                    .androidx.compose.foundation.layout
+                                                    .size(20.dp)
+                                            )
+                                            Profile.GENDER_FEMALE -> Icon(
+                                                androidx.compose.material.icons.Icons
+                                                    .Filled.Female,
+                                                contentDescription = stringResource(
+                                                    R.string.profile_gender_female
+                                                ),
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier
+                                                    .padding(start = 6.dp)
+                                                    .androidx.compose.foundation.layout
+                                                    .size(20.dp)
+                                            )
+                                        }
+                                    }
+                                    if (remark != null) {
+                                        Text(
+                                            stringResource(
+                                                R.string.profile_nickname_line,
+                                                profile.shownName
+                                            ),
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = MaterialTheme.colorScheme
+                                                .onSurfaceVariant
+                                        )
+                                    }
+                                    // §67 F9: exactly one TChatID line.
+                                    Text(
+                                        stringResource(
+                                            R.string.me_tchatid_line,
+                                            profile.shownTChatId
+                                        ),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme
+                                            .onSurfaceVariant,
+                                        // §74.6: long-press copies
+                                        // their TChatID.
+                                        modifier = Modifier.longPressCopy(
+                                            profile.shownTChatId
+                                        )
+                                    )
+                                    profile.region?.takeIf { it.isNotBlank() }
+                                        ?.let { region ->
+                                            Text(
+                                                stringResource(
+                                                    R.string.profile_region_line, region
+                                                ),
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                color = MaterialTheme.colorScheme
+                                                    .onSurfaceVariant
+                                            )
+                                        }
+                                }
                             }
-                            // §67 F9: exactly one TChatID line.
-                            // The de-username pass (§59.22) had
-                            // re-labelled the legacy username line
-                            // to "TChatID: …" instead of removing
-                            // it, and the dedicated TChatID line
-                            // was added right below — the identity
-                            // card showed the same line twice.
-                            Text(
-                                stringResource(
-                                    R.string.me_tchatid_line, profile.shownTChatId
-                                ),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                // §74.6: long-press copies their
-                                // TChatID.
-                                modifier = Modifier.longPressCopy(
-                                    profile.shownTChatId
-                                )
-                            )
                             // Their description (§23.3): only when
                             // set — an unset bio shows no line at all.
                             profile.shownBio?.let { bio ->
@@ -315,35 +390,6 @@ fun FriendProfileScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                            }
-                            // Gender / region (§59.8): lines only
-                            // appear when the owner set them.
-                            if (profile.gender == Profile.GENDER_MALE) {
-                                Text(
-                                    stringResource(
-                                        R.string.profile_gender_line,
-                                        stringResource(R.string.profile_gender_male)
-                                    ),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            if (profile.gender == Profile.GENDER_FEMALE) {
-                                Text(
-                                    stringResource(
-                                        R.string.profile_gender_line,
-                                        stringResource(R.string.profile_gender_female)
-                                    ),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            profile.region?.takeIf { it.isNotBlank() }?.let { region ->
-                                Text(
-                                    stringResource(R.string.profile_region_line, region),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
                             }
                         }
                     }
@@ -450,140 +496,101 @@ fun FriendProfileScreen(
                             }
                         }
                     }
+                    // §84.2: one 资料 group (reference 5405's
+                    // grouped rows): remark and tags show their
+                    // values and open the friend settings page to
+                    // edit; permissions and mute live there too
+                    // (§84.2b). "Friends since" (§36.2) stays a
+                    // display row inside the same group, only when
+                    // the server row carried a parseable stamp.
                     AnimatedVisibility(visible = state.relation == RelationState.FRIEND) {
                         Card(modifier = Modifier.fillMaxWidth()) {
-                            ListItem(
-                                colors = CardRowColors(),
-                                headlineContent = { Text(stringResource(R.string.profile_remark)) },
-                                supportingContent = {
-                                    Text(
-                                        if (remark != null) {
-                                            stringResource(
-                                                R.string.profile_remark_current, remark
-                                            )
-                                        } else {
-                                            stringResource(R.string.profile_remark_unset)
-                                        }
-                                    )
-                                },
-                                trailingContent = {
-                                    Icon(
-                                        Icons.Filled.Edit,
-                                        contentDescription = stringResource(R.string.profile_edit_remark)
-                                    )
-                                },
-                                modifier = Modifier.clickableRow {
-                                    remarkInput = remark ?: ""
-                                    editRemark = true
-                                    app.haptics.perform(HapticLevel.L1)
-                                }
-                            )
-                        }
-                    }
-                    AnimatedVisibility(visible = state.relation == RelationState.FRIEND) {
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            ListItem(
-                                colors = CardRowColors(),
-                                headlineContent = { Text(stringResource(R.string.tags_title)) },
-                                supportingContent = {
-                                    val friendTags = tagsData.assignments[userId]
-                                        ?: emptySet()
-                                    Text(
-                                        if (friendTags.isEmpty()) {
-                                            stringResource(R.string.tags_unset)
-                                        } else {
-                                            friendTags.joinToString(
-                                                stringResource(R.string.list_comma_separator)
-                                            )
-                                        }
-                                    )
-                                },
-                                trailingContent = {
-                                    Icon(
-                                        Icons.Filled.Edit,
-                                        contentDescription = stringResource(R.string.tags_edit_title)
-                                    )
-                                },
-                                modifier = Modifier.clickableRow {
-                                    tagChecked = tagsData.assignments[userId] ?: emptySet()
-                                    newTagInput = ""
-                                    newTagError = false
-                                    editTags = true
-                                    app.haptics.perform(HapticLevel.L1)
-                                }
-                            )
-                        }
-                    }
-                    AnimatedVisibility(visible = state.relation == RelationState.FRIEND) {
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            ListItem(
-                                colors = CardRowColors(),
-                                headlineContent = { Text(stringResource(R.string.perm_title)) },
-                                supportingContent = {
-                                    Text(stringResource(R.string.perm_profile_hint))
-                                },
-                                trailingContent = {
-                                    Icon(
-                                        Icons.Filled.ChevronRight,
-                                        contentDescription = null
-                                    )
-                                },
-                                modifier = Modifier.clickableRow {
-                                    app.haptics.perform(HapticLevel.L1)
-                                    onOpenPermissions()
-                                }
-                            )
-                        }
-                    }
-                    AnimatedVisibility(visible = state.relation == RelationState.FRIEND) {
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            ListItem(
-                                colors = CardRowColors(),
-                                headlineContent = { Text(stringResource(R.string.profile_mute)) },
-                                supportingContent = {
-                                    Text(stringResource(R.string.profile_mute_desc))
-                                },
-                                trailingContent = {
-                                    Switch(
-                                        checked = convStates[userId]?.muted == true,
-                                        onCheckedChange = { checked ->
-                                            app.haptics.perform(HapticLevel.L2)
-                                            scope.launch {
-                                                app.chatStore.updateConvState(userId) {
-                                                    it.copy(muted = checked)
-                                                }
+                            Column {
+                                ListItem(
+                                    colors = CardRowColors(),
+                                    headlineContent = {
+                                        Text(stringResource(R.string.profile_remark))
+                                    },
+                                    supportingContent = {
+                                        Text(
+                                            if (remark != null) {
+                                                stringResource(
+                                                    R.string.profile_remark_current, remark
+                                                )
+                                            } else {
+                                                stringResource(R.string.profile_remark_unset)
                                             }
+                                        )
+                                    },
+                                    trailingContent = {
+                                        Icon(
+                                            Icons.Filled.ChevronRight,
+                                            contentDescription = null
+                                        )
+                                    },
+                                    modifier = Modifier.clickableRow {
+                                        app.haptics.perform(HapticLevel.L1)
+                                        onOpenFriendSettings()
+                                    }
+                                )
+                                GroupDivider()
+                                ListItem(
+                                    colors = CardRowColors(),
+                                    headlineContent = {
+                                        Text(stringResource(R.string.tags_title))
+                                    },
+                                    supportingContent = {
+                                        val friendTags = tagsData.assignments[userId]
+                                            ?: emptySet()
+                                        Text(
+                                            if (friendTags.isEmpty()) {
+                                                stringResource(R.string.tags_unset)
+                                            } else {
+                                                friendTags.joinToString(
+                                                    stringResource(
+                                                        R.string.list_comma_separator
+                                                    )
+                                                )
+                                            }
+                                        )
+                                    },
+                                    trailingContent = {
+                                        Icon(
+                                            Icons.Filled.ChevronRight,
+                                            contentDescription = null
+                                        )
+                                    },
+                                    modifier = Modifier.clickableRow {
+                                        app.haptics.perform(HapticLevel.L1)
+                                        onOpenFriendSettings()
+                                    }
+                                )
+                                if (state.friendSinceMs != null) {
+                                    val sinceDate = java.time.Instant
+                                        .ofEpochMilli(state.friendSinceMs)
+                                        .atZone(java.time.ZoneId.systemDefault())
+                                        .toLocalDate()
+                                    GroupDivider()
+                                    ListItem(
+                                        colors = CardRowColors(),
+                                        headlineContent = {
+                                            Text(
+                                                stringResource(
+                                                    R.string.profile_friend_since
+                                                )
+                                            )
+                                        },
+                                        trailingContent = {
+                                            Text(
+                                                "${sinceDate.year}/${sinceDate.monthValue}/${sinceDate.dayOfMonth}",
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                color = MaterialTheme.colorScheme
+                                                    .onSurfaceVariant
+                                            )
                                         }
                                     )
                                 }
-                            )
-                        }
-                    }
-                    // §36.2: "friends since" — display only, and
-                    // only when the server row carried a parseable
-                    // creation stamp.
-                    AnimatedVisibility(
-                        visible = state.relation == RelationState.FRIEND &&
-                            state.friendSinceMs != null
-                    ) {
-                        val sinceDate = java.time.Instant
-                            .ofEpochMilli(state.friendSinceMs ?: 0L)
-                            .atZone(java.time.ZoneId.systemDefault())
-                            .toLocalDate()
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            ListItem(
-                                colors = CardRowColors(),
-                                headlineContent = {
-                                    Text(stringResource(R.string.profile_friend_since))
-                                },
-                                trailingContent = {
-                                    Text(
-                                        "${sinceDate.year}/${sinceDate.monthValue}/${sinceDate.dayOfMonth}",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            )
+                            }
                         }
                     }
                     // §37.1: moments + mutual groups, one card with
@@ -653,50 +660,50 @@ fun FriendProfileScreen(
                             }
                         }
                     }
+                    // §84.2: the action area is two centered
+                    // full-width rows (reference 5405): send a
+                    // message, and voice/video call — the call row
+                    // opens a chooser, then runs the same gated
+                    // onStartCall as before (§36.2). Delete moved
+                    // to the friend settings page (§84.2b).
                     AnimatedVisibility(visible = state.relation == RelationState.FRIEND) {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Button(
-                                onClick = {
-                                    app.haptics.perform(HapticLevel.L1)
-                                    onOpenChat(profile.id)
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) { Text(stringResource(R.string.profile_send_message)) }
-                            // §36.2: the WeChat profile's second
-                            // action row — voice / video call, under
-                            // the same site-wide calls flag that
-                            // gates the chat page's call button.
-                            if (siteConfig.callsEnabled) {
-                                androidx.compose.foundation.layout.Row(
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickableRow {
+                                            app.haptics.perform(HapticLevel.L1)
+                                            onOpenChat(profile.id)
+                                        }
+                                        .padding(vertical = 14.dp),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            app.haptics.perform(HapticLevel.L1)
-                                            onStartCall(profile.id, false)
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    ) { Text(stringResource(R.string.chat_call_voice)) }
-                                    OutlinedButton(
-                                        onClick = {
-                                            app.haptics.perform(HapticLevel.L1)
-                                            onStartCall(profile.id, true)
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    ) { Text(stringResource(R.string.chat_call_video)) }
+                                    Text(
+                                        stringResource(R.string.profile_send_message),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
                                 }
                             }
-                            // Danger zone (§13.3): kept apart from the
-                            // primary action, red text, full width.
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                TextButton(
-                                    onClick = { confirmDelete = true },
-                                    colors = ButtonDefaults.textButtonColors(
-                                        contentColor = MaterialTheme.colorScheme.error
-                                    ),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) { Text(stringResource(R.string.profile_delete_friend)) }
+                            if (siteConfig.callsEnabled) {
+                                Card(modifier = Modifier.fillMaxWidth()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickableRow {
+                                                app.haptics.perform(HapticLevel.L1)
+                                                callChooserOpen = true
+                                            }
+                                            .padding(vertical = 14.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            stringResource(R.string.profile_call_action),
+                                            style = MaterialTheme.typography.titleMedium
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -784,6 +791,307 @@ fun FriendProfileScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                }
+                if (callChooserOpen) {
+                    AlertDialog(
+                        onDismissRequest = { callChooserOpen = false },
+                        title = {
+                            Text(stringResource(R.string.profile_call_chooser_title))
+                        },
+                        text = {
+                            Column {
+                                ListItem(
+                                    colors = CardRowColors(),
+                                    headlineContent = {
+                                        Text(stringResource(R.string.chat_call_voice))
+                                    },
+                                    modifier = Modifier.clickableRow {
+                                        callChooserOpen = false
+                                        app.haptics.perform(HapticLevel.L1)
+                                        onStartCall(profile.id, false)
+                                    }
+                                )
+                                ListItem(
+                                    colors = CardRowColors(),
+                                    headlineContent = {
+                                        Text(stringResource(R.string.chat_call_video))
+                                    },
+                                    modifier = Modifier.clickableRow {
+                                        callChooserOpen = false
+                                        app.haptics.perform(HapticLevel.L1)
+                                        onStartCall(profile.id, true)
+                                    }
+                                )
+                            }
+                        },
+                        confirmButton = {},
+                        dismissButton = {
+                            TextButton(onClick = { callChooserOpen = false }) {
+                                Text(stringResource(R.string.common_cancel))
+                            }
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Friend settings (§84.2b, reference 5406): everything the
+ * reference keeps behind its profile's "···" — remark and tags
+ * editing (the same dialogs the profile used to host, logic
+ * byte-identical), the permissions entry, the message mute
+ * switch, and delete friend at the bottom. The profile page
+ * itself now only displays values and navigates here.
+ */
+@Composable
+fun FriendSettingsScreen(
+    app: TuxunChatApp,
+    userId: String,
+    onOpenPermissions: () -> Unit = {},
+    /** After delete succeeds — the nav host pops past the profile too. */
+    onDeleted: () -> Unit,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val remarksMap by app.remarks.remarks.collectAsState()
+    val tagsData by app.tags.state.collectAsState()
+    val convStates by app.chatStore.convStates.collectAsState()
+    var shown by remember { mutableStateOf<Profile?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var editRemark by remember { mutableStateOf(false) }
+    var remarkInput by remember { mutableStateOf("") }
+    var editTags by remember { mutableStateOf(false) }
+    var tagChecked by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var newTagInput by remember { mutableStateOf("") }
+    var newTagError by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+
+    fun toast(text: String) {
+        Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+    }
+
+    val remarkSavedText = stringResource(R.string.profile_remark_saved)
+    val deletedText = stringResource(R.string.profile_deleted)
+    val loadFailedText = stringResource(R.string.common_load_failed)
+    val notConfiguredText = stringResource(R.string.contacts_not_configured)
+
+    suspend fun load() {
+        failed = false
+        shown = (app.friends.profileById(userId) as? RepoOutcome.Ok)?.value
+        if (shown == null) failed = true
+    }
+
+    LaunchedEffect(userId) {
+        try {
+            load()
+        } catch (e: Throwable) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            failed = true
+        }
+    }
+
+    DetailScaffold(
+        title = stringResource(R.string.friend_settings_title),
+        onBack = onBack
+    ) { padding ->
+        val profile = shown
+        when {
+            profile == null && !failed -> Box(
+                modifier = Modifier.fillMaxSize().padding(padding),
+                contentAlignment = Alignment.Center
+            ) { CircularProgressIndicator() }
+            profile == null -> Box(modifier = Modifier.padding(padding)) {
+                EmptyState(
+                    icon = Icons.Filled.PersonOff,
+                    title = loadFailedText,
+                    subtitle = stringResource(R.string.contacts_check_network),
+                    buttonText = stringResource(R.string.common_retry),
+                    onButton = { scope.launch { load() } }
+                )
+            }
+            else -> {
+                val remark = remarksMap[userId]
+                val displayName = com.tuxunchat.android.data.DisplayNames
+                    .resolve(profile, remark)
+                ScrollPage(padding) {
+                    Text(
+                        stringResource(R.string.friend_settings_profile_group),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column {
+                            ListItem(
+                                colors = CardRowColors(),
+                                headlineContent = {
+                                    Text(stringResource(R.string.profile_remark))
+                                },
+                                supportingContent = {
+                                    Text(
+                                        if (remark != null) {
+                                            stringResource(
+                                                R.string.profile_remark_current, remark
+                                            )
+                                        } else {
+                                            stringResource(R.string.profile_remark_unset)
+                                        }
+                                    )
+                                },
+                                trailingContent = {
+                                    Icon(
+                                        Icons.Filled.ChevronRight,
+                                        contentDescription = null
+                                    )
+                                },
+                                modifier = Modifier.clickableRow {
+                                    remarkInput = remark ?: ""
+                                    editRemark = true
+                                    app.haptics.perform(HapticLevel.L1)
+                                }
+                            )
+                            GroupDivider()
+                            ListItem(
+                                colors = CardRowColors(),
+                                headlineContent = {
+                                    Text(stringResource(R.string.tags_title))
+                                },
+                                supportingContent = {
+                                    val friendTags = tagsData.assignments[userId]
+                                        ?: emptySet()
+                                    Text(
+                                        if (friendTags.isEmpty()) {
+                                            stringResource(R.string.tags_unset)
+                                        } else {
+                                            friendTags.joinToString(
+                                                stringResource(
+                                                    R.string.list_comma_separator
+                                                )
+                                            )
+                                        }
+                                    )
+                                },
+                                trailingContent = {
+                                    Icon(
+                                        Icons.Filled.ChevronRight,
+                                        contentDescription = null
+                                    )
+                                },
+                                modifier = Modifier.clickableRow {
+                                    tagChecked = tagsData.assignments[userId] ?: emptySet()
+                                    newTagInput = ""
+                                    newTagError = false
+                                    editTags = true
+                                    app.haptics.perform(HapticLevel.L1)
+                                }
+                            )
+                            GroupDivider()
+                            ListItem(
+                                colors = CardRowColors(),
+                                headlineContent = {
+                                    Text(stringResource(R.string.perm_title))
+                                },
+                                supportingContent = {
+                                    Text(stringResource(R.string.perm_profile_hint))
+                                },
+                                trailingContent = {
+                                    Icon(
+                                        Icons.Filled.ChevronRight,
+                                        contentDescription = null
+                                    )
+                                },
+                                modifier = Modifier.clickableRow {
+                                    app.haptics.perform(HapticLevel.L1)
+                                    onOpenPermissions()
+                                }
+                            )
+                        }
+                    }
+                    Text(
+                        stringResource(R.string.friend_settings_mute_group),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        ListItem(
+                            colors = CardRowColors(),
+                            headlineContent = {
+                                Text(stringResource(R.string.profile_mute))
+                            },
+                            supportingContent = {
+                                Text(stringResource(R.string.profile_mute_desc))
+                            },
+                            trailingContent = {
+                                Switch(
+                                    checked = convStates[userId]?.muted == true,
+                                    onCheckedChange = { checked ->
+                                        app.haptics.perform(HapticLevel.L2)
+                                        scope.launch {
+                                            app.chatStore.updateConvState(userId) {
+                                                it.copy(muted = checked)
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                        )
+                    }
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        TextButton(
+                            onClick = { confirmDelete = true },
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = MaterialTheme.colorScheme.error
+                            ),
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(stringResource(R.string.profile_delete_friend)) }
+                    }
+                }
+                if (editRemark) {
+                    AlertDialog(
+                        onDismissRequest = { editRemark = false },
+                        title = { Text(stringResource(R.string.profile_remark)) },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                androidx.compose.material3.OutlinedTextField(
+                                    value = remarkInput,
+                                    onValueChange = { remarkInput = it },
+                                    label = { Text(stringResource(R.string.profile_remark)) },
+                                    singleLine = true,
+                                    supportingText = {
+                                        Text(
+                                            "${remarkInput.length}/" +
+                                                com.tuxunchat.android.data.DisplayNames.REMARK_MAX
+                                        )
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Text(
+                                    stringResource(R.string.profile_remark_dialog_note),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    editRemark = false
+                                    app.remarks.setRemark(userId, remarkInput)
+                                    app.haptics.perform(HapticLevel.L2)
+                                    toast(remarkSavedText)
+                                }
+                            ) { Text(stringResource(R.string.common_save)) }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { editRemark = false }) {
+                                Text(stringResource(R.string.common_cancel))
+                            }
+                        }
+                    )
                 }
                 if (editTags) {
                     AlertDialog(
@@ -881,47 +1189,6 @@ fun FriendProfileScreen(
                         }
                     )
                 }
-                if (editRemark) {
-                    AlertDialog(
-                        onDismissRequest = { editRemark = false },
-                        title = { Text(stringResource(R.string.profile_remark)) },
-                        text = {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                androidx.compose.material3.OutlinedTextField(
-                                    value = remarkInput,
-                                    onValueChange = { remarkInput = it },
-                                    label = { Text(stringResource(R.string.profile_remark)) },
-                                    singleLine = true,
-                                    supportingText = {
-                                        Text(
-                                            "${remarkInput.length}/" +
-                                                com.tuxunchat.android.data.DisplayNames.REMARK_MAX
-                                        )
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                Text(
-                                    stringResource(R.string.profile_remark_dialog_note),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        },
-                        confirmButton = {
-                            TextButton(
-                                onClick = {
-                                    editRemark = false
-                                    app.remarks.setRemark(userId, remarkInput)
-                                    app.haptics.perform(HapticLevel.L2)
-                                    toast(remarkSavedText)
-                                }
-                            ) { Text(stringResource(R.string.common_save)) }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = { editRemark = false }) { Text(stringResource(R.string.common_cancel)) }
-                        }
-                    )
-                }
                 if (confirmDelete) {
                     AlertDialog(
                         onDismissRequest = { confirmDelete = false },
@@ -935,11 +1202,25 @@ fun FriendProfileScreen(
                             TextButton(
                                 onClick = {
                                     confirmDelete = false
-                                    runAction(
-                                        { app.friends.removeRelation(profile.id) },
-                                        deletedText,
-                                        pop = true
-                                    )
+                                    busy = true
+                                    scope.launch {
+                                        when (val outcome = app.friends
+                                            .removeRelation(profile.id)
+                                        ) {
+                                            is RepoOutcome.Ok -> {
+                                                app.haptics.perform(HapticLevel.L2)
+                                                toast(deletedText)
+                                                onDeleted()
+                                            }
+                                            is RepoOutcome.Failed -> {
+                                                app.haptics.perform(HapticLevel.L4)
+                                                toast(outcome.message)
+                                            }
+                                            RepoOutcome.NotConfigured ->
+                                                toast(notConfiguredText)
+                                        }
+                                        busy = false
+                                    }
                                 }
                             ) {
                                 Text(
@@ -949,7 +1230,9 @@ fun FriendProfileScreen(
                             }
                         },
                         dismissButton = {
-                            TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.profile_delete_cancel)) }
+                            TextButton(onClick = { confirmDelete = false }) {
+                                Text(stringResource(R.string.profile_delete_cancel))
+                            }
                         }
                     )
                 }

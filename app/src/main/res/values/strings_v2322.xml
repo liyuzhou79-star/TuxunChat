@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- §84 (v2.3.22): WeChat-reference layout alignment — Me tab
+     capsules, friend profile / friend settings, status feed and
+     editor, switch-account cards, recording overlay zones, and
+     the unified group-write failure wording. -->
+<resources>
+    <!-- Me tab status capsules -->
+    <string name="status_capsule_set">+ 状态</string>
+    <string name="me_status_friends_live">%1$d 位好友在状态</string>
+
+    <!-- Friend profile / friend settings -->
+    <string name="friend_settings_title">朋友设置</string>
+    <string name="friend_settings_profile_group">设定朋友资料</string>
+    <string name="profile_info_group">资料</string>
+    <string name="profile_call_chooser_title">选择通话方式</string>
+    <string name="profile_call_action">语音/视频通话</string>
+
+    <!-- Status feed -->
+    <string name="status_feed_post">发一个</string>
+    <string name="status_feed_group_text">%1$d 个朋友在%2$s</string>
+    <string name="status_feed_group_count">%1$d 个朋友</string>
+    <string name="status_feed_empty_title">还没有好友在状态中</string>
+    <string name="status_feed_empty_sub">好友设了状态，会显示在这里</string>
+    <string name="status_feed_yesterday">昨天</string>
+
+    <!-- Status editor -->
+    <string name="status_editor_recent">最近使用</string>
+    <string name="status_editor_pick">选个状态</string>
+    <string name="status_editor_preview_empty">填写状态</string>
+    <string name="status_cat_faces">表情</string>
+    <string name="status_cat_hands">手势</string>
+    <string name="status_cat_symbols">心情符号</string>
+    <string name="status_cat_nature">天气自然</string>
+    <string name="status_cat_food">吃喝</string>
+    <string name="status_cat_activity">活动</string>
+    <string name="status_cat_animals">动物</string>
+    <string name="status_cat_daily">日常</string>
+
+    <!-- Switch account -->
+    <string name="account_switch_hint">轻触头像以切换账号</string>
+    <string name="account_current_use">当前使用</string>
+    <string name="account_add_card">新增账号</string>
+
+    <!-- Recording overlay zones -->
+    <string name="chat_rec_zone_cancel">取消</string>
+    <string name="chat_rec_zone_send">松开 传送</string>
+    <string name="chat_rec_zone_text">滑到这里 转成文字</string>
+    <string name="chat_rec_release_cancel">松开 取消</string>
+    <string name="chat_rec_release_text">松开 转成文字</string>
+    <string name="chat_rec_text_ready">已转成文字，检查一下再发送</string>
+
+    <!-- Group write failures (§84.6, same shape as §83 create) -->
+    <string name="group_invite_refused">邀请没成功：%1$s这一步被服务器拒绝了（%2$s）。重试一般没用，把这条提示告诉站长，让他看一下服务器。</string>
+    <string name="group_invite_unknown">邀请没成功：%1$s这一步出了问题（%2$s），稍后再试；一直不行就把括号里的内容告诉站长。</string>
+    <string name="group_kick_refused">没能把人移出群：%1$s这一步被服务器拒绝了（%2$s）。重试一般没用，把这条提示告诉站长，让他看一下服务器。</string>
+    <string name="group_kick_unknown">没能把人移出群：%1$s这一步出了问题（%2$s），稍后再试；一直不行就把括号里的内容告诉站长。</string>
+    <string name="group_heal_refused">群密钥补发没成功：%1$s这一步被服务器拒绝了（%2$s）。把这条提示告诉站长，让他看一下服务器。</string>
+    <string name="group_heal_unknown">群密钥补发没成功：%1$s这一步出了问题（%2$s），稍后再进群会再试。</string>
+    <string name="group_write_step_members">写入成员名单</string>
+    <string name="group_write_step_keys">发送群密钥</string>
+    <string name="group_write_step_remove">移除成员</string>
+    <string name="group_write_step_rotate">轮换群密钥</string>
+</resources>

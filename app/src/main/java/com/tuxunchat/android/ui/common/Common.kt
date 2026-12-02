@@ -278,6 +278,10 @@ fun EmptyStateContent(
 fun DetailScaffold(
     title: String,
     onBack: () -> Unit,
+    // §84.2: optional top-bar actions (e.g. the friend profile's
+    // "···" entry to friend settings). Default empty — every
+    // existing page renders exactly as before.
+    actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
     content: @Composable (PaddingValues) -> Unit
 ) {
     Scaffold(
@@ -294,7 +298,8 @@ fun DetailScaffold(
                             contentDescription = stringResource(com.tuxunchat.android.R.string.common_back)
                         )
                     }
-                }
+                },
+                actions = actions
             )
         },
         content = content

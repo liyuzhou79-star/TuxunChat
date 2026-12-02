@@ -1138,6 +1138,7 @@ private fun AppRoot(app: TuxunChatApp) {
                         onOpenMoments = { navController.navigate("moments") },
                         onOpenProfile = { navController.navigate("profile") },
                         onOpenFavorites = { navController.navigate("favorites") },
+                        onOpenStatusFeed = { navController.navigate("status_feed") },
                         onOpenSettings = { navController.navigate("settings") },
                         onOpenFriendProfile = { navController.navigate("friend_profile/$it") },
                         onOpenChat = { navController.navigate("chat/$it") },
@@ -1266,6 +1267,9 @@ private fun AppRoot(app: TuxunChatApp) {
                         onOpenPermissions = {
                             navController.navigate("friend_permissions/$userId")
                         },
+                        onOpenFriendSettings = {
+                            navController.navigate("friend_settings/$userId")
+                        },
                         onOpenCommonGroups = {
                             navController.navigate("common_groups/$userId")
                         },
@@ -1295,6 +1299,29 @@ private fun AppRoot(app: TuxunChatApp) {
                                     profileCallPermissions, permissions
                                 )
                             }
+                        },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            // §84.2b: friend settings — reached from the profile
+            // page's "···"; delete pops back through the profile.
+            composable(
+                route = "friend_settings/{userId}",
+                arguments = listOf(navArgument("userId") { type = NavType.StringType })
+            ) { entry ->
+                val current = profile
+                val userId = entry.arguments?.getString("userId")
+                if (current != null && userId != null) {
+                    com.tuxunchat.android.ui.contacts.FriendSettingsScreen(
+                        app = app,
+                        userId = userId,
+                        onOpenPermissions = {
+                            navController.navigate("friend_permissions/$userId")
+                        },
+                        onDeleted = {
+                            navController.popBackStack()
+                            navController.popBackStack()
                         },
                         onBack = { navController.popBackStack() }
                     )
@@ -2155,6 +2182,17 @@ private fun AppRoot(app: TuxunChatApp) {
                     onOpenImage = { navController.navigate("image_viewer") },
                     onBack = { navController.popBackStack() }
                 )
+            }
+            // §84.3: the friends status feed (Me tab's second capsule).
+            composable("status_feed") {
+                val current = profile
+                if (current != null) {
+                    com.tuxunchat.android.ui.me.StatusFeedScreen(
+                        app = app,
+                        myProfile = current,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
             }
             composable("forward_picker") {
                 val current = profile

@@ -92,6 +92,60 @@ class VoiceLogicTest {
         assertEquals(210, VoiceLogic.bubbleWidthDp(60))
     }
 
+    // ---- §84.5 recording zones ----
+
+    @Test
+    fun armedZone_boundaries() {
+        // Straight up past the cancel line cancels; up-left too.
+        assertEquals(VoiceLogic.Zone.CANCEL, VoiceLogic.armedZone(0f, 80f))
+        assertEquals(VoiceLogic.Zone.CANCEL, VoiceLogic.armedZone(59f, 120f))
+        // Right-and-up past both lines turns into text — even
+        // when the finger is also high enough to cancel, the
+        // right slide wins (cancel needs the finger left of it).
+        assertEquals(VoiceLogic.Zone.TRANSCRIBE, VoiceLogic.armedZone(60f, 40f))
+        assertEquals(VoiceLogic.Zone.TRANSCRIBE, VoiceLogic.armedZone(120f, 90f))
+        // Short of either line, it stays send.
+        assertEquals(VoiceLogic.Zone.SEND, VoiceLogic.armedZone(60f, 39f))
+        assertEquals(VoiceLogic.Zone.SEND, VoiceLogic.armedZone(0f, 79f))
+        assertEquals(VoiceLogic.Zone.SEND, VoiceLogic.armedZone(-30f, 0f))
+    }
+
+    @Test
+    fun onRelease_zoneOrder() {
+        // CANCEL beats everything, even a half-second blip.
+        assertEquals(
+            VoiceLogic.ReleaseAction.CANCEL,
+            VoiceLogic.onRelease(500, VoiceLogic.Zone.CANCEL)
+        )
+        // A too-short clip is discarded, never transcribed.
+        assertEquals(
+            VoiceLogic.ReleaseAction.TOO_SHORT,
+            VoiceLogic.onRelease(500, VoiceLogic.Zone.TRANSCRIBE)
+        )
+        assertEquals(
+            VoiceLogic.ReleaseAction.TOO_SHORT,
+            VoiceLogic.onRelease(999, VoiceLogic.Zone.SEND)
+        )
+        // A long enough clip in the right zone transcribes.
+        assertEquals(
+            VoiceLogic.ReleaseAction.TRANSCRIBE,
+            VoiceLogic.onRelease(2_000, VoiceLogic.Zone.TRANSCRIBE)
+        )
+        assertEquals(
+            VoiceLogic.ReleaseAction.SEND,
+            VoiceLogic.onRelease(2_000, VoiceLogic.Zone.SEND)
+        )
+        // The legacy boolean form still delegates the same way.
+        assertEquals(
+            VoiceLogic.ReleaseAction.CANCEL,
+            VoiceLogic.onRelease(2_000, true)
+        )
+        assertEquals(
+            VoiceLogic.ReleaseAction.SEND,
+            VoiceLogic.onRelease(2_000, false)
+        )
+    }
+
     @Test
     fun waveform_isDeterministic_andBounded() {
         val a = VoiceLogic.waveform("msg-42", 10)

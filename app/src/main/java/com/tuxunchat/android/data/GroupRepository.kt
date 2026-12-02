@@ -85,6 +85,21 @@ class GroupRepository(
     private val _totalGroupUnread = MutableStateFlow(0)
     val totalGroupUnread: StateFlow<Int> = _totalGroupUnread
 
+    /**
+     * The latest background heal failure, worded by the §84.6
+     * classification (step + server code), for the group chat
+     * page to surface once. Consumed via [consumeHealFailure] so
+     * the same failure never pops twice.
+     */
+    private val _healFailure = MutableStateFlow<String?>(null)
+    val healFailure: StateFlow<String?> = _healFailure
+
+    fun consumeHealFailure(): String? {
+        val message = _healFailure.value
+        _healFailure.value = null
+        return message
+    }
+
     /** Group whose chat page is on screen right now, if any. */
     @Volatile
     var openGroupId: String? = null
@@ -371,14 +386,24 @@ class GroupRepository(
      * Self-healing re-wrap: for every key version I hold, any member
      * missing a wrapped copy gets one from me. This covers interrupted
      * group creation, interrupted invites and interrupted rotations.
+     *
+     * §84.6: the outcome is reported, not swallowed — a failed top-up
+     * used to vanish into per-row runCatching, so a member could stay
+     * keyless forever with nobody told. The first failure is kept and
+     * classified with its step and server code, same as create.
      */
-    suspend fun healWraps(groupId: String) {
-        val client = Backend.client ?: return
-        val me = myId() ?: return
-        val mySecret = vault.loadKeyPair()?.secretKey ?: return
+    suspend fun healWraps(groupId: String): GroupsOutcome<Unit> {
+        val client = Backend.client ?: return GroupsOutcome.NotConfigured
+        val me = myId() ?: return GroupsOutcome.Ok(Unit)
+        val mySecret = vault.loadKeyPair()?.secretKey ?: return GroupsOutcome.Ok(Unit)
         val held = ensureMyKeys(groupId)
-        if (held.isEmpty()) return
-        val members = (loadMembers(groupId) as? GroupsOutcome.Ok)?.value ?: return
+        if (held.isEmpty()) return GroupsOutcome.Ok(Unit)
+        val members = when (val loaded = loadMembers(groupId)) {
+            is GroupsOutcome.Ok -> loaded.value
+            is GroupsOutcome.Failed -> return GroupsOutcome.Failed(loaded.message)
+            GroupsOutcome.NotConfigured -> return GroupsOutcome.NotConfigured
+            GroupsOutcome.NeedsUpgrade -> return GroupsOutcome.NeedsUpgrade
+        }
         val rows = loadKeyRows(groupId)
         val inserts = mutableListOf<GroupKeyInsert>()
         for (version in held.sorted()) {
@@ -408,9 +433,18 @@ class GroupRepository(
         // and the members who still lacked a copy stayed keyless
         // until the next heal pass. Per-row, a conflict costs only
         // that row; the next heal pass tops up whatever is left.
+        // §84.6: per-row still, but the first failure is remembered
+        // and reported instead of dropped.
+        var firstFailure: Exception? = null
         for (row in inserts) {
-            runCatching { client.from("group_keys").insert(row) }
+            try {
+                client.from("group_keys").insert(row)
+            } catch (e: Exception) {
+                if (firstFailure == null) firstFailure = e
+            }
         }
+        val failure = firstFailure ?: return GroupsOutcome.Ok(Unit)
+        return classifyHealFailure(failure)
     }
 
     // ---- create / invite / kick / leave / dissolve / rename ----
@@ -489,7 +523,26 @@ class GroupRepository(
     private fun classifyCreateFailure(
         e: Exception,
         step: GroupCreateLogic.Step
-    ): GroupsOutcome<String> {
+    ): GroupsOutcome<String> = classifyGroupWriteFailure(
+        e,
+        createStepText(step),
+        R.string.group_create_refused,
+        R.string.group_create_unknown
+    )
+
+    /**
+     * §84.6: the one classifier for every group WRITE chain —
+     * create (§83) first, now invite / kick / heal too. Same five
+     * kinds, same rule that REFUSED and UNKNOWN carry the step
+     * name and the server's error code; only the lead-in wording
+     * differs per operation.
+     */
+    private fun <T> classifyGroupWriteFailure(
+        e: Exception,
+        stepText: String,
+        refusedRes: Int,
+        unknownRes: Int
+    ): GroupsOutcome<T> {
         val rest = e as? RestException
         val code = rest?.error
         val text = ((rest?.description ?: e.message) ?: "")
@@ -503,26 +556,68 @@ class GroupRepository(
             GroupCreateLogic.Explanation.REFUSED ->
                 GroupsOutcome.Failed(
                     Str.get(
-                        R.string.group_create_refused,
-                        createStepText(step),
+                        refusedRes,
+                        stepText,
                         GroupCreateLogic.detailOf(code, text)
                     )
                 )
             GroupCreateLogic.Explanation.UNKNOWN ->
                 GroupsOutcome.Failed(
                     Str.get(
-                        R.string.group_create_unknown,
-                        createStepText(step),
+                        unknownRes,
+                        stepText,
                         GroupCreateLogic.detailOf(code, e.message)
                     )
                 )
         }
     }
 
+    private fun classifyInviteFailure(
+        e: Exception,
+        step: GroupCreateLogic.InviteStep
+    ): GroupsOutcome<Unit> = classifyGroupWriteFailure(
+        e,
+        inviteStepText(step),
+        R.string.group_invite_refused,
+        R.string.group_invite_unknown
+    )
+
+    private fun classifyKickFailure(
+        e: Exception,
+        step: GroupCreateLogic.KickStep
+    ): GroupsOutcome<Unit> = classifyGroupWriteFailure(
+        e,
+        kickStepText(step),
+        R.string.group_kick_refused,
+        R.string.group_kick_unknown
+    )
+
+    private fun classifyHealFailure(e: Exception): GroupsOutcome<Unit> =
+        classifyGroupWriteFailure(
+            e,
+            healStepText(GroupCreateLogic.HealStep.KEY_ROWS),
+            R.string.group_heal_refused,
+            R.string.group_heal_unknown
+        )
+
     private fun createStepText(step: GroupCreateLogic.Step): String = when (step) {
         GroupCreateLogic.Step.GROUP_ROW -> Str.get(R.string.group_create_step_group)
         GroupCreateLogic.Step.MEMBER_ROWS -> Str.get(R.string.group_create_step_members)
         GroupCreateLogic.Step.KEY_ROWS -> Str.get(R.string.group_create_step_keys)
+    }
+
+    private fun inviteStepText(step: GroupCreateLogic.InviteStep): String = when (step) {
+        GroupCreateLogic.InviteStep.MEMBER_ROWS -> Str.get(R.string.group_write_step_members)
+        GroupCreateLogic.InviteStep.KEY_ROWS -> Str.get(R.string.group_write_step_keys)
+    }
+
+    private fun kickStepText(step: GroupCreateLogic.KickStep): String = when (step) {
+        GroupCreateLogic.KickStep.REMOVE_MEMBER -> Str.get(R.string.group_write_step_remove)
+        GroupCreateLogic.KickStep.ROTATE_KEYS -> Str.get(R.string.group_write_step_rotate)
+    }
+
+    private fun healStepText(step: GroupCreateLogic.HealStep): String = when (step) {
+        GroupCreateLogic.HealStep.KEY_ROWS -> Str.get(R.string.group_write_step_keys)
     }
 
     /**
@@ -542,6 +637,9 @@ class GroupRepository(
         }
         val fresh = newMemberIds.filter { id -> members.none { it.userId == id } }
         if (fresh.isEmpty()) return GroupsOutcome.Ok(Unit)
+        // §84.6: step tracking, same as create (§83) — an invite
+        // failure names its leg and the server code.
+        var step = GroupCreateLogic.InviteStep.MEMBER_ROWS
         return try {
             client.from("group_members").insert(
                 fresh.map {
@@ -550,6 +648,7 @@ class GroupRepository(
                     )
                 }
             )
+            step = GroupCreateLogic.InviteStep.KEY_ROWS
             val held = ensureMyKeys(groupId)
             val keyRows = mutableListOf<GroupKeyInsert>()
             for (version in GroupLogic.versionsToWrapForNewMember(held)) {
@@ -571,7 +670,7 @@ class GroupRepository(
             loadMembers(groupId)
             GroupsOutcome.Ok(Unit)
         } catch (e: Exception) {
-            classify(e, Str.get(R.string.group_invite_failed))
+            classifyInviteFailure(e, step)
         }
     }
 
@@ -591,6 +690,9 @@ class GroupRepository(
         if (!GroupLogic.canKick(group, members, me, targetId)) {
             return GroupsOutcome.Failed(Str.get(R.string.group_kick_owner_only))
         }
+        // §84.6: step tracking — a kick failure names whether the
+        // removal or the rotation leg died, with the server code.
+        var step = GroupCreateLogic.KickStep.REMOVE_MEMBER
         return try {
             client.from("group_members").delete {
                 filter {
@@ -598,6 +700,7 @@ class GroupRepository(
                     eq("user_id", targetId)
                 }
             }
+            step = GroupCreateLogic.KickStep.ROTATE_KEYS
             runCatching {
                 client.from("group_keys").delete {
                     filter {
@@ -674,11 +777,13 @@ class GroupRepository(
             if (skippedMember) {
                 // Someone remaining got no wrapped copy (their
                 // public key would not load); a heal pass tops up.
+                // §84.6: the kick itself has already reported its
+                // own outcome — this top-up stays silent by design.
                 scope.launch { runCatching { healWraps(groupId) } }
             }
             GroupsOutcome.Ok(Unit)
         } catch (e: Exception) {
-            classify(e, Str.get(R.string.group_kick_failed))
+            classifyKickFailure(e, step)
         }
     }
 
@@ -1397,7 +1502,13 @@ class GroupRepository(
         recomputeUnread()
         scope.launch {
             runCatching { ensureMyKeys(groupId) }
-            runCatching { healWraps(groupId) }
+            // §84.6: a failed heal is surfaced once through
+            // healFailure (the group page snackbars it) instead of
+            // vanishing into runCatching.
+            val heal = runCatching { healWraps(groupId) }.getOrNull()
+            if (heal is GroupsOutcome.Failed) {
+                _healFailure.value = heal.message
+            }
         }
     }
 

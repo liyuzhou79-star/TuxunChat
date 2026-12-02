@@ -122,6 +122,10 @@ class SettingsStore(context: Context) {
     private fun recentSearchesKey(): Preferences.Key<String> =
         boundUid?.let { stringPreferencesKey("recent_searches_$it") } ?: KEY_RECENT_SEARCHES
 
+    private fun recentStatusEmojisKey(): Preferences.Key<String> =
+        boundUid?.let { stringPreferencesKey("recent_status_emojis_$it") }
+            ?: KEY_RECENT_STATUS_EMOJIS
+
     private fun callRingtoneKey(): Preferences.Key<String> =
         boundUid?.let { stringPreferencesKey("call_ringtone_uri_$it") } ?: KEY_CALL_RINGTONE
 
@@ -359,6 +363,27 @@ class SettingsStore(context: Context) {
         store.edit { it.remove(recentSearchesKey()) }
     }
 
+    // ---- recent status emojis (§84.3: the editor's 最近使用 row) ----
+
+    val recentStatusEmojis: Flow<List<String>> =
+        store.data.map { prefs ->
+            prefs[recentStatusEmojisKey()]
+                ?.split("\n")
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                ?: emptyList()
+        }
+
+    /** Records a just-published status emoji at the head of the list. */
+    suspend fun rememberStatusEmoji(emoji: String) {
+        val value = emoji.trim()
+        if (value.isEmpty()) return
+        val current = recentStatusEmojis.first()
+        val next = (listOf(value) + current.filter { it != value })
+            .take(MAX_RECENT_STATUS_EMOJIS)
+        store.edit { it[recentStatusEmojisKey()] = next.joinToString("\n") }
+    }
+
     // ---- dismissed site announcements (design card §30.6) ----
 
     /**
@@ -462,6 +487,7 @@ class SettingsStore(context: Context) {
         val KEY_INTERACTIONS_SEEN = longPreferencesKey("moments_interactions_last_seen_ms")
         val KEY_CHAT_BACKGROUND = stringPreferencesKey("chat_background_path")
         val KEY_RECENT_SEARCHES = stringPreferencesKey("recent_searches")
+        val KEY_RECENT_STATUS_EMOJIS = stringPreferencesKey("recent_status_emojis")
         val KEY_CALL_RINGTONE = stringPreferencesKey("call_ringtone_uri")
         val KEY_MEDIA_AUTOCLEAN = longPreferencesKey("media_autoclean_stamp")
         val KEY_MEDIA_OVERSINCE = longPreferencesKey("media_oversince_stamp")
@@ -478,6 +504,7 @@ class SettingsStore(context: Context) {
         val KEY_HIDE_RECENTS = booleanPreferencesKey("hide_in_recents")
         val KEY_CACHE_LIMIT_MB = androidx.datastore.preferences.core.intPreferencesKey("cache_limit_mb")
         const val MAX_RECENT_SEARCHES = 8
+        const val MAX_RECENT_STATUS_EMOJIS = 8
         const val MAX_ANNOUNCEMENT_KEYS = 32
     }
 }

@@ -4840,4 +4840,104 @@ class StructureGuardTest {
             )
         }
     }
+
+    /**
+     * §84 guards (v2.3.22): the WeChat-reference alignment must
+     * stay a layout change — the pages below keep their wiring,
+     * and the group-write failure unification (§84.6) stays in
+     * place. A refactor that quietly drops a page or moves delete
+     * back onto the profile fails here, not on his phone.
+     */
+    @Test
+    fun v2322_referenceAlignmentStaysWired() {
+        val root = mainSourceRoot()
+        val main = File(root, "ui/main/MainScreen.kt").readText()
+        // The Me tab: no top bar of its own, status capsules under
+        // the identity block (one for mine, one for friends').
+        val meTab = main.substringAfter("private fun MeTab(")
+        assertTrue(
+            "MeTab has no TopAppBar (§84.1)",
+            !meTab.contains("TopAppBar(")
+        )
+        assertTrue(
+            "MeTab carries both status capsules (§84.1)",
+            meTab.contains("status_capsule_set") &&
+                meTab.contains("me_status_friends_live") &&
+                meTab.contains("onOpenStatusFeed")
+        )
+
+        // The friend profile: empty title + "···" into settings;
+        // delete and mute are gone from this page (settings owns
+        // them now), and the settings page itself exists with all
+        // three groups.
+        val profileFile = File(root, "ui/contacts/FriendProfileScreen.kt").readText()
+        val profileBody = profileFile.substringAfter("fun FriendProfileScreen(")
+            .substringBefore("fun FriendSettingsScreen(")
+        assertTrue(
+            "the profile opens friend settings from the top bar (§84.2)",
+            profileBody.contains("MoreHoriz") &&
+                profileBody.contains("onOpenFriendSettings")
+        )
+        assertTrue(
+            "delete and mute are off the profile page (§84.2b)",
+            !profileBody.contains("profile_delete_friend") &&
+                !profileBody.contains("profile_mute")
+        )
+        val settingsBody = profileFile.substringAfter("fun FriendSettingsScreen(")
+        assertTrue(
+            "the settings page has profile, mute and delete groups (§84.2b)",
+            settingsBody.contains("friend_settings_profile_group") &&
+                settingsBody.contains("friend_settings_mute_group") &&
+                settingsBody.contains("profile_delete_friend") &&
+                settingsBody.contains("profile_mute")
+        )
+
+        // The status feed and the reworked editor.
+        val status = File(root, "ui/me/StatusScreens.kt").readText()
+        assertTrue(
+            "the status feed exists (§84.3)",
+            status.contains("fun StatusFeedScreen(") &&
+                status.contains("status_feed_group_text") &&
+                status.contains("status_feed_empty_title")
+        )
+        assertTrue(
+            "the editor has a preview card, recent row and sections (§84.3)",
+            status.contains("status_editor_preview_empty") &&
+                status.contains("status_editor_recent") &&
+                status.contains("STATUS_EMOJI_SECTIONS")
+        )
+
+        // The switch-account page: self-built top, dashed add card.
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        val switchBody = meScreens.substringAfter("fun SwitchAccountScreen(")
+        assertTrue(
+            "the switch page has its hint header and dashed add card (§84.4)",
+            switchBody.contains("account_switch_hint") &&
+                switchBody.contains("dashPathEffect") &&
+                switchBody.contains("account_add_card") &&
+                switchBody.contains("account_current_use")
+        )
+
+        // The recording overlay's three zones.
+        val bubbles = File(root, "ui/chats/ChatBubbles.kt").readText()
+        assertTrue(
+            "the recording panel tracks zones and labels them (§84.5)",
+            bubbles.contains("armedZone(") &&
+                bubbles.contains("chat_rec_zone_text")
+        )
+
+        // The group-write failure unification (§84.6).
+        val repo = File(root, "data/GroupRepository.kt").readText()
+        assertTrue(
+            "invite, kick and heal classify through the shared failure (§84.6)",
+            repo.contains("classifyGroupWriteFailure") &&
+                repo.contains("classifyInviteFailure") &&
+                repo.contains("classifyKickFailure") &&
+                repo.contains("classifyHealFailure")
+        )
+        assertTrue(
+            "heal reports its failure instead of swallowing it (§84.6)",
+            repo.contains("fun healWraps(groupId: String): GroupsOutcome<Unit>")
+        )
+    }
 }

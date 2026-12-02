@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
@@ -78,6 +79,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -2222,6 +2224,44 @@ private fun LiveWaveform(amplitude: Float, armed: Boolean) {
     }
 }
 
+/**
+ * One zone of the recording overlay (§84.5): a pill that lights
+ * up when its release action is the armed one, and stays quiet
+ * (surface + variant text) otherwise.
+ */
+@Composable
+private fun RecZonePill(
+    label: String,
+    highlighted: Boolean,
+    highlightedColor: Color,
+    highlightedContent: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = if (highlighted) {
+            highlightedColor
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer
+        },
+        modifier = modifier
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (highlighted) {
+                highlightedContent
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp)
+        )
+    }
+}
+
 private fun hasMicPermission(context: android.content.Context): Boolean =
     androidx.core.content.ContextCompat.checkSelfPermission(
         context, android.Manifest.permission.RECORD_AUDIO
@@ -2290,12 +2330,25 @@ fun ChatInputBar(
     val recorder = remember { com.tuxunchat.android.util.VoiceRecorder(context, scope) }
     val recording by recorder.state.collectAsState()
     val cancelArmedState = remember { mutableStateOf(false) }
+    // §84.5: the armed release zone (cancel / send / turn into
+    // text) — cancelArmedState stays as the cancel projection the
+    // panel colours read.
+    val zoneState = remember {
+        mutableStateOf(com.tuxunchat.android.util.VoiceLogic.Zone.SEND)
+    }
     val pressingState = remember { mutableStateOf(false) }
+    val transcribeUnavailableText = androidx.compose.ui.res.stringResource(
+        com.tuxunchat.android.R.string.chat_transcribe_unavailable
+    )
+    val transcribeReadyText = androidx.compose.ui.res.stringResource(
+        com.tuxunchat.android.R.string.chat_rec_text_ready
+    )
 
     fun completeSend() {
         val result = recorder.finish()
         pressingState.value = false
         cancelArmedState.value = false
+        zoneState.value = com.tuxunchat.android.util.VoiceLogic.Zone.SEND
         if (result != null) {
             onSendVoice(
                 result.first,
@@ -2371,6 +2424,7 @@ fun ChatInputBar(
         if (recorder.start()) {
             pressingState.value = true
             cancelArmedState.value = false
+            zoneState.value = com.tuxunchat.android.util.VoiceLogic.Zone.SEND
             haptics?.perform(com.tuxunchat.android.util.HapticLevel.L1)
         } else if (!hasMicPermission(context)) {
             // §50 F4: start() failed and the permission really is
@@ -2385,9 +2439,10 @@ fun ChatInputBar(
         if (!pressingState.value) return
         pressingState.value = false
         val action = com.tuxunchat.android.util.VoiceLogic.onRelease(
-            recorder.state.value.elapsedMs, cancelArmedState.value
+            recorder.state.value.elapsedMs, zoneState.value
         )
         cancelArmedState.value = false
+        zoneState.value = com.tuxunchat.android.util.VoiceLogic.Zone.SEND
         when (action) {
             com.tuxunchat.android.util.VoiceLogic.ReleaseAction.SEND -> {
                 val result = recorder.finish()
@@ -2396,6 +2451,56 @@ fun ChatInputBar(
                         result.first,
                         com.tuxunchat.android.util.VoiceLogic.durationSecFor(result.second)
                     )
+                }
+            }
+            com.tuxunchat.android.util.VoiceLogic.ReleaseAction.TRANSCRIBE -> {
+                // §84.5: slide-to-text release — transcribe the
+                // clip locally; the text lands in the input box
+                // for a last look before sending. When the phone
+                // cannot transcribe, the voice still goes out (the
+                // recording is never dropped) and a toast says why
+                // it stayed a voice message.
+                val result = recorder.finish()
+                if (result != null) {
+                    val bytes = result.first
+                    val durationSec =
+                        com.tuxunchat.android.util.VoiceLogic
+                            .durationSecFor(result.second)
+                    scope.launch {
+                        when (val outcome =
+                            com.tuxunchat.android.util.VoiceTranscriber
+                                .transcribe(context, bytes)) {
+                            is com.tuxunchat.android.util.VoiceTranscriber
+                                .Outcome.Ok -> {
+                                val base = input.text
+                                val joined = if (base.isBlank()) {
+                                    outcome.text
+                                } else {
+                                    base + outcome.text
+                                }
+                                onInputChange(
+                                    TextFieldValue(
+                                        joined,
+                                        androidx.compose.ui.text.TextRange(
+                                            joined.length
+                                        )
+                                    )
+                                )
+                                voiceMode = false
+                                android.widget.Toast.makeText(
+                                    context, transcribeReadyText,
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                            else -> {
+                                onSendVoice(bytes, durationSec)
+                                android.widget.Toast.makeText(
+                                    context, transcribeUnavailableText,
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                    }
                 }
             }
             com.tuxunchat.android.util.VoiceLogic.ReleaseAction.CANCEL -> {
@@ -2477,41 +2582,115 @@ fun ChatInputBar(
                 enter = expandVertically(spring()) + androidx.compose.animation.fadeIn(),
                 exit = shrinkVertically(spring()) + androidx.compose.animation.fadeOut()
             ) {
-                val armed = cancelArmedState.value
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = if (armed) {
+                // §84.5: the recording overlay follows the WeChat
+                // reference's分区 — a centred bubble with the live
+                // waveform and clock (with the little tail), over a
+                // three-zone row: cancel / release-to-send /
+                // slide-to-text. The armed zone highlights; the
+                // centre zone's wording follows the armed action.
+                val zone = zoneState.value
+                val cancelArmedNow = zone ==
+                    com.tuxunchat.android.util.VoiceLogic.Zone.CANCEL
+                val bubbleColor = when (zone) {
+                    com.tuxunchat.android.util.VoiceLogic.Zone.CANCEL ->
                         MaterialTheme.colorScheme.errorContainer
-                    } else {
-                        MaterialTheme.colorScheme.primaryContainer
-                    },
+                    com.tuxunchat.android.util.VoiceLogic.Zone.TRANSCRIBE ->
+                        MaterialTheme.colorScheme.secondaryContainer
+                    else -> MaterialTheme.colorScheme.primaryContainer
+                }
+                val bubbleContent = when (zone) {
+                    com.tuxunchat.android.util.VoiceLogic.Zone.CANCEL ->
+                        MaterialTheme.colorScheme.onErrorContainer
+                    com.tuxunchat.android.util.VoiceLogic.Zone.TRANSCRIBE ->
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    else -> MaterialTheme.colorScheme.onPrimaryContainer
+                }
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.padding(vertical = 12.dp)
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = bubbleColor,
+                        modifier = Modifier.fillMaxWidth(0.46f)
                     ) {
-                        LiveWaveform(amplitude = recording.amplitude, armed = armed)
-                        Text(
-                            com.tuxunchat.android.util.VoiceLogic.clockLabel(recording.elapsedMs),
-                            style = MaterialTheme.typography.titleLarge,
-                            color = if (armed) {
-                                MaterialTheme.colorScheme.onErrorContainer
-                            } else {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            }
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.padding(vertical = 10.dp)
+                        ) {
+                            LiveWaveform(
+                                amplitude = recording.amplitude,
+                                armed = cancelArmedNow
+                            )
+                            Text(
+                                com.tuxunchat.android.util.VoiceLogic
+                                    .clockLabel(recording.elapsedMs),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = bubbleContent
+                            )
+                        }
+                    }
+                    // The bubble's little tail.
+                    Box(
+                        modifier = Modifier
+                            .offset(y = (-5).dp)
+                            .size(12.dp)
+                            .rotate(45f)
+                            .background(bubbleColor)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RecZonePill(
+                            label = androidx.compose.ui.res.stringResource(
+                                com.tuxunchat.android.R.string.chat_rec_zone_cancel
+                            ),
+                            highlighted = cancelArmedNow,
+                            highlightedColor = MaterialTheme.colorScheme.error,
+                            highlightedContent = MaterialTheme.colorScheme.onError,
+                            modifier = Modifier.weight(1f)
                         )
-                        Text(
-                            if (armed) androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_rec_cancel) else androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_rec_hint),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (armed) {
-                                MaterialTheme.colorScheme.onErrorContainer
-                            } else {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            }
+                        Spacer(Modifier.width(10.dp))
+                        RecZonePill(
+                            label = androidx.compose.ui.res.stringResource(
+                                when (zone) {
+                                    com.tuxunchat.android.util.VoiceLogic
+                                        .Zone.CANCEL ->
+                                        com.tuxunchat.android.R.string
+                                            .chat_rec_release_cancel
+                                    com.tuxunchat.android.util.VoiceLogic
+                                        .Zone.TRANSCRIBE ->
+                                        com.tuxunchat.android.R.string
+                                            .chat_rec_release_text
+                                    else ->
+                                        com.tuxunchat.android.R.string
+                                            .chat_rec_zone_send
+                                }
+                            ),
+                            highlighted = true,
+                            highlightedColor = MaterialTheme.colorScheme.primary,
+                            highlightedContent = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.weight(1.4f)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        RecZonePill(
+                            label = androidx.compose.ui.res.stringResource(
+                                com.tuxunchat.android.R.string.chat_rec_zone_text
+                            ),
+                            highlighted = zone ==
+                                com.tuxunchat.android.util.VoiceLogic
+                                    .Zone.TRANSCRIBE,
+                            highlightedColor = MaterialTheme.colorScheme.secondary,
+                            highlightedContent =
+                                MaterialTheme.colorScheme.onSecondary,
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
@@ -2583,6 +2762,7 @@ fun ChatInputBar(
                                         down.consume()
                                         pressStart()
                                         val startY = down.position.y
+                                        val startX = down.position.x
                                         var released = false
                                         while (!released) {
                                             val event = awaitPointerEvent()
@@ -2593,9 +2773,20 @@ fun ChatInputBar(
                                                         event.changes.firstOrNull() ?: continue
                                                     val dragUpDp =
                                                         (startY - change.position.y) / density
-                                                    cancelArmedState.value =
+                                                    // §84.5: the zone
+                                                    // follows both axes
+                                                    // (up = cancel,
+                                                    // right-up = text).
+                                                    val zone =
                                                         com.tuxunchat.android.util.VoiceLogic
-                                                            .cancelArmed(dragUpDp)
+                                                            .armedZone(
+                                                                (change.position.x - startX) / density,
+                                                                dragUpDp
+                                                            )
+                                                    zoneState.value = zone
+                                                    cancelArmedState.value =
+                                                        zone == com.tuxunchat.android.util
+                                                            .VoiceLogic.Zone.CANCEL
                                                 }
                                                 androidx.compose.ui.input.pointer
                                                     .PointerEventType.Release,

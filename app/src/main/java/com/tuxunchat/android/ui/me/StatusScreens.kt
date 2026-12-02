@@ -4,25 +4,39 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -37,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -50,14 +65,22 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tuxunchat.android.R
 import com.tuxunchat.android.TuxunChatApp
+import com.tuxunchat.android.data.Friendship
 import com.tuxunchat.android.data.Profile
+import com.tuxunchat.android.data.RepoOutcome
 import com.tuxunchat.android.data.StatusComment
+import com.tuxunchat.android.data.StatusFeedLogic
 import com.tuxunchat.android.data.StatusLike
 import com.tuxunchat.android.data.StatusRepository
+import com.tuxunchat.android.ui.common.AvatarBlock
+import com.tuxunchat.android.ui.common.DetailScaffold
+import com.tuxunchat.android.ui.common.EmptyState
+import com.tuxunchat.android.ui.common.EmptyStateContent
 import com.tuxunchat.android.ui.common.longPressCopy
 import com.tuxunchat.android.data.StatusRow
 import com.tuxunchat.android.util.ImageShrink
@@ -85,6 +108,23 @@ val STATUS_EMOJIS: List<String> = listOf(
     "⚽", "🏀", "🎮", "🎧", "🎸", "📚", "✈️", "🚗", "🏠", "💼",
     "💤", "🐱", "🐶", "🐼", "🦊", "🐰", "🐯", "🦁", "🐸", "🐳",
     "🚀", "💡", "📌", "✅", "❌", "⏰", "📅", "💬", "🎵", "🏆"
+)
+
+/**
+ * Display sections over the flat pool (§84.3): index ranges of
+ * [STATUS_EMOJIS] with their section label. Presentation only —
+ * the pool and its order are untouched; the ranges just follow
+ * the grouping the list was already authored in.
+ */
+val STATUS_EMOJI_SECTIONS: List<Pair<Int, IntRange>> = listOf(
+    R.string.status_cat_faces to (0..29),
+    R.string.status_cat_hands to (30..34),
+    R.string.status_cat_symbols to (35..49),
+    R.string.status_cat_nature to (50..59),
+    R.string.status_cat_food to (60..69),
+    R.string.status_cat_activity to (70..79),
+    R.string.status_cat_animals to (80..89),
+    R.string.status_cat_daily to (90..99)
 )
 
 /** One-line rendering of a status (Me row, friend profile row). */
@@ -135,6 +175,11 @@ fun StatusEditorSheet(
     var spoiler by remember { mutableStateOf(false) }
     var imageBytes by remember { mutableStateOf<ByteArray?>(null) }
     var publishing by remember { mutableStateOf(false) }
+    // §84.3: the 最近使用 row is fed by the account's own local
+    // record of published emojis (SettingsStore) — real data,
+    // most recent first.
+    val recentEmojis by app.settings.recentStatusEmojis
+        .collectAsState(initial = emptyList())
     val publishedText = stringResource(R.string.status_published)
     val failedText = stringResource(R.string.status_publish_failed)
     val clearFailedText = stringResource(R.string.status_clear_failed)
@@ -164,30 +209,131 @@ fun StatusEditorSheet(
                 stringResource(R.string.status_set_title),
                 style = MaterialTheme.typography.titleLarge
             )
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(8),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 168.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+            // §84.3: preview card first (the reference's central
+            // card): what the status will look like, or the empty
+            // ring + prompt when nothing is picked yet.
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                items(STATUS_EMOJIS) { item ->
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .clickable { emoji = item },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (emoji == item) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                shape = CircleShape,
-                                modifier = Modifier.size(40.dp)
-                            ) {}
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(vertical = 20.dp)
+                ) {
+                    if (emoji.isEmpty() && body.isBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .border(
+                                    3.dp,
+                                    MaterialTheme.colorScheme.onSurfaceVariant,
+                                    CircleShape
+                                )
+                        )
+                        Text(
+                            stringResource(R.string.status_editor_preview_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        if (emoji.isNotEmpty()) {
+                            Text(emoji, fontSize = 40.sp)
                         }
-                        Text(item, fontSize = 22.sp)
+                        if (body.isNotBlank()) {
+                            Text(
+                                body,
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                        }
+                        Text(
+                            stringResource(R.string.status_duration_hours, hours),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+            // §84.3: recently used emojis, one tap to re-pick.
+            if (recentEmojis.isNotEmpty()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.status_editor_recent),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(recentEmojis) { item ->
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .clickable { emoji = item },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(item, fontSize = 22.sp)
+                            }
+                        }
+                    }
+                }
+            }
+            // §84.3: the emoji pool in one card, sectioned for
+            // scanning (pool and order unchanged).
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Text(
+                        stringResource(R.string.status_editor_pick),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(8),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 300.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        for ((labelRes, range) in STATUS_EMOJI_SECTIONS) {
+                            item(span = { GridItemSpan(maxLineSpan) }) {
+                                Text(
+                                    stringResource(labelRes),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme
+                                        .onSurfaceVariant,
+                                    modifier = Modifier.padding(
+                                        top = 10.dp, bottom = 2.dp
+                                    )
+                                )
+                            }
+                            items(range.map { STATUS_EMOJIS[it] }) { item ->
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .clickable { emoji = item },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (emoji == item) {
+                                        Surface(
+                                            color = MaterialTheme.colorScheme
+                                                .primaryContainer,
+                                            shape = CircleShape,
+                                            modifier = Modifier.size(40.dp)
+                                        ) {}
+                                    }
+                                    Text(item, fontSize = 22.sp)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -300,6 +446,11 @@ fun StatusEditorSheet(
                             )
                             publishing = false
                             if (outcome is StatusRepository.StatusOutcome.Ok) {
+                                // §84.3: feed the editor's 最近使用
+                                // row with what was just published.
+                                if (emoji.isNotEmpty()) {
+                                    app.settings.rememberStatusEmoji(emoji)
+                                }
                                 Toast.makeText(
                                     context, publishedText, Toast.LENGTH_SHORT
                                 ).show()
@@ -429,11 +580,24 @@ fun StatusViewSheet(
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                author?.shownName ?: "",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            // §84.3: author row — avatar + name, the same rhythm
+            // as the status feed's member cells.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (author != null) {
+                    AvatarBlock(
+                        displayName = author.shownName,
+                        username = author.username,
+                        size = 36,
+                        avatarPath = author.avatarPath,
+                        modifier = Modifier.padding(end = 10.dp)
+                    )
+                }
+                Text(
+                    author?.shownName ?: "",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             if (imageBytes != null) {
                 com.tuxunchat.android.util.AnimatableImage(
                     bytes = imageBytes!!,
@@ -575,5 +739,340 @@ fun StatusViewSheet(
             // Keep the sheet's bottom clear of the gesture bar.
             Box(modifier = Modifier.size(12.dp))
         }
+    }
+}
+
+/**
+ * Every friend currently in a status (§84.3), newest first.
+ * Assembled from existing reads only — friendships, profiles,
+ * per-friend status — the small-circle scale keeps the fan-out
+ * tiny. Profiles are remark-resolved for display.
+ */
+suspend fun loadFriendsInStatus(
+    app: TuxunChatApp
+): List<StatusFeedLogic.Entry> {
+    val myId = app.statuses.myId() ?: return emptyList()
+    val friendships = (app.friends.loadFriendships() as? RepoOutcome.Ok)
+        ?.value ?: return emptyList()
+    val friendIds = friendships
+        .filter { it.status == Friendship.STATUS_ACCEPTED }
+        .map { it.otherId(myId) }
+        .distinct()
+    val entries = mutableListOf<StatusFeedLogic.Entry>()
+    for (id in friendIds) {
+        val profile = (app.friends.profileById(id) as? RepoOutcome.Ok)
+            ?.value ?: continue
+        val status = app.statuses.statusOf(id) ?: continue
+        entries += StatusFeedLogic.Entry(app.displayProfile(profile), status)
+    }
+    return entries.sortedByDescending {
+        StatusFeedLogic.createdMs(it.status) ?: 0L
+    }
+}
+
+/** The disc colours a status circle can take (theme containers, hashed by author). */
+@Composable
+private fun statusDiscColor(authorId: String): androidx.compose.ui.graphics.Color {
+    val palette = listOf(
+        MaterialTheme.colorScheme.primaryContainer,
+        MaterialTheme.colorScheme.secondaryContainer,
+        MaterialTheme.colorScheme.tertiaryContainer,
+        MaterialTheme.colorScheme.surfaceContainerHighest
+    )
+    return palette[(authorId.hashCode() and Int.MAX_VALUE) % palette.size]
+}
+
+/** The glyph a status circle shows: the emoji, else an image mark, else the text's first character. */
+@Composable
+private fun StatusDiscGlyph(status: StatusRow, size: Int) {
+    when {
+        status.emoji.isNotEmpty() -> Text(status.emoji, fontSize = (size * 0.52).sp)
+        status.imagePath != null -> Icon(
+            Icons.Filled.Image,
+            contentDescription = null,
+            modifier = Modifier.size((size * 0.5).dp)
+        )
+        status.body.isNotEmpty() -> Text(
+            status.body.take(1),
+            fontSize = (size * 0.45).sp,
+            style = MaterialTheme.typography.titleMedium
+        )
+    }
+}
+
+/** Relative-day label under a status circle (§84.3). */
+@Composable
+private fun statusDayLabel(status: StatusRow): String? {
+    val zone = remember { java.time.ZoneId.systemDefault() }
+    return when (val label = StatusFeedLogic.dayLabel(
+        StatusFeedLogic.createdMs(status),
+        System.currentTimeMillis(),
+        zone
+    )) {
+        StatusFeedLogic.DayLabel.Today -> null
+        StatusFeedLogic.DayLabel.Yesterday ->
+            stringResource(R.string.status_feed_yesterday)
+        is StatusFeedLogic.DayLabel.Weekday -> label.day.getDisplayName(
+            java.time.format.TextStyle.FULL, java.util.Locale.getDefault()
+        )
+        StatusFeedLogic.DayLabel.Older -> null
+    }
+}
+
+/**
+ * The friends status feed (§84.3, reference 5411): a circle row
+ * on top (post-new first, then every friend in a status with a
+ * relative-day label), then same-status groups — group head with
+ * the status glyph and "N friends in X", members as avatar
+ * squares with the name below; tapping a member opens the usual
+ * viewer sheet. The reference's "new messages" pill is NOT
+ * reproduced: there is no unread status-interaction aggregate to
+ * fill it with, and a fake count is worse than none.
+ */
+@Composable
+fun StatusFeedScreen(
+    app: TuxunChatApp,
+    myProfile: Profile,
+    onBack: () -> Unit
+) {
+    var entries by remember { mutableStateOf<List<StatusFeedLogic.Entry>?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var tick by remember { mutableIntStateOf(0) }
+    var myStatus by remember { mutableStateOf<StatusRow?>(null) }
+    var editorOpen by remember { mutableStateOf(false) }
+    var viewing by remember { mutableStateOf<StatusFeedLogic.Entry?>(null) }
+
+    LaunchedEffect(tick) {
+        failed = false
+        myStatus = app.statuses.myStatus()
+        entries = try {
+            loadFriendsInStatus(app)
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            failed = true
+            emptyList()
+        }
+    }
+
+    DetailScaffold(title = stringResource(R.string.status_row_title), onBack = onBack) { padding ->
+        val loaded = entries
+        when {
+            loaded == null -> Box(
+                modifier = Modifier.fillMaxSize().padding(padding),
+                contentAlignment = Alignment.Center
+            ) { CircularProgressIndicator() }
+            failed -> Box(modifier = Modifier.padding(padding)) {
+                EmptyState(
+                    icon = Icons.Filled.Image,
+                    title = stringResource(R.string.common_load_failed),
+                    buttonText = stringResource(R.string.common_retry),
+                    onButton = { entries = null; tick++ }
+                )
+            }
+            else -> {
+                val groups = remember(loaded) { StatusFeedLogic.groups(loaded) }
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding)
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                ) {
+                    // Circle row: post-new first, then friends.
+                    item(key = "circles") {
+                        Surface(color = MaterialTheme.colorScheme.surface) {
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                                contentPadding = androidx.compose.foundation.layout
+                                    .PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+                            ) {
+                                item(key = "post") {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(56.dp)
+                                                .border(
+                                                    1.5.dp,
+                                                    MaterialTheme.colorScheme
+                                                        .onSurfaceVariant,
+                                                    CircleShape
+                                                )
+                                                .clip(CircleShape)
+                                                .clickable {
+                                                    app.haptics.perform(
+                                                        com.tuxunchat.android.util
+                                                            .HapticLevel.L1
+                                                    )
+                                                    editorOpen = true
+                                                },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                Icons.Filled.Add,
+                                                contentDescription = stringResource(
+                                                    R.string.status_feed_post
+                                                ),
+                                                tint = MaterialTheme.colorScheme
+                                                    .onSurfaceVariant
+                                            )
+                                        }
+                                        Text(
+                                            stringResource(R.string.status_feed_post),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme
+                                                .onSurfaceVariant,
+                                            modifier = Modifier.padding(top = 6.dp)
+                                        )
+                                    }
+                                }
+                                items(loaded, key = { it.profile.id }) { entry ->
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(56.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    statusDiscColor(entry.profile.id)
+                                                )
+                                                .clickable {
+                                                    app.haptics.perform(
+                                                        com.tuxunchat.android.util
+                                                            .HapticLevel.L1
+                                                    )
+                                                    viewing = entry
+                                                },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            StatusDiscGlyph(entry.status, 56)
+                                        }
+                                        val dayLabel = statusDayLabel(entry.status)
+                                        Text(
+                                            dayLabel ?: "",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme
+                                                .onSurfaceVariant,
+                                            modifier = Modifier.padding(top = 6.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (loaded.isEmpty()) {
+                        item(key = "empty") {
+                            EmptyStateContent(
+                                icon = Icons.Filled.Image,
+                                title = stringResource(R.string.status_feed_empty_title),
+                                subtitle = stringResource(R.string.status_feed_empty_sub),
+                                modifier = Modifier.padding(top = 48.dp)
+                            )
+                        }
+                    }
+                    // Same-status groups.
+                    items(groups, key = { StatusFeedLogic.groupKey(it.members.first().status) }) { group ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            modifier = Modifier.padding(top = 10.dp)
+                        ) {
+                            Column(modifier = Modifier.padding(vertical = 12.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 16.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                statusDiscColor(
+                                                    group.members.first().profile.id
+                                                )
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        StatusDiscGlyph(
+                                            group.members.first().status, 40
+                                        )
+                                    }
+                                    Text(
+                                        if (group.body.isNotBlank()) {
+                                            stringResource(
+                                                R.string.status_feed_group_text,
+                                                group.members.size, group.body
+                                            )
+                                        } else {
+                                            stringResource(
+                                                R.string.status_feed_group_count,
+                                                group.members.size
+                                            )
+                                        },
+                                        style = MaterialTheme.typography.titleMedium,
+                                        modifier = Modifier.padding(start = 12.dp)
+                                    )
+                                }
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                    contentPadding = androidx.compose.foundation.layout
+                                        .PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+                                ) {
+                                    items(group.members, key = { it.profile.id }) { entry ->
+                                        Column(
+                                            horizontalAlignment =
+                                                Alignment.CenterHorizontally,
+                                            modifier = Modifier
+                                                .width(56.dp)
+                                                .clickable {
+                                                    app.haptics.perform(
+                                                        com.tuxunchat.android.util
+                                                            .HapticLevel.L1
+                                                    )
+                                                    viewing = entry
+                                                }
+                                        ) {
+                                            AvatarBlock(
+                                                displayName = entry.profile.shownName,
+                                                username = entry.profile.username,
+                                                size = 52,
+                                                avatarPath = entry.profile.avatarPath
+                                            )
+                                            Text(
+                                                entry.profile.shownName,
+                                                style = MaterialTheme.typography
+                                                    .bodySmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(top = 4.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (editorOpen) {
+        StatusEditorSheet(
+            app = app,
+            current = myStatus,
+            onDismiss = { editorOpen = false },
+            onChanged = { tick++ }
+        )
+    }
+    val current = viewing
+    if (current != null) {
+        StatusViewSheet(
+            app = app,
+            status = current.status,
+            author = current.profile,
+            myId = myProfile.id,
+            onDismiss = { viewing = null }
+        )
     }
 }

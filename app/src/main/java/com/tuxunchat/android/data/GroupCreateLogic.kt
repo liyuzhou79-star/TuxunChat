@@ -19,6 +19,20 @@ object GroupCreateLogic {
     /** The leg of the create chain a failure died on. */
     enum class Step { GROUP_ROW, MEMBER_ROWS, KEY_ROWS }
 
+    /**
+     * The legs of the invite chain (§84.6: §83's "name the step
+     * and the server code" treatment extended from create to the
+     * other group write paths, whose failures used to collapse
+     * into the same causeless fallback).
+     */
+    enum class InviteStep { MEMBER_ROWS, KEY_ROWS }
+
+    /** The legs of the kick chain: remove the member, then rotate. */
+    enum class KickStep { REMOVE_MEMBER, ROTATE_KEYS }
+
+    /** The heal chain has one write leg: topping up wrapped keys. */
+    enum class HealStep { KEY_ROWS }
+
     /** Which user-facing explanation a classified failure gets. */
     enum class Explanation { PERMISSION, NEEDS_UPGRADE, NETWORK, REFUSED, UNKNOWN }
 
