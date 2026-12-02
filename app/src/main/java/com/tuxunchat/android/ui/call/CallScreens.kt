@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -725,31 +726,160 @@ private fun InCallPage(
             }
         }
 
-        Row(
+        // §78.2: the bottom bar is now a paged function strip.
+        // Every function button carries a TEXT LABEL under its
+        // icon — the old single unlabeled row is why the share
+        // button "disappeared" (§78.1: last slot, grey on grey, no
+        // words). Page one always holds mute, speaker and SHARE
+        // (video adds the camera toggle); page two (video only)
+        // holds switch camera. The hang-up button stays OUT of
+        // the pager, fixed below it — ending the call must never
+        // be a swipe away. Expanding from the mini window
+        // recomposes this page, so the pager always restarts on
+        // page one, where the share button lives.
+        val stripLabelColor = if (showRemote) {
+            Color.White
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        }
+        val pagerState = androidx.compose.foundation.pager.rememberPagerState(
+            pageCount = { if (state.video) 2 else 1 }
+        )
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(horizontal = buttonSizes.rowPaddingDp.dp, vertical = 40.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
+                .padding(bottom = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            FilledIconButton(
-                onClick = { controller.setMuted(!muted) },
-                colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                ),
-                modifier = Modifier.size(buttonSizes.smallButtonDp.dp)
-            ) {
-                Icon(
-                    if (muted) Icons.Filled.MicOff else Icons.Filled.Mic,
-                    contentDescription = stringResource(
-                        if (muted) R.string.call_unmute else R.string.call_mute
-                    ),
-                    modifier = Modifier.size(buttonSizes.smallIconDp.dp)
-                )
+            androidx.compose.foundation.pager.HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxWidth()
+            ) { page ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = buttonSizes.rowPaddingDp.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.Top
+                ) {
+                    if (page == 0) {
+                        CallFunctionButton(
+                            icon = if (muted) Icons.Filled.MicOff else Icons.Filled.Mic,
+                            label = stringResource(R.string.call_mute),
+                            contentDescription = stringResource(
+                                if (muted) R.string.call_unmute else R.string.call_mute
+                            ),
+                            sizeDp = buttonSizes.smallButtonDp,
+                            iconDp = buttonSizes.smallIconDp,
+                            labelColor = stripLabelColor,
+                            slotWidthDp = buttonSizes.smallButtonDp + 28,
+                            onClick = { controller.setMuted(!muted) }
+                        )
+                        CallFunctionButton(
+                            icon = if (speaker) {
+                                Icons.Filled.VolumeUp
+                            } else {
+                                Icons.Filled.VolumeOff
+                            },
+                            label = stringResource(R.string.call_speaker),
+                            sizeDp = buttonSizes.smallButtonDp,
+                            iconDp = buttonSizes.smallIconDp,
+                            labelColor = stripLabelColor,
+                            slotWidthDp = buttonSizes.smallButtonDp + 28,
+                            onClick = { controller.setSpeaker(!speaker) }
+                        )
+                        // Share screen (§59.12): in audio calls too
+                        // (the controller adds a track and
+                        // renegotiates there). §78.2 hard rule: this
+                        // button lives on page one, labelled, in
+                        // both call modes.
+                        CallFunctionButton(
+                            icon = if (sharing) {
+                                Icons.Filled.StopScreenShare
+                            } else {
+                                Icons.Filled.ScreenShare
+                            },
+                            label = stringResource(
+                                if (sharing) R.string.share_stop else R.string.share_start
+                            ),
+                            sizeDp = buttonSizes.smallButtonDp,
+                            iconDp = buttonSizes.smallIconDp,
+                            labelColor = stripLabelColor,
+                            slotWidthDp = buttonSizes.smallButtonDp + 28,
+                            active = sharing,
+                            onClick = {
+                                if (sharing) {
+                                    controller.stopScreenShare()
+                                } else {
+                                    val manager = context.getSystemService(
+                                        Context.MEDIA_PROJECTION_SERVICE
+                                    ) as? android.media.projection.MediaProjectionManager
+                                    val intent = manager?.createScreenCaptureIntent()
+                                    if (intent != null) {
+                                        com.tuxunchat.android.util.SafeLaunch.launch(
+                                            shareConsentLauncher, intent
+                                        )
+                                    }
+                                }
+                            }
+                        )
+                        if (state.video) {
+                            CallFunctionButton(
+                                icon = if (cameraOn) {
+                                    Icons.Filled.Videocam
+                                } else {
+                                    Icons.Filled.VideocamOff
+                                },
+                                label = stringResource(R.string.call_camera),
+                                sizeDp = buttonSizes.smallButtonDp,
+                                iconDp = buttonSizes.smallIconDp,
+                                labelColor = stripLabelColor,
+                                slotWidthDp = buttonSizes.smallButtonDp + 28,
+                                onClick = { controller.setCameraEnabled(!cameraOn) }
+                            )
+                        }
+                    } else {
+                        CallFunctionButton(
+                            icon = Icons.Filled.Cameraswitch,
+                            label = stringResource(R.string.call_switch_camera),
+                            sizeDp = buttonSizes.smallButtonDp,
+                            iconDp = buttonSizes.smallIconDp,
+                            labelColor = stripLabelColor,
+                            slotWidthDp = buttonSizes.smallButtonDp + 28,
+                            onClick = { controller.switchCamera() }
+                        )
+                    }
+                }
             }
-
+            if (pagerState.pageCount > 1) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.padding(top = 10.dp)
+                ) {
+                    repeat(pagerState.pageCount) { index ->
+                        val selected = pagerState.currentPage == index
+                        val dotWidth by androidx.compose.animation.core
+                            .animateDpAsState(
+                                targetValue = if (selected) 18.dp else 6.dp,
+                                label = "callPageDot"
+                            )
+                        Box(
+                            modifier = Modifier
+                                .size(width = dotWidth, height = 6.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(
+                                    if (selected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                            .copy(alpha = 0.45f)
+                                    }
+                                )
+                        )
+                    }
+                }
+            }
             Button(
                 onClick = { controller.hangup() },
                 shape = CircleShape,
@@ -757,7 +887,9 @@ private fun InCallPage(
                     containerColor = CallRed,
                     contentColor = Color.White
                 ),
-                modifier = Modifier.size(buttonSizes.hangupButtonDp.dp),
+                modifier = Modifier
+                    .padding(top = 14.dp)
+                    .size(buttonSizes.hangupButtonDp.dp),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
             ) {
                 Icon(
@@ -766,98 +898,64 @@ private fun InCallPage(
                     modifier = Modifier.size(buttonSizes.hangupIconDp.dp)
                 )
             }
-
-            FilledIconButton(
-                onClick = { controller.setSpeaker(!speaker) },
-                colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                ),
-                modifier = Modifier.size(buttonSizes.smallButtonDp.dp)
-            ) {
-                Icon(
-                    if (speaker) Icons.Filled.VolumeUp else Icons.Filled.VolumeOff,
-                    contentDescription = stringResource(R.string.call_speaker),
-                    modifier = Modifier.size(buttonSizes.smallIconDp.dp)
-                )
-            }
-
-            if (state.video) {
-                FilledIconButton(
-                    onClick = { controller.setCameraEnabled(!cameraOn) },
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                    ),
-                    modifier = Modifier.size(buttonSizes.smallButtonDp.dp)
-                ) {
-                    Icon(
-                        if (cameraOn) Icons.Filled.Videocam else Icons.Filled.VideocamOff,
-                        contentDescription = stringResource(R.string.call_camera),
-                        modifier = Modifier.size(buttonSizes.smallIconDp.dp)
-                    )
-                }
-                FilledIconButton(
-                    onClick = { controller.switchCamera() },
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                    ),
-                    modifier = Modifier.size(buttonSizes.smallButtonDp.dp)
-                ) {
-                    Icon(
-                        Icons.Filled.Cameraswitch,
-                        contentDescription = stringResource(R.string.call_switch_camera),
-                        modifier = Modifier.size(buttonSizes.smallIconDp.dp)
-                    )
-                }
-            }
-
-            // Share screen (§59.12): in audio calls too (the
-            // controller adds a track + renegotiates there).
-            FilledIconButton(
-                onClick = {
-                    if (sharing) {
-                        controller.stopScreenShare()
-                    } else {
-                        val manager = context.getSystemService(
-                            Context.MEDIA_PROJECTION_SERVICE
-                        ) as? android.media.projection.MediaProjectionManager
-                        val intent = manager?.createScreenCaptureIntent()
-                        if (intent != null) {
-                            com.tuxunchat.android.util.SafeLaunch.launch(
-                                shareConsentLauncher, intent
-                            )
-                        }
-                    }
-                },
-                colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = if (sharing) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.surfaceVariant
-                    },
-                    contentColor = if (sharing) {
-                        MaterialTheme.colorScheme.onPrimary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                ),
-                modifier = Modifier.size(buttonSizes.smallButtonDp.dp)
-            ) {
-                Icon(
-                    if (sharing) {
-                        Icons.Filled.StopScreenShare
-                    } else {
-                        Icons.Filled.ScreenShare
-                    },
-                    contentDescription = stringResource(
-                        if (sharing) R.string.share_stop else R.string.share_start
-                    ),
-                    modifier = Modifier.size(buttonSizes.smallIconDp.dp)
-                )
-            }
         }
+    }
+}
+
+/**
+ * One function button of the in-call paged strip (§78.2): the
+ * round button, its icon, and a text label underneath — the label
+ * is the point of the redesign (an unlabeled icon row is how the
+ * share button got lost, §78.1). [active] paints the button in
+ * the primary colour (screen share while sharing).
+ */
+@Composable
+private fun CallFunctionButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    sizeDp: Int,
+    iconDp: Int,
+    labelColor: Color,
+    slotWidthDp: Int,
+    active: Boolean = false,
+    contentDescription: String = label,
+    onClick: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.width(slotWidthDp.dp)
+    ) {
+        FilledIconButton(
+            onClick = onClick,
+            colors = IconButtonDefaults.filledIconButtonColors(
+                containerColor = if (active) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant
+                },
+                contentColor = if (active) {
+                    MaterialTheme.colorScheme.onPrimary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            ),
+            modifier = Modifier.size(sizeDp.dp)
+        ) {
+            Icon(
+                icon,
+                contentDescription = contentDescription,
+                modifier = Modifier.size(iconDp.dp)
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = labelColor,
+            maxLines = 1,
+            softWrap = false,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+        )
     }
 }
 

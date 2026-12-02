@@ -40,7 +40,7 @@ jobs:
 
       - name: Verify pinned signing certificate fingerprint
         run: |
-          ls -la app/build/outputs/apk/standard/release/ app/build/outputs/apk/twin/release/
+          ls -la app/build/outputs/apk/standard/release/
           APK=$(ls app/build/outputs/apk/standard/release/*arm64-v8a*.apk | head -1)
           echo "APK: $APK"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort | tail -1)
@@ -78,9 +78,6 @@ jobs:
           assert certs == ["a24a6ed06fc6025e840b65eaff838edaa40a781d398009387c0b3d06887b322f"], certs
           print("pinned test signing certificate OK")
           EOF
-          TWIN_APK=$(ls app/build/outputs/apk/twin/release/*arm64-v8a*.apk | head -1)
-          echo "TWIN APK: $TWIN_APK"
-          "$APKSIGNER" verify --print-certs "$TWIN_APK" | grep -i "SHA-256" | grep -i "a24a6ed06fc6025e840b65eaff838edaa40a781d398009387c0b3d06887b322f" && echo "twin certificate OK"
 
       - name: Upload release APKs
         uses: actions/upload-artifact@v4

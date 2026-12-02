@@ -4118,21 +4118,17 @@ class StructureGuardTest {
                 videos.contains("setAcceptThirdPartyCookies(this, false)")
         )
 
-        // §73.7: the twin edition is declared with its own id,
-        // and its shortcuts point at its own package.
+        // §73.7's twin edition was retired by §78.3 (the owner's
+        // order, from v2.3.20): the flavor must stay gone — only
+        // the main package ships. The edition dimension and the
+        // standard flavor stay so variant names do not move.
         val resDir = File(root, "../../../../res").canonicalFile
         val gradle = File(resDir, "../../../build.gradle.kts").readText()
         assertTrue(
-            "the twin edition is declared (§73.7)",
+            "the twin edition stays retired (§78.3)",
             gradle.contains("flavorDimensions += \"edition\"") &&
-                gradle.contains("create(\"twin\")") &&
-                gradle.contains("com.tuxunchat.android2")
-        )
-        val twinShortcuts = File(resDir, "../../twin/res/xml/shortcuts.xml").readText()
-        assertTrue(
-            "twin shortcuts target the twin package (§73.7)",
-            twinShortcuts.contains("android:targetPackage=\"com.tuxunchat.android2\"") &&
-                !twinShortcuts.contains("android:targetPackage=\"com.tuxunchat.android\"")
+                gradle.contains("create(\"standard\")") &&
+                !gradle.contains("create(\"twin\")")
         )
 
         // The new key exists in both languages.
@@ -4579,5 +4575,48 @@ class StructureGuardTest {
                 text.contains("name=\"loc_tiles_failed\"")
             )
         }
+    }
+
+    /**
+     * §78 guards (v2.3.20): the in-call bottom bar is a paged
+     * strip with labelled buttons, the share button is composed
+     * on page one (before the switch-camera page in source
+     * order), and the twin edition stays retired in both the
+     * build file and the CI workflow.
+     */
+    @Test
+    fun v2320_callStripAndTwinRetirementStayWired() {
+        val root = mainSourceRoot()
+        val callScreens = File(root, "ui/call/CallScreens.kt").readText()
+        assertTrue(
+            "the in-call strip is a pager (§78.2)",
+            callScreens.contains("HorizontalPager(") &&
+                callScreens.contains("rememberPagerState(") &&
+                callScreens.contains("CallFunctionButton(")
+        )
+        val pagerRegion = callScreens.substringAfter("HorizontalPager(")
+        assertTrue(
+            "share is composed before the switch-camera page (§78.2)",
+            pagerRegion.indexOf("R.string.share_start") >= 0 &&
+                pagerRegion.indexOf("R.string.share_start") <
+                pagerRegion.indexOf("R.string.call_switch_camera")
+        )
+
+        // The workflow's certificate gate no longer expects a
+        // twin APK (§78.3).
+        var dir: File? = root
+        var workflow: File? = null
+        repeat(9) {
+            val current = dir ?: return@repeat
+            val candidate = File(current, ".github/workflows/build-release.yaml")
+            if (workflow == null && candidate.isFile) workflow = candidate
+            dir = current.parentFile
+        }
+        assertTrue("the CI workflow must be findable", workflow != null)
+        assertTrue(
+            "the workflow has no twin left in it (§78.3)",
+            !workflow!!.readText().contains("TWIN_APK") &&
+                !workflow.readText().contains("apk/twin/")
+        )
     }
 }
