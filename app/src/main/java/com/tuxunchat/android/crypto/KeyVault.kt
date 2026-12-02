@@ -69,6 +69,47 @@ class KeyVault(context: Context) {
             )
         } ?: unboundPath("identity_backup.txt")
 
+    private val bornFile: File
+        get() = boundUid?.let {
+            com.tuxunchat.android.data.AccountScope.scopedFile(
+                appContext.filesDir, "identity_born.txt", "identity_born_$it.txt"
+            )
+        } ?: unboundPath("identity_born.txt")
+
+    /**
+     * The key-birth stamp (§74.9): when the CURRENT keypair was
+     * freshly generated on this device, epoch ms. 0 (or no file)
+     * means "the original key" — a restored backup, a legacy
+     * install that predates the stamp, anything we must not blame
+     * for old messages failing to open. The undecryptable-copy
+     * classifier reads it: a message older than the birth of the
+     * key now held was necessarily sealed to a previous key.
+     */
+    fun keyBornMs(): Long {
+        if (boundUid == null) return 0L
+        return runCatching {
+            bornFile.takeIf { it.exists() }?.readText()?.trim()?.toLongOrNull() ?: 0L
+        }.getOrDefault(0L)
+    }
+
+    /** Records that the keypair now stored was generated on this device just now. */
+    fun markKeyBornNow() {
+        if (boundUid == null) return
+        runCatching {
+            com.tuxunchat.android.util.AtomicFiles.writeTextAtomic(
+                bornFile, System.currentTimeMillis().toString()
+            )
+        }
+    }
+
+    /** Records that the keypair now stored is the account's original (restored) key. */
+    fun markKeyBornOriginal() {
+        if (boundUid == null) return
+        runCatching {
+            com.tuxunchat.android.util.AtomicFiles.writeTextAtomic(bornFile, "0")
+        }
+    }
+
     /**
      * Audit D13: while no account is bound the vault must never
      * resolve to the legacy global files — a stray write there

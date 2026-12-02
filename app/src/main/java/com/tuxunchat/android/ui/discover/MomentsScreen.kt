@@ -132,6 +132,7 @@ fun MomentsScreen(
     onBack: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
     var ui by remember { mutableStateOf<MomentsUi>(MomentsUi.Loading) }
     var feedItems by remember { mutableStateOf<List<MomentsLogic.FeedItem>>(emptyList()) }
     var profiles by remember { mutableStateOf<Map<String, Profile>>(emptyMap()) }
@@ -562,7 +563,21 @@ fun MomentsScreen(
                                     onDeleteMoment = { deleteTarget = item.moment },
                                     onDeleteComment = { comment ->
                                         scope.launch {
-                                            app.moments.deleteComment(comment.id)
+                                            // §74.3: the outcome used
+                                            // to be discarded — a
+                                            // failed delete looked
+                                            // done until the reload
+                                            // quietly brought it back.
+                                            val outcome =
+                                                app.moments.deleteComment(comment.id)
+                                            if (outcome !is MomentsOutcome.Ok) {
+                                                android.widget.Toast.makeText(
+                                                    context,
+                                                    com.tuxunchat.android.R.string
+                                                        .moments_delete_failed,
+                                                    android.widget.Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
                                             load()
                                         }
                                     },
@@ -590,7 +605,17 @@ fun MomentsScreen(
                     deleteTarget = null
                     if (target != null) {
                         scope.launch {
-                            app.moments.deleteMoment(target)
+                            // §74.3: same discarded-outcome fix
+                            // as deleteComment above.
+                            val outcome = app.moments.deleteMoment(target)
+                            if (outcome !is MomentsOutcome.Ok) {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    com.tuxunchat.android.R.string
+                                        .moments_delete_failed,
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
                             load()
                         }
                     }
@@ -855,12 +880,19 @@ internal fun MomentCard(
                                 modifier = Modifier.padding(top = 4.dp)
                             )
                         } else {
-                            Text(
-                                text = moment.body,
-                                style = MaterialTheme.typography.bodyLarge,
-                                maxLines = if (expanded) Int.MAX_VALUE else 6,
-                                modifier = Modifier.padding(top = 4.dp)
-                            )
+                            // §74.6: a moment's body is long text —
+                            // selectable for partial copy. The
+                            // spoiler branch above stays copy-free
+                            // until revealed, as everywhere.
+                            androidx.compose.foundation.text.selection
+                                .TextSelectionContainer {
+                                    Text(
+                                        text = moment.body,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        maxLines = if (expanded) Int.MAX_VALUE else 6,
+                                        modifier = Modifier.padding(top = 4.dp)
+                                    )
+                                }
                         }
                         if (needsExpand && !moment.spoiler) {
                             TextButton(onClick = { expanded = !expanded }) {

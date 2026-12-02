@@ -237,10 +237,15 @@ class AuthRepository(
                 val profile = lookup.profile
                 if (RecoveryLogic.needsRecovery(vault.hasIdentity(), profile.keyBackup)) {
                     AuthOutcome.NeedsRecovery(profile)
-                } else if (!ensureLocalIdentity(profile)) {
-                    AuthOutcome.NeedsRecovery(profile)
                 } else {
-                    AuthOutcome.Success(profile, skipBackup = true)
+                    when (ensureLocalIdentity(profile)) {
+                        EnsureResult.OK ->
+                            AuthOutcome.Success(profile, skipBackup = true)
+                        EnsureResult.RECOVERY -> AuthOutcome.NeedsRecovery(profile)
+                        EnsureResult.PUBLISH_FAILED -> AuthOutcome.Failure(
+                            Str.get(R.string.auth_key_sync_failed)
+                        )
+                    }
                 }
             }
             is ProfileLookup.Failed -> AuthOutcome.Failure(lookup.message)
@@ -348,7 +353,12 @@ class AuthRepository(
     }
 
     private fun generateAndStore(): IdentityKeyPair? = try {
-        identityKeys.generate().also { vault.store(it) }
+        identityKeys.generate().also {
+            vault.store(it)
+            // §74.9: freshly generated on this device — stamp the
+            // birth so pre-existing messages are never misblamed.
+            vault.markKeyBornNow()
+        }
     } catch (e: Exception) {
         null
     }
@@ -466,15 +476,24 @@ class AuthRepository(
         // C3: a local identity that disagrees with the profile's
         // public key must not sail on silently — both directions of
         // the conversation would fail to decrypt with no hint why.
-        if (!ensureLocalIdentity(profile)) {
-            return AuthOutcome.NeedsRecovery(profile)
+        when (ensureLocalIdentity(profile)) {
+            EnsureResult.OK -> Unit
+            EnsureResult.RECOVERY -> return AuthOutcome.NeedsRecovery(profile)
+            EnsureResult.PUBLISH_FAILED -> return AuthOutcome.Failure(
+                Str.get(R.string.auth_key_sync_failed)
+            )
         }
         return AuthOutcome.Success(fetchProfile(uid) ?: profile)
     }
 
     /** True when [profile]'s account should go through key recovery on this device. */
     fun recoveryNeeded(profile: Profile): Boolean =
-        RecoveryLogic.needsRecovery(vault.hasIdentity(), profile.keyBackup)
+        RecoveryLogic.needsRecovery(vault.hasIdentity(), profile.keyBackup) ||
+            // §74.9: no local key at all, yet the account already
+            // advertises a public key — the same shape login now
+            // routes to recovery (e.g. the vault file was lost
+            // while a session survived). Never sail on keyless.
+            (!vault.hasIdentity() && profile.publicKey.isNotBlank())
 
     /**
      * True when this device holds an identity whose public key is
@@ -503,6 +522,10 @@ class AuthRepository(
             null
         } ?: return false
         vault.store(pair)
+        // §74.9: a restored pair is the account's ORIGINAL key —
+        // its birth stamp is 0, so old messages are never blamed
+        // on "this device changed keys".
+        vault.markKeyBornOriginal()
         vault.saveBackupBlob(blob)
         return true
     }
@@ -540,7 +563,13 @@ class AuthRepository(
                     false
                 }
             },
-            storeLocal = { keyPair -> vault.store(keyPair) },
+            storeLocal = { keyPair ->
+                vault.store(keyPair)
+                // §74.9: an adopted pair is freshly generated here;
+                // messages older than this moment were sealed to
+                // the abandoned key and the copy may say so.
+                vault.markKeyBornNow()
+            },
             clearBackups = {
                 vault.clearBackupBlob()
                 deleteServerKeyBackup(profile.id)
@@ -599,48 +628,79 @@ class AuthRepository(
         }
     }
 
+    /** Outcome of [ensureLocalIdentity] (§74.9). */
+    private enum class EnsureResult {
+        /** Identity is in place and the profile agrees. */
+        OK,
+
+        /** Route to the recovery flow (mismatch, or no local key while the account has one). */
+        RECOVERY,
+
+        /** The public key could not be published — login must fail honestly, not sail on. */
+        PUBLISH_FAILED
+    }
+
     /**
      * Makes sure this device holds an identity and the profile knows
-     * its public key. Returns false on a key mismatch (audit C3):
-     * the device holds SOME identity, the profile advertises a
-     * different public key, and neither side can decrypt the other.
+     * its public key.
+     *
+     * §74.9 rework. Until now the no-local-key branch generated a
+     * fresh pair and overwrote profiles.public_key unconditionally,
+     * with the publish wrapped in runCatching: a fresh install of
+     * an account that already had a key (and no backup on this
+     * path) silently rotated the account's key — history on the
+     * new device was orphaned without a word of guidance, and
+     * every OTHER install of the account was wedged (its key
+     * stopped matching the profile; even its backup restore then
+     * failed the public-key check). Now: generation is allowed
+     * only when the profile advertises no key at all; the
+     * account-has-key shape routes to recovery; and publishing
+     * happens BEFORE the pair is stored locally (the D3 order),
+     * with a failure reported as a login failure instead of a
+     * swallowed half-identity.
      */
-    private suspend fun ensureLocalIdentity(profile: Profile): Boolean {
-        val client = Backend.client ?: return true
+    private suspend fun ensureLocalIdentity(profile: Profile): EnsureResult {
+        val client = Backend.client ?: return EnsureResult.OK
         val hasLocal = vault.hasIdentity()
         val localPublic = if (hasLocal) vault.publicKeyBase64() else null
+
+        suspend fun publish(publicKey: String): Boolean = try {
+            client.from("profiles").update({
+                set("public_key", publicKey)
+            }) {
+                filter { eq("id", profile.id) }
+            }
+            true
+        } catch (e: Exception) {
+            false
+        }
+
         return when (RecoveryLogic.identityDecision(hasLocal, localPublic, profile.publicKey)) {
             RecoveryLogic.IdentityDecision.GENERATE_AND_PUBLISH -> {
                 val keyPair = try {
                     identityKeys.generate()
                 } catch (e: Exception) {
-                    return true
+                    return EnsureResult.OK
+                }
+                if (!publish(keyPair.publicKeyBase64)) {
+                    return EnsureResult.PUBLISH_FAILED
                 }
                 vault.store(keyPair)
-                if (profile.publicKey != keyPair.publicKeyBase64) {
-                    runCatching {
-                        client.from("profiles").update({
-                            set("public_key", keyPair.publicKeyBase64)
-                        }) {
-                            filter { eq("id", profile.id) }
-                        }
-                    }
-                }
-                true
+                vault.markKeyBornNow()
+                EnsureResult.OK
             }
+            RecoveryLogic.IdentityDecision.NO_LOCAL_BUT_SERVER_HAS_KEY ->
+                EnsureResult.RECOVERY
             RecoveryLogic.IdentityDecision.PUBLISH_LOCAL -> {
-                val pub = localPublic ?: return true
-                runCatching {
-                    client.from("profiles").update({
-                        set("public_key", pub)
-                    }) {
-                        filter { eq("id", profile.id) }
-                    }
+                val pub = localPublic ?: return EnsureResult.OK
+                if (publish(pub)) {
+                    EnsureResult.OK
+                } else {
+                    EnsureResult.PUBLISH_FAILED
                 }
-                true
             }
-            RecoveryLogic.IdentityDecision.CONSISTENT -> true
-            RecoveryLogic.IdentityDecision.MISMATCH -> false
+            RecoveryLogic.IdentityDecision.CONSISTENT -> EnsureResult.OK
+            RecoveryLogic.IdentityDecision.MISMATCH -> EnsureResult.RECOVERY
         }
     }
 
@@ -1094,6 +1154,10 @@ class AuthRepository(
             raw.contains("email") && raw.contains("invalid") ->
                 Str.get(R.string.auth_username_chars)
             NetErrorLogic.isNetworkError(e) -> Str.get(R.string.common_network_error)
+            // §74.3: generic branch keeps the error code (§73
+            // status precedent) instead of swallowing it.
+            (e as? RestException)?.error != null ->
+                Str.get(R.string.common_failed_code, (e as? RestException)?.error ?: "")
             else -> Str.get(R.string.auth_register_failed)
         }
     }

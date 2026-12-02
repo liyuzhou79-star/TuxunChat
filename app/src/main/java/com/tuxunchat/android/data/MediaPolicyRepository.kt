@@ -122,14 +122,21 @@ class MediaPolicyRepository(
                 now - entry.createdMs > SEVEN_DAYS_MS &&
                 !isExemptFromSevenDay(entry.path)
         }
-        if (expired.isNotEmpty()) {
-            serverFiles.deleteFiles(expired, me)
+        // §74.3: the deletion outcome used to be discarded and
+        // EVERY expired entry subtracted below as if deleted —
+        // a failed sweep understated the usage and could delay
+        // the over-quota warning by a full pass. Subtract only
+        // what the server confirms deleted.
+        val actuallyExpired = if (expired.isNotEmpty()) {
+            serverFiles.deleteFiles(expired, me).deleted
+        } else {
+            emptyList()
         }
 
         // ② Quota: total what remains (approximately — the listing
         // was taken before the deletions; close enough for a
         // warning system, and next launch re-totals exactly).
-        val remaining = entries - expired.toSet()
+        val remaining = entries - actuallyExpired.toSet()
         val usage = ServerFilesLogic.knownSizeTotal(remaining)
         // §68 F2: the effective stamp is the server's when it has
         // one, else the persisted local mirror — and the two are

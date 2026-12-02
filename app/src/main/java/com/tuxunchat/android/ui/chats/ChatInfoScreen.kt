@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -77,10 +78,19 @@ fun ChatInfoScreen(
     var wipeDone by remember { mutableStateOf(false) }
     var wipeFailed by remember { mutableStateOf(false) }
 
-    LaunchedEffect(peerId) {
+    // §74.2 P5: a failed peer load used to leave the header card
+    // silently empty (blank name, no avatar, no explanation).
+    var peerLoadFailed by remember { mutableStateOf(false) }
+    var peerLoadTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(peerId, peerLoadTick) {
         if (!isSelf) {
             val outcome = app.friends.profileById(peerId)
-            if (outcome is RepoOutcome.Ok) peer = outcome.value
+            if (outcome is RepoOutcome.Ok) {
+                peer = outcome.value
+                peerLoadFailed = false
+            } else {
+                peerLoadFailed = true
+            }
         }
     }
     val shownPeer = peer?.let { app.displayProfile(it) }
@@ -137,6 +147,28 @@ fun ChatInfoScreen(
                         }
                     }
                 )
+            }
+            if (!isSelf && peer == null && peerLoadFailed) {
+                // §74.2 P5: the failure gets a row and a retry,
+                // not a silently blank header.
+                Card {
+                    ListItem(
+                        colors = CardRowColors(),
+                        headlineContent = {
+                            Text(stringResource(R.string.friends_load_failed))
+                        },
+                        trailingContent = {
+                            androidx.compose.material3.TextButton(
+                                onClick = {
+                                    app.haptics.perform(HapticLevel.L1)
+                                    peerLoadTick++
+                                }
+                            ) {
+                                Text(stringResource(R.string.common_retry))
+                            }
+                        }
+                    )
+                }
             }
             Card {
                 ListItem(

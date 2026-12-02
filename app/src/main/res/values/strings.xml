@@ -420,7 +420,7 @@
 
     <!-- Chat history transfer (transfer_) -->
     <string name="transfer_export_title">导出聊天记录</string>
-    <string name="transfer_export_desc">把聊天记录打包成一个加密文件，换手机或重装后导回来，口令忘了就打不开</string>
+    <string name="transfer_export_desc">把聊天记录打包成一个加密文件，口令忘了就打不开。注意：只有聊天记录、没有密钥；换手机还要先做「密钥备份」，不然导回来也解不开</string>
     <string name="transfer_import_title">导入聊天记录</string>
     <string name="transfer_import_desc">把以前导出的文件搬进来，已有的记录不覆盖，不上传服务器</string>
     <string name="transfer_export_done">导出好了，文件用你设的口令锁着，口令忘了就打不开了</string>

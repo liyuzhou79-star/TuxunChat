@@ -57,6 +57,7 @@ import com.tuxunchat.android.data.RelationState
 import com.tuxunchat.android.data.Relations
 import com.tuxunchat.android.data.RepoOutcome
 import com.tuxunchat.android.ui.common.AvatarBlock
+import com.tuxunchat.android.ui.common.longPressCopy
 import com.tuxunchat.android.ui.common.DetailScaffold
 import com.tuxunchat.android.ui.common.EmptyState
 import com.tuxunchat.android.ui.common.GroupDivider
@@ -292,16 +293,27 @@ fun FriendProfileScreen(
                                     R.string.me_tchatid_line, profile.shownTChatId
                                 ),
                                 style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                // §74.6: long-press copies their
+                                // TChatID.
+                                modifier = Modifier.longPressCopy(
+                                    profile.shownTChatId
+                                )
                             )
                             // Their description (§23.3): only when
                             // set — an unset bio shows no line at all.
                             profile.shownBio?.let { bio ->
-                                Text(
-                                    bio,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                // §74.6: a bio is long text — it
+                                // takes a selection surface
+                                // (partial copy), not all-or-nothing.
+                                androidx.compose.foundation.text.selection
+                                    .TextSelectionContainer {
+                                        Text(
+                                            bio,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                             }
                             // Gender / region (§59.8): lines only
                             // appear when the owner set them.

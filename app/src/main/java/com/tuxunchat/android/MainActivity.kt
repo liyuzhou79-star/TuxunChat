@@ -176,9 +176,6 @@ class MainActivity : ComponentActivity() {
 
         /** Intent extra: open the moments page (interaction notifications, §59.5). */
         const val EXTRA_OPEN_MOMENTS = "open_moments"
-
-        /** Intent extra: open this friend's profile (status interactions, §59.5). */
-        const val EXTRA_OPEN_PROFILE = "open_profile_id"
     }
 
     /** Appearance choice (§18.1); kept live by [darkModeListener]. */
@@ -223,56 +220,9 @@ class MainActivity : ComponentActivity() {
         handleIntentExtras(intent)
         enableEdgeToEdge()
         val app = application as TuxunChatApp
-        // §31.3.4: enforce the media-cache ceiling once per cold start.
-        lifecycleScope.launch {
-            val limit = runCatching { app.settings.cacheLimitMb.first() }
-                .getOrDefault(0)
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                val imgCache = java.io.File(filesDir, "imgcache")
-                if (limit > 0) {
-                    com.tuxunchat.android.util.CacheTrimLogic.trimDirs(
-                        listOf(
-                            imgCache,
-                            java.io.File(filesDir, "mediacache")
-                        ),
-                        limit
-                    )
-                }
-                // Audit P6: the sealed image cache also gets a hard
-                // safety ceiling even when the user never picked a
-                // limit (0 used to mean "grow forever"). Its files
-                // are re-downloadable ciphertext, trimmed oldest
-                // first; the media cache stays user-limit-only.
-                com.tuxunchat.android.util.CacheTrimLogic.trimDirs(
-                    listOf(imgCache),
-                    if (limit > 0) {
-                        minOf(limit, com.tuxunchat.android.util.CacheTrimLogic.HARD_CEILING_MB)
-                    } else {
-                        com.tuxunchat.android.util.CacheTrimLogic.HARD_CEILING_MB
-                    }
-                )
-                // Audit P7: sweep any video-playback temp files a
-                // killed process left behind.
-                runCatching {
-                    java.io.File(cacheDir, "videoplay").deleteRecursively()
-                }
-                // §52 F1: the data-management export builds a
-                // plaintext zip (decrypted records) as a cache temp
-                // file and deletes it after the copy — unless the
-                // process died in between. Sweep any leftovers so
-                // decrypted records never linger in the cache.
-                runCatching {
-                    cacheDir.listFiles()?.forEach { file ->
-                        if (file.isFile &&
-                            file.name.startsWith("wipe-export-") &&
-                            file.name.endsWith(".zip")
-                        ) {
-                            file.delete()
-                        }
-                    }
-                }
-            }
-        }
+        // §31.3.4: enforce the media-cache ceiling once per cold start
+        // (and on throttled foregrounding since §74.1 F3 — trimCaches).
+        lifecycleScope.launch { trimCaches(app) }
         setContent {
             val dynamicColor by app.settings.dynamicColor.collectAsState(initial = false)
             val vibration by app.settings.vibrationEnabled.collectAsState(initial = true)
@@ -314,9 +264,77 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Last cache-trim run (wall clock); §74.1 F3 throttle stamp. */
+    private var lastCacheTrimMs = 0L
+
+    /**
+     * The cold-start cache pass (§31.3.4 + audit P6/P7 + §52 F1),
+     * factored out so onResume can repeat it: the audit found the
+     * user's cache limit was only ever enforced here at cold
+     * start and at the moment of selection, so a long-lived
+     * process could grow past its own setting indefinitely.
+     */
+    private suspend fun trimCaches(app: TuxunChatApp) {
+        lastCacheTrimMs = System.currentTimeMillis()
+        val limit = runCatching { app.settings.cacheLimitMb.first() }
+            .getOrDefault(0)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val imgCache = java.io.File(filesDir, "imgcache")
+            if (limit > 0) {
+                com.tuxunchat.android.util.CacheTrimLogic.trimDirs(
+                    listOf(
+                        imgCache,
+                        java.io.File(filesDir, "mediacache")
+                    ),
+                    limit
+                )
+            }
+            // Audit P6: the sealed image cache also gets a hard
+            // safety ceiling even when the user never picked a
+            // limit (0 used to mean "grow forever"). Its files
+            // are re-downloadable ciphertext, trimmed oldest
+            // first; the media cache stays user-limit-only.
+            com.tuxunchat.android.util.CacheTrimLogic.trimDirs(
+                listOf(imgCache),
+                if (limit > 0) {
+                    minOf(limit, com.tuxunchat.android.util.CacheTrimLogic.HARD_CEILING_MB)
+                } else {
+                    com.tuxunchat.android.util.CacheTrimLogic.HARD_CEILING_MB
+                }
+            )
+            // Audit P7: sweep any video-playback temp files a
+            // killed process left behind.
+            runCatching {
+                java.io.File(cacheDir, "videoplay").deleteRecursively()
+            }
+            // §52 F1: the data-management export builds a
+            // plaintext zip (decrypted records) as a cache temp
+            // file and deletes it after the copy — unless the
+            // process died in between. Sweep any leftovers so
+            // decrypted records never linger in the cache.
+            runCatching {
+                cacheDir.listFiles()?.forEach { file ->
+                    if (file.isFile &&
+                        file.name.startsWith("wipe-export-") &&
+                        file.name.endsWith(".zip")
+                    ) {
+                        file.delete()
+                    }
+                }
+            }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         darkMode = UiPrefs.getDarkMode(this)
+        // §74.1 F3: re-enforce the cache ceiling on foregrounding,
+        // throttled to roughly half an hour — the setting used to
+        // be honoured only at cold start and at selection time.
+        if (System.currentTimeMillis() - lastCacheTrimMs > 30 * 60 * 1000L) {
+            val app = application as TuxunChatApp
+            lifecycleScope.launch { trimCaches(app) }
+        }
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -376,11 +394,6 @@ class MainActivity : ComponentActivity() {
         ) {
             com.tuxunchat.android.util.OpenStatusBus.pending.value = true
         }
-        intent?.getStringExtra(EXTRA_OPEN_PROFILE)?.let {
-            if (com.tuxunchat.android.util.IntentIds.isPlausibleId(it)) {
-                com.tuxunchat.android.util.OpenProfileBus.pending.value = it
-            }
-        }
         // §59.11 addendum: a friend-code VIEW link from a scanner
         // app. The URI is external input — QrContent's dual-shape
         // parse is the gate; anything else is dropped silently.
@@ -433,6 +446,33 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+}
+
+/**
+ * Pops back to an already-stacked conversation destination,
+ * matched by its route PATTERN plus argument (§74.2 P1).
+ *
+ * The history-locate handlers used to pop with the CONCRETE
+ * route string (the conversation's own path) — but the string
+ * pop matches against the registered destination route, which
+ * is the pattern ("chat/{userId}"), so the pop never matched,
+ * returned false, and the fallback navigate() stacked a SECOND
+ * copy of the chat (back from the located message then landed
+ * on the history page instead of leaving the chat). The pop
+ * itself goes by pattern; the argument check on the topmost
+ * matching entry keeps it from landing on a DIFFERENT
+ * conversation that happens to share the pattern.
+ */
+private fun androidx.navigation.NavController.popToConversation(
+    pattern: String,
+    argKey: String,
+    argValue: String
+): Boolean {
+    val topMatch = currentBackStack.value.lastOrNull {
+        it.destination.route == pattern
+    } ?: return false
+    if (topMatch.arguments?.getString(argKey) != argValue) return false
+    return popBackStack(pattern, false)
 }
 
 @Composable
@@ -1034,6 +1074,17 @@ private fun AppRoot(app: TuxunChatApp) {
                         onRecovered = ::onSignedIn,
                         onLogout = ::onLogout
                     )
+                } else {
+                    // §74.2 P2: the gate can route here a beat
+                    // before the profile state lands — a bare
+                    // blank read as a hang. Show the loading
+                    // state instead of nothing.
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        androidx.compose.material3.CircularProgressIndicator()
+                    }
                 }
             }
             composable("activation") {
@@ -1370,6 +1421,7 @@ private fun AppRoot(app: TuxunChatApp) {
                         myProfile = current,
                         roomId = roomId,
                         onOpenImage = { navController.navigate("image_viewer") },
+                        onOpenVideo = { navController.navigate("video_player") },
                         onBack = { navController.popBackStack() }
                     )
                 }
@@ -1420,7 +1472,7 @@ private fun AppRoot(app: TuxunChatApp) {
                                 conversationId = userId,
                                 messageId = messageId
                             )
-                            if (!navController.popBackStack("chat/$userId", false)) {
+                            if (!navController.popToConversation("chat/{userId}", "userId", userId)) {
                                 navController.navigate("chat/$userId")
                             }
                         },
@@ -1447,7 +1499,7 @@ private fun AppRoot(app: TuxunChatApp) {
                                 conversationId = groupId,
                                 messageId = messageId
                             )
-                            if (!navController.popBackStack("group_chat/$groupId", false)) {
+                            if (!navController.popToConversation("group_chat/{groupId}", "groupId", groupId)) {
                                 navController.navigate("group_chat/$groupId")
                             }
                         },
@@ -1901,7 +1953,11 @@ private fun AppRoot(app: TuxunChatApp) {
                     var friends by remember {
                         mutableStateOf<List<Profile>>(emptyList())
                     }
+                    val toastContext = androidx.compose.ui.platform.LocalContext.current
                     LaunchedEffect(current.id) {
+                        // §74.2 P6: a failed load used to leave an
+                        // empty list indistinguishable from "no
+                        // friends yet" — say so.
                         val friendships = app.friends.loadFriendships()
                         if (friendships is RepoOutcome.Ok) {
                             val ids = friendships.value.map {
@@ -1912,7 +1968,19 @@ private fun AppRoot(app: TuxunChatApp) {
                                 friends = loaded.value.values.map {
                                     app.displayProfile(it)
                                 }
+                            } else {
+                                android.widget.Toast.makeText(
+                                    toastContext,
+                                    com.tuxunchat.android.R.string.friends_load_failed,
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
                             }
+                        } else {
+                            android.widget.Toast.makeText(
+                                toastContext,
+                                com.tuxunchat.android.R.string.friends_load_failed,
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
                         }
                     }
                     TagManageScreen(
@@ -1931,7 +1999,9 @@ private fun AppRoot(app: TuxunChatApp) {
                     var friends by remember {
                         mutableStateOf<List<Profile>>(emptyList())
                     }
+                    val toastContext = androidx.compose.ui.platform.LocalContext.current
                     LaunchedEffect(current.id) {
+                        // §74.2 P6: same silent-empty fix as tags.
                         val friendships = app.friends.loadFriendships()
                         if (friendships is RepoOutcome.Ok) {
                             val ids = friendships.value.map {
@@ -1942,7 +2012,19 @@ private fun AppRoot(app: TuxunChatApp) {
                                 friends = loaded.value.values.map {
                                     app.displayProfile(it)
                                 }
+                            } else {
+                                android.widget.Toast.makeText(
+                                    toastContext,
+                                    com.tuxunchat.android.R.string.friends_load_failed,
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
                             }
+                        } else {
+                            android.widget.Toast.makeText(
+                                toastContext,
+                                com.tuxunchat.android.R.string.friends_load_failed,
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
                         }
                     }
                     BroadcastScreen(

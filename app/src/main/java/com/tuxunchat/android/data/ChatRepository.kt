@@ -165,26 +165,67 @@ class ChatRepository(
 
     // ---- peer keys & decryption (memory only) ----
 
+    /** When each cached peer key was fetched (§74.13 freshness window). */
+    private val peerKeyFetchedAt = ConcurrentHashMap<String, Long>()
+
     /**
-     * The peer's current public key. Cached after the first fetch;
-     * pass [forceRefresh] after a decrypt failure — the peer may
-     * have adopted a new identity since the cache filled (audit C2),
-     * and a stale key otherwise fails silently forever.
+     * The peer's current public key.
+     *
+     * §74.13 rework. The cache used to be write-once: filled at
+     * first fetch and trusted for the rest of the account
+     * session, so after the peer adopted a new identity every
+     * send kept sealing to their OLD key — deliverable-looking
+     * messages the peer's new private key could never open, with
+     * no recovery short of an account switch. Now the cache
+     * carries a fetch stamp and [PeerKeyLogic] decides: inside
+     * the freshness window the cache answers; past it (or on
+     * [forceRefresh], the decrypt-failure path) the server's
+     * current key is fetched and adopted. A failed revalidation
+     * falls back to the cached key — offline never makes things
+     * worse than the old behaviour. A fetch that replaces a
+     * different existing key is a rotation: it is stamped onto
+     * the conversation state, and the chat renders the "peer
+     * changed their key" system line at that moment.
      */
     suspend fun peerPublicKey(peerId: String, forceRefresh: Boolean = false): ByteArray? {
-        if (!forceRefresh) peerKeys[peerId]?.let { return it }
+        val cached = peerKeys[peerId]
+        val fetchedAt = peerKeyFetchedAt[peerId] ?: 0L
+        if (!PeerKeyLogic.shouldRevalidate(
+                hasCached = cached != null,
+                fetchedAtMs = fetchedAt,
+                nowMs = System.currentTimeMillis(),
+                forceRefresh = forceRefresh
+            )
+        ) {
+            return cached
+        }
         val outcome = friends.profileById(peerId)
-        val profile = (outcome as? RepoOutcome.Ok)?.value ?: return peerKeys[peerId]
-        if (profile.publicKey.isBlank()) return peerKeys[peerId]
+        val profile = (outcome as? RepoOutcome.Ok)?.value ?: return cached
+        if (profile.publicKey.isBlank()) return cached
         val decoded = try {
             Base64.getDecoder().decode(profile.publicKey)
         } catch (e: IllegalArgumentException) {
-            return peerKeys[peerId]
+            return cached
         }
-        if (decoded.size != 32) return peerKeys[peerId]
+        if (decoded.size != 32) return cached
+        val rotation = PeerKeyLogic.isRotation(cached, decoded)
         peerKeys[peerId] = decoded
+        peerKeyFetchedAt[peerId] = System.currentTimeMillis()
+        if (rotation) {
+            val now = System.currentTimeMillis()
+            scope.launch {
+                runCatching {
+                    store.updateConvState(peerId) {
+                        it.copy(keyRotationMs = now)
+                    }
+                }
+            }
+        }
         return decoded
     }
+
+    /** When the identity key this device holds was born here (§74.9); 0 = original/unknown. */
+    fun myKeyBornMs(): Long = vault.keyBornMs()
 
     /** Plaintext for a text row, or null when it cannot be opened. Memory-cached only. */
     fun decryptText(message: LocalMessage, peerKey: ByteArray): String? {
@@ -248,6 +289,7 @@ class ChatRepository(
     fun resetSessionState() {
         openPeerId = null
         peerKeys.clear()
+        peerKeyFetchedAt.clear()
         plainCache.clear()
         pendingImageBytes.clear()
         pendingVoiceBytes.clear()
@@ -920,11 +962,15 @@ class ChatRepository(
         forwarded: Boolean = false,
         mentions: List<String> = emptyList(),
         spoilerRanges: List<IntRange> = emptyList(),
-        tempId: String? = null
+        tempId: String? = null,
+        // §74.8: a temp room's own burn choice, overriding the
+        // (for temp rows, inapplicable) conversation snapshot.
+        burnOverride: Int? = null
     ): Boolean = sendEnvelopePlaintext(
         peerId,
         TextEnvelope.encode(text, quote, forwarded, mentions, spoilerRanges = spoilerRanges),
-        tempId = tempId
+        tempId = tempId,
+        burnOverride = burnOverride
     )
 
     /**
@@ -963,7 +1009,8 @@ class ChatRepository(
     private suspend fun sendEnvelopePlaintext(
         peerId: String,
         plaintext: String,
-        tempId: String? = null
+        tempId: String? = null,
+        burnOverride: Int? = null
     ): Boolean {
         lastSendFailure = null
         val client = Backend.client ?: return false
@@ -986,9 +1033,15 @@ class ChatRepository(
             createdMs = now,
             // Burn snapshot (§59.16): the pair's current timer
             // stamps onto the row at send time. Temp rows (§59.17)
-            // live under the temp conversation's own 30-day rule
-            // and never burn individually.
-            burnSeconds = if (tempId == null) convBurnCache[peerId]?.takeIf { it > 0 } else null,
+            // live under the temp conversation's own 30-day rule;
+            // since §74.8 the room may ALSO carry its own burn
+            // choice, which the caller passes as [burnOverride] —
+            // it, not the conversation timer, stamps temp rows.
+            burnSeconds = if (tempId == null) {
+                convBurnCache[peerId]?.takeIf { it > 0 }
+            } else {
+                burnOverride?.takeIf { it > 0 }
+            },
             tempId = tempId,
             pending = true
         )
@@ -1252,7 +1305,14 @@ class ChatRepository(
      * (the row is msg_type 'image' with an stk1: pointer), uploaded
      * to the same bucket path convention.
      */
-    suspend fun sendSticker(peerId: String, imageBytes: ByteArray): Boolean {
+    suspend fun sendSticker(
+        peerId: String,
+        imageBytes: ByteArray,
+        // §74.8: set when the sticker belongs to a temp room, with
+        // the room's own burn choice alongside.
+        roomTempId: String? = null,
+        burnOverride: Int? = null
+    ): Boolean {
         lastSendFailure = null
         val client = Backend.client ?: return false
         val me = myId() ?: return false
@@ -1276,7 +1336,12 @@ class ChatRepository(
             ciphertext = sealed.payload,
             createdAt = ChatLogic.isoOf(now),
             createdMs = now,
-            burnSeconds = convBurnCache[peerId]?.takeIf { it > 0 },
+            burnSeconds = if (roomTempId == null) {
+                convBurnCache[peerId]?.takeIf { it > 0 }
+            } else {
+                burnOverride?.takeIf { it > 0 }
+            },
+            tempId = roomTempId,
             pending = true
         )
         pendingImageBytes[tempId] = imageBytes
@@ -1306,7 +1371,9 @@ class ChatRepository(
         jpegBytes: ByteArray,
         forwarded: Boolean = false,
         // §59.17: set when the image belongs to a temp room.
-        roomTempId: String? = null
+        roomTempId: String? = null,
+        // §74.8: the temp room's own burn choice for this row.
+        burnOverride: Int? = null
     ): Boolean {
         lastSendFailure = null
         val client = Backend.client ?: return false
@@ -1335,7 +1402,7 @@ class ChatRepository(
             burnSeconds = if (roomTempId == null) {
                 convBurnCache[peerId]?.takeIf { it > 0 }
             } else {
-                null
+                burnOverride?.takeIf { it > 0 }
             },
             tempId = roomTempId,
             pending = true
@@ -1362,7 +1429,11 @@ class ChatRepository(
         peerId: String,
         audioBytes: ByteArray,
         durationSec: Int,
-        forwarded: Boolean = false
+        forwarded: Boolean = false,
+        // §74.8: set when the clip belongs to a temp room, with
+        // the room's own burn choice alongside.
+        roomTempId: String? = null,
+        burnOverride: Int? = null
     ): Boolean {
         lastSendFailure = null
         val client = Backend.client ?: return false
@@ -1387,7 +1458,12 @@ class ChatRepository(
             ciphertext = sealed.payload,
             createdAt = ChatLogic.isoOf(now),
             createdMs = now,
-            burnSeconds = convBurnCache[peerId]?.takeIf { it > 0 },
+            burnSeconds = if (roomTempId == null) {
+                convBurnCache[peerId]?.takeIf { it > 0 }
+            } else {
+                burnOverride?.takeIf { it > 0 }
+            },
+            tempId = roomTempId,
             pending = true
         )
         pendingVoiceBytes[tempId] = audioBytes
@@ -1425,7 +1501,11 @@ class ChatRepository(
         videoBytes: ByteArray,
         thumbBytes: ByteArray,
         durationSec: Int,
-        forwarded: Boolean = false
+        forwarded: Boolean = false,
+        // §74.8: set when the video belongs to a temp room, with
+        // the room's own burn choice alongside.
+        roomTempId: String? = null,
+        burnOverride: Int? = null
     ): Boolean {
         lastSendFailure = null
         val client = Backend.client ?: return false
@@ -1457,7 +1537,12 @@ class ChatRepository(
             ciphertext = sealed.payload,
             createdAt = ChatLogic.isoOf(now),
             createdMs = now,
-            burnSeconds = convBurnCache[peerId]?.takeIf { it > 0 },
+            burnSeconds = if (roomTempId == null) {
+                convBurnCache[peerId]?.takeIf { it > 0 }
+            } else {
+                burnOverride?.takeIf { it > 0 }
+            },
+            tempId = roomTempId,
             pending = true
         )
         pendingVideoBytes[tempId] = videoBytes

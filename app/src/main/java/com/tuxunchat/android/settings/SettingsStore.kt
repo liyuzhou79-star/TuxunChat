@@ -407,6 +407,23 @@ class SettingsStore(context: Context) {
         }
     }
 
+    // ---- own bubble colour (§74.7) ----
+
+    /**
+     * The user's own-bubble colour preset id ("theme" = follow
+     * the theme). A style choice like the recall-note decoration,
+     * so it is global rather than per-account.
+     */
+    val ownBubbleColor: Flow<String> =
+        store.data.map {
+            it[KEY_OWN_BUBBLE]
+                ?: com.tuxunchat.android.util.OwnBubbleColors.THEME_ID
+        }
+
+    suspend fun setOwnBubbleColor(id: String) {
+        store.edit { it[KEY_OWN_BUBBLE] = id }
+    }
+
     // ---- status image expiry reminder (§59.13) ----
 
     /** "Never remind me again" for the status-image expiry full-screen reminder. */
@@ -451,6 +468,7 @@ class SettingsStore(context: Context) {
         val KEY_ANNOUNCEMENT_DISMISSED = stringPreferencesKey("announcement_dismissed")
         val KEY_RECALL_PREFIX = stringPreferencesKey("recall_note_prefix")
         val KEY_RECALL_SUFFIX = stringPreferencesKey("recall_note_suffix")
+        val KEY_OWN_BUBBLE = stringPreferencesKey("own_bubble_color")
         val KEY_STATUS_WARN_MUTED = booleanPreferencesKey("status_image_warn_muted")
         val KEY_STATUS_WARNED_IDS = stringPreferencesKey("status_image_warned_ids")
         val KEY_QUIET_ENABLED = booleanPreferencesKey("quiet_hours_enabled")

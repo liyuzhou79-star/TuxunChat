@@ -170,6 +170,28 @@ class VideoLinkLogicTest {
     }
 
     @Test
+    fun embedLoadCarriesQualifiedReferer() {
+        // §74.11: error 153 is YouTube's answer to a referer-less
+        // embed request. The direct load (§73 F4) must state a
+        // qualified origin explicitly — exactly one header, the
+        // youtube.com origin shape.
+        assertEquals(
+            mapOf("Referer" to "https://www.youtube.com/"),
+            VideoLinkLogic.embedHeaders()
+        )
+    }
+
+    @Test
+    fun configErrorProbeTargetsErrorSurfaceAnd153() {
+        // §74.11: the detection probe keys on YouTube's player
+        // error surface AND the 153 code — either alone would
+        // misfire (other errors keep the generic copy).
+        val js = VideoLinkLogic.embedErrorProbeJs()
+        assertTrue(js.contains(".ytp-error"))
+        assertTrue(js.contains("153"))
+    }
+
+    @Test
     fun probeClassificationTable() {
         // §67 F5: only YouTube's own 204 is reachable. Any other
         // HTTP answer means a middlebox replied instead — the

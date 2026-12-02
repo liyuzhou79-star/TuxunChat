@@ -12,6 +12,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -104,6 +105,7 @@ import com.tuxunchat.android.ui.common.GroupDivider
 import com.tuxunchat.android.ui.common.RemoteImageCache
 import com.tuxunchat.android.ui.common.ScrollPage
 import com.tuxunchat.android.ui.common.clickableRow
+import com.tuxunchat.android.ui.common.longPressCopy
 import com.tuxunchat.android.util.ByteSize
 import com.tuxunchat.android.util.DisplayNameRules
 import com.tuxunchat.android.util.HapticLevel
@@ -622,7 +624,12 @@ fun ProfileScreen(
                                 R.string.me_tchatid_line, profile.shownTChatId
                             ),
                             style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.weight(1f)
+                            // §74.6: long-press copies my own
+                            // TChatID — the string people most
+                            // often need to hand to someone else.
+                            modifier = Modifier
+                                .weight(1f)
+                                .longPressCopy(profile.shownTChatId)
                         )
                         if (!profile.tchatIdLocked) {
                             androidx.compose.material3.TextButton(
@@ -776,6 +783,20 @@ fun ProfileScreen(
 }
 
 /** One tappable settings row with icon, title, optional subtitle and a chevron. */
+/**
+ * §74.1 F4: a settings write that fails (DataStore IO) must
+ * say so — the switch state itself is Flow-driven, so it
+ * never showed a fake position; what was missing was any
+ * word that the tap did not take.
+ */
+private fun notifySettingSaveFailed(context: android.content.Context) {
+    android.widget.Toast.makeText(
+        context,
+        R.string.settings_save_failed,
+        android.widget.Toast.LENGTH_SHORT
+    ).show()
+}
+
 @Composable
 private fun SettingsRow(
     icon: ImageVector,
@@ -982,7 +1003,14 @@ fun SettingsAccountScreen(
                     GroupDivider(56.dp)
                     SettingsRow(
                         icon = Icons.Filled.Key,
-                        title = stringResource(R.string.me_backup_title)
+                        title = stringResource(R.string.me_backup_title),
+                        // §74.12: name what this entry is FOR, so
+                        // it is never again mistaken for the
+                        // chat-history export (the owner's field
+                        // report: he exported TCEX1 believing it
+                        // was the key backup; the account had no
+                        // key backup at all).
+                        subtitle = stringResource(R.string.me_backup_sub)
                     ) {
                         app.haptics.perform(HapticLevel.L1)
                         onOpenBackup()
@@ -1172,7 +1200,9 @@ fun SettingsNotificationsScreen(app: TuxunChatApp, onBack: () -> Unit) {
                                 checked = notifications,
                                 onCheckedChange = { value ->
                                     scope.launch {
-                                        app.settings.setNotificationsEnabled(value)
+                                        runCatching {
+                                            app.settings.setNotificationsEnabled(value)
+                                        }.onFailure { notifySettingSaveFailed(context) }
                                     }
                                     app.haptics.perform(HapticLevel.L2)
                                 }
@@ -1235,9 +1265,11 @@ fun SettingsNotificationsScreen(app: TuxunChatApp, onBack: () -> Unit) {
                                 checked = quietEnabled,
                                 onCheckedChange = { value ->
                                     scope.launch {
-                                        app.settings.setQuietHours(
-                                            value, quietStart, quietEnd
-                                        )
+                                        runCatching {
+                                            app.settings.setQuietHours(
+                                                value, quietStart, quietEnd
+                                            )
+                                        }.onFailure { notifySettingSaveFailed(context) }
                                     }
                                     app.haptics.perform(HapticLevel.L2)
                                 }
@@ -1480,6 +1512,11 @@ fun SettingsGeneralScreen(
     var darkMode by remember { mutableStateOf(UiPrefs.getDarkMode(context)) }
     var showLanguageDialog by remember { mutableStateOf(false) }
     var showFontDialog by remember { mutableStateOf(false) }
+    // §74.7: own-bubble colour choice (DataStore-backed, live).
+    val bubbleColorId by app.settings.ownBubbleColor.collectAsState(
+        initial = com.tuxunchat.android.util.OwnBubbleColors.THEME_ID
+    )
+    var showBubbleDialog by remember { mutableStateOf(false) }
 
     fun recreate() {
         (context as? android.app.Activity)?.recreate()
@@ -1596,6 +1633,43 @@ fun SettingsGeneralScreen(
                     }
                 }
             }
+            // §74.7: own-bubble colour — a row under Appearance.
+            Card {
+                Column {
+                    ListItem(
+                        headlineContent = {
+                            Text(stringResource(R.string.settings_bubble_color))
+                        },
+                        supportingContent = {
+                            Text(bubbleColorLabel(bubbleColorId))
+                        },
+                        leadingContent = {
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(androidx.compose.foundation.shape.CircleShape)
+                                    .background(
+                                        com.tuxunchat.android.util.OwnBubbleColors
+                                            .paint(
+                                                bubbleColorId,
+                                                com.tuxunchat.android.ui.theme
+                                                    .LocalDarkTheme.current
+                                            )?.background
+                                            ?: MaterialTheme.colorScheme.primaryContainer
+                                    )
+                            )
+                        },
+                        trailingContent = {
+                            Icon(Icons.Filled.ChevronRight, contentDescription = null)
+                        },
+                        colors = CardRowColors(),
+                        modifier = Modifier.clickableRow {
+                            app.haptics.perform(HapticLevel.L1)
+                            showBubbleDialog = true
+                        }
+                    )
+                }
+            }
             Card {
                 Column {
                     ListItem(
@@ -1612,7 +1686,11 @@ fun SettingsGeneralScreen(
                             Switch(
                                 checked = vibration,
                                 onCheckedChange = { value ->
-                                    scope.launch { app.settings.setVibrationEnabled(value) }
+                                    scope.launch {
+                                        runCatching {
+                                            app.settings.setVibrationEnabled(value)
+                                        }.onFailure { notifySettingSaveFailed(context) }
+                                    }
                                     if (value) app.haptics.perform(HapticLevel.L2)
                                 }
                             )
@@ -1634,7 +1712,11 @@ fun SettingsGeneralScreen(
                             Switch(
                                 checked = dynamicColor,
                                 onCheckedChange = { value ->
-                                    scope.launch { app.settings.setDynamicColor(value) }
+                                    scope.launch {
+                                        runCatching {
+                                            app.settings.setDynamicColor(value)
+                                        }.onFailure { notifySettingSaveFailed(context) }
+                                    }
                                     app.haptics.perform(HapticLevel.L2)
                                 }
                             )
@@ -1695,7 +1777,99 @@ fun SettingsGeneralScreen(
             onDismiss = { showFontDialog = false }
         )
     }
+
+    if (showBubbleDialog) {
+        // §74.7: swatch rows — the theme default plus the seven
+        // presets, each shown in the mode currently in force.
+        val darkNow = com.tuxunchat.android.ui.theme.LocalDarkTheme.current
+        val options = listOf(
+            com.tuxunchat.android.util.OwnBubbleColors.THEME_ID
+        ) + com.tuxunchat.android.util.OwnBubbleColors.PRESETS.map { it.id }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showBubbleDialog = false },
+            title = { Text(stringResource(R.string.settings_bubble_color)) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(
+                        androidx.compose.foundation.rememberScrollState()
+                    )
+                ) {
+                    options.forEach { id ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickableRow {
+                                    showBubbleDialog = false
+                                    if (id != bubbleColorId) {
+                                        scope.launch {
+                                            app.settings.setOwnBubbleColor(id)
+                                        }
+                                        app.haptics.perform(HapticLevel.L2)
+                                    }
+                                }
+                                .padding(vertical = 4.dp)
+                        ) {
+                            RadioButton(
+                                selected = bubbleColorId == id,
+                                onClick = {
+                                    showBubbleDialog = false
+                                    if (id != bubbleColorId) {
+                                        scope.launch {
+                                            app.settings.setOwnBubbleColor(id)
+                                        }
+                                        app.haptics.perform(HapticLevel.L2)
+                                    }
+                                }
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .padding(start = 4.dp)
+                                    .size(24.dp)
+                                    .clip(
+                                        androidx.compose.foundation.shape
+                                            .CircleShape
+                                    )
+                                    .background(
+                                        com.tuxunchat.android.util.OwnBubbleColors
+                                            .paint(id, darkNow)?.background
+                                            ?: MaterialTheme.colorScheme
+                                                .primaryContainer
+                                    )
+                            )
+                            Text(
+                                bubbleColorLabel(id),
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.padding(start = 10.dp)
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showBubbleDialog = false }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            }
+        )
+    }
 }
+
+/** The display label of an own-bubble colour preset id (§74.7). */
+@Composable
+private fun bubbleColorLabel(id: String): String = stringResource(
+    when (id) {
+        "blue" -> R.string.bubble_color_blue
+        "green" -> R.string.bubble_color_green
+        "teal" -> R.string.bubble_color_teal
+        "violet" -> R.string.bubble_color_violet
+        "rose" -> R.string.bubble_color_rose
+        "orange" -> R.string.bubble_color_orange
+        "slate" -> R.string.bubble_color_slate
+        else -> R.string.bubble_color_theme
+    }
+)
 
 /**
  * Data management (§31.1): storage, the cache ceiling, chat-history
@@ -2080,7 +2254,9 @@ fun SettingsPrivacyScreen(
                                 checked = receipts,
                                 onCheckedChange = { value ->
                                     scope.launch {
-                                        app.settings.setSendReadReceipts(value)
+                                        runCatching {
+                                            app.settings.setSendReadReceipts(value)
+                                        }.onFailure { notifySettingSaveFailed(context) }
                                     }
                                     app.haptics.perform(HapticLevel.L2)
                                 }
@@ -2104,7 +2280,9 @@ fun SettingsPrivacyScreen(
                                 checked = hideRecents,
                                 onCheckedChange = { value ->
                                     scope.launch {
-                                        app.settings.setHideInRecents(value)
+                                        runCatching {
+                                            app.settings.setHideInRecents(value)
+                                        }.onFailure { notifySettingSaveFailed(context) }
                                     }
                                     app.haptics.perform(HapticLevel.L2)
                                 }
@@ -2597,7 +2775,9 @@ fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
                 Text(
                     stringResource(R.string.about_version, BuildConfig.VERSION_NAME),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    // §74.6: long-press copies the version number.
+                    modifier = Modifier.longPressCopy(BuildConfig.VERSION_NAME)
                 )
                 Text(
                     stringResource(R.string.about_tagline),

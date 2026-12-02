@@ -256,6 +256,7 @@ fun FriendMomentsScreen(
     onBack: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
     var ui by remember(userId) { mutableStateOf<FriendMomentsUi>(FriendMomentsUi.Loading) }
     var feedItems by remember(userId) {
         mutableStateOf<List<MomentsLogic.FeedItem>>(emptyList())
@@ -499,7 +500,18 @@ fun FriendMomentsScreen(
                                     onDeleteMoment = {},
                                     onDeleteComment = { comment ->
                                         scope.launch {
-                                            app.moments.deleteComment(comment.id)
+                                            // §74.3: discarded outcome,
+                                            // same fix as MomentsScreen.
+                                            val outcome =
+                                                app.moments.deleteComment(comment.id)
+                                            if (outcome !is MomentsOutcome.Ok) {
+                                                android.widget.Toast.makeText(
+                                                    context,
+                                                    com.tuxunchat.android.R.string
+                                                        .moments_delete_failed,
+                                                    android.widget.Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
                                             load()
                                         }
                                     },

@@ -18,8 +18,27 @@ object RecoveryLogic {
 
     /** What login should do about the local identity vs the profile (audit C3). */
     enum class IdentityDecision {
-        /** No local key: mint one and publish its public key. */
+        /**
+         * No local key and the profile advertises none either:
+         * mint one and publish its public key. The ONLY branch
+         * allowed to generate (§74.9) — every other no-local-key
+         * shape has an existing account key it must not orphan.
+         */
         GENERATE_AND_PUBLISH,
+
+        /**
+         * No local key, but the account already advertises a
+         * public key (§74.9): minting here would silently
+         * overwrite the account's key — orphaning history on this
+         * device AND wedging every other install of the account
+         * (their local key stops matching the profile, and a
+         * backup restore then fails its public-key check against
+         * the overwritten value). Route to the recovery flow,
+         * where restoring (when a backup exists) or knowingly
+         * adopting a new key (behind its warning) are the only
+         * ways forward. Never generate silently.
+         */
+        NO_LOCAL_BUT_SERVER_HAS_KEY,
 
         /** Local key exists, profile has none: publish the local public key. */
         PUBLISH_LOCAL,
@@ -40,7 +59,9 @@ object RecoveryLogic {
         localPublicKey: String?,
         profilePublicKey: String
     ): IdentityDecision = when {
-        !hasLocalIdentity -> IdentityDecision.GENERATE_AND_PUBLISH
+        !hasLocalIdentity && profilePublicKey.isBlank() ->
+            IdentityDecision.GENERATE_AND_PUBLISH
+        !hasLocalIdentity -> IdentityDecision.NO_LOCAL_BUT_SERVER_HAS_KEY
         profilePublicKey.isBlank() -> IdentityDecision.PUBLISH_LOCAL
         localPublicKey != null && localPublicKey == profilePublicKey -> IdentityDecision.CONSISTENT
         else -> IdentityDecision.MISMATCH

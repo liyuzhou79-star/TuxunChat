@@ -39,6 +39,7 @@ import com.tuxunchat.android.R
 import com.tuxunchat.android.TuxunChatApp
 import com.tuxunchat.android.data.Profile
 import com.tuxunchat.android.ui.common.AvatarBlock
+import com.tuxunchat.android.ui.common.longPressCopy
 import com.tuxunchat.android.ui.common.DetailScaffold
 import com.tuxunchat.android.ui.common.ScrollPage
 import com.tuxunchat.android.util.HapticLevel
@@ -115,7 +116,11 @@ fun MyQrScreen(
                                     R.string.me_tchatid_line, profile.shownTChatId
                                 ),
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                // §74.6: long-press copies my TChatID.
+                                modifier = Modifier.longPressCopy(
+                                    profile.shownTChatId
+                                )
                             )
                             // Profile description (§23.3): only when
                             // set — an unset bio shows no line at all.

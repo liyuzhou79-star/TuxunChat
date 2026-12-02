@@ -63,6 +63,7 @@ import com.tuxunchat.android.data.RepoOutcome
 import com.tuxunchat.android.ui.common.DetailScaffold
 import com.tuxunchat.android.ui.common.EmptyState
 import com.tuxunchat.android.ui.common.ScrollPage
+import com.tuxunchat.android.ui.common.longPressCopy
 import com.tuxunchat.android.ui.common.clickableRow
 import com.tuxunchat.android.ui.common.CardRowColors
 import com.tuxunchat.android.ui.common.GroupDivider
@@ -737,7 +738,12 @@ private fun InviteCodeRowItem(row: InviteCodeRow, onRevoke: () -> Unit) {
                 row.code,
                 style = MaterialTheme.typography.titleMedium,
                 fontFamily = FontFamily.Monospace,
-                modifier = Modifier.weight(1f)
+                // §74.6: long-press copies the code (the
+                // generated-list rows above already carry copy
+                // buttons; the inventory rows now match).
+                modifier = Modifier
+                    .weight(1f)
+                    .longPressCopy(row.code)
             )
             Text(
                 if (row.used) {

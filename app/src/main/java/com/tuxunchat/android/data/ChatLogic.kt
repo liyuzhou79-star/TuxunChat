@@ -74,6 +74,10 @@ data class LocalMessage(
     fun isFriendNotice(): Boolean = id.startsWith(ChatLogic.FRIEND_NOTICE_ID_PREFIX)
 
     fun isWipeNotice(): Boolean = id.startsWith(ChatLogic.WIPE_NOTICE_ID_PREFIX)
+
+    /** The peer-key-rotation system line (§74.13). */
+    fun isKeyRotationNotice(): Boolean =
+        id.startsWith(ChatLogic.KEY_ROTATION_ID_PREFIX)
 }
 
 /** Per-conversation local preferences. */
@@ -103,7 +107,15 @@ data class ConvState(
     /** When the last wipe happened (the synthetic notice line renders at this time). */
     val wipeNoticeMs: Long = 0L,
     /** True when I initiated the last wipe (notice wording differs per side). */
-    val wipeNoticeByMe: Boolean = false
+    val wipeNoticeByMe: Boolean = false,
+    /**
+     * When this device last observed the peer's public key
+     * CHANGE (§74.13): stamped by the key cache when a
+     * revalidation replaces a different cached key. Drives the
+     * local "peer changed their key" system line. Local-only
+     * knowledge — the other side gets no such line from this.
+     */
+    val keyRotationMs: Long = 0L
 )
 
 /** Send-state of one of my bubbles (design card §3). */
@@ -152,6 +164,28 @@ object ChatLogic {
             id = WIPE_NOTICE_ID_PREFIX + peerId + "-" + atMs,
             senderId = if (byMe) myId else peerId,
             recipientId = if (byMe) peerId else myId,
+            msgType = MessageRow.TYPE_TEXT,
+            ciphertext = "",
+            createdAt = isoOf(atMs),
+            createdMs = atMs,
+            readAt = isoOf(atMs)
+        )
+
+    const val KEY_ROTATION_ID_PREFIX = "key-rotation-"
+
+    /**
+     * The peer-key-rotation notice (§74.13): a synthetic local
+     * row at the moment this device observed the peer's public
+     * key change. The sender is the peer (they rotated); the row
+     * is pre-read so it never counts as unread, and its empty
+     * ciphertext never reaches the decrypt path (every render
+     * path checks [LocalMessage.isKeyRotationNotice] first).
+     */
+    fun keyRotationMessage(peerId: String, myId: String, atMs: Long): LocalMessage =
+        LocalMessage(
+            id = KEY_ROTATION_ID_PREFIX + peerId + "-" + atMs,
+            senderId = peerId,
+            recipientId = myId,
             msgType = MessageRow.TYPE_TEXT,
             ciphertext = "",
             createdAt = isoOf(atMs),

@@ -179,6 +179,15 @@ fun ChatScreen(
                 peerId, myProfile.id, state.wipeNoticeMs, state.wipeNoticeByMe
             )
         }
+        // §74.13: the peer-key-rotation line, same pattern — one
+        // line at the moment this device observed the change.
+        if (state != null && peerId != myProfile.id &&
+            state.keyRotationMs > state.hiddenUntilMs && state.keyRotationMs > 0
+        ) {
+            rows = rows + ChatLogic.keyRotationMessage(
+                peerId, myProfile.id, state.keyRotationMs
+            )
+        }
         rows.sortedWith(compareBy<LocalMessage> { it.createdMs }.thenBy { it.id })
     }
 
@@ -218,15 +227,22 @@ fun ChatScreen(
     // scanning from the oldest could never detect a mid-history
     // rotation, and a failing scan used to decrypt the whole
     // conversation on the main thread.
-    var keyRefreshed by remember { mutableStateOf(false) }
+    // §74.13: the refresh used to be a one-shot Boolean — a
+    // SECOND rotation while this screen lived was never probed
+    // again. The gate is now the probe set's newest row id: a
+    // new incoming row that also fails re-arms the probe, so
+    // "undecryptable" is never declared before a fresh server
+    // key has had its chance.
+    var lastProbedTopId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(messages, peerKey) {
         val key = peerKey ?: return@LaunchedEffect
-        if (keyRefreshed) return@LaunchedEffect
         val probe = com.tuxunchat.android.data.KeyProbeLogic.probeSlice(messages, peerId)
         if (probe.isEmpty()) return@LaunchedEffect
+        val topId = probe.last().id
+        if (topId == lastProbedTopId) return@LaunchedEffect
         val anyOpens = probe.any { app.chat.decryptText(it, key) != null }
         if (!anyOpens) {
-            keyRefreshed = true
+            lastProbedTopId = topId
             app.chat.peerPublicKey(peerId, forceRefresh = true)?.let { peerKey = it }
         }
     }
@@ -406,6 +422,10 @@ fun ChatScreen(
     val tooLongSnackText = androidx.compose.ui.res.stringResource(
         com.tuxunchat.android.R.string.input_too_long,
         com.tuxunchat.android.util.TextLimits.MESSAGE_MAX
+    )
+    // §74.1 F1: the 1:1 burn sheet reports its own failure.
+    val burnSetFailedText = androidx.compose.ui.res.stringResource(
+        com.tuxunchat.android.R.string.burn_set_failed
     )
     val sendFailedSnackText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_send_failed_snack)
     val sendRejectedSnackText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_send_failed_server)
@@ -1695,11 +1715,26 @@ fun ChatScreen(
                                 .combinedClickable(
                                     onClick = {
                                         burnSheetOpen = false
-                                        burnSecs = seconds
                                         scope.launch {
-                                            app.chat.setConvBurn(
+                                            // §74.1 F1 (closes §72 留帳②）:
+                                            // the optimistic assignment
+                                            // used to discard this
+                                            // Boolean — a failed burn
+                                            // change looked applied.
+                                            // Same shape as the group
+                                            // side (§72 F8): apply only
+                                            // on success, say so on
+                                            // failure.
+                                            val ok = app.chat.setConvBurn(
                                                 peerId, seconds, myProfile.shownName
                                             )
+                                            if (ok) {
+                                                burnSecs = seconds
+                                            } else {
+                                                snackbar.showSnackbar(
+                                                    burnSetFailedText
+                                                )
+                                            }
                                         }
                                     }
                                 )
@@ -1974,6 +2009,14 @@ private fun MessageList(
     onJumpHandled: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
+    // §74.7: the host collects the own-bubble colour once and
+    // hands the resolved paint down — bubbles never subscribe
+    // individually.
+    val bubbleColorId by app.settings.ownBubbleColor.collectAsState(
+        initial = com.tuxunchat.android.util.OwnBubbleColors.THEME_ID
+    )
+    val ownBubblePaint =
+        com.tuxunchat.android.util.rememberOwnBubblePaint(bubbleColorId)
     val timeLabels = com.tuxunchat.android.ui.common.rememberTimeLabels()
     val timeline = remember(messages) {
         ChatLogic.buildTimeline(
@@ -2096,6 +2139,7 @@ private fun MessageList(
                         app = app,
                         message = item.message,
                         mine = item.message.isMine(myId),
+                        ownBubblePaint = ownBubblePaint,
                         peer = peer,
                         peerKey = peerKey,
                         fresh = seen != null && item.message.isMine(myId) &&

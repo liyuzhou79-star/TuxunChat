@@ -147,6 +147,39 @@ object VideoLinkLogic {
             "?autoplay=1&playsinline=1&rel=0"
 
     /**
+     * Headers the embed document is loaded with (§74.11).
+     *
+     * Since §73 F4 the embed URL is loaded directly with
+     * WebView.loadUrl, and a bare loadUrl sends no Referer at
+     * all — the old loadDataWithBaseURL wrapper carried its
+     * baseUrl as the request's origin, the direct load carries
+     * nothing. YouTube's tightened embed checks answer a
+     * referer-less embed request with error 153 ("video player
+     * configuration error"), rendering YouTube's own error page
+     * where the player should be (owner's field report on
+     * v2.3.16). The fix is to state a qualified origin
+     * explicitly: the youtube.com origin shape YouTube itself
+     * documents for embeds.
+     */
+    fun embedHeaders(): Map<String, String> =
+        mapOf("Referer" to "https://www.youtube.com/")
+
+    /**
+     * DOM probe for the configuration-error page (§74.11):
+     * evaluates to "true" when the loaded embed document is
+     * showing YouTube's player error surface carrying error
+     * 153. This exists so the app's own fallback copy can tell
+     * the truth about the failure — a configuration error is
+     * not a deleted video, and the standing hint must not say
+     * it is.
+     */
+    fun embedErrorProbeJs(): String =
+        "(function(){var e=document.querySelector('.ytp-error');" +
+            "if(e===null)return 'false';" +
+            "var t=document.body?document.body.innerText:'';" +
+            "return (t.indexOf('153')>=0).toString()})()"
+
+    /**
      * The single-page HTML wrapper for the embed (§59.24).
      * Retained for reference and its unit tests: since §73 F4
      * the player loads [embedUrl] directly instead — the

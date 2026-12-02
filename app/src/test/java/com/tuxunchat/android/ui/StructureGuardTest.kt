@@ -2789,9 +2789,11 @@ class StructureGuardTest {
         val videosScreen = File(root, "ui/videos/VideosScreen.kt").readText()
         assertTrue(
             "The player refuses arbitrary navigation (§59.24; " +
-                "the embed is loaded directly since §73 F4)",
+                "the embed is loaded directly since §73 F4, with " +
+                "the qualified Referer since §74.11)",
             videosScreen.contains("shouldOverrideUrlLoading") &&
-                videosScreen.contains("loadUrl(VideoLinkLogic.embedUrl(videoId))")
+                videosScreen.contains("VideoLinkLogic.embedUrl(videoId)") &&
+                videosScreen.contains("VideoLinkLogic.embedHeaders()")
         )
         assertTrue(
             "The gate has all three landings (§59.24)",
@@ -3516,11 +3518,20 @@ class StructureGuardTest {
                     .contains("parseRangeList(entry.spoiler)")
         )
         // F4: continuous shimmer math, no stepped clock.
+        // §74.5 re-pin: the single global phase is GONE — each
+        // particle now runs its own seed-derived period through
+        // alphaAt/driftXAt/driftYAt, the field step widened, and
+        // the reveal cross-fades through the smoothstep curves.
+        // The guard pins the new mechanism, not the old call.
         val spoiler = File(root, "util/Spoiler.kt").readText()
         assertTrue(
-            "Spoiler motion: continuous phase (§67 F4)",
+            "Spoiler motion: per-particle continuous phases (§67 F4, §74.5)",
             spoiler.contains("object SpoilerMath") &&
-                spoiler.contains("SpoilerMath.phase(tick)") &&
+                spoiler.contains("SpoilerMath.alphaAt(tick, particle.seedB)") &&
+                spoiler.contains("SpoilerMath.driftXAt(tick, particle.seedC)") &&
+                spoiler.contains("const val FIELD_STEP_DP = 3.9f") &&
+                spoiler.contains("SpoilerMath.revealTextAlpha(p)") &&
+                !spoiler.contains("SpoilerMath.phase(tick)") &&
                 !spoiler.contains("tick / 90") &&
                 !spoiler.contains("frameMs / 66")
         )
@@ -4095,7 +4106,8 @@ class StructureGuardTest {
         val videos = File(root, "ui/videos/VideosScreen.kt").readText()
         assertTrue(
             "player loads the embed directly behind a watchdog (§73 F4)",
-            videos.contains("loadUrl(VideoLinkLogic.embedUrl(videoId))") &&
+            videos.contains("VideoLinkLogic.embedUrl(videoId)") &&
+                videos.contains("VideoLinkLogic.embedHeaders()") &&
                 !videos.contains("loadDataWithBaseURL") &&
                 videos.contains("PLAYER_READY_TIMEOUT_MS = 6_000L") &&
                 videos.contains("evaluateJavascript") &&
@@ -4125,6 +4137,154 @@ class StructureGuardTest {
             assertTrue(
                 "strings_v2316 carries status_publish_failed_code in $dirName (§73)",
                 text.contains("name=\"status_publish_failed_code\"")
+            )
+        }
+    }
+
+    @Test
+    fun `v2317 audit fixes and named features stay wired`() {
+        val root = mainSourceRoot()
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §74.9: a fresh install of an account that already has
+        // a key routes to recovery — generation is reserved for
+        // keyless accounts, and a failed publish fails the login
+        // instead of being swallowed.
+        val keyRecovery = File(root, "crypto/KeyRecovery.kt").readText()
+        val authRepo = File(root, "data/AuthRepository.kt").readText()
+        val keyVault = File(root, "crypto/KeyVault.kt").readText()
+        assertTrue(
+            "identity decision has the server-has-key branch (§74.9)",
+            keyRecovery.contains("NO_LOCAL_BUT_SERVER_HAS_KEY")
+        )
+        assertTrue(
+            "ensureLocalIdentity reports publish failure (§74.9)",
+            authRepo.contains("EnsureResult.PUBLISH_FAILED") &&
+                authRepo.contains("markKeyBornNow()")
+        )
+        assertTrue(
+            "the vault keeps a per-account key birth stamp (§74.9)",
+            keyVault.contains("identity_born_") &&
+                keyVault.contains("fun keyBornMs()")
+        )
+        val undecryptable = File(root, "data/UndecryptableLogic.kt").readText()
+        assertTrue(
+            "undecryptable copy is classified, not blanket-blamed (§74.9)",
+            undecryptable.contains("MY_KEY_CHANGED") &&
+                undecryptable.contains("PEER_KEY_CHANGED")
+        )
+
+        // §74.13: the peer-key cache revalidates on a freshness
+        // window, rotations are stamped, and the probe re-arms
+        // per newest failing row instead of firing once.
+        assertTrue(
+            "peer-key freshness logic exists (§74.13)",
+            File(root, "data/PeerKeyLogic.kt").readText()
+                .contains("const val FRESH_MS") &&
+                File(root, "data/PeerKeyLogic.kt").readText()
+                    .contains("fun isRotation(")
+        )
+        val chatRepo = File(root, "data/ChatRepository.kt").readText()
+        assertTrue(
+            "peerPublicKey revalidates and stamps rotations (§74.13)",
+            chatRepo.contains("PeerKeyLogic.shouldRevalidate(") &&
+                chatRepo.contains("keyRotationMs = now")
+        )
+        val chatLogic = File(root, "data/ChatLogic.kt").readText()
+        assertTrue(
+            "the rotation system line exists (§74.13)",
+            chatLogic.contains("KEY_ROTATION_ID_PREFIX") &&
+                chatLogic.contains("val keyRotationMs: Long = 0L")
+        )
+        val chatScreen = File(root, "ui/chats/ChatScreen.kt").readText()
+        assertTrue(
+            "the decrypt probe re-arms per top row (§74.13)",
+            chatScreen.contains("lastProbedTopId") &&
+                !chatScreen.contains("keyRefreshed")
+        )
+
+        // §74.1 F1: the 1:1 burn sheet consumes setConvBurn's
+        // Boolean (the group shape), never assigns optimistically.
+        assertTrue(
+            "1:1 burn applies only on success (§74.1 F1)",
+            chatScreen.contains("val ok = app.chat.setConvBurn(") &&
+                chatScreen.contains("burnSetFailedText")
+        )
+
+        // §74.2 P1: history locate pops by route pattern + arg.
+        val mainActivity = File(root, "MainActivity.kt").readText()
+        assertTrue(
+            "history locate pops to the stacked conversation (§74.2 P1)",
+            mainActivity.contains("popToConversation(") &&
+                mainActivity.contains("\"chat/{userId}\"") &&
+                !mainActivity.contains("popBackStack(\"chat/$userId\"")
+        )
+        // §74.2 P3: the dormant open-profile chain is gone.
+        assertTrue(
+            "no dormant open-profile chain (§74.2 P3)",
+            !mainActivity.contains("EXTRA_OPEN_PROFILE") &&
+                !File(root, "util/InteractionNotifier.kt").readText()
+                    .contains("OpenProfileBus")
+        )
+
+        // §74.7: own-bubble colour — setting, paint, bubble use.
+        assertTrue(
+            "own-bubble colour is wired end to end (§74.7)",
+            File(root, "settings/SettingsStore.kt").readText()
+                .contains("stringPreferencesKey(\"own_bubble_color\")") &&
+                File(root, "util/BubbleColors.kt").readText()
+                    .contains("fun rememberOwnBubblePaint(") &&
+                File(root, "ui/chats/ChatBubbles.kt").readText()
+                    .contains("ownBubblePaint")
+        )
+
+        // §74.8: the temp room runs on the shared input bar with
+        // room sends and an in-room quote gate.
+        val tempScreen = File(root, "ui/chats/TempChatScreen.kt").readText()
+        assertTrue(
+            "temp room uses the shared composer (§74.8)",
+            tempScreen.contains("ChatInputBar(") &&
+                tempScreen.contains("roomRestricted = true") &&
+                tempScreen.contains("burnOverride = roomBurnSecs") &&
+                !tempScreen.contains("onRetry = {}")
+        )
+        assertTrue(
+            "room quote is gated in, forward/copy stay out (§74.8)",
+            File(root, "ui/chats/ChatBubbles.kt").readText()
+                .contains("canQuoteInRoom")
+        )
+        assertTrue(
+            "media sends carry room id + burn override (§74.8)",
+            chatRepo.contains("roomTempId: String? = null") &&
+                chatRepo.contains("burnOverride: Int? = null")
+        )
+
+        // §74.11: the embed load carries a qualified Referer and
+        // the configuration error is detected for truthful copy.
+        assertTrue(
+            "embed loads carry the Referer (§74.11)",
+            File(root, "util/VideoLinkLogic.kt").readText()
+                .contains("\"Referer\" to \"https://www.youtube.com/\"") &&
+                File(root, "ui/videos/VideosScreen.kt").readText()
+                    .contains("embedErrorProbeJs()")
+        )
+
+        // §74.6: the shared long-press copy helper exists.
+        assertTrue(
+            "long-press copy helper exists (§74.6)",
+            File(root, "ui/common/Common.kt").readText()
+                .contains("fun Modifier.longPressCopy(")
+        )
+
+        // This version's strings exist in both languages.
+        for (dirName in listOf("values", "values-en")) {
+            val text = File(resDir, "$dirName/strings_v2317.xml").readText()
+            assertTrue(
+                "strings_v2317 carries the §74 keys in $dirName",
+                text.contains("name=\"chat_peer_key_changed\"") &&
+                    text.contains("name=\"videos_play_config_error\"") &&
+                    text.contains("name=\"chat_undecryptable_my_key\"") &&
+                    text.contains("name=\"me_backup_sub\"")
             )
         }
     }

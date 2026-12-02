@@ -58,6 +58,7 @@ import com.tuxunchat.android.data.Profile
 import com.tuxunchat.android.data.StatusComment
 import com.tuxunchat.android.data.StatusLike
 import com.tuxunchat.android.data.StatusRepository
+import com.tuxunchat.android.ui.common.longPressCopy
 import com.tuxunchat.android.data.StatusRow
 import com.tuxunchat.android.util.ImageShrink
 import com.tuxunchat.android.util.SpoilerText
@@ -107,7 +108,10 @@ fun StatusLineText(status: StatusRow, modifier: Modifier = Modifier) {
     } else {
         Text(
             label,
-            modifier = modifier,
+            // §74.6: long-press copies the status text. The
+            // spoiler branch above deliberately gets NO copy
+            // surface — an unrevealed spoiler copies nothing.
+            modifier = modifier.longPressCopy(status.body),
             style = MaterialTheme.typography.bodyLarge,
             maxLines = 1,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
@@ -456,7 +460,10 @@ fun StatusViewSheet(
                 } else {
                     Text(
                         status.body,
-                        style = MaterialTheme.typography.headlineSmall
+                        style = MaterialTheme.typography.headlineSmall,
+                        // §74.6: viewer copy of the status text;
+                        // the spoiler branch stays copy-free.
+                        modifier = Modifier.longPressCopy(status.body)
                     )
                 }
             }

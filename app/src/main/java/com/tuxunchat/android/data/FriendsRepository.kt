@@ -278,6 +278,10 @@ class FriendsRepository {
                 raw.contains("42501") ->
                 Str.get(R.string.friends_grant_patch)
             NetErrorLogic.isNetworkError(e) -> Str.get(R.string.common_network_error)
+            // §74.3: the generic branch keeps the server's error
+            // code (§73 status precedent) instead of swallowing it.
+            (e as? RestException)?.error != null ->
+                Str.get(R.string.common_failed_code, (e as? RestException)?.error ?: "")
             else -> fallback
         }
     }

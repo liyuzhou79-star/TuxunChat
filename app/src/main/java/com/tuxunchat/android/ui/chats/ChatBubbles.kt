@@ -231,14 +231,22 @@ fun MessageBubble(
     imageSaveAllowed: Boolean = true,
     /**
      * Temp rooms (§59.17, §60 F6): the room is for things that
-     * must not be kept — its long-press menu keeps only local
-     * delete. Copy (a real clipboard write), forward, favorite,
-     * quote, recall, remind and multi-select are all suppressed,
-     * whether or not the host screen wired those callbacks.
+     * must not be kept — its long-press menu keeps local delete
+     * and, since §74.8, quote (an in-room act that never leaves).
+     * Copy (a real clipboard write), forward, favorite, recall,
+     * remind and multi-select stay suppressed, whether or not
+     * the host screen wired those callbacks.
      */
     tempRoom: Boolean = false,
     /** Temp-session invite capsule (§59.17): opens the room by id. */
-    onOpenTemp: (String) -> Unit = {}
+    onOpenTemp: (String) -> Unit = {},
+    /**
+     * §74.7: the user's own-bubble colour paint, resolved by the
+     * host screen from the setting + the theme in force. Null =
+     * follow the theme (the pre-§74 look). Only ever applies to
+     * my own bubbles; the peer's side is untouched.
+     */
+    ownBubblePaint: com.tuxunchat.android.util.OwnBubbleColors.Paint? = null
 ) {
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
@@ -287,8 +295,14 @@ fun MessageBubble(
     // Favorites have no video kind (§13.1), so video is forward-only.
     // §60 F6: in a temp room nothing is actionable — see the
     // tempRoom parameter. Local delete below is not gated by this.
+    // §74.8: quoting is the one action a room DOES allow — it is
+    // an in-room act (the quote rides a room message to the same
+    // peer and never leaves), so it gets its own gate; copy,
+    // forward, favorite, recall and multi-select stay off.
     val actionable = !message.pending && !message.failed && !tempRoom
     val canQuote = actionable &&
+        (message.isImage() || message.isVoice() || message.isVideo() || decoded != null)
+    val canQuoteInRoom = tempRoom && !message.pending && !message.failed &&
         (message.isImage() || message.isVoice() || message.isVideo() || decoded != null)
     val canForward = actionable &&
         (message.isImage() || message.isVoice() || message.isVideo() || decoded != null)
@@ -320,6 +334,17 @@ fun MessageBubble(
         SystemLine(
             androidx.compose.ui.res.stringResource(
                 com.tuxunchat.android.R.string.chat_friend_notice
+            )
+        )
+        return
+    }
+    if (message.isKeyRotationNotice()) {
+        // §74.13: this device observed the peer's public key
+        // change — one quiet line, so a stretch of undecryptable
+        // history has a visible explanation in the timeline.
+        SystemLine(
+            androidx.compose.ui.res.stringResource(
+                com.tuxunchat.android.R.string.chat_peer_key_changed
             )
         )
         return
@@ -504,8 +529,15 @@ fun MessageBubble(
     } else {
         RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 20.dp)
     }
+    // §74.7: my side takes the user's chosen paint when one is
+    // set; body text colours follow it (the scheme's onSurface
+    // would be unreadable on a deep-blue bubble in light mode).
+    val ownPaint = if (mine) ownBubblePaint else null
+    val bodyColor = ownPaint?.content ?: MaterialTheme.colorScheme.onSurface
+    val bodyVariantColor = ownPaint?.content?.copy(alpha = 0.75f)
+        ?: MaterialTheme.colorScheme.onSurfaceVariant
     val baseBubbleColor = if (mine) {
-        MaterialTheme.colorScheme.primaryContainer
+        ownPaint?.background ?: MaterialTheme.colorScheme.primaryContainer
     } else {
         // §28.3: incoming bubbles sit on the page ground, whose tone
         // now equals the old surfaceContainer — paint them with the
@@ -558,6 +590,14 @@ fun MessageBubble(
                     // Stickers render borderless (§17.6): no bubble
                     // colour behind the image itself.
                     color = if (message.isSticker()) Color.Transparent else bubbleColor,
+                    // §74.7: content colour follows the paint so
+                    // anything reading LocalContentColor inside a
+                    // custom bubble stays readable.
+                    contentColor = if (ownPaint != null && !message.isSticker()) {
+                        ownPaint.content
+                    } else {
+                        Color.Unspecified
+                    },
                     modifier = Modifier
                         .widthIn(max = 280.dp)
                         .combinedClickable(
@@ -587,7 +627,8 @@ fun MessageBubble(
                                 message = message,
                                 peerKey = peerKey,
                                 mine = mine,
-                                onLongPress = { menuOpen = true }
+                                onLongPress = { menuOpen = true },
+                                paint = ownPaint
                             )
                         } else if (message.isImage()) {
                             ImageBubbleContent(
@@ -628,18 +669,45 @@ fun MessageBubble(
                                         text = plain,
                                         ranges = decoded.spoilerRanges,
                                         style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = bodyColor
                                     )
                                 } else {
+                                    // §74.9: the unopenable line is
+                                    // classified by what this device
+                                    // can determine — a message older
+                                    // than this device's key was
+                                    // sealed to a previous key of
+                                    // MINE, and must not blame the
+                                    // peer for it.
+                                    val undecryptableRes = when (
+                                        com.tuxunchat.android.data.UndecryptableLogic
+                                            .cause(
+                                                mine = mine,
+                                                messageCreatedMs = message.createdMs,
+                                                myKeyBornMs = app.chat.myKeyBornMs()
+                                            )
+                                    ) {
+                                        com.tuxunchat.android.data.UndecryptableLogic
+                                            .Cause.MY_KEY_CHANGED ->
+                                            com.tuxunchat.android.R.string
+                                                .chat_undecryptable_my_key
+                                        com.tuxunchat.android.data.UndecryptableLogic
+                                            .Cause.PEER_KEY_CHANGED ->
+                                            com.tuxunchat.android.R.string
+                                                .chat_undecryptable
+                                        else ->
+                                            com.tuxunchat.android.R.string
+                                                .chat_undecryptable_unknown
+                                    }
                                     Text(
                                         text = plain ?: androidx.compose.ui.res.stringResource(
-                                            com.tuxunchat.android.R.string.chat_undecryptable
+                                            undecryptableRes
                                         ),
                                         style = MaterialTheme.typography.bodyLarge,
                                         color = if (plain != null) {
-                                            MaterialTheme.colorScheme.onSurface
+                                            bodyColor
                                         } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                            bodyVariantColor
                                         }
                                     )
                                 }
@@ -653,7 +721,7 @@ fun MessageBubble(
                                     transcript!!
                                 },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = bodyVariantColor,
                                 modifier = Modifier.padding(
                                     start = 14.dp, end = 14.dp, bottom = 8.dp
                                 )
@@ -670,7 +738,8 @@ fun MessageBubble(
                                         com.tuxunchat.android.R.string.chat_translation_label
                                     ),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary
+                                    color = ownPaint?.content
+                                        ?: MaterialTheme.colorScheme.primary
                                 )
                                 Text(
                                     text = if (translating) {
@@ -681,7 +750,7 @@ fun MessageBubble(
                                         translation!!
                                     },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = bodyVariantColor
                                 )
                             }
                         }
@@ -744,7 +813,7 @@ fun MessageBubble(
                             }
                         )
                     }
-                    if (canQuote) {
+                    if (canQuote || canQuoteInRoom) {
                         DropdownMenuItem(
                             text = {
                                 Text(
@@ -1637,8 +1706,18 @@ fun VoiceBubbleContent(
     message: LocalMessage,
     peerKey: ByteArray?,
     mine: Boolean,
-    onLongPress: () -> Unit = {}
+    onLongPress: () -> Unit = {},
+    /** §74.7: the own-bubble paint when a custom colour is in force. */
+    paint: com.tuxunchat.android.util.OwnBubbleColors.Paint? = null
 ) {
+    // §74.7: on a custom deep-colour bubble the scheme's primary /
+    // onSurfaceVariant would muddy or vanish; the paint's white
+    // content colour (and its alpha steps) takes their place.
+    val iconTint = paint?.content ?: MaterialTheme.colorScheme.primary
+    val dimColor = paint?.content?.copy(alpha = 0.75f)
+        ?: MaterialTheme.colorScheme.onSurfaceVariant
+    val barUnplayed = paint?.content?.copy(alpha = 0.45f)
+        ?: MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
     val scope = rememberCoroutineScope()
     val playback by app.voicePlayer.state.collectAsState()
     val playedIds by app.chatStore.playedVoiceIds.collectAsState()
@@ -1721,13 +1800,13 @@ fun VoiceBubbleContent(
                     Icons.Filled.Pause,
                     contentDescription = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_pause),
                     modifier = Modifier.size(22.dp),
-                    tint = MaterialTheme.colorScheme.primary
+                    tint = iconTint
                 )
                 else -> Icon(
                     Icons.Filled.PlayArrow,
                     contentDescription = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_play_voice),
                     modifier = Modifier.size(22.dp),
-                    tint = MaterialTheme.colorScheme.primary
+                    tint = iconTint
                 )
             }
             Spacer(Modifier.width(8.dp))
@@ -1735,7 +1814,7 @@ fun VoiceBubbleContent(
                 Text(
                     androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_voice_undecryptable),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = dimColor
                 )
             } else {
                 Row(
@@ -1753,10 +1832,9 @@ fun VoiceBubbleContent(
                                 .clip(RoundedCornerShape(2.dp))
                                 .background(
                                     if (index < playedCount) {
-                                        MaterialTheme.colorScheme.primary
+                                        iconTint
                                     } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                            .copy(alpha = 0.55f)
+                                        barUnplayed
                                     }
                                 )
                         )
@@ -1766,7 +1844,7 @@ fun VoiceBubbleContent(
                 Text(
                     "$durationSec″",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = dimColor
                 )
             }
         }
@@ -1857,6 +1935,11 @@ fun ChatInputBar(
     // §59.17: screenshot-blocked temp session entry (attach panel).
     tempCapable: Boolean = false,
     onPickTempSession: () -> Unit = {},
+    // §74.8: inside a temp room the attach grid drops the
+    // contact-card and location items — a card is a third
+    // person's identity and a location is a keepable record;
+    // both contradict the room's nothing-is-kept rule.
+    roomRestricted: Boolean = false,
     // §59.3: "send original" checkbox shown above the attach grid.
     originalImage: Boolean = false,
     onToggleOriginal: (Boolean) -> Unit = {}
@@ -2337,19 +2420,21 @@ fun ChatInputBar(
                             onClick = onRecordVideo
                         )
                     }
-                    item {
-                        AttachItem(
-                            icon = { Icon(Icons.Filled.Person, contentDescription = null, modifier = Modifier.size(28.dp)) },
-                            label = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_attach_card),
-                            onClick = onPickContactCard
-                        )
-                    }
-                    item {
-                        AttachItem(
-                            icon = { Icon(Icons.Filled.Place, contentDescription = null, modifier = Modifier.size(28.dp)) },
-                            label = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_attach_location),
-                            onClick = onPickLocation
-                        )
+                    if (!roomRestricted) {
+                        item {
+                            AttachItem(
+                                icon = { Icon(Icons.Filled.Person, contentDescription = null, modifier = Modifier.size(28.dp)) },
+                                label = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_attach_card),
+                                onClick = onPickContactCard
+                            )
+                        }
+                        item {
+                            AttachItem(
+                                icon = { Icon(Icons.Filled.Place, contentDescription = null, modifier = Modifier.size(28.dp)) },
+                                label = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_attach_location),
+                                onClick = onPickLocation
+                            )
+                        }
                     }
                     item {
                         // §59.18: spoiler typing toggle — lit while on.

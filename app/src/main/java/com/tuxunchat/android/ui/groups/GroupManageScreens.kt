@@ -69,6 +69,7 @@ import com.tuxunchat.android.data.GroupsOutcome
 import com.tuxunchat.android.data.Profile
 import com.tuxunchat.android.data.RepoOutcome
 import com.tuxunchat.android.ui.common.AvatarBlock
+import com.tuxunchat.android.ui.common.longPressCopy
 import com.tuxunchat.android.ui.common.EmptyState
 import com.tuxunchat.android.ui.common.GroupAvatar
 import com.tuxunchat.android.ui.common.clickableRow
@@ -753,7 +754,10 @@ private fun GroupManageBody(
                         Text(
                             stringResource(com.tuxunchat.android.R.string.gmanage_group_no).format(group.id.take(8)),
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            // §74.6: the row shows the short form;
+                            // long-press copies the FULL group id.
+                            modifier = Modifier.longPressCopy(group.id)
                         )
                     }
                 }
@@ -783,13 +787,19 @@ private fun GroupManageBody(
                         colors = CardRowColors(),
                         headlineContent = { Text(stringResource(com.tuxunchat.android.R.string.gmanage_announcement)) },
                         supportingContent = {
-                            Text(
-                                group.announcement.trim().ifEmpty {
-                                    stringResource(com.tuxunchat.android.R.string.gmanage_announcement_none)
-                                },
-                                maxLines = 2,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                            )
+                            // §74.6: the announcement is long
+                            // text — selectable (partial copy)
+                            // rather than all-or-nothing.
+                            androidx.compose.foundation.text.selection
+                                .TextSelectionContainer {
+                                    Text(
+                                        group.announcement.trim().ifEmpty {
+                                            stringResource(com.tuxunchat.android.R.string.gmanage_announcement_none)
+                                        },
+                                        maxLines = 2,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                    )
+                                }
                         },
                         trailingContent = {
                             if (iAmOwner || myRole == GroupMemberRow.ROLE_ADMIN) {

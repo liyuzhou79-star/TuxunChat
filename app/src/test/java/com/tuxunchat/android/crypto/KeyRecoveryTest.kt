@@ -123,8 +123,21 @@ class KeyRecoveryTest {
 
     @Test
     fun identityDecision_noLocalKey_generatesAndPublishes() {
+        // §74.9: generation is allowed ONLY when the profile
+        // advertises no key at all — nothing exists to orphan.
         assertEquals(
             RecoveryLogic.IdentityDecision.GENERATE_AND_PUBLISH,
+            RecoveryLogic.identityDecision(false, null, "")
+        )
+    }
+
+    @Test
+    fun identityDecision_noLocalKeyButServerHasKey_neverGenerates() {
+        // §74.9 (the twin-package report): a fresh install of an
+        // account that already has a key must route to recovery,
+        // never silently mint + overwrite.
+        assertEquals(
+            RecoveryLogic.IdentityDecision.NO_LOCAL_BUT_SERVER_HAS_KEY,
             RecoveryLogic.identityDecision(false, null, "cHVi")
         )
     }

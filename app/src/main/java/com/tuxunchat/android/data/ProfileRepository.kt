@@ -311,6 +311,12 @@ class ProfileRepository {
             // hand-matched text subset.
             NetErrorLogic.isNetworkError(e) ->
                 MomentsOutcome.Failed(Str.get(R.string.common_network_error))
+            // §74.3: generic branch keeps the error code (§73
+            // status precedent) instead of swallowing it.
+            rest?.error != null ->
+                MomentsOutcome.Failed(
+                    Str.get(R.string.common_failed_code, rest?.error ?: "")
+                )
             else -> MomentsOutcome.Failed(fallback)
         }
     }

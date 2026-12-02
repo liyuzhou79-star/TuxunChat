@@ -151,13 +151,22 @@ fun TuxunChatTheme(
         dark -> DarkColors
         else -> LightColors
     }
-    MaterialTheme(
-        colorScheme = colors,
-        typography = AppTypography,
-        shapes = AppShapes,
-        content = content
-    )
+    // §74: the resolved darkness, for the rare surface that must
+    // pick between a light-mode and a dark-mode variant of a
+    // user-chosen colour (own-bubble paint) — isSystemInDarkTheme
+    // alone would lie whenever the user forces the opposite.
+    androidx.compose.runtime.CompositionLocalProvider(LocalDarkTheme provides dark) {
+        MaterialTheme(
+            colorScheme = colors,
+            typography = AppTypography,
+            shapes = AppShapes,
+            content = content
+        )
+    }
 }
+
+/** Whether the theme currently in force is dark (§74). */
+val LocalDarkTheme = androidx.compose.runtime.compositionLocalOf { false }
 
 /** Big display style used on the auth screen title. */
 val AuthTitleStyle = TextStyle(

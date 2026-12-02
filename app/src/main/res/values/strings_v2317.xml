@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.17 全仓总审版：气泡颜色、焚毁反馈、临时会话补齐、长按复制。 -->
+<resources>
+    <!-- §74.7 气泡颜色 -->
+    <string name="settings_bubble_color">我发出的气泡颜色</string>
+    <string name="bubble_color_theme">跟随主题</string>
+    <string name="bubble_color_blue">深蓝</string>
+    <string name="bubble_color_green">绿色</string>
+    <string name="bubble_color_teal">青色</string>
+    <string name="bubble_color_violet">紫色</string>
+    <string name="bubble_color_rose">玫红</string>
+    <string name="bubble_color_orange">深橙</string>
+    <string name="bubble_color_slate">深灰</string>
+    <!-- §74.8 焚毁/保存设置失败反馈 -->
+    <string name="burn_set_failed">焚毁时间没设上，稍后再试</string>
+    <string name="temp_allow_save_failed">保存设置没改上，稍后再试</string>
+    <!-- §74.1 设置写入失败 -->
+    <string name="settings_save_failed">设置没存上，稍后再试</string>
+    <!-- §74.8 临时会话焚毁行 -->
+    <string name="temp_burn_explain">只对这个临时会话里新发的消息生效，看过之后按这个时间自动焚毁。</string>
+    <!-- §74.9 解不开文案分流 -->
+    <string name="chat_undecryptable_my_key">这条消息解不开（这台设备换了新密钥，旧消息要还原密钥备份才看得到）</string>
+    <string name="chat_undecryptable_unknown">这条消息解不开</string>
+    <!-- §74.11 YouTube 配置错误（错误 153）专属兜底文案 -->
+    <string name="videos_play_config_error">YouTube 播放器配置出了问题（错误 153），不是视频被删了。点重试再试一次，还不行就换个网络。</string>
+    <!-- §74.12 密钥备份入口副标题：与聊天记录导出分清 -->
+    <string name="me_backup_sub">换手机、重装或再装一个本 App，靠它把密钥找回来，旧消息才能解开</string>
+    <!-- §74.2/§74.3 总审：失败要出声 -->
+    <string name="friends_load_failed">好友列表没加载出来，检查一下网络再试</string>
+    <string name="moments_delete_failed">删除没成功，检查一下网络再试</string>
+    <string name="group_recall_failed">撤回没成功，检查一下网络再试</string>
+    <string name="common_failed_code">没成功，稍后再试（错误码 %1$s）</string>
+    <!-- §74.13 对方换钥系统行 -->
+    <string name="chat_peer_key_changed">对方更换了密钥</string>
+</resources>

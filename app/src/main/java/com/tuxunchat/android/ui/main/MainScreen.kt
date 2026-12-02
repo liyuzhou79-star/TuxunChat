@@ -236,12 +236,6 @@ fun MainScreen(
             onOpenMoments()
         }
     }
-    val openProfileUid by com.tuxunchat.android.util.OpenProfileBus.pending.collectAsState()
-    LaunchedEffect(openProfileUid) {
-        val uid = openProfileUid ?: return@LaunchedEffect
-        com.tuxunchat.android.util.OpenProfileBus.pending.value = null
-        onOpenFriendProfile(uid)
-    }
     val openRequests by com.tuxunchat.android.util.OpenRequestsBus.pending.collectAsState()
     LaunchedEffect(openRequests) {
         if (openRequests) {

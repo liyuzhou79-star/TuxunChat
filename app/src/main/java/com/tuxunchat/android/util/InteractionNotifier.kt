@@ -17,11 +17,6 @@ object OpenMomentsBus {
     val pending = MutableStateFlow(false)
 }
 
-/** "Open this user's profile" from an interaction notification tap (§59.5). */
-object OpenProfileBus {
-    val pending = MutableStateFlow<String?>(null)
-}
-
 /**
  * A friend-code deep link landed (§59.11 addendum): another app
  * (TuxunQR) fired VIEW on `tuxunchat://user/<identifier>`; the

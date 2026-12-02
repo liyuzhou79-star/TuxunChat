@@ -429,6 +429,10 @@ class AdminRepository {
             raw.contains("42501") || raw.contains("permission denied") ->
                 Str.get(R.string.admin_operation_failed)
             NetErrorLogic.isNetworkError(e) -> Str.get(R.string.common_network_error)
+            // §74.3: generic branch keeps the error code (§73
+            // status precedent) instead of swallowing it.
+            (e as? RestException)?.error != null ->
+                Str.get(R.string.common_failed_code, (e as? RestException)?.error ?: "")
             else -> fallback
         }
     }

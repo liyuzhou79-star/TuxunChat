@@ -132,6 +132,13 @@ fun GroupChatScreen(
     }
 
     val allMessages by app.groupStore.messages.collectAsState()
+    // §74.7: own-bubble colour, collected once by the host like
+    // the 1:1 side and handed to each bubble.
+    val bubbleColorId by app.settings.ownBubbleColor.collectAsState(
+        initial = com.tuxunchat.android.util.OwnBubbleColors.THEME_ID
+    )
+    val ownBubblePaint =
+        com.tuxunchat.android.util.rememberOwnBubblePaint(bubbleColorId)
     // §29.2: pending jump from the group history pages, if aimed here.
     val jumpTarget by com.tuxunchat.android.data.ChatJumpBus.pending.collectAsState()
     val storeLoaded by app.groupStore.loaded.collectAsState()
@@ -326,6 +333,9 @@ fun GroupChatScreen(
     // message-send one.
     val burnSetFailedText =
         stringResource(com.tuxunchat.android.R.string.group_burn_set_failed)
+    // §74.3: a failed group recall speaks up too.
+    val recallFailedText =
+        stringResource(com.tuxunchat.android.R.string.group_recall_failed)
     val tooLongText = stringResource(
         com.tuxunchat.android.R.string.input_too_long,
         com.tuxunchat.android.util.TextLimits.MESSAGE_MAX
@@ -1235,7 +1245,12 @@ fun GroupChatScreen(
                     },
                     onRecall = { message ->
                         scope.launch {
-                            app.groups.recall(message)
+                            // §74.3: the recall Boolean used to be
+                            // discarded — a failed recall silently
+                            // left the message standing.
+                            if (!app.groups.recall(message)) {
+                                snackbar.showSnackbar(recallFailedText)
+                            }
                         }
                     },
                     onPatAvatar = { message ->
@@ -1964,6 +1979,7 @@ private fun GroupMessageList(
                             app = app,
                             message = item.message,
                             mine = item.message.isMine(myId),
+                            ownBubblePaint = ownBubblePaint,
                             sender = senderProfiles[item.message.senderId],
                             myName = myName,
                             hasKey = hasKey,
@@ -2021,6 +2037,9 @@ private fun GroupMessageBubble(
     app: TuxunChatApp,
     message: LocalGroupMessage,
     mine: Boolean,
+    // §74.7: the host's resolved own-bubble paint, if a colour
+    // is chosen; null keeps the theme colour.
+    ownBubblePaint: com.tuxunchat.android.util.OwnBubbleColors.Paint? = null,
     sender: Profile?,
     myName: String,
     hasKey: Boolean,
@@ -2211,8 +2230,13 @@ private fun GroupMessageBubble(
     } else {
         RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 20.dp)
     }
+    // §74.7: same own-paint treatment as the 1:1 bubble —
+    // background from the preset, body colours follow it.
+    val ownPaint = if (mine) ownBubblePaint else null
+    val bodyVariantColor = ownPaint?.content?.copy(alpha = 0.75f)
+        ?: MaterialTheme.colorScheme.onSurfaceVariant
     val baseBubbleColor = if (mine) {
-        MaterialTheme.colorScheme.primaryContainer
+        ownPaint?.background ?: MaterialTheme.colorScheme.primaryContainer
     } else {
         // §28.3: same layering fix as the one-to-one bubbles — the
         // card tone, not the page-ground tone.
@@ -2275,6 +2299,12 @@ private fun GroupMessageBubble(
                     Surface(
                         shape = bubbleShape,
                         color = bubbleColor,
+                        // §74.7: children that inherit their colour
+                        // (body text, spoiler layer) follow the
+                        // paint; Unspecified keeps the default
+                        // content colour for the background.
+                        contentColor = ownPaint?.content
+                            ?: androidx.compose.ui.graphics.Color.Unspecified,
                         modifier = Modifier
                             .widthIn(max = 280.dp)
                             .combinedClickable(
@@ -2295,7 +2325,8 @@ private fun GroupMessageBubble(
                                     app = app,
                                     message = message,
                                     mine = mine,
-                                    onLongPress = { menuOpen = true }
+                                    onLongPress = { menuOpen = true },
+                                    paint = ownPaint
                                 )
                             } else if (message.isSticker()) {
                                 GroupStickerBubbleContent(
@@ -2379,7 +2410,7 @@ private fun GroupMessageBubble(
                                                 )
                                             },
                                             style = MaterialTheme.typography.bodyLarge,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = bodyVariantColor
                                         )
                                     }
                                 }
@@ -2680,8 +2711,18 @@ private fun GroupVoiceBubbleContent(
     app: TuxunChatApp,
     message: LocalGroupMessage,
     mine: Boolean,
-    onLongPress: () -> Unit = {}
+    onLongPress: () -> Unit = {},
+    /** §74.7: the own-bubble paint when a custom colour is in force. */
+    paint: com.tuxunchat.android.util.OwnBubbleColors.Paint? = null
 ) {
+    // §74.7: same treatment as the 1:1 voice content — on a
+    // custom deep-colour bubble the paint's white takes the
+    // place of primary / onSurfaceVariant.
+    val iconTint = paint?.content ?: MaterialTheme.colorScheme.primary
+    val dimColor = paint?.content?.copy(alpha = 0.75f)
+        ?: MaterialTheme.colorScheme.onSurfaceVariant
+    val barUnplayed = paint?.content?.copy(alpha = 0.45f)
+        ?: MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
     val scope = rememberCoroutineScope()
     val playback by app.voicePlayer.state.collectAsState()
     val playedIds by app.groupStore.playedVoiceIds.collectAsState()
@@ -2759,13 +2800,13 @@ private fun GroupVoiceBubbleContent(
                     Icons.Filled.Pause,
                     contentDescription = stringResource(R.string.chat_pause),
                     modifier = Modifier.size(22.dp),
-                    tint = MaterialTheme.colorScheme.primary
+                    tint = iconTint
                 )
                 else -> Icon(
                     Icons.Filled.PlayArrow,
                     contentDescription = stringResource(com.tuxunchat.android.R.string.chat_play_voice),
                     modifier = Modifier.size(22.dp),
-                    tint = MaterialTheme.colorScheme.primary
+                    tint = iconTint
                 )
             }
             Spacer(Modifier.width(8.dp))
@@ -2773,7 +2814,7 @@ private fun GroupVoiceBubbleContent(
                 Text(
                     stringResource(R.string.chat_voice_undecryptable),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = dimColor
                 )
             } else {
                 Row(
@@ -2791,10 +2832,9 @@ private fun GroupVoiceBubbleContent(
                                 .clip(RoundedCornerShape(2.dp))
                                 .background(
                                     if (index < playedCount) {
-                                        MaterialTheme.colorScheme.primary
+                                        iconTint
                                     } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                            .copy(alpha = 0.55f)
+                                        barUnplayed
                                     }
                                 )
                         )
@@ -2804,7 +2844,7 @@ private fun GroupVoiceBubbleContent(
                 Text(
                     "$durationSec″",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = dimColor
                 )
             }
         }

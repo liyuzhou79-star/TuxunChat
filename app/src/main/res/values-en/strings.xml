@@ -387,7 +387,7 @@
     <string name="update_up_to_date">You\'re on the latest version</string>
     <string name="update_failed">Couldn\'t check — it may be a network problem</string>
     <string name="transfer_export_title">Export chat history</string>
-    <string name="transfer_export_desc">Packs chat history into one encrypted file to bring back after a phone change or reinstall. A forgotten password means it never opens again</string>
+    <string name="transfer_export_desc">Packs chat history into one encrypted file; a forgotten password means it never opens again. History only — there is no key inside; a new phone also needs a key backup, or the imported history stays locked</string>
     <string name="transfer_import_title">Import chat history</string>
     <string name="transfer_import_desc">Brings in a file you exported before. Existing chats are never overwritten, and nothing is uploaded</string>
     <string name="transfer_export_done">Exported. The file is locked with your password — forget it and it won\'t open.</string>

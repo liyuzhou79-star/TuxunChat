@@ -52,6 +52,35 @@ fun Modifier.clickableRow(onClick: () -> Unit): Modifier =
     this.clickable(onClick = onClick)
 
 /**
+ * Long-press copies [text] to the clipboard and confirms with
+ * the shared "copied" toast (§74.6). For display-only strings —
+ * ids, codes, version numbers — that have no copy affordance of
+ * their own. Long body text takes a selection container instead
+ * (partial copy), not this all-or-nothing helper. Never used
+ * for passwords, keys, or temp-room content.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+fun Modifier.longPressCopy(text: String): Modifier =
+    androidx.compose.ui.composed {
+        val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val copiedText = stringResource(
+            com.tuxunchat.android.R.string.me_fingerprint_copied
+        )
+        androidx.compose.foundation.combinedClickable(
+            onClick = {},
+            onLongClick = {
+                clipboard.setText(
+                    androidx.compose.ui.text.AnnotatedString(text)
+                )
+                android.widget.Toast.makeText(
+                    context, copiedText, android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
+        )
+    }
+
+/**
  * Hairline between two rows of one group (design card §26): the
  * official divider in its default outlineVariant colour, inset on
  * the left so it starts at the text edge, WeChat-style. Inset

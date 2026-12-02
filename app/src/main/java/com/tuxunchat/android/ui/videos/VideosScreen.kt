@@ -74,6 +74,7 @@ import com.tuxunchat.android.data.SubVideoItem
 import com.tuxunchat.android.data.SubscriptionsRepository
 import com.tuxunchat.android.data.VideosRepository
 import com.tuxunchat.android.ui.common.AvatarBlock
+import com.tuxunchat.android.ui.common.longPressCopy
 import com.tuxunchat.android.util.ChannelSubLogic
 import com.tuxunchat.android.util.VideoLinkLogic
 import com.tuxunchat.android.util.YoutubeProbeLogic
@@ -693,7 +694,13 @@ private fun VideoPage(
                     color = Color.White,
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 2,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    // §74.6: long-press on the title copies the
+                    // video's canonical watch link — the string
+                    // worth handing to someone else.
+                    modifier = Modifier.longPressCopy(
+                        VideoLinkLogic.canonicalUrl(entry.videoId)
+                    )
                 )
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -863,9 +870,16 @@ private fun YoutubePlayerView(videoId: String, thumbUrl: String) {
     // a player inside that never came up, black and tap-dead.
     var ready by remember(videoId) { mutableStateOf(false) }
     var timedOut by remember(videoId) { mutableStateOf(false) }
+    // §74.11: the document arrived and a player element exists,
+    // yet what it renders is YouTube's own configuration-error
+    // page (error 153 — the embed request carried no qualified
+    // Referer after §73's move to a direct load). Detected by
+    // DOM probe below; gets its own truthful fallback copy
+    // instead of the "probably deleted" line.
+    var configError by remember(videoId) { mutableStateOf(false) }
     var loadTick by remember(videoId) { mutableIntStateOf(0) }
     val documentDone = remember(videoId) { mutableIntStateOf(0) }
-    val failed = loadFailed || timedOut
+    val failed = loadFailed || timedOut || configError
     val webView = remember(videoId) {
         WebView(context).apply {
             settings.javaScriptEnabled = true
@@ -937,7 +951,14 @@ private fun YoutubePlayerView(videoId: String, thumbUrl: String) {
                     if (isPlayerFailure(request)) loadFailed = true
                 }
             }
-            loadUrl(VideoLinkLogic.embedUrl(videoId))
+            // §74.11: a bare loadUrl sends no Referer, and a
+            // referer-less embed request is exactly what
+            // YouTube's error 153 answers. State the qualified
+            // origin explicitly on every load.
+            loadUrl(
+                VideoLinkLogic.embedUrl(videoId),
+                VideoLinkLogic.embedHeaders()
+            )
         }
     }
     // §73 F4 readiness probe: once the embed document has
@@ -966,13 +987,35 @@ private fun YoutubePlayerView(videoId: String, thumbUrl: String) {
         kotlinx.coroutines.delay(PLAYER_READY_TIMEOUT_MS)
         if (!ready && !loadFailed) timedOut = true
     }
+    // §74.11 configuration-error probe: the error page can
+    // render AFTER the player element exists (the readiness
+    // probe above may already have fired), so this polls on
+    // its own cadence while the document is up and no other
+    // failure has claimed the surface. A hit swaps the whole
+    // surface to the config-error copy via [failed].
+    LaunchedEffect(documentDone.intValue, loadTick) {
+        if (documentDone.intValue == 0 || configError) return@LaunchedEffect
+        repeat(8) {
+            if (configError) return@LaunchedEffect
+            webView.evaluateJavascript(
+                VideoLinkLogic.embedErrorProbeJs()
+            ) { result ->
+                if (result == "\"true\"") configError = true
+            }
+            kotlinx.coroutines.delay(900)
+        }
+    }
     fun retryLoad() {
         loadFailed = false
         timedOut = false
+        configError = false
         ready = false
         documentDone.intValue = 0
         loadTick++
-        webView.loadUrl(VideoLinkLogic.embedUrl(videoId))
+        webView.loadUrl(
+            VideoLinkLogic.embedUrl(videoId),
+            VideoLinkLogic.embedHeaders()
+        )
     }
     DisposableEffect(webView) {
         onDispose {
@@ -1020,7 +1063,16 @@ private fun YoutubePlayerView(videoId: String, thumbUrl: String) {
                     modifier = Modifier.padding(32.dp)
                 ) {
                     Text(
-                        stringResource(R.string.videos_play_failed),
+                        // §74.11: a configuration error gets its
+                        // own line — it is not a deleted video,
+                        // and the copy must not claim it is.
+                        stringResource(
+                            if (configError) {
+                                R.string.videos_play_config_error
+                            } else {
+                                R.string.videos_play_failed
+                            }
+                        ),
                         color = Color.White.copy(alpha = 0.85f),
                         style = MaterialTheme.typography.bodyMedium,
                         textAlign = TextAlign.Center
