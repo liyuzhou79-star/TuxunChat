@@ -1808,7 +1808,7 @@ class StructureGuardTest {
                 chatRepo.contains("fun swapInLanded(")
         )
         val swapStart = chatRepo.indexOf("fun insertAndSwap(")
-        val swapEnd = chatRepo.indexOf("fun insertAttachment(", swapStart)
+        val swapEnd = chatRepo.indexOf("fun imagePlainBytes(", swapStart)
         assertTrue(
             "ChatRepository: insertAndSwap must be locatable (§49 F2)",
             swapStart >= 0 && swapEnd > swapStart
