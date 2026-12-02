@@ -81,18 +81,17 @@ class EnvelopeKindsTest {
     }
 
     @Test
-    fun recallWindowIsTwoMinutes() {
+    fun recallHasNoTimeWindow() {
+        // §59.15 (v2.3.0): the owner removed the old two-minute
+        // window — any own, not-yet-recalled message may be
+        // recalled at any age.
         val sent = 1_000_000L
+        val yearMs = 365L * 24 * 60 * 60 * 1000
         assertTrue(RecallLogic.canRecall(true, sent, null, sent))
-        assertTrue(
-            RecallLogic.canRecall(true, sent, null, sent + RecallLogic.WINDOW_MS)
-        )
-        assertFalse(
-            RecallLogic.canRecall(true, sent, null, sent + RecallLogic.WINDOW_MS + 1)
-        )
-        assertFalse(RecallLogic.canRecall(true, sent, null, sent - 1))
+        assertTrue(RecallLogic.canRecall(true, sent, null, sent + yearMs))
         assertFalse(RecallLogic.canRecall(false, sent, null, sent))
         assertFalse(RecallLogic.canRecall(true, sent, "2026-12-01T00:00:00Z", sent))
+        assertFalse(RecallLogic.canRecall(true, 0L, null, sent))
     }
 
     @Test
