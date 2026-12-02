@@ -1706,7 +1706,7 @@ class StructureGuardTest {
     @Test
     fun copyRulerStaysConverged() {
         val root = mainSourceRoot()
-        val resDir = File(root, "../../../res").canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
         fun valuesByKey(dir: String): Map<String, String> {
             val out = mutableMapOf<String, String>()
             File(resDir, dir).listFiles { f -> f.name.startsWith("strings") }
