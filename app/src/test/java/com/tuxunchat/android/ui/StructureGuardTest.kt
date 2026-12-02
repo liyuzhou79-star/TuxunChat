@@ -1113,8 +1113,7 @@ class StructureGuardTest {
                 "so the second row's labels are not clipped at fontScale 1.3 " +
                 "(§81.2 supersedes the §76.3 third row: the panel is " +
                 "paged, two rows per page at 202.dp, pages of eight)",
-            bubbles.substring(attachAt, minOf(attachAt + 2400, bubbles.length))
-                .contains("202.dp") &&
+            bubbles.contains(".height(202.dp)") &&
                 bubbles.contains("attachItems.chunked(8)") &&
                 !bubbles.contains("296.dp")
         )
