@@ -47,4 +47,32 @@ class DraftAndMultiSelectTest {
         assertTrue(!MultiSelectLogic.canAct(emptySet()))
         assertTrue(MultiSelectLogic.canAct(setOf("a")))
     }
+
+    // ---- multi-select cap & pruning (§58.2/§58.3) ----
+
+    @Test
+    fun atCap_onlyAtTheLimit() {
+        val full = (1..MultiSelectLogic.MAX_SELECT).map { "m-$it" }.toSet()
+        assertTrue(!MultiSelectLogic.atCap(full - "m-1"))
+        assertTrue(MultiSelectLogic.atCap(full))
+        assertTrue(MultiSelectLogic.atCap(full + "extra"))
+    }
+
+    @Test
+    fun prune_dropsOnlyTheNoLongerSelectable() {
+        val selected = setOf("a", "b", "c")
+        assertEquals(
+            setOf("a", "c"),
+            MultiSelectLogic.prune(selected, setOf("a", "c", "d"))
+        )
+        assertEquals(selected, MultiSelectLogic.prune(selected, selected))
+        assertEquals(
+            emptySet<String>(),
+            MultiSelectLogic.prune(selected, emptySet())
+        )
+        assertEquals(
+            emptySet<String>(),
+            MultiSelectLogic.prune(emptySet(), setOf("a"))
+        )
+    }
 }

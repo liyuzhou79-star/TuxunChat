@@ -778,6 +778,51 @@ fun ChatScreen(
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var confirmMultiDelete by remember { mutableStateOf(false) }
 
+    // §58.1: text rows whose envelope marks them as system lines
+    // (pat / call log) — or that this device cannot decrypt — are
+    // classified off the main thread whenever the message set or
+    // the peer key changes; they never join a selection. Row-level
+    // exclusions (recalled, friend notice, pending, failed) are
+    // applied on top in selectableIds.
+    var systemTextIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    LaunchedEffect(messages, peerKey) {
+        val key = peerKey
+        systemTextIds = kotlinx.coroutines.withContext(
+            kotlinx.coroutines.Dispatchers.Default
+        ) {
+            messages.asSequence()
+                .filter {
+                    it.msgType == com.tuxunchat.android.data.MessageRow.TYPE_TEXT &&
+                        !it.isFriendNotice()
+                }
+                .filter { message ->
+                    val decoded = key?.let { app.chat.decryptEnvelope(message, it) }
+                    decoded == null || decoded.isPat || decoded.isCallLog
+                }
+                .map { it.id }
+                .toSet()
+        }
+    }
+    val selectableIds = remember(messages, systemTextIds) {
+        messages.filter { message ->
+            !message.isRecalled && !message.isFriendNotice() &&
+                !message.pending && !message.failed &&
+                message.id !in systemTextIds
+        }.map { it.id }.toSet()
+    }
+
+    // §58.3 F2: a selected row that stops being selectable (the
+    // sender recalled it, it was deleted locally) leaves the
+    // selection on its own; the top-bar count is the feedback.
+    LaunchedEffect(selectableIds) {
+        if (multiSelect) {
+            val pruned = com.tuxunchat.android.data.MultiSelectLogic.prune(
+                selectedIds, selectableIds
+            )
+            if (pruned != selectedIds) selectedIds = pruned
+        }
+    }
+
     fun exitMultiSelect() {
         multiSelect = false
         selectedIds = emptySet()
@@ -786,10 +831,28 @@ fun ChatScreen(
     fun enterMultiSelect(message: LocalMessage) {
         multiSelect = true
         selectedIds = setOf(message.id)
+        // §58.3 F4: the attach/emoji panels close on entry, or they
+        // would pop back open when the input bar returns on exit.
+        attachOpen = false
+        emojiOpen = false
         app.haptics.perform(HapticLevel.L1)
     }
 
+    val multiLimitText = androidx.compose.ui.res.stringResource(
+        com.tuxunchat.android.R.string.chat_multi_limit,
+        com.tuxunchat.android.data.MultiSelectLogic.MAX_SELECT
+    )
+
     fun toggleSelect(message: LocalMessage) {
+        // §58.2: at the cap, adding is refused with words; removing
+        // a tick always passes.
+        if (message.id !in selectedIds &&
+            com.tuxunchat.android.data.MultiSelectLogic.atCap(selectedIds)
+        ) {
+            app.haptics.perform(HapticLevel.L4)
+            scope.launch { snackbar.showSnackbar(multiLimitText) }
+            return
+        }
         selectedIds = com.tuxunchat.android.data.MultiSelectLogic.toggle(
             selectedIds, message.id
         )
@@ -797,7 +860,7 @@ fun ChatScreen(
     }
 
     fun selectedMessages(): List<LocalMessage> =
-        messages.filter { it.id in selectedIds }
+        messages.filter { it.id in selectedIds && it.id in selectableIds }
             .sortedWith(compareBy<LocalMessage> { it.createdMs }.thenBy { it.id })
 
     fun multiForward() {
@@ -1157,6 +1220,7 @@ fun ChatScreen(
                     messages = messages,
                     multiSelect = multiSelect,
                     selectedIds = selectedIds,
+                    selectableIds = selectableIds,
                     onToggleSelect = { message -> toggleSelect(message) },
                     onMultiSelect = { message -> enterMultiSelect(message) },
                     onOpenVideo = onOpenVideo,
@@ -1367,6 +1431,7 @@ private fun MessageList(
     messages: List<LocalMessage>,
     multiSelect: Boolean,
     selectedIds: Set<String>,
+    selectableIds: Set<String>,
     onToggleSelect: (LocalMessage) -> Unit,
     onMultiSelect: (LocalMessage) -> Unit,
     onOpenVideo: () -> Unit,
@@ -1494,11 +1559,13 @@ private fun MessageList(
                         )
                     }
                 }
-                // §28.8: the friend notice is display-only — it
-                // never joins multi-select (its synthetic id must
-                // not reach delete/forward batch actions).
+                // §58.1: only selectable rows grow a checkbox in
+                // multi-select — system lines (recall placeholder,
+                // pat, call log, friend notice), unsettled rows and
+                // undecryptable text rows stay plain, so their ids
+                // can never reach the batch actions.
                 is ChatLogic.TimelineItem.Entry -> SelectableRow(
-                    active = multiSelect && !item.message.isFriendNotice(),
+                    active = multiSelect && item.message.id in selectableIds,
                     selected = item.message.id in selectedIds,
                     onToggle = { onToggleSelect(item.message) }
                 ) {

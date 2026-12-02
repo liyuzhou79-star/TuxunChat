@@ -1212,17 +1212,22 @@ fun SelectableRow(
         animationSpec = spring(dampingRatio = 0.55f),
         label = "selectIndicator"
     )
+    // §58.3 F5: the selected-row tint fades instead of snapping,
+    // with the same colour-animation primitive as the bubble
+    // highlight.
+    val rowTint by androidx.compose.animation.animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+        } else {
+            Color.Transparent
+        },
+        label = "selectRowTint"
+    )
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .background(
-                if (selected) {
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
-                } else {
-                    Color.Transparent
-                }
-            )
+            .background(rowTint)
     ) {
         Box(
             modifier = Modifier

@@ -122,6 +122,7 @@
     <string name="chat_video_undecryptable">视频解不开</string>
     <string name="chat_selected">已选</string>
     <string name="chat_selected_count">已选 %1$d 条</string>
+    <string name="chat_multi_limit">最多选 %1$d 条</string>
     <string name="chat_voice_undecryptable">语音解不开</string>
     <string name="chat_voice_failed">语音没加载出来，点一下重试</string>
     <string name="chat_pause">暂停</string>

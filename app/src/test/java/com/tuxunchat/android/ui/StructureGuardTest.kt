@@ -2573,4 +2573,86 @@ class StructureGuardTest {
             callScreens.contains("FLAG_KEEP_SCREEN_ON")
         )
     }
+
+    /**
+     * §58 guard: the multi-select alignment fixes stay wired — system
+     * lines are classified out of the selection on both chat pages,
+     * the selection prunes itself when a row stops being selectable,
+     * the 100-row cap refuses with words, entering multi-select
+     * closes the input panels, and the row tint animates.
+     */
+    @Test
+    fun multiSelectAlignmentStaysWired() {
+        val root = mainSourceRoot()
+
+        val logic = stripCommentsAndStrings(
+            File(root, "data/MultiSelectLogic.kt").readText()
+        )
+        assertTrue(
+            "The selection cap is a named constant (§58.2)",
+            logic.contains("const val MAX_SELECT = 100")
+        )
+        assertTrue(
+            "The selection can prune itself (§58.3 F2)",
+            logic.contains("fun prune(")
+        )
+
+        val chat = stripCommentsAndStrings(
+            File(root, "ui/chats/ChatScreen.kt").readText()
+        )
+        assertTrue(
+            "One-to-one rows are classified before they can be selected (§58.1)",
+            chat.contains("systemTextIds") &&
+                chat.contains("decoded.isPat || decoded.isCallLog") &&
+                chat.contains("item.message.id in selectableIds")
+        )
+        assertTrue(
+            "One-to-one selection prunes and caps (§58.2/§58.3 F2/F3)",
+            chat.contains("MultiSelectLogic.prune(") &&
+                chat.contains("MultiSelectLogic.atCap(selectedIds)")
+        )
+        assertTrue(
+            "Entering one-to-one multi-select closes the panels (§58.3 F4)",
+            chat.contains("attachOpen = false") &&
+                chat.contains("emojiOpen = false")
+        )
+
+        val group = stripCommentsAndStrings(
+            File(root, "ui/groups/GroupChatScreen.kt").readText()
+        )
+        assertTrue(
+            "Group rows are classified before they can be selected (§58.1)",
+            group.contains("systemTextIds") &&
+                group.contains("app.groups.decryptEnvelope(message)") &&
+                group.contains("item.message.id in selectableIds")
+        )
+        assertTrue(
+            "Group selection prunes and caps (§58.2/§58.3 F2/F3)",
+            group.contains("MultiSelectLogic.prune(") &&
+                group.contains("MultiSelectLogic.atCap(selectedIds)")
+        )
+        assertTrue(
+            "Entering group multi-select closes the panels (§58.3 F4)",
+            group.contains("attachOpen = false") &&
+                group.contains("emojiOpen = false")
+        )
+
+        val bubbles = stripCommentsAndStrings(
+            File(root, "ui/chats/ChatBubbles.kt").readText()
+        )
+        assertTrue(
+            "The selected-row tint animates (§58.3 F5)",
+            bubbles.contains("val rowTint by") &&
+                bubbles.contains("animateColorAsState(")
+        )
+
+        val resDir = File(root, "../../../../res").canonicalFile
+        val zhCore = File(resDir, "values/strings_core.xml").readText()
+        val enCore = File(resDir, "values-en/strings_core.xml").readText()
+        assertTrue(
+            "The cap message exists in both languages (§58.2)",
+            zhCore.contains("name=\"chat_multi_limit\"") &&
+                enCore.contains("name=\"chat_multi_limit\"")
+        )
+    }
 }

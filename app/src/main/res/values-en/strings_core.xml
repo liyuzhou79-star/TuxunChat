@@ -121,6 +121,7 @@
     <string name="chat_video_undecryptable">This video can\'t be opened</string>
     <string name="chat_selected">Selected</string>
     <string name="chat_selected_count">%1$d selected</string>
+    <string name="chat_multi_limit">You can select at most %1$d messages</string>
     <string name="chat_voice_undecryptable">This voice message can\'t be opened</string>
     <string name="chat_voice_failed">The voice message didn\'t load — tap to retry</string>
     <string name="chat_pause">Pause</string>
@@ -214,7 +215,7 @@
     <string name="group_voice_too_short">Too short</string>
     <string name="group_selected_count">%1$d selected</string>
     <string name="group_no_key">Can\'t open this message (the group key hasn\'t reached this phone yet)</string>
-    <string name="group_delete_selected_body">Delete the %1$d selected messages? This only removes them from this phone.</string>
+    <string name="group_delete_selected_body">Delete the %1$d selected messages? Only on this phone — everyone else in the group keeps theirs.</string>
     <string name="gmanage_title">Group settings</string>
     <string name="gmanage_back">Back</string>
     <string name="gmanage_retry">Retry</string>

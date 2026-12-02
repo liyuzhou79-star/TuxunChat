@@ -678,6 +678,47 @@ fun GroupChatScreen(
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var confirmMultiDelete by remember { mutableStateOf(false) }
 
+    // §58.1 (group side): text rows whose envelope is a system
+    // line (pat) — or that this device cannot decrypt — are
+    // classified off the main thread whenever the message set
+    // changes; groups have no call-log rows. Row-level exclusions
+    // (recalled, pending, failed) are applied on top.
+    var systemTextIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    LaunchedEffect(messages) {
+        systemTextIds = kotlinx.coroutines.withContext(
+            kotlinx.coroutines.Dispatchers.Default
+        ) {
+            messages.asSequence()
+                .filter {
+                    it.msgType == com.tuxunchat.android.data.MessageRow.TYPE_TEXT
+                }
+                .filter { message ->
+                    val decoded = app.groups.decryptEnvelope(message)
+                    decoded == null || decoded.isPat || decoded.isCallLog
+                }
+                .map { it.id }
+                .toSet()
+        }
+    }
+    val selectableIds = remember(messages, systemTextIds) {
+        messages.filter { message ->
+            !message.isRecalled && !message.pending && !message.failed &&
+                message.id !in systemTextIds
+        }.map { it.id }.toSet()
+    }
+
+    // §58.3 F2: a selected row that stops being selectable (the
+    // sender recalled it, it was deleted locally) leaves the
+    // selection on its own; the top-bar count is the feedback.
+    LaunchedEffect(selectableIds) {
+        if (multiSelect) {
+            val pruned = com.tuxunchat.android.data.MultiSelectLogic.prune(
+                selectedIds, selectableIds
+            )
+            if (pruned != selectedIds) selectedIds = pruned
+        }
+    }
+
     fun exitMultiSelect() {
         multiSelect = false
         selectedIds = emptySet()
@@ -686,10 +727,28 @@ fun GroupChatScreen(
     fun enterMultiSelect(message: LocalGroupMessage) {
         multiSelect = true
         selectedIds = setOf(message.id)
+        // §58.3 F4: the attach/emoji panels close on entry, or they
+        // would pop back open when the input bar returns on exit.
+        attachOpen = false
+        emojiOpen = false
         app.haptics.perform(HapticLevel.L1)
     }
 
+    val multiLimitText = stringResource(
+        com.tuxunchat.android.R.string.chat_multi_limit,
+        com.tuxunchat.android.data.MultiSelectLogic.MAX_SELECT
+    )
+
     fun toggleSelect(message: LocalGroupMessage) {
+        // §58.2: at the cap, adding is refused with words; removing
+        // a tick always passes.
+        if (message.id !in selectedIds &&
+            com.tuxunchat.android.data.MultiSelectLogic.atCap(selectedIds)
+        ) {
+            app.haptics.perform(HapticLevel.L4)
+            scope.launch { snackbar.showSnackbar(multiLimitText) }
+            return
+        }
         selectedIds = com.tuxunchat.android.data.MultiSelectLogic.toggle(
             selectedIds, message.id
         )
@@ -697,7 +756,7 @@ fun GroupChatScreen(
     }
 
     fun selectedMessages(): List<LocalGroupMessage> =
-        messages.filter { it.id in selectedIds }
+        messages.filter { it.id in selectedIds && it.id in selectableIds }
             .sortedWith(compareBy<LocalGroupMessage> { it.createdMs }.thenBy { it.id })
 
     fun multiForward() {
@@ -970,6 +1029,7 @@ fun GroupChatScreen(
                     hasKey = hasKey,
                     multiSelect = multiSelect,
                     selectedIds = selectedIds,
+                    selectableIds = selectableIds,
                     onToggleSelect = { message -> toggleSelect(message) },
                     onMultiSelect = { message -> enterMultiSelect(message) },
                     onOpenVideo = onOpenVideo,
@@ -1282,6 +1342,7 @@ private fun GroupMessageList(
     hasKey: Boolean,
     multiSelect: Boolean,
     selectedIds: Set<String>,
+    selectableIds: Set<String>,
     onToggleSelect: (LocalGroupMessage) -> Unit,
     onMultiSelect: (LocalGroupMessage) -> Unit,
     onOpenVideo: () -> Unit,
@@ -1411,7 +1472,10 @@ private fun GroupMessageList(
                 }
                 is GroupLogic.GroupTimelineItem.Entry ->
                     com.tuxunchat.android.ui.chats.SelectableRow(
-                        active = multiSelect,
+                        // §58.1: system lines (recall placeholder,
+                        // pat), unsettled rows and undecryptable
+                        // text rows never grow a checkbox.
+                        active = multiSelect && item.message.id in selectableIds,
                         selected = item.message.id in selectedIds,
                         onToggle = { onToggleSelect(item.message) }
                     ) {
