@@ -184,22 +184,6 @@ fun GroupChatScreen(
             app.voicePlayer.stop()
         }
     }
-    // §55.3 F5: the mention picker's member list refreshes every
-    // time it opens — someone who joined while this page stayed
-    // open must be pickable, someone who left must not be listed.
-    // A failed refresh keeps the list already on screen.
-    LaunchedEffect(mentionPickerOpen) {
-        if (!mentionPickerOpen) return@LaunchedEffect
-        val membersOutcome = app.groups.loadMembers(groupId)
-        if (membersOutcome is GroupsOutcome.Ok) {
-            val loadedMembers = membersOutcome.value
-            members = loadedMembers
-            memberCount = loadedMembers.size
-            iAmMember = loadedMembers.any { it.userId == myProfile.id }
-            val loaded = app.friends.loadProfiles(loadedMembers.map { it.userId })
-            if (loaded is RepoOutcome.Ok) senderProfiles = loaded.value
-        }
-    }
     // Anything arriving while this page is open counts as read.
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) {
@@ -243,6 +227,22 @@ fun GroupChatScreen(
         onDispose {
             // Leaving the page keeps whatever is still in the box (§13.4).
             app.drafts.setDraft(draftKey, input.text)
+        }
+    }
+    // §55.3 F5: the mention picker's member list refreshes every
+    // time it opens — someone who joined while this page stayed
+    // open must be pickable, someone who left must not be listed.
+    // A failed refresh keeps the list already on screen.
+    LaunchedEffect(mentionPickerOpen) {
+        if (!mentionPickerOpen) return@LaunchedEffect
+        val membersOutcome = app.groups.loadMembers(groupId)
+        if (membersOutcome is GroupsOutcome.Ok) {
+            val loadedMembers = membersOutcome.value
+            members = loadedMembers
+            memberCount = loadedMembers.size
+            iAmMember = loadedMembers.any { it.userId == myProfile.id }
+            val loaded = app.friends.loadProfiles(loadedMembers.map { it.userId })
+            if (loaded is RepoOutcome.Ok) senderProfiles = loaded.value
         }
     }
 
