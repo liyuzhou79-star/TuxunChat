@@ -5881,7 +5881,9 @@ class StructureGuardTest {
         )
         assertTrue(
             "both wallet load sites use the parallel helper (§91.2 F-91.4)",
-            screensRaw.split("when (val ledger = loadLedgerAndCheckin())").size - 1 == 2 &&
+            // §95.3: the helper takes the loaded-window limit now —
+            // both sites still go through it.
+            screensRaw.split("when (val ledger = loadLedgerAndCheckin(ledgerLimit))").size - 1 == 2 &&
                 !screensRaw.contains("when (val ledger = app.tcpay.loadLedger())")
         )
 

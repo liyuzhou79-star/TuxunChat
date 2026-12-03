@@ -289,7 +289,9 @@ class TcpayLogicTest {
         )
         val summaries = TcpayLogic.monthlySummaries(rows)
         assertEquals(listOf("2026-12", ""), summaries.map { it.monthKey })
-        assertEquals(15L, summaries[1].income)
+        // Only row b (+5) lands in the "" group — row a's +10
+        // belongs to 2026-12.
+        assertEquals(5L, summaries[1].income)
         assertEquals(3L, summaries[1].expense)
     }
 
