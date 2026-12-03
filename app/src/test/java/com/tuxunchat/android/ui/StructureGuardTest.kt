@@ -7564,6 +7564,13 @@ class StructureGuardTest {
         )
         val dialog = dataScreen.substringAfter("pendingClear?.let { row ->")
         assertTrue(
+            "the rows reuse the shared kind labels (§105.2)",
+            dataScreen.contains("R.string.cleanup_kind_image") &&
+                dataScreen.contains("R.string.cleanup_kind_video") &&
+                dataScreen.contains("R.string.cleanup_kind_voice") &&
+                dataScreen.contains("R.string.cleanup_kind_sticker")
+        )
+        assertTrue(
             "the dialog clears only the row's files from imgcache (§105.2)",
             dialog.contains("ChatStorageLogic.clearFiles(imgCacheDir, row.files)")
         )

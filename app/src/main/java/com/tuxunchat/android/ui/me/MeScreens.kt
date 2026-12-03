@@ -104,6 +104,7 @@ import com.tuxunchat.android.crypto.PublicKeyFingerprint
 import com.tuxunchat.android.data.ChatStorageLogic
 import com.tuxunchat.android.data.DisplayNames
 import com.tuxunchat.android.data.MomentsOutcome
+import com.tuxunchat.android.data.displayName
 import com.tuxunchat.android.data.Profile
 import com.tuxunchat.android.data.RepoOutcome
 import com.tuxunchat.android.data.SavedAccount
@@ -2026,9 +2027,16 @@ fun SettingsDataScreen(
                         stringResource(R.string.storage_per_conv_desc),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 20.dp, top = 4.dp)
+                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp)
                     )
                     val usage = convUsage
+                    // §105: the four kind labels, resolved once in
+                    // composition — stringResource cannot be called
+                    // from inside the joinToString transform below.
+                    val kindImage = stringResource(R.string.cleanup_kind_image)
+                    val kindVideo = stringResource(R.string.cleanup_kind_video)
+                    val kindVoice = stringResource(R.string.cleanup_kind_voice)
+                    val kindSticker = stringResource(R.string.cleanup_kind_sticker)
                     if (usage == null) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -2052,13 +2060,13 @@ fun SettingsDataScreen(
                     } else {
                         usage.forEach { row ->
                             val parts = listOf(
-                                row.imageBytes to R.string.cleanup_kind_image,
-                                row.videoBytes to R.string.cleanup_kind_video,
-                                row.voiceBytes to R.string.cleanup_kind_voice,
-                                row.stickerBytes to R.string.cleanup_kind_sticker
+                                row.imageBytes to kindImage,
+                                row.videoBytes to kindVideo,
+                                row.voiceBytes to kindVoice,
+                                row.stickerBytes to kindSticker
                             ).filter { it.first > 0 }
-                                .joinToString(" · ") { (bytes, res) ->
-                                    "${stringResource(res)} ${sizeLabel(bytes)}"
+                                .joinToString(" · ") { (bytes, label) ->
+                                    "$label ${sizeLabel(bytes)}"
                                 }
                             ListItem(
                                 headlineContent = {
