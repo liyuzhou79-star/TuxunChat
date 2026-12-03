@@ -7464,7 +7464,7 @@ class StructureGuardTest {
             "the routes carry the author and the highlight (§104.1)",
             activity.contains("MomentJumpBus.Target(momentId, authorId)") &&
                 activity.contains("friend_moments/{userId}?highlight={highlight}") &&
-                activity.contains("navController.navigate(\"friend_moments/$authorId?highlight=$momentId\")")
+                activity.contains("navController.navigate(\"friend_moments/${'$'}authorId?highlight=${'$'}momentId\")")
         )
 
         // §104.2: the realtime tick — likes/comments inserts on the
