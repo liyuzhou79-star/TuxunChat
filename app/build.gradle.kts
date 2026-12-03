@@ -2,6 +2,8 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
+    // §119: FCM system push (Firebase project Tuxun / tuxun79).
+    id("com.google.gms.google-services")
 }
 
 android {
@@ -16,8 +18,8 @@ android {
         applicationId = "com.tuxunchat.android"
         minSdk = 29
         targetSdk = 36
-        versionCode = 107
-        versionName = "2.3.55"
+        versionCode = 108
+        versionName = "2.3.56"
     }
 
     // §73.7 introduced a "twin" edition (same app under a second
@@ -134,6 +136,13 @@ dependencies {
     // §118.1: home-screen launcher badge (unread count on the app
     // icon). The AAR merges its own manifest entries.
     implementation("me.leolin:ShortcutBadger:1.1.22@aar")
+
+    // §119: Firebase Cloud Messaging — system push so messages and
+    // calls arrive even after the system kills the app. BoM 35.2.0
+    // is the latest in Firebase's 2026-11-19 release notes; only
+    // firebase-messaging is pulled in (no Analytics, no Crashlytics).
+    implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
+    implementation("com.google.firebase:firebase-messaging")
 
     // QR codes: ZXing core encodes and decodes; CameraX feeds it frames.
     implementation("com.google.zxing:core:3.5.3")

@@ -12,7 +12,6 @@
     <string name="chat_burn_set_by">%1$s set burn after reading to %2$s</string>
     <string name="chat_burn_off_by">%1$s turned off burn after reading</string>
     <!-- Recall note (§59.15) -->
-    <string name="chat_recall_you">You recalled a message</string>
     <string name="chat_recall_fact">recalled a message</string>
     <string name="recall_template_title">How your recall notice reads</string>
     <string name="recall_template_desc">When you recall a message, the notice the other side sees can carry your own words. The middle part, "recalled a message", is fixed and cannot change; you can add a line before and after it. The notice follows whoever recalls: your recalls use your wording.</string>

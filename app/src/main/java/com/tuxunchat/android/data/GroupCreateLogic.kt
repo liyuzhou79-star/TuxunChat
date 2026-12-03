@@ -12,12 +12,18 @@ package com.tuxunchat.android.data
  * generic classify() collapsed REFUSED and UNKNOWN into the
  * bare fallback string and threw the server code away, which
  * is exactly the causeless failure the report showed.
+ *
+ * §119: the create chain has two server legs now — the
+ * create_group_with_members RPC (schema-v25, which inserts
+ * the group row and the member rows in one SECURITY DEFINER
+ * call), then the wrapped key rows. The old GROUP_ROW and
+ * MEMBER_ROWS legs died on the group_members RLS policy.
  * Pure JVM, unit-tested.
  */
 object GroupCreateLogic {
 
     /** The leg of the create chain a failure died on. */
-    enum class Step { GROUP_ROW, MEMBER_ROWS, KEY_ROWS }
+    enum class Step { CREATE_RPC, KEY_ROWS }
 
     /**
      * The legs of the invite chain (§84.6: §83's "name the step

@@ -186,6 +186,12 @@ class MainActivity : ComponentActivity() {
 
         /** Intent extra: open the music player for this owner (§87.5, notification tap). */
         const val EXTRA_OPEN_MUSIC_OWNER = "open_music_owner"
+
+        /** Intent extra carrying the caller id a call push wants rung (§119, FCM). */
+        const val EXTRA_OPEN_CALL = "open_call_id"
+
+        /** Intent extra: the pushed call is video (§119, FCM). */
+        const val EXTRA_OPEN_CALL_VIDEO = "open_call_video"
     }
 
     /** Appearance choice (§18.1); kept live by [darkModeListener]. */
@@ -408,6 +414,17 @@ class MainActivity : ComponentActivity() {
         intent?.getStringExtra(EXTRA_OPEN_MUSIC_OWNER)?.let {
             if (com.tuxunchat.android.util.IntentIds.isPlausibleId(it)) {
                 com.tuxunchat.android.util.OpenMusicBus.pending.value = it
+            }
+        }
+        // §119: a call push carries the caller — ring it once the
+        // main gate is up (the offer itself arrives over Realtime).
+        intent?.getStringExtra(EXTRA_OPEN_CALL)?.let {
+            if (com.tuxunchat.android.util.IntentIds.isPlausibleId(it)) {
+                com.tuxunchat.android.util.OpenCallBus.pending.value =
+                    com.tuxunchat.android.util.OpenCallBus.Call(
+                        it,
+                        intent.getBooleanExtra(EXTRA_OPEN_CALL_VIDEO, false)
+                    )
             }
         }
         // §59.11 addendum: a friend-code VIEW link from a scanner
@@ -931,6 +948,21 @@ private fun AppRoot(app: TuxunChatApp) {
     LaunchedEffect(gate, profile?.id) {
         if (gate == Gate.Main && profile != null) {
             app.callController.startListening()
+        }
+    }
+    // §119: a call push rings once the main gate is up — the
+    // controller asks the caller for a fresh offer, so the ring
+    // does not need the invite that died with the old process.
+    // Stale pushes (older than the ring window) are dropped.
+    val pendingCall by com.tuxunchat.android.util.OpenCallBus.pending.collectAsState()
+    LaunchedEffect(gate, pendingCall, profile?.id) {
+        val call = pendingCall
+        if (gate == Gate.Main && call != null && profile != null) {
+            com.tuxunchat.android.util.OpenCallBus.pending.value = null
+            if (call.isFresh()) {
+                com.tuxunchat.android.util.IncomingCallNotifier(this@MainActivity).cancel()
+                app.callController.ringFromPush(call.peerId, call.video)
+            }
         }
     }
     DisposableEffect(gate, profile?.id) {

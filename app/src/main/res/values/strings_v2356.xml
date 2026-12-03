@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.56 (§119): input bar aligned to WeChat, recall line no longer repeats, group creation via RPC, FCM system push. -->
+<resources>
+    <string name="about_log_2356">输入栏变矮了、学微信的样子：打字时＋还在，发送在它左边；语音、表情这些按钮的间隔也照微信收紧了。撤回那行不再重复说两遍。建群改走服务器的新接口，之前被拦住的建群现在应该能建起来。系统推送接好了：App 被系统清理掉之后，消息和来电也能收到（要等服务器端开通推送发送，客户端这部分已经就绪）。</string>
+    <string name="chat_recall_you_name">你</string>
+    <string name="notif_call_channel_name">来电</string>
+    <string name="notif_call_channel_desc">有人打来电话时响铃</string>
+    <string name="call_push_voice">语音通话</string>
+    <string name="call_push_video">视频通话</string>
+</resources>

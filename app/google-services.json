@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "320409966134",
+    "project_id": "tuxun79",
+    "storage_bucket": "tuxun79.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:320409966134:android:214f2ff5220d2025eeea97",
+        "android_client_info": {
+          "package_name": "com.tuxunchat.android"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDh5dsb_Fmlio4c7nzTtL2mtEZfWwySZ3s"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

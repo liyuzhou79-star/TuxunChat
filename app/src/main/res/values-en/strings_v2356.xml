@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.56 (§119): input bar aligned to WeChat, recall line no longer repeats, group creation via RPC, FCM system push. -->
+<resources>
+    <string name="about_log_2356">The input bar is shorter now, matching WeChat: the + stays while you type, with Send to its left, and the voice and emoji buttons sit closer together like WeChat. The recall line no longer repeats itself. Creating a group now goes through the server\'s new call, so the group creation that used to be blocked should work. System push is connected: messages and calls will reach you even after the system kills the app (the server side still has to enable push sending; the client side is ready).</string>
+    <string name="chat_recall_you_name">You</string>
+    <string name="notif_call_channel_name">Incoming calls</string>
+    <string name="notif_call_channel_desc">Rings when someone calls you</string>
+    <string name="call_push_voice">Voice call</string>
+    <string name="call_push_video">Video call</string>
+</resources>

@@ -10,5 +10,5 @@
     <string name="share_agreed_waiting">Agreed — waiting for the other side to connect…</string>
     <string name="status_verb_at">in</string>
     <string name="status_verb_feel">feeling</string>
-    <string name="settings_notif_alive">Notifications only arrive while the app is alive in the background. If the system kills it, reopen the app to resume.</string>
+    <string name="settings_notif_alive">System push is connected. Once the server side enables it, messages and calls will arrive even after the system kills the app.</string>
 </resources>

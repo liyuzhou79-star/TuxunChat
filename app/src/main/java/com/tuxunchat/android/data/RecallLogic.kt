@@ -44,6 +44,20 @@ object RecallNoteLogic {
         if (isMine) mineText else peerText
 
     /**
+     * The full recall line (§119): the name leads, then prefix +
+     * fact + suffix. The name is just a name — never a sentence
+     * that already contains the fact. The old call sites passed
+     * chat_recall_you ("你撤回了一条消息") as the lead, so the fact
+     * rendered twice: "你撤回了一条消息 撤回了一条消息，就当无事发生".
+     */
+    fun renderLine(
+        name: String,
+        prefix: String,
+        fact: String,
+        suffix: String
+    ): String = name + " " + render(prefix, fact, suffix)
+
+    /**
      * Renders the full notice from stored parts: the name leads
      * (added by the renderer), then prefix + fact + suffix. The
      * stored prefix/suffix are the recaller's own; the fact

@@ -259,6 +259,19 @@ class CallController(context: Context) {
     /** Offer SDP kept between the invite landing and accept(). */
     private var pendingOfferSdp: String? = null
 
+    /**
+     * §119: the offer SDP of my Outgoing call, re-sent while it
+     * rings — a single broadcast invite is lost whenever the
+     * callee's process is dead at that moment (FCM wake-up).
+     */
+    private var pendingLocalOfferSdp: String? = null
+
+    /** §119: the 5s invite re-send job for an Outgoing call (never share sessions). */
+    private var inviteResendJob: Job? = null
+
+    /** §119: the one-shot offer-please job for a push-woken Incoming call. */
+    private var offerPleaseJob: Job? = null
+
     private var remoteDescriptionSet = false
     private val queuedRemoteCandidates = mutableListOf<IceCandidate>()
 
@@ -338,12 +351,17 @@ class CallController(context: Context) {
             override fun onCreateSuccess(desc: SessionDescription?) {
                 if (desc == null) return
                 pc.setLocalDescription(SimpleSdpObserver(), desc)
+                pendingLocalOfferSdp = desc.description
                 sendSignal(peerId) {
                     put("type", "invite")
                     put("video", video)
                     put("sdp", desc.description)
                     put("sdpType", desc.type.canonicalForm())
                 }
+                // §119: re-send the invite while the callee rings —
+                // one broadcast is lost whenever their process is
+                // dead at that moment.
+                startInviteResend(peerId, shareOnly = false)
             }
 
             override fun onCreateFailure(error: String?) {
@@ -353,6 +371,61 @@ class CallController(context: Context) {
                 }
             }
         }, MediaConstraints())
+    }
+
+    /**
+     * Rings an incoming call that arrived as a push notification
+     * (§119, FCM): the process was dead when the invite was sent,
+     * so there is no offer SDP yet — the state is Incoming with a
+     * pending offer, and the caller is asked once for a fresh one
+     * ([CallResendLogic.OFFER_PLEASE_DELAY_MS] later). No-op unless
+     * idle. The caller also re-sends its invite every 5s while the
+     * callee rings, so the offer lands even if the ask is lost.
+     */
+    fun ringFromPush(peerId: String, video: Boolean) {
+        if (_state.value !is CallState.Idle) return
+        activePeerId = peerId
+        iAmCaller = false
+        callOwnerId = myId()
+        _state.value = CallState.Incoming(peerId, video)
+        armRingTimeout()
+        offerPleaseJob = scope.launch {
+            delay(com.tuxunchat.android.util.CallResendLogic.OFFER_PLEASE_DELAY_MS)
+            val current = _state.value as? CallState.Incoming ?: return@launch
+            if (current.peerId != peerId) return@launch
+            requestOfferResend(peerId)
+        }
+    }
+
+    /** Asks the caller to re-send its offer SDP now (§119). */
+    fun requestOfferResend(peerId: String) {
+        sendSignal(peerId) { put("type", "offer-please") }
+    }
+
+    /** Re-sends this call's invite every 5s while it rings (§119). */
+    private fun startInviteResend(peerId: String, shareOnly: Boolean) {
+        // Share sessions never re-send: the viewer already agreed
+        // in chat and the session is not a call.
+        if (!com.tuxunchat.android.util.CallResendLogic.shouldResend(shareOnly)) return
+        stopInviteResend()
+        inviteResendJob = scope.launch {
+            while (true) {
+                delay(com.tuxunchat.android.util.CallResendLogic.RESEND_INTERVAL_MS)
+                val sdp = pendingLocalOfferSdp ?: return@launch
+                val current = _state.value as? CallState.Outgoing ?: return@launch
+                if (current.peerId != peerId) return@launch
+                sendSignal(peerId) {
+                    put("type", "invite")
+                    put("video", current.video)
+                    put("sdp", sdp)
+                }
+            }
+        }
+    }
+
+    private fun stopInviteResend() {
+        inviteResendJob?.cancel()
+        inviteResendJob = null
     }
 
     /** Answers a ringing incoming call. */
@@ -869,6 +942,14 @@ class CallController(context: Context) {
                         // being rung for. A different peer gets busy.
                         if (current.peerId != from) {
                             sendSignal(from) { put("type", "busy") }
+                        } else if (com.tuxunchat.android.util.CallResendLogic
+                                .shouldAdoptOffer(pendingOfferSdp)
+                        ) {
+                            // §119: the offer was lost (push-woken
+                            // ring) and the caller re-sent it — take
+                            // the offer, nothing else changes: the
+                            // ring keeps ringing, no busy reply.
+                            pendingOfferSdp = offerSdp
                         }
                     }
                     is CallState.InCall -> {
@@ -877,6 +958,20 @@ class CallController(context: Context) {
                         }
                     }
                     is CallState.Ended -> Unit
+                }
+            }
+            "offer-please" -> {
+                // §119: the callee was woken by a push and has no
+                // offer yet — re-send the invite at once, but only
+                // while I am still the Outgoing caller with the
+                // offer in hand. A share session never re-sends.
+                val outgoing = _state.value as? CallState.Outgoing ?: return
+                if (outgoing.peerId != from || outgoing.shareOnly) return
+                val sdp = pendingLocalOfferSdp ?: return
+                sendSignal(from) {
+                    put("type", "invite")
+                    put("video", outgoing.video)
+                    put("sdp", sdp)
                 }
             }
             "accept" -> {
@@ -889,6 +984,9 @@ class CallController(context: Context) {
                         remoteDescriptionSet = true
                         flushQueuedRemoteCandidates()
                         cancelRingTimeout()
+                        // §119: the call connected — the invite
+                        // re-send has done its job.
+                        stopInviteResend()
                         _state.value = CallState.InCall(
                             from, outgoing.video, System.currentTimeMillis(),
                             shareOnly = outgoing.shareOnly
@@ -1283,6 +1381,15 @@ class CallController(context: Context) {
     /** Back to Idle: closes the peer connection and all capture. */
     private fun endLocally() {
         cancelRingTimeout()
+        // §119: the ring is over — stop the invite re-send, the
+        // one-shot offer ask, and the call notification, if any.
+        stopInviteResend()
+        offerPleaseJob?.cancel()
+        offerPleaseJob = null
+        pendingLocalOfferSdp = null
+        runCatching {
+            com.tuxunchat.android.util.IncomingCallNotifier(appContext).cancel()
+        }
         cleanupMedia()
         activePeerId = null
         iAmCaller = false

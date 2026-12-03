@@ -1,5 +1,6 @@
 package com.tuxunchat.android.data
 
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -118,5 +119,44 @@ class GroupRpcParamsTest {
             GroupAdminFailure.UNKNOWN,
             GroupAdminFailureLogic.classify(null, false)
         )
+    }
+
+    // ---- create_group_with_members (§119, schema-v25) ----
+
+    @Test
+    fun createGroupUsesSchemaV25Names() {
+        val params = GroupCreateRpcParams.createGroup(
+            "测试群",
+            listOf("u1", "u2")
+        )
+        assertEquals(setOf("p_name", "p_member_ids"), params.keys)
+        assertEquals("测试群", (params["p_name"] as JsonPrimitive).content)
+        val members = params["p_member_ids"] as JsonArray
+        assertEquals(2, members.size)
+        assertEquals("u1", (members[0] as JsonPrimitive).content)
+        assertEquals("u2", (members[1] as JsonPrimitive).content)
+    }
+
+    @Test
+    fun createGroupMemberIdsAreUuidStrings() {
+        val params = GroupCreateRpcParams.createGroup(
+            "g",
+            listOf("707e5770-64b8-4137-b674-8ffcb6d116d6")
+        )
+        val members = params["p_member_ids"] as JsonArray
+        assertEquals(
+            "707e5770-64b8-4137-b674-8ffcb6d116d6",
+            (members[0] as JsonPrimitive).content
+        )
+    }
+
+    @Test
+    fun createGroupEmptyListStillShaped() {
+        // The ≥2-invitee rule lives in the client (createGroup),
+        // not in the parameter shape — an empty list still builds
+        // a well-formed call.
+        val params = GroupCreateRpcParams.createGroup("g", emptyList())
+        assertEquals(setOf("p_name", "p_member_ids"), params.keys)
+        assertEquals(0, (params["p_member_ids"] as JsonArray).size)
     }
 }

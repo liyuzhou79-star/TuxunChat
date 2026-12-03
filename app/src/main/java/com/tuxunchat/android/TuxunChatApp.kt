@@ -97,6 +97,11 @@ class TuxunChatApp : Application() {
         private set
     lateinit var notifier: MessageNotifier
         private set
+    /** This device's FCM token store + uploader (§119, schema-v26). */
+    lateinit var pushTokens: com.tuxunchat.android.data.PushTokenStore
+        private set
+    lateinit var push: com.tuxunchat.android.data.PushRepository
+        private set
     /** Interaction notifications (§59.5): poster + realtime watcher. */
     lateinit var interactionNotifier: com.tuxunchat.android.util.InteractionNotifier
         private set
@@ -236,6 +241,15 @@ class TuxunChatApp : Application() {
         pinnedMessages.bindAccount(uid)
         recalledTexts.bindAccount(uid)
         remarks.bindAccount(uid)
+        // §119: the push token follows the account like every
+        // other store; a token that arrived before login (fresh
+        // install) is re-uploaded now that a session exists.
+        pushTokens.bindAccount(uid)
+        if (uid != null) {
+            appScope.launch {
+                runCatching { push.reuploadStoredToken() }
+            }
+        }
         pendingTransfers.bindAccount(uid)
         tempRoomPrefs.bindAccount(uid)
         tags.bindAccount(uid)
@@ -314,6 +328,11 @@ class TuxunChatApp : Application() {
         music = com.tuxunchat.android.data.MusicRepository(profileRepo)
         notifier = MessageNotifier(this)
         notifier.ensureChannel()
+        // §119: FCM system push — the token store is per-account
+        // like every other store; the uploader writes push_tokens
+        // (schema-v26, silent until the stationmaster runs it).
+        pushTokens = com.tuxunchat.android.data.PushTokenStore(this)
+        push = com.tuxunchat.android.data.PushRepository(pushTokens)
         chat = ChatRepository(
             chatStore, keyVault, messageCrypto, friends, this,
             notifier = notifier,

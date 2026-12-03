@@ -13,7 +13,6 @@
     <string name="chat_burn_set_by">%1$s 把阅后即焚设成了 %2$s</string>
     <string name="chat_burn_off_by">%1$s 关掉了阅后即焚</string>
     <!-- Recall note (§59.15) -->
-    <string name="chat_recall_you">你撤回了一条消息</string>
     <string name="chat_recall_fact">撤回了一条消息</string>
     <string name="recall_template_title">撤回提醒的说法</string>
     <string name="recall_template_desc">撤回消息时，对方看到的提醒会带上你的说法。中间的「撤回了一条消息」是固定部分，改不了；前后可以各加一句自己的话。提醒跟随撤回的人：你撤回时，用的是你的说法。</string>

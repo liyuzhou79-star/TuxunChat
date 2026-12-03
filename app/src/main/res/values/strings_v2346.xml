@@ -10,5 +10,5 @@
     <string name="share_agreed_waiting">已同意，正在等待对方接通…</string>
     <string name="status_verb_at">在</string>
     <string name="status_verb_feel">觉得</string>
-    <string name="settings_notif_alive">只有 App 在后台活着时才能收到；被系统清理掉之后，要重新打开 App 才恢复</string>
+    <string name="settings_notif_alive">系统推送已接好，服务器端开通后，被系统清理掉也能收到消息和来电。</string>
 </resources>

@@ -3315,11 +3315,12 @@ private fun GroupMessageBubble(
                 centeredLine(
                     text = when {
                         noteParts != null ->
-                            (if (mine) {
-                                stringResource(com.tuxunchat.android.R.string.chat_recall_you)
-                            } else {
-                                senderLabel
-                            }) + " " + com.tuxunchat.android.data.RecallNoteLogic.render(
+                            com.tuxunchat.android.data.RecallNoteLogic.renderLine(
+                                if (mine) {
+                                    stringResource(com.tuxunchat.android.R.string.chat_recall_you_name)
+                                } else {
+                                    senderLabel
+                                },
                                 noteParts.first,
                                 stringResource(com.tuxunchat.android.R.string.chat_recall_fact),
                                 noteParts.second

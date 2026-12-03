@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -69,8 +70,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -936,13 +935,14 @@ fun MessageBubble(
         ) {
             when {
                 noteParts != null -> centeredLine(
-                    (if (mine) {
-                        androidx.compose.ui.res.stringResource(
-                            com.tuxunchat.android.R.string.chat_recall_you
-                        )
-                    } else {
-                        peer?.shownName ?: peerFallback
-                    }) + " " + com.tuxunchat.android.data.RecallNoteLogic.render(
+                    com.tuxunchat.android.data.RecallNoteLogic.renderLine(
+                        if (mine) {
+                            androidx.compose.ui.res.stringResource(
+                                com.tuxunchat.android.R.string.chat_recall_you_name
+                            )
+                        } else {
+                            peer?.shownName ?: peerFallback
+                        },
                         noteParts.first,
                         androidx.compose.ui.res.stringResource(
                             com.tuxunchat.android.R.string.chat_recall_fact
@@ -3205,11 +3205,22 @@ fun ChatInputBar(
                     }) { Text(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_go_settings)) }
                 }
             }
+            // §119: the bar is WeChat-compact — 40dp buttons with
+            // 8dp gaps, a 40dp field, and the + always in place
+            // (Send appears to its left instead of replacing it).
+            // The 40dp touch target is the owner's explicit order,
+            // a deliberate deviation from M3's 48dp; the override
+            // is scoped to this row only, so nothing else shrinks.
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.material3.LocalMinimumInteractiveComponentSize
+                    provides androidx.compose.ui.unit.Dp.Unspecified
+            ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.Bottom
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 // §113: the voice/text toggle hides while editing —
                 // an edit is always typed, and flipping modes
@@ -3230,7 +3241,7 @@ fun ChatInputBar(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp)
+                            .height(40.dp)
                             .clip(RoundedCornerShape(24.dp))
                             .background(
                                 if (pressingState.value) {
@@ -3295,26 +3306,62 @@ fun ChatInputBar(
                         )
                     }
                 } else {
+                    // §119: BasicTextField + rounded Surface instead
+                    // of the M3 TextField — the M3 field's 56dp
+                    // minimum is what made the bar too tall. Same
+                    // look (surfaceContainerHighest, 24dp, bodyLarge,
+                    // primary cursor, onSurfaceVariant hint, disabled
+                    // text at 38% alpha), single line 40dp tall.
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 40.dp)
+                    ) {
+                        androidx.compose.foundation.text.BasicTextField(
+                            value = input,
+                            onValueChange = onInputChange,
+                            enabled = blockedReason == null,
+                            maxLines = 5,
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                color = if (blockedReason == null) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                                }
+                            ),
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(
+                                MaterialTheme.colorScheme.primary
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                            decorationBox = { innerTextField ->
+                                Box(
+                                    modifier = Modifier.padding(
+                                        horizontal = 16.dp, vertical = 8.dp
+                                    ),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    if (input.text.isEmpty()) {
+                                        Text(
+                                            androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_input_hint),
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    innerTextField()
+                                }
+                            }
+                        )
+                    }
+                    // §119: emoji moves to the field's right, as in
+                    // the WeChat reference.
                     IconButton(
                         onClick = onToggleEmoji,
                         enabled = blockedReason == null
                     ) {
                         Icon(Icons.Filled.Mood, contentDescription = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_emoji))
                     }
-                    TextField(
-                        value = input,
-                        onValueChange = onInputChange,
-                        enabled = blockedReason == null,
-                        placeholder = { Text(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_input_hint)) },
-                        shape = RoundedCornerShape(24.dp),
-                        colors = TextFieldDefaults.colors(
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent,
-                            disabledIndicatorColor = Color.Transparent
-                        ),
-                        maxLines = 5,
-                        modifier = Modifier.weight(1f)
-                    )
                     if (burnSeconds != null) {
                         // §59.16: stopwatch at the input's right —
                         // tinted while a burn timer is in force.
@@ -3334,7 +3381,6 @@ fun ChatInputBar(
                         }
                     }
                 }
-                Spacer(Modifier.width(4.dp))
                 if (!voiceMode &&
                     !com.tuxunchat.android.util.TextLimits
                         .isEffectivelyBlank(input.text) &&
@@ -3343,6 +3389,9 @@ fun ChatInputBar(
                     // WeChat-style send affordance, as a real M3 pill
                     // button: it only appears (lit) when there is text
                     // (§55.3 F7: zero-width-only text does not light it).
+                    // §119: it sits LEFT of the +, which stays in
+                    // place — typing used to replace the + with Send
+                    // and strand the attach panel.
                     androidx.compose.material3.Button(
                         onClick = onSend,
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(
@@ -3352,14 +3401,17 @@ fun ChatInputBar(
                     ) {
                         Text(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_send))
                     }
-                } else {
-                    IconButton(
-                        onClick = onToggleAttach,
-                        enabled = blockedReason == null
-                    ) {
-                        Icon(Icons.Filled.Add, contentDescription = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_attach))
-                    }
                 }
+                // §119: the + is always here — text mode and voice
+                // mode alike — so the attach panel stays reachable
+                // while typing.
+                IconButton(
+                    onClick = onToggleAttach,
+                    enabled = blockedReason == null
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_attach))
+                }
+            }
             }
             AnimatedVisibility(
                 visible = attachOpen && blockedReason == null && !voiceMode,

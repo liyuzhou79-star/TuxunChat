@@ -28,6 +28,29 @@ object OpenGroupBus {
 }
 
 /**
+ * Carries "ring this caller" from a call push into the Compose
+ * main gate (§119, FCM). The offer SDP itself still arrives over
+ * Realtime — the push only wakes the process and starts the ring.
+ * A pending call older than [MAX_AGE_MS] is stale (the caller
+ * gave up after the 60s ring timeout) and is dropped, never rung.
+ */
+object OpenCallBus {
+    /** A push-woken call is only ringable for 90s (60s ring + slack). */
+    const val MAX_AGE_MS = 90_000L
+
+    data class Call(
+        val peerId: String,
+        val video: Boolean,
+        val receivedAtMs: Long = System.currentTimeMillis()
+    ) {
+        fun isFresh(nowMs: Long = System.currentTimeMillis()): Boolean =
+            nowMs - receivedAtMs < MAX_AGE_MS
+    }
+
+    val pending = MutableStateFlow<Call?>(null)
+}
+
+/**
  * Local notifications for incoming messages. Privacy rule: the
  * notification only ever names the sender — message content is
  * end-to-end encrypted and never appears here (see NotifyRules).

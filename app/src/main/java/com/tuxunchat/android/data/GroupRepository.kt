@@ -490,10 +490,13 @@ class GroupRepository(
     // ---- create / invite / kick / leave / dissolve / rename ----
 
     /**
-     * Creates a group in the order design card §10 prescribes: group
-     * row, member rows, then wrapped key copies (v1) for everyone.
-     * A failure mid-way leaves a group whose missing key copies are
-     * healed the next time any key holder opens it.
+     * Creates a group (§119): the server's
+     * create_group_with_members SECURITY DEFINER function
+     * (schema-v25) inserts the group row and the member rows
+     * in one call — the old two direct inserts died on the
+     * group_members RLS policy (the owner's real-device report
+     * of 2026-12-03). The wrapped key copies are still written
+     * by the client afterwards, exactly as before.
      */
     suspend fun createGroup(memberIds: List<String>): GroupsOutcome<String> {
         val client = Backend.client ?: return GroupsOutcome.NotConfigured
@@ -501,29 +504,37 @@ class GroupRepository(
         val keys = vault.loadKeyPair() ?: return GroupsOutcome.Failed(Str.get(R.string.repo_no_local_key))
         val invitees = memberIds.filter { it != me }.distinct()
         if (invitees.size < 2) return GroupsOutcome.Failed(Str.get(R.string.group_create_min_members))
-        val groupId = UUID.randomUUID().toString()
         val groupKey = crypto.generateGroupKey()
         // §83: remember which leg of the chain we are on, so a
         // failure can say WHERE it stopped as well as why — the
         // generic classify() used to flatten every refusal into
         // a causeless "try again later".
-        var step = GroupCreateLogic.Step.GROUP_ROW
+        var step = GroupCreateLogic.Step.CREATE_RPC
         return try {
-            client.from("groups").insert(
-                GroupInsert(id = groupId, name = Str.get(R.string.group_title_default), ownerId = me)
+            val response = client.postgrest.rpc(
+                "create_group_with_members",
+                GroupCreateRpcParams.createGroup(
+                    Str.get(R.string.group_title_default),
+                    invitees
+                )
             )
-            step = GroupCreateLogic.Step.MEMBER_ROWS
+            val groupId = response.decodeAsOrNull<String>()
+                ?: response.data.trim().trim('"')
+            if (groupId.isBlank()) {
+                return GroupsOutcome.Failed(
+                    Str.get(
+                        R.string.group_create_unknown,
+                        createStepText(step),
+                        GroupCreateLogic.detailOf(null, null)
+                    )
+                )
+            }
+            step = GroupCreateLogic.Step.KEY_ROWS
             val memberRows = listOf(
                 GroupMemberRow(groupId = groupId, userId = me, role = GroupMemberRow.ROLE_OWNER)
             ) + invitees.map {
                 GroupMemberRow(groupId = groupId, userId = it, role = GroupMemberRow.ROLE_MEMBER)
             }
-            client.from("group_members").insert(
-                memberRows.map {
-                    GroupMemberInsert(groupId = it.groupId, userId = it.userId, role = it.role)
-                }
-            )
-            step = GroupCreateLogic.Step.KEY_ROWS
             keyVault.putKey(groupId, 1, groupKey)
             val keyRows = mutableListOf<GroupKeyInsert>()
             for (memberId in memberRows.map { it.userId }) {
@@ -641,8 +652,7 @@ class GroupRepository(
         )
 
     private fun createStepText(step: GroupCreateLogic.Step): String = when (step) {
-        GroupCreateLogic.Step.GROUP_ROW -> Str.get(R.string.group_create_step_group)
-        GroupCreateLogic.Step.MEMBER_ROWS -> Str.get(R.string.group_create_step_members)
+        GroupCreateLogic.Step.CREATE_RPC -> Str.get(R.string.group_create_step_rpc)
         GroupCreateLogic.Step.KEY_ROWS -> Str.get(R.string.group_create_step_keys)
     }
 

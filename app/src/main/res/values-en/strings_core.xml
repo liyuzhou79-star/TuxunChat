@@ -494,6 +494,7 @@
     <string name="group_create_min_members">Select at least 2 friends to create a group</string>
     <string name="group_create_failed">The group couldn\'t be created — try again later</string>
     <string name="group_create_step_group">saving the group</string>
+    <string name="group_create_step_rpc">Creating the group</string>
     <string name="group_create_step_members">saving the member list</string>
     <string name="group_create_step_keys">handing out the group key</string>
     <string name="group_create_refused">The group could not be created: the server refused while %1$s (%2$s). Retrying usually does not help — show this message to the admin so they can check the server.</string>

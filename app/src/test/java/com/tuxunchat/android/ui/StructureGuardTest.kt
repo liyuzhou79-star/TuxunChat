@@ -4831,17 +4831,22 @@ class StructureGuardTest {
      * the bare fallback), and the group write paths insert
      * dedicated insert bodies instead of full row DTOs whose
      * server-assigned fields ride along as nulls/defaults.
+     * §119 re-pin: createGroup now goes through the
+     * create_group_with_members RPC (schema-v25), so the step
+     * is CREATE_RPC, not MEMBER_ROWS.
      */
     @Test
     fun v83_groupCreateExplainsItself() {
         val root = mainSourceRoot()
         val repo = File(root, "data/GroupRepository.kt").readText()
         assertTrue(
-            "create tracks its step and classifies with it (§83.1)",
-            repo.contains("GroupCreateLogic.Step.MEMBER_ROWS") &&
+            "create tracks its step and classifies with it (§83.1, §119)",
+            repo.contains("GroupCreateLogic.Step.CREATE_RPC") &&
                 repo.contains("classifyCreateFailure(e, step)") &&
                 repo.contains("R.string.group_create_refused") &&
-                repo.contains("R.string.group_create_unknown")
+                repo.contains("R.string.group_create_unknown") &&
+                repo.contains("create_group_with_members") &&
+                !repo.contains("client.from(\"groups\").insert(")
         )
         assertTrue(
             "group writes use insert bodies, not row DTOs (§83.2)",
@@ -4860,10 +4865,10 @@ class StructureGuardTest {
         for (dirName in listOf("values", "values-en")) {
             val text = File(resDir, "$dirName/strings_core.xml").readText()
             assertTrue(
-                "strings_core carries the §83 keys in $dirName",
+                "strings_core carries the §83 keys in $dirName (§119: step is the RPC)",
                 text.contains("name=\"group_create_refused\"") &&
                     text.contains("name=\"group_create_unknown\"") &&
-                    text.contains("name=\"group_create_step_members\"")
+                    text.contains("name=\"group_create_step_rpc\"")
             )
         }
     }
@@ -10066,6 +10071,180 @@ class StructureGuardTest {
                 groupScreen.contains("LongPressArbitration.MENU_OPEN_ARBITRATION_DELAY_MS") &&
                 groupScreen.contains("isTextSelectionActive()") &&
                 groupScreen.contains("else openMenuArbitrated()")
+        )
+    }
+
+    /**
+     * §119 guards: the input bar is WeChat-compact (40dp buttons,
+     * 8dp gaps, 40dp field) and the + never leaves the row — Send
+     * appears to its left instead of replacing it.
+     */
+    @Test
+    fun v2356_inputBar() {
+        val root = mainSourceRoot()
+        val bubbles = File(root, "ui/chats/ChatBubbles.kt").readText()
+        assertTrue(
+            "the input row is 40dp buttons with 8dp gaps (§119)",
+            bubbles.contains("LocalMinimumInteractiveComponentSize") &&
+                bubbles.contains("Arrangement.spacedBy(8.dp)") &&
+                bubbles.contains("vertical = 6.dp")
+        )
+        assertTrue(
+            "the field is a 40dp BasicTextField, not the 56dp M3 TextField (§119)",
+            bubbles.contains("BasicTextField") &&
+                bubbles.contains("heightIn(min = 40.dp)") &&
+                !bubbles.contains("material3.TextField")
+        )
+        assertTrue(
+            "the hold-to-talk box is 40dp too (§119)",
+            bubbles.contains(".height(40.dp)")
+        )
+        assertTrue(
+            "the + sits after the Send pill, unconditionally (§119)",
+            bubbles.contains("onToggleAttach") &&
+                bubbles.contains("the + is always here")
+        )
+    }
+
+    /**
+     * §119 guards: the recall line renders the fact exactly once —
+     * both render sites lead with a bare name through renderLine,
+     * and the old chat_recall_you string is gone from the resources.
+     */
+    @Test
+    fun v2356_recallLine() {
+        val root = mainSourceRoot()
+        val logic = File(root, "data/RecallLogic.kt").readText()
+        assertTrue(
+            "RecallNoteLogic has renderLine (§119)",
+            logic.contains("fun renderLine(")
+        )
+        val bubbles = File(root, "ui/chats/ChatBubbles.kt").readText()
+        val groupScreen = File(root, "ui/groups/GroupChatScreen.kt").readText()
+        assertTrue(
+            "both recall render sites use renderLine with the bare you-name (§119)",
+            bubbles.contains("RecallNoteLogic.renderLine(") &&
+                bubbles.contains("R.string.chat_recall_you_name") &&
+                groupScreen.contains("RecallNoteLogic.renderLine(") &&
+                groupScreen.contains("R.string.chat_recall_you_name")
+        )
+        val resDir = File(root, "../../../../res").canonicalFile
+        for (dirName in listOf("values", "values-en")) {
+            val text = File(resDir, "$dirName/strings_v230.xml").readText()
+            assertTrue(
+                "chat_recall_you is gone from $dirName (§119)",
+                !text.contains("name=\"chat_recall_you\"")
+            )
+            val v2356 = File(resDir, "$dirName/strings_v2356.xml").readText()
+            assertTrue(
+                "strings_v2356 carries the you-name in $dirName (§119)",
+                v2356.contains("name=\"chat_recall_you_name\"")
+            )
+        }
+    }
+
+    /**
+     * §119 guards: group creation goes through the
+     * create_group_with_members RPC (schema-v25) — no direct
+     * groups / group_members inserts remain in createGroup.
+     */
+    @Test
+    fun v2356_groupCreateRpc() {
+        val root = mainSourceRoot()
+        val repo = File(root, "data/GroupRepository.kt").readText()
+        assertTrue(
+            "createGroup calls the RPC and keeps the key rows (§119)",
+            repo.contains("create_group_with_members") &&
+                repo.contains("GroupCreateRpcParams.createGroup(") &&
+                repo.contains("GroupKeyInsert(") &&
+                !repo.contains("client.from(\"groups\").insert(")
+        )
+        val rpc = File(root, "data/GroupRpc.kt").readText()
+        assertTrue(
+            "the RPC parameters match the v25 signature (§119)",
+            rpc.contains("object GroupCreateRpcParams") &&
+                rpc.contains("\"p_name\"") &&
+                rpc.contains("\"p_member_ids\"")
+        )
+    }
+
+    /**
+     * §119 guards: FCM is wired end to end on the client — the
+     * manifest declares the service and the full-screen-intent
+     * permission, the Gradle files pull the SDK, the
+     * google-services.json is in place, and the token upload
+     * targets push_tokens (schema-v26).
+     */
+    @Test
+    fun v2356_fcmWired() {
+        val root = mainSourceRoot()
+        val manifest = File(root, "../../../../AndroidManifest.xml").readText()
+        assertTrue(
+            "the manifest declares the messaging service and full-screen intent (§119)",
+            manifest.contains("TuxunMessagingService") &&
+                manifest.contains("com.google.firebase.MESSAGING_EVENT") &&
+                manifest.contains("USE_FULL_SCREEN_INTENT")
+        )
+        val resDir = File(root, "../../../../res").canonicalFile
+        val appGradle = File(resDir, "../../../build.gradle.kts").readText()
+        assertTrue(
+            "the app module pulls firebase-messaging via the BoM (§119)",
+            appGradle.contains("firebase-bom:35.2.0") &&
+                appGradle.contains("firebase-messaging")
+        )
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val rootGradle = File(projectRoot, "build.gradle.kts").readText()
+        assertTrue(
+            "the root module applies the google-services plugin (§119)",
+            rootGradle.contains("com.google.gms.google-services")
+        )
+        assertTrue(
+            "google-services.json is in the app module (§119)",
+            File(projectRoot, "app/google-services.json").exists()
+        )
+        val pushRepo = File(root, "data/PushRepository.kt").readText()
+        assertTrue(
+            "the token upload targets push_tokens (§119)",
+            pushRepo.contains("push_tokens") &&
+                pushRepo.contains("onConflict = \"user_id\"")
+        )
+        val v26 = File(projectRoot, "schema-v26.sql").readText()
+        assertTrue(
+            "schema-v26 creates push_tokens with owner-only RLS (§119)",
+            v26.contains("create table if not exists public.push_tokens") &&
+                v26.contains("push_tokens_owner_all") &&
+                v26.contains("has_table_privilege('authenticated'")
+        )
+    }
+
+    /**
+     * §119 guards: the call offer survives a dead callee process —
+     * the caller re-sends its invite, the callee asks for a fresh
+     * offer when push-woken, and the re-sent offer is adopted only
+     * while the ringing call has none.
+     */
+    @Test
+    fun v2356_callResend() {
+        val root = mainSourceRoot()
+        val controller = File(root, "data/CallController.kt").readText()
+        assertTrue(
+            "the controller rings push-woken calls and re-sends offers (§119)",
+            controller.contains("fun ringFromPush(") &&
+                controller.contains("fun requestOfferResend(") &&
+                controller.contains("\"offer-please\"") &&
+                controller.contains("startInviteResend(") &&
+                controller.contains("stopInviteResend()") &&
+                controller.contains("CallResendLogic.shouldResend") &&
+                controller.contains("CallResendLogic.shouldAdoptOffer")
+        )
+        val main = File(root, "MainActivity.kt").readText()
+        assertTrue(
+            "MainActivity routes call pushes through OpenCallBus (§119)",
+            main.contains("EXTRA_OPEN_CALL") &&
+                main.contains("OpenCallBus.pending") &&
+                main.contains("ringFromPush(")
         )
     }
 }

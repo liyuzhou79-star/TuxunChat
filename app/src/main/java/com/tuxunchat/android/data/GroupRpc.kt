@@ -2,8 +2,10 @@ package com.tuxunchat.android.data
 
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 
 /**
  * Parameter assembly for the group-management RPCs (audit D2,
@@ -119,6 +121,29 @@ object GroupInviteRpcParams {
         buildJsonObject {
             put("p_request_id", requestId)
             put("p_approve", approve)
+        }
+}
+
+/**
+ * Parameter assembly for group creation via RPC (design card
+ * §119, schema-v25). The SECURITY DEFINER function
+ * create_group_with_members(p_name, p_member_ids) inserts the
+ * group row and the member rows in one call, so the RLS policy
+ * on group_members no longer blocks creation (the owner's
+ * real-device report of 2026-12-03: picking members and
+ * tapping create died on the member insert). Same by-name rule
+ * as [GroupRpcParams]: the exact name set is pinned here and
+ * in the unit tests. The owner is NOT in p_member_ids — the
+ * function takes auth.uid() as the owner itself.
+ */
+object GroupCreateRpcParams {
+
+    fun createGroup(name: String, memberIds: List<String>): JsonObject =
+        buildJsonObject {
+            put("p_name", name)
+            putJsonArray("p_member_ids") {
+                memberIds.forEach { add(it) }
+            }
         }
 }
 
