@@ -10527,20 +10527,20 @@ class StructureGuardTest {
      * tops at v2.3.61.
      */
     @Test
-    fun v2362_session() {
+    fun v2363_session() {
         val root = mainSourceRoot()
         var projectRoot = root
         repeat(7) { projectRoot = projectRoot.parentFile!! }
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §124: the nail moves to 2.3.62 / vc114 — the version
+        // §125: the nail moves to 2.3.63 / vc115 — the version
         // pin lives only in the newest guard test.
         val gradle = File(projectRoot, "app/build.gradle.kts").readText()
         assertTrue(
-            "version is 2.3.62 / versionCode 114 (§125)",
-            gradle.contains("versionCode = 114") &&
-                gradle.contains("versionName = \"2.3.62\"")
+            "version is 2.3.63 / versionCode 115 (§126)",
+            gradle.contains("versionCode = 115") &&
+                gradle.contains("versionName = \"2.3.63\"")
         )
         val pinnedMd5 = mapOf(
             "schema-v19.sql" to "621d7c6783062518aeba0f17b6c67038",
@@ -10558,36 +10558,128 @@ class StructureGuardTest {
         for ((name, md5) in pinnedMd5) {
             val file = File(projectRoot, name)
             assertTrue(
-                "$name is untouched by v2.3.62 (§125)",
+                "$name is untouched by v2.3.63 (§126)",
                 file.exists() && md5Hex(file) == md5
             )
         }
 
-        // §124: the About log tops at v2.3.62, v2.3.61 is history.
+        // §125: the About log tops at v2.3.63, v2.3.62 is history.
         val meScreens = File(root, "ui/me/MeScreens.kt").readText()
         assertTrue(
-            "the About log must top at v2.3.62 with v2.3.61 as history (§125)",
-            meScreens.contains("Triple(\"v2.3.62\", true, R.string.about_log_2362)") &&
-                meScreens.contains("Triple(\"v2.3.61\", false, R.string.about_log_2361)")
+            "the About log must top at v2.3.63 with v2.3.62 as history (§126)",
+            meScreens.contains("Triple(\"v2.3.63\", true, R.string.about_log_2363)") &&
+                meScreens.contains("Triple(\"v2.3.62\", false, R.string.about_log_2362)")
         )
 
-        // §125: the new strings exist in both locales, same keys.
-        val zh62 = Regex("name=\"([^\"]+)\"")
-            .findAll(File(resDir, "values/strings_v2362.xml").readText())
+        // §126: the new strings exist in both locales, same keys.
+        val zh63 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2363.xml").readText())
             .map { it.groupValues[1] }.toSet()
-        val en62 = Regex("name=\"([^\"]+)\"")
-            .findAll(File(resDir, "values-en/strings_v2362.xml").readText())
+        val en63 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2363.xml").readText())
             .map { it.groupValues[1] }.toSet()
         assertTrue(
-            "strings_v2362 must exist in both locales with the same keys (§125)",
-            zh62.isNotEmpty() && zh62 == en62 &&
-                zh62.containsAll(
+            "strings_v2363 must exist in both locales with the same keys (§126)",
+            zh63.isNotEmpty() && zh63 == en63 &&
+                zh63.containsAll(
                     listOf(
-                        "about_log_2362",
-                        "refresh_backup_not_uploaded",
-                        "loc_fix_failed"
+                        "about_log_2363"
                     )
                 )
+        )
+    }
+
+    /**
+     * §126.1: a burn-after-reading session has no multi-select
+     * entry (§112.5⑥) — the menu item, the selectable set and
+     * the entry function all consult BurnGates, on both screens,
+     * so a burning session cannot be multi-selected into and a
+     * row that is still burning stays unselectable even after
+     * the timer was switched off.
+     */
+    @Test
+    fun v2363_burn_multiselect_gated() {
+        val root = mainSourceRoot()
+        val gates = File(root, "data/BurnGates.kt").readText()
+        assertTrue(
+            "BurnGates owns isBurnRow / canMultiSelect / canFavorite (§126.1)",
+            gates.contains("fun isBurnRow(burnSeconds: Int?): Boolean") &&
+                gates.contains("fun canMultiSelect(burnSessionActive: Boolean, burnSeconds: Int?): Boolean") &&
+                gates.contains("fun canFavorite(burnSeconds: Int?): Boolean")
+        )
+        val bubbles = File(root, "ui/chats/ChatBubbles.kt").readText()
+        assertTrue(
+            "the 1:1 bubble hides the multi-select entry while burning (§126.1)",
+            bubbles.contains("burnSessionActive: Boolean = false") &&
+                bubbles.contains("BurnGates.canMultiSelect(") &&
+                bubbles.contains("burnSessionActive, message.burnSeconds")
+        )
+        val chat = File(root, "ui/chats/ChatScreen.kt").readText()
+        assertTrue(
+            "the 1:1 screen threads the session timer and gates entry + selection (§126.1)",
+            chat.contains("burnSessionActive = burnSecs > 0") &&
+                chat.contains("BurnGates.canMultiSelect(burnSecs > 0, message.burnSeconds)") &&
+                chat.contains("BurnGates.isBurnRow(message.burnSeconds)") &&
+                chat.contains("burnSessionActive = burnSessionActive")
+        )
+        val group = File(root, "ui/groups/GroupChatScreen.kt").readText()
+        assertTrue(
+            "the group screen mirrors the 1:1 burn gates (§126.1)",
+            group.contains("burnSessionActive: Boolean = false") &&
+                group.contains("BurnGates.canMultiSelect(") &&
+                group.contains("burnSessionActive = burnSecs > 0") &&
+                group.contains("BurnGates.canMultiSelect(burnSecs > 0, message.burnSeconds)") &&
+                group.contains("BurnGates.isBurnRow(message.burnSeconds)") &&
+                group.contains("burnSessionActive = burnSessionActive")
+        )
+    }
+
+    /**
+     * §126.2: a burning row must never be favorited — favorites
+     * are a permanent local copy, so favoriting a burn row would
+     * keep it alive past its burn. Both menu gates and both
+     * favoriteOne entry points refuse burn rows.
+     */
+    @Test
+    fun v2363_burn_favorite_blocked() {
+        val root = mainSourceRoot()
+        val bubbles = File(root, "ui/chats/ChatBubbles.kt").readText()
+        assertTrue(
+            "the 1:1 favorite menu hides for burning rows (§126.2)",
+            bubbles.contains("BurnGates.canFavorite(message.burnSeconds)")
+        )
+        val chat = File(root, "ui/chats/ChatScreen.kt").readText()
+        assertTrue(
+            "1:1 favoriteOne refuses burning rows (§126.2)",
+            chat.contains("BurnGates.isBurnRow(message.burnSeconds)) return FavOutcome.SKIPPED")
+        )
+        val group = File(root, "ui/groups/GroupChatScreen.kt").readText()
+        assertTrue(
+            "the group favorite menu and favoriteOne refuse burning rows (§126.2)",
+            group.contains("BurnGates.canFavorite(message.burnSeconds)") &&
+                group.contains("BurnGates.isBurnRow(message.burnSeconds)) {")
+        )
+    }
+
+    /**
+     * §126.3: RecallNoteLogic.PRESETS was dead code — nothing
+     * referenced it, and one preset was Traditional Chinese
+     * while the settings UI reads the Simplified string
+     * resources. It is gone; the live template API is untouched.
+     */
+    @Test
+    fun v2363_recall_presets_dead_removed() {
+        val root = mainSourceRoot()
+        val recall = File(root, "data/RecallLogic.kt").readText()
+        assertTrue(
+            "the dead PRESETS constant is gone (§126.3)",
+            !recall.contains("PRESETS")
+        )
+        assertTrue(
+            "the live template API is untouched (§126.3)",
+            recall.contains("fun segmentValid") &&
+                recall.contains("fun templateValid") &&
+                recall.contains("fun composeStored")
         )
     }
 

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.63 (§126): message-lifecycle bug sweep — burn-after-reading chats no longer offer multi-select; messages that are still burning can no longer be saved to favorites. -->
+<resources>
+    <string name="about_log_2363">Message-lifecycle bug sweep: burn-after-reading chats no longer offer multi-select, and messages that are still burning can no longer be saved to favorites; a dead recall-note template was removed.</string>
+</resources>

@@ -788,6 +788,9 @@ fun ChatScreen(
 
     suspend fun favoriteOne(message: LocalMessage): FavOutcome {
         if (message.isVideo()) return FavOutcome.SKIPPED
+        // §126.2: a burning row must never be favorited — the
+        // favorites copy would outlive the burn.
+        if (com.tuxunchat.android.data.BurnGates.isBurnRow(message.burnSeconds)) return FavOutcome.SKIPPED
         val key = peerKey
         val favId = java.util.UUID.randomUUID().toString()
         val base = com.tuxunchat.android.data.FavoriteEntry(
@@ -1525,6 +1528,10 @@ fun ChatScreen(
                 !message.isWipeNotice() && !message.isKeyGateCard() &&
                 !message.isKeyRotationNotice() &&
                 !message.pending && !message.failed &&
+                // §126.1: a row that is still burning is never
+                // selectable — not even after the timer was
+                // switched off (it burns until its own expiry).
+                !com.tuxunchat.android.data.BurnGates.isBurnRow(message.burnSeconds) &&
                 message.id !in systemTextIds && message.id !in editRowIds
         }.map { it.id }.toSet()
     }
@@ -1547,6 +1554,10 @@ fun ChatScreen(
     }
 
     fun enterMultiSelect(message: LocalMessage) {
+        // §126.1: belt-and-braces — the menu hides the entry, but
+        // a stale call must not open multi-select in a burning
+        // session or for a row that is itself still burning.
+        if (!com.tuxunchat.android.data.BurnGates.canMultiSelect(burnSecs > 0, message.burnSeconds)) return
         multiSelect = true
         selectedIds = setOf(message.id)
         // §58.3 F4: the attach/emoji panels close on entry, or they
@@ -2132,6 +2143,9 @@ fun ChatScreen(
                     multiSelect = multiSelect,
                     selectedIds = selectedIds,
                     selectableIds = selectableIds,
+                    // §126.1: the session timer state threads
+                    // through to the bubble's multi-select gate.
+                    burnSessionActive = burnSecs > 0,
                     onToggleSelect = { message -> toggleSelect(message) },
                     onMultiSelect = { message -> enterMultiSelect(message) },
                     onOpenVideo = onOpenVideo,
@@ -3079,6 +3093,10 @@ private fun MessageList(
     // for separator compaction — both before the last lambda.
     pendingTransferMessageId: String? = null,
     centeredIds: Set<String> = emptySet(),
+    // §126.1: whether the conversation's burn timer is on — the
+    // session has no multi-select entry while it is (§112.5⑥).
+    // A value param before the last lambda (trailing-lambda rule).
+    burnSessionActive: Boolean = false,
     onReedit: (LocalMessage) -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
@@ -3329,6 +3347,9 @@ private fun MessageList(
                         // §118.1: compact system lines when this
                         // row is stacked on another centred row.
                         compactSystemLine = item.message.id in compactCenteredIds,
+                        // §126.1: the session timer state threads
+                        // through to the bubble's multi-select gate.
+                        burnSessionActive = burnSessionActive,
                         // §108: text selection wiring (one active
                         // selection per list, keyed by message id).
                         textSelection = textSelection?.takeIf {

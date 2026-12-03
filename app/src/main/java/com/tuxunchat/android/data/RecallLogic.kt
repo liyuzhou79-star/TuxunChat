@@ -95,14 +95,6 @@ object RecallNoteLogic {
         return note.substring(0, idx) to note.substring(idx + 1)
     }
 
-    /** Preset templates (index-aligned with the settings UI): (prefix, suffix) pairs. */
-    val PRESETS: List<Pair<String, String>> = listOf(
-        "" to "",
-        "嗖——" to "",
-        "" to "，就當無事發生",
-        "魔法時刻：" to "✨"
-    )
-
     private val PUNCT_ONLY =
         Regex("^[\\s.。·•…,!?！？、,，;；:：'\"“”‘’\\-—_~]+$")
 

@@ -589,6 +589,10 @@ fun MessageBubble(
     // per row — the blank band in §118.0). Before the lambda
     // params (trailing-lambda rule).
     compactSystemLine: Boolean = false,
+    // §126.1: while the conversation's burn timer is on, the
+    // session has no multi-select entry (§112.5⑥). Before the
+    // lambda params (trailing-lambda rule).
+    burnSessionActive: Boolean = false,
     onRetry: () -> Unit,
     onDelete: () -> Unit,
     onOpenImage: () -> Unit,
@@ -796,7 +800,10 @@ fun MessageBubble(
         // §112.1: a merged record's media pointers are sealed under
         // this conversation's keys — the favorites page could not
         // open them, so the record is not a keepsake.
-        decoded?.isMergeForward != true
+        decoded?.isMergeForward != true &&
+        // §126.2: a burning row must never be favorited — the
+        // favorites copy would outlive the burn.
+        com.tuxunchat.android.data.BurnGates.canFavorite(message.burnSeconds)
 
     val peerFallback = androidx.compose.ui.res.stringResource(
         com.tuxunchat.android.R.string.chat_peer_fallback
@@ -1676,7 +1683,13 @@ fun MessageBubble(
                             }
                         )
                     }
-                    if (actionable) {
+                    // §126.1: no multi-select entry while the
+                    // session timer is on, and never for a row
+                    // that is itself still burning.
+                    if (actionable && com.tuxunchat.android.data.BurnGates.canMultiSelect(
+                            burnSessionActive, message.burnSeconds
+                        )
+                    ) {
                         DropdownMenuItem(
                             text = {
                                 Text(

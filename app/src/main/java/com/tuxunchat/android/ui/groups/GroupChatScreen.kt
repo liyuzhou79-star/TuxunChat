@@ -664,6 +664,11 @@ fun GroupChatScreen(
         if (message.isVideo()) {
             return com.tuxunchat.android.ui.chats.FavOutcome.SKIPPED
         }
+        // §126.2: a burning row must never be favorited — the
+        // favorites copy would outlive the burn.
+        if (com.tuxunchat.android.data.BurnGates.isBurnRow(message.burnSeconds)) {
+            return com.tuxunchat.android.ui.chats.FavOutcome.SKIPPED
+        }
         val favId = java.util.UUID.randomUUID().toString()
         val base = com.tuxunchat.android.data.FavoriteEntry(
             id = favId,
@@ -1104,6 +1109,10 @@ fun GroupChatScreen(
     val selectableIds = remember(messages, systemTextIds, editRowIds) {
         messages.filter { message ->
             !message.isRecalled && !message.pending && !message.failed &&
+                // §126.1: a row that is still burning is never
+                // selectable — not even after the timer was
+                // switched off (it burns until its own expiry).
+                !com.tuxunchat.android.data.BurnGates.isBurnRow(message.burnSeconds) &&
                 message.id !in systemTextIds && message.id !in editRowIds
         }.map { it.id }.toSet()
     }
@@ -1377,6 +1386,10 @@ fun GroupChatScreen(
     }
 
     fun enterMultiSelect(message: LocalGroupMessage) {
+        // §126.1: belt-and-braces — the menu hides the entry, but
+        // a stale call must not open multi-select in a burning
+        // session or for a row that is itself still burning.
+        if (!com.tuxunchat.android.data.BurnGates.canMultiSelect(burnSecs > 0, message.burnSeconds)) return
         multiSelect = true
         selectedIds = setOf(message.id)
         // §58.3 F4: the attach/emoji panels close on entry, or they
@@ -1850,6 +1863,9 @@ fun GroupChatScreen(
                             multiSelect = multiSelect,
                             selectedIds = selectedIds,
                             selectableIds = selectableIds,
+                            // §126.1: the session timer state threads
+                            // through to the bubble's multi-select gate.
+                            burnSessionActive = burnSecs > 0,
                             onToggleSelect = { message -> toggleSelect(message) },
                             onMultiSelect = { message -> enterMultiSelect(message) },
                             onOpenVideo = onOpenVideo,
@@ -2854,6 +2870,10 @@ private fun GroupMessageList(
     // burn-set / mute / pat) — the separator-compaction rule
     // reads this set. Before the lambda params.
     centeredIds: Set<String> = emptySet(),
+    // §126.1: whether the conversation's burn timer is on — the
+    // session has no multi-select entry while it is (§112.5⑥).
+    // A value param before the last lambda (trailing-lambda rule).
+    burnSessionActive: Boolean = false,
     onReedit: (LocalGroupMessage) -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
@@ -3086,6 +3106,9 @@ private fun GroupMessageList(
                             // §118.1: compact system lines when this
                             // row is stacked on another centred row.
                             compactSystemLine = item.message.id in compactCenteredIds,
+                            // §126.1: the session timer state threads
+                            // through to the bubble's multi-select gate.
+                            burnSessionActive = burnSessionActive,
                             // §108: text selection wiring (one active
                             // selection per list, keyed by message id).
                             textSelection = textSelection?.takeIf {
@@ -3181,6 +3204,10 @@ private fun GroupMessageBubble(
     // sits next to another centred row (the host screen decides
     // per row). Before the lambda params (trailing-lambda rule).
     compactSystemLine: Boolean = false,
+    // §126.1: while the conversation's burn timer is on, the
+    // session has no multi-select entry (§112.5⑥). Before the
+    // lambda params (trailing-lambda rule).
+    burnSessionActive: Boolean = false,
     onRetry: () -> Unit,
     onDelete: () -> Unit,
     onOpenImage: () -> Unit,
@@ -3349,6 +3376,9 @@ private fun GroupMessageBubble(
     // Favorites have no video kind (§13.1), so video is forward-only.
     val canFavorite = actionable && !isFunHeader && decoded?.isPacket != true &&
         decoded?.isMergeForward != true &&
+        // §126.2: a burning row must never be favorited — the
+        // favorites copy would outlive the burn.
+        com.tuxunchat.android.data.BurnGates.canFavorite(message.burnSeconds) &&
         (message.isImage() || message.isVoice() || decoded != null)
 
     fun quoteData(): com.tuxunchat.android.data.QuoteData =
@@ -4093,7 +4123,13 @@ private fun GroupMessageBubble(
                                 }
                             )
                         }
-                        if (actionable) {
+                        // §126.1: no multi-select entry while the
+                        // session timer is on, and never for a row
+                        // that is itself still burning.
+                        if (actionable && com.tuxunchat.android.data.BurnGates.canMultiSelect(
+                                burnSessionActive, message.burnSeconds
+                            )
+                        ) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(com.tuxunchat.android.R.string.chat_multi_select)) },
                                 onClick = {
