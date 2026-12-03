@@ -8,4 +8,6 @@
     <string name="group_muted_indefinite">You\'re muted and can\'t post yet (until lifted)</string>
     <string name="gmanage_muted_until">Muted until %1$s</string>
     <string name="gmanage_muted_indefinite">Muted until lifted</string>
+    <!-- §101: About-page changelog catch-up. -->
+    <string name="about_log_2335">Group muting is now complete: besides 10 minutes, 1 hour and 1 day, muting can now last Until lifted. Muting and unmuting each leave a line in the group for everyone to see. A muted person sees in the chat input when the mute ends, or that it lasts until lifted. While the group chat is open, muting changes apply at once, and an expired mute restores speaking without a refresh.</string>
 </resources>

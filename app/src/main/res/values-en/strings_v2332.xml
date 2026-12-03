@@ -2,4 +2,6 @@
 <!-- §94 (v2.3.32): voice-message polish — speed, listened dot, transcript copy. -->
 <resources>
     <string name="chat_transcript_copied">Copied</string>
+    <!-- §101: About-page changelog catch-up. -->
+    <string name="about_log_2332">Voice messages got three touches: a speed button on the bubble cycles 1x, 1.5x and 2x, showing the current speed on the bubble, remembered per conversation and never changing pitch, only speed. A voice message from someone else carries a red dot until you have listened to it from start to finish. The text you get from long-pressing a voice message and tapping Transcribe can now be long-pressed and copied.</string>
 </resources>

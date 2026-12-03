@@ -6,4 +6,6 @@
     <string name="main_delete_conv_title">删除会话</string>
     <string name="main_delete_conv_body">只删除这台手机上的聊天记录，对方那边不受影响。</string>
     <string name="main_delete_confirm">删除</string>
+    <!-- §101: About-page changelog catch-up. -->
+    <string name="about_log_2337">会话列表的快捷操作打磨了一下：会话没有未读消息时，长按菜单里会出现「标为未读」，点一下行上就出一个未读红点，点进聊天看一眼红点就消了；有未读消息时，右滑一下就标为已读，没有未读时右滑会显示「已是已读」；长按菜单里的删除和左滑删除都会先弹框问一句，写明只删除这台手机上的聊天记录，对方那边不受影响。</string>
 </resources>

@@ -81,4 +81,6 @@
 
     <!-- Failures -->
     <string name="tcpay_error_not_member">You\'re no longer in this group, so you can\'t send a packet there.</string>
+    <!-- §101: About-page changelog catch-up. -->
+    <string name="about_log_2324">TCPay now has red packets and gifts: send a packet in a chat, one-to-one or in a group, as an even split or a lucky draw where shares are random but the total stays the same; tap the card and then Open to claim, and whatever is left after 24 hours comes back. A lucky draw names the luckiest claimer once it is fully claimed. Gifts come in six designs — flowers, cake, star, trophy, heart and rocket — with a blessing line, and the card turns into Already received once claimed.</string>
 </resources>

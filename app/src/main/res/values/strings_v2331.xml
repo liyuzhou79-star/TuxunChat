@@ -3,4 +3,6 @@
 <resources>
     <string name="group_kick_no_permission">只有群主或管理员能把成员移出群聊</string>
     <string name="group_kick_admin_member_only">管理员只能移出普通成员</string>
+    <!-- §101: About-page changelog catch-up. -->
+    <string name="about_log_2331">群管理补齐了三件：群主可以把群交给群里的另一位成员，交完自己留在群里当普通成员，群成员和群密钥不变；群主可以把一位成员设为管理员、也可以撤掉，管理员能审核入群申请、能移出普通成员；开着邀请页有人申请会自己出现在待审核列表里，群管理页的待审核数字也会自己变，不用手动刷新。</string>
 </resources>

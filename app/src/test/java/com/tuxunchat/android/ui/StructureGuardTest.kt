@@ -7099,22 +7099,109 @@ class StructureGuardTest {
             player.contains("applySpeed(it, next)")
         )
 
-        // §100.2: version bump; this patrol version adds no new
-        // strings, no new permissions and no schema file.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.38 / versionCode 90 (§100.2)",
-            gradle.contains("versionCode = 90") &&
-                gradle.contains("versionName = \"2.3.38\"")
-        )
-        val resDir = File(root, "../../../../res").canonicalFile
-        assertFalse(
-            "no strings_v2338 file: this version adds no new strings (§100.2)",
-            File(resDir, "values/strings_v2338.xml").exists() ||
-                File(resDir, "values-en/strings_v2338.xml").exists()
-        )
+        // §100.2: the version nail (2.3.38 / vc90) retired to
+        // §101 — the version is pinned by the newest guard only.
+        // The "no strings_v2338 file" nail is retired too: §101
+        // creates strings_v2338.xml on purpose, for about_log_2338.
         assertTrue(
             "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§100.2)",
+            File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
+                File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
+                File(projectRoot, "schema-v21.sql").readText()
+                    .contains("case when p_kind = 'gift' then 'gift_out'") &&
+                File(projectRoot, "schema-v22.sql").readText().contains("tcpay_checkins") &&
+                File(projectRoot, "schema-v23.sql").readText().contains("group_join_requests") &&
+                File(projectRoot, "schema-v24.sql").readText()
+                    .contains("group_transfer_ownership")
+        )
+    }
+
+    /**
+     * §101 guards (v2.3.39): the About-page changelog catches up —
+     * the entries list tops at v2.3.39 and runs down to v1.0.0 in
+     * strict version order, the 20 new about_log strings exist in
+     * both languages in their versioned files, and the six
+     * release-notes files that were missing from the repo are back.
+     */
+    @Test
+    fun v2339_aboutLogCatchesUp() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §101.1: the entries list — top is v2.3.39 marked current,
+        // then v2.3.38 down to v2.3.20, then the frozen history;
+        // strictly descending, no duplicates, and each new entry
+        // points at its own about_log string.
+        val me = File(root, "ui/me/MeScreens.kt").readText()
+        val block = me.substringAfter("val entries = listOf(")
+            .substringBefore("\n    )\n")
+        val triples = Regex("Triple\\(\"([^\"]+)\", (true|false), R\\.string\\.(\\w+)\\)")
+            .findAll(block).map { Triple(it.groupValues[1], it.groupValues[2], it.groupValues[3]) }.toList()
+        assertTrue("entries list is not empty (§101.1)", triples.isNotEmpty())
+        assertTrue(
+            "top entry is v2.3.39 marked current (§101.1)",
+            triples.first().first == "v2.3.39" && triples.first().second == "true"
+        )
+        val wantTop = (20..39).map { "v2.3.$it" }.reversed()
+        assertTrue(
+            "entries run v2.3.39 down to v2.3.20, all but the top marked history (§101.1)",
+            triples.take(20).map { it.first } == wantTop &&
+                triples.take(20).drop(1).all { it.second == "false" }
+        )
+        assertTrue(
+            "v2.3.19 is no longer marked current (§101.1)",
+            triples.first { it.first == "v2.3.19" }.second == "false"
+        )
+        assertTrue(
+            "no duplicate versions in the entries list (§101.1)",
+            triples.map { it.first }.toSet().size == triples.size
+        )
+        fun vkey(v: String) = v.removePrefix("v").split(".").map { it.toInt() }
+        assertTrue(
+            "entries run in strictly descending version order (§101.1)",
+            triples.zipWithNext().all { (a, b) -> vkey(a.first) > vkey(b.first) }
+        )
+        assertTrue(
+            "each new entry points at its own about_log string (§101.1)",
+            triples.take(20).all { (version, _, res) ->
+                res == "about_log_" + version.removePrefix("v").replace(".", "")
+            }
+        )
+
+        // §101.1: the 20 new about_log strings exist in both
+        // languages, each in its own versioned string file.
+        for (ver in 2320..2339) {
+            for (dirName in listOf("values", "values-en")) {
+                val text = File(resDir, "$dirName/strings_v$ver.xml").readText()
+                assertTrue(
+                    "strings_v$ver carries about_log_$ver in $dirName (§101.1)",
+                    text.contains("name=\"about_log_$ver\"")
+                )
+            }
+        }
+
+        // §101.0: the six release-notes files that were missing
+        // from the repo are back, plus this version's own notes.
+        for (ver in listOf("2.3.20", "2.3.21", "2.3.22", "2.3.30", "2.3.31", "2.3.32", "2.3.39")) {
+            val notes = File(projectRoot, "release-notes/release-notes-$ver.md")
+            assertTrue(
+                "release-notes-$ver.md exists in the repo (§101.0)",
+                notes.exists() && notes.readText().contains("TuxunChat v$ver")
+            )
+        }
+
+        // §101.2: version bump; no new permissions, no new schema.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.39 / versionCode 91 (§101.2)",
+            gradle.contains("versionCode = 91") &&
+                gradle.contains("versionName = \"2.3.39\"")
+        )
+        assertTrue(
+            "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§101.2)",
             File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
                 File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
                 File(projectRoot, "schema-v21.sql").readText()

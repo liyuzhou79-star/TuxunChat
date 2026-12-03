@@ -6,4 +6,6 @@
     <string name="main_delete_conv_title">Delete conversation</string>
     <string name="main_delete_conv_body">Only deletes the chat history on this phone. The other side is not affected.</string>
     <string name="main_delete_confirm">Delete</string>
+    <!-- §101: About-page changelog catch-up. -->
+    <string name="about_log_2337">Conversation list shortcuts got a polish: long-press a conversation with no unread messages and Mark as unread puts a red dot on the row, which clears once you open the chat. With unread messages, swiping right marks the conversation read; with none, it only says Already read. Deleting from the long-press menu or by swiping left asks first and says it only deletes the records on this phone.</string>
 </resources>

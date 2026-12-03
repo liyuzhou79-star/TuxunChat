@@ -43,4 +43,6 @@
     <string name="group_join_reapply">Apply again</string>
     <string name="group_join_member_already">You are already in this group.</string>
     <string name="group_join_enter">Open the group</string>
+    <!-- §101: About-page changelog catch-up. -->
+    <string name="about_log_2330">Group invite links and QR codes are here: the group management page has Group invite with a link and a QR code you can copy and share. The other side sees the group name, member count and owner first, then taps Request to join. Only the owner or an admin approving lets them in, and before approval they cannot read any group message. Regenerating the link invalidates the old one at once.</string>
 </resources>

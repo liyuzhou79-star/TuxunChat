@@ -3,4 +3,6 @@
 <resources>
     <string name="tcpay_ledger_gift_out">送出礼物</string>
     <string name="tcpay_gift_sheet_open">收下</string>
+    <!-- §101: About-page changelog catch-up. -->
+    <string name="about_log_2326">巡查版，没有新功能：把 TCPay 钱包、转账、红包、礼物和主页音乐从头到尾核对了一遍，修了 12 处接线问题——下拉刷新钱包时转圈会一直转到加载完成；流水没读出来会直接说加载失败，不会装成还没有流水；转账和发红包页的「重试」现在是真的重新加载；扣了币、卡片没发出去时重发按扣账时的金额原样发；歌放坏了点「重试」能真的重新播；暂停超过十分钟再播从停下的位置接着放。</string>
 </resources>

@@ -13,4 +13,6 @@
     <string name="music_editor_draft_title">未保存的歌</string>
     <string name="music_editor_draft_resume">继续编辑</string>
     <string name="music_editor_draft_discard">丢弃</string>
+    <!-- §101: About-page changelog catch-up. -->
+    <string name="about_log_2327">收尾版，没有新功能：还没开通钱包就进转账页或者发红包页，现在会直接告诉你先去开通钱包，点一下就能到钱包页；编辑主页音乐时按系统返回，试听马上停掉，刚选好的歌留着能继续编辑；领完的礼物卡不再写红包那句「已领完」，改成礼物自己的说法。</string>
 </resources>

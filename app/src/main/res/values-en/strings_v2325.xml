@@ -46,4 +46,6 @@
 
     <!-- Failures -->
     <string name="music_save_failed">Profile music did not save — check your connection and try again</string>
+    <!-- §101: About-page changelog catch-up. -->
+    <string name="about_log_2325">Your profile can now carry a song: pick an MP3 under Me, Edit profile, Homepage music, and anyone opening your profile can hear it. A capsule with a white progress bar appears on your profile and the Me page, and tapping the rest of it opens a full-screen player with a big cover, a draggable slider and a loop switch. Music keeps playing in the background after you leave the app or lock the screen, with pause and stop in the notification; calls and unplugging headphones pause it. MP3 only, one song per person, up to 15 MB.</string>
 </resources>

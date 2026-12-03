@@ -54,4 +54,6 @@
         <item>Nov</item>
         <item>Dec</item>
     </string-array>
+    <!-- §101: About-page changelog catch-up. -->
+    <string name="about_log_2320">Screen sharing is here: ask from a chat and, after the other side agrees, a risk page and the system screen-recording permission stand between you and going live; switching to a payment app pauses the picture automatically, and either side can stop at any time. Call buttons now page left and right with a text label under each one. Friend moments got a new layout with a big cover and entries grouped by date. A few fixes too: poll and sign-up rows no longer leak into search, sign-up order no longer scrambles when someone edits a line, and the call mini window no longer mixes up video between calls.</string>
 </resources>

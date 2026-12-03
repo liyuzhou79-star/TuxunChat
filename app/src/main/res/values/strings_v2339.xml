@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.39 (§101): About-page changelog catch-up — the
+     update log on the About page now covers v2.3.20 onward. -->
+<resources>
+    <!-- §101: About-page changelog catch-up. -->
+    <string name="about_log_2339">本版把关于页的更新记录补齐了：从 v2.3.20 起的版本都有了记录，点开每一条能看到那一版做了什么；其余没有变化。</string>
+</resources>

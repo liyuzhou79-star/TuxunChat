@@ -6,4 +6,6 @@
     <string name="gmanage_members_section_admin">管理员 · %1$d 人</string>
     <string name="gmanage_members_section_member">成员 · %1$d 人</string>
     <string name="gmanage_member_name_me">%1$s（我）</string>
+    <!-- §101: About-page changelog catch-up. -->
+    <string name="about_log_2336">群成员列表打磨了一下：成员按群主、管理员、成员分三组排，每组写着人数，组内按名字排，自己排在组内第一位，名字后面标着「我」；成员列表顶部能按名字或 TChatID 搜成员，搜不到会说「没找到这个人」；群主、管理员的徽章在成员列表、入群预览页和聊天消息的名字旁边长一个样，禁言中的红字也一样。</string>
 </resources>

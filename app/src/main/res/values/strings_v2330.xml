@@ -43,4 +43,6 @@
     <string name="group_join_reapply">再申请一次</string>
     <string name="group_join_member_already">你已经在这个群里了。</string>
     <string name="group_join_enter">进入群聊</string>
+    <!-- §101: About-page changelog catch-up. -->
+    <string name="about_log_2330">群邀请链接和二维码来了：群管理页「群邀请」里能看到邀请链接和二维码，链接可以复制发给别人；对方打开链接或者扫码，会先看到这个群的群名、多少人、群主是谁，再点「申请加入」；群主或管理员点了同意才进得来，没通过之前读不到任何群消息；重新生成之后，旧链接马上失效。</string>
 </resources>

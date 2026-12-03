@@ -13,4 +13,6 @@
     <string name="music_editor_draft_title">Unsaved song</string>
     <string name="music_editor_draft_resume">Continue editing</string>
     <string name="music_editor_draft_discard">Discard</string>
+    <!-- §101: About-page changelog catch-up. -->
+    <string name="about_log_2327">A tidy-up release with no new features: opening the transfer or red packet page before turning on the wallet now says so directly and offers a button to the wallet instead of a vague failure. Pressing the system back key while editing homepage music stops the preview and keeps the song you just picked so you can keep editing. Claimed gift cards now use gift wording instead of red packet wording.</string>
 </resources>

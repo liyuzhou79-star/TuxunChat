@@ -6,4 +6,6 @@
     <string name="moments_draft_resume_continue">Keep editing</string>
     <string name="moments_draft_resume_discard">Discard</string>
     <string name="recovery_item_moments_draft">Moments draft</string>
+    <!-- §101: About-page changelog catch-up. -->
+    <string name="about_log_2334">Drafts are now complete: leaving the moments composer halfway saves what you wrote, and coming back asks whether to keep editing, with text, pictures, video and visibility saved together and cleared once posted. Unsent words in a temporary room are saved as a draft too. Drafts live only on this phone and never sync to another device; a half-recorded voice message is not a draft.</string>
 </resources>

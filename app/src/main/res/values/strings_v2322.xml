@@ -61,4 +61,6 @@
     <string name="group_write_step_keys">发送群密钥</string>
     <string name="group_write_step_remove">移除成员</string>
     <string name="group_write_step_rotate">轮换群密钥</string>
+    <!-- §101: About-page changelog catch-up. -->
+    <string name="about_log_2322">「我」页、好友资料页、状态页、切换账号页和按住说话的录音浮层按微信的版式重新排了一遍，功能本身没有动，之前会用的地方照旧会用；状态页新增了好友状态分组，设状态时先看到效果预览；建群、拉人、踢人失败时，提示会说清卡在哪一步；修了建群时群建出来、成员却没加进去的真问题。</string>
 </resources>

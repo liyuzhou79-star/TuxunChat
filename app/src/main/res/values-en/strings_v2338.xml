@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.38 (§101): About-page changelog catch-up — the
+     update log on the About page now covers v2.3.20 onward. -->
+<resources>
+    <!-- §101: About-page changelog catch-up. -->
+    <string name="about_log_2338">A wiring patrol release with no new features: the surfaces added in the previous eight versions — group invite links and QR codes, owner transfer, admin appointing and removal, group muting, member list grouping and search, voice speed and unread dots, monthly ledger and export, chat and moments drafts, conversation list shortcuts — were each checked for wiring. One real problem was fixed: changing speed while a voice message plays changed the sound at once, but the badge on the bubble jumped back to the old speed; now it stays on the new speed and shows the last speed used when playback ends.</string>
+</resources>

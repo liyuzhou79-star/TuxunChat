@@ -11,4 +11,6 @@
     <string name="tcpay_export_scope">Exports only the entries loaded on this page</string>
     <string name="tcpay_export_header">TuxunChat statement · only the %1$d loaded entries</string>
     <string name="tcpay_export_note_label">Note: </string>
+    <!-- §101: About-page changelog catch-up. -->
+    <string name="about_log_2333">The wallet ledger got a polish: entries are grouped by month, each month headed by its income, spending and balance, and tapping a month opens that month\'s entries. The ledger loads the newest 100 entries at a time, and Load more fetches earlier ones while the monthly totals recalculate. Export ledger turns the loaded entries into a text list you can share, and the text says it only covers what is loaded.</string>
 </resources>

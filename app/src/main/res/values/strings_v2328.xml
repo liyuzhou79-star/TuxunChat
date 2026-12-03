@@ -36,4 +36,6 @@
     <string name="tcpay_admin_not_admin_title">只有站长能打开金币管理</string>
     <string name="tcpay_admin_not_admin_body">金币管理是站长的口子，普通账号打不开。</string>
     <string name="tcpay_admin_load_failed">加载失败</string>
+    <!-- §101: About-page changelog catch-up. -->
+    <string name="about_log_2328">TCPay 多了每日签到和站长金币管理：钱包页多了一张「每日签到」卡片，每天点一下领 10 金币，一天只能领一次，换设备、重装也领不了第二次；站长菜单里多了「TCPay 金币管理」，站长能给指定的人发币、查某个人的流水，还能一眼看到全站的账；普通账号打不开这一页，点进去会说明只有站长能用。</string>
 </resources>

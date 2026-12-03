@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.21 (§101): About-page changelog catch-up — the
+     update log on the About page now covers v2.3.20 onward. -->
+<resources>
+    <!-- §101: About-page changelog catch-up. -->
+    <string name="about_log_2321">Scanning now runs on our own recognition engine, the same core TuxunQR uses, keeping QR codes only: faster and steadier, and easier to read in dim light or at a tilt. The camera only opens a result after two frames in a row read the same code, so patterns and floor tiles no longer trigger it by mistake. Picking a picture from the album uses the same engine. The install size did not grow.</string>
+</resources>

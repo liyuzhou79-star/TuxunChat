@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.21 (§101): About-page changelog catch-up — the
+     update log on the About page now covers v2.3.20 onward. -->
+<resources>
+    <!-- §101: About-page changelog catch-up. -->
+    <string name="about_log_2321">扫码换成我们自己构建的识别引擎了，和 TuxunQR 用的是同一套识别核心，只留二维码识别：扫得更快更稳，弱光和倾斜角度下也更容易认出来；相机要连续两帧认出同一张码才会打开结果，花纹、地砖不会再被误认成二维码；相册选图识别也同步升级了；安装包没有变大。</string>
+</resources>

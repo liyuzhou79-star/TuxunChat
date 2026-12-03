@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.39 (§101): About-page changelog catch-up — the
+     update log on the About page now covers v2.3.20 onward. -->
+<resources>
+    <!-- §101: About-page changelog catch-up. -->
+    <string name="about_log_2339">This release catches up the update log on the About page: every version from v2.3.20 onward now has an entry, and tapping one shows what that version did. Nothing else changed.</string>
+</resources>

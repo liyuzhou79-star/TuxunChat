@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.29 (§101): About-page changelog catch-up — the
+     update log on the About page now covers v2.3.20 onward. -->
+<resources>
+    <!-- §101: About-page changelog catch-up. -->
+    <string name="about_log_2329">打磨版，没有新功能：转账页服务器还没开通时的提示卡与红包页统一了，点重试能真重载；站长金币管理在不是站长、或者服务器还没开通时，不会再白跑一次加载；站长发完币，打开的流水列表会立刻多出新的一笔；钱包页的流水和签到状态现在一起读，打开更快。</string>
+</resources>

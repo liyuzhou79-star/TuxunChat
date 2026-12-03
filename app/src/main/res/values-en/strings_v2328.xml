@@ -36,4 +36,6 @@
     <string name="tcpay_admin_not_admin_title">Only the stationmaster can open coin management</string>
     <string name="tcpay_admin_not_admin_body">Coin management is for the stationmaster only.</string>
     <string name="tcpay_admin_load_failed">Failed to load</string>
+    <!-- §101: About-page changelog catch-up. -->
+    <string name="about_log_2328">TCPay gained daily check-in and stationmaster coin management: a Daily check-in card in the wallet gives 10 coins a day, once a day, and switching devices or reinstalling does not let you claim twice. The stationmaster menu has TCPay coin management, where the stationmaster can grant coins to a person, look up a person\'s ledger, and see the whole ledger at a glance. Other accounts cannot open that page.</string>
 </resources>

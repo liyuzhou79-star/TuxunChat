@@ -58,4 +58,6 @@
     <string name="group_write_step_keys">sending the group keys</string>
     <string name="group_write_step_remove">removing the member</string>
     <string name="group_write_step_rotate">rotating the group key</string>
+    <!-- §101: About-page changelog catch-up. -->
+    <string name="about_log_2322">The Me page, friend profile page, status page, account switcher and the hold-to-talk recording bubble were rearranged to match the familiar layout; nothing moved away, only the arrangement changed. The status page groups friends by the status they posted, and setting a status shows a preview first. When creating a group or adding or removing members fails, the message now says which step got stuck. Fixed a real bug: groups were created but their members were never added.</string>
 </resources>

@@ -6,4 +6,6 @@
     <string name="moments_draft_resume_continue">继续编辑</string>
     <string name="moments_draft_resume_discard">丢弃</string>
     <string name="recovery_item_moments_draft">朋友圈草稿</string>
+    <!-- §101: About-page changelog catch-up. -->
+    <string name="about_log_2334">草稿补齐了：朋友圈写到一半退出会自动存下来，下次进发布页会问你要不要继续写，文字、图片、视频、可见范围都会一起存下来，发成功了草稿就清掉；临时会话里没发完的话现在也会存成草稿，重进会话接着写。草稿只存在这台手机上，不会同步到别的设备；录一半的语音不算草稿，丢了就丢了。</string>
 </resources>

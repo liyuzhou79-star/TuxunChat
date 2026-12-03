@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.38 (§101): About-page changelog catch-up — the
+     update log on the About page now covers v2.3.20 onward. -->
+<resources>
+    <!-- §101: About-page changelog catch-up. -->
+    <string name="about_log_2338">接线巡查版，没有新功能：把前面八版新加的表面——群邀请链接和二维码、群主转让、管理员任免和踢人、群聊禁言、群成员列表分组和搜索、语音变速和未听红点、钱包月度账单和导出、聊天和朋友圈草稿、会话列表快捷操作——逐个查了一遍接线，修了一处真问题：语音播着的时候点速度按钮，声音当场变快了，但气泡上的档位会一瞬间跳回原来的档，现在档位停在新档上，播完也显示最后用的那个档。</string>
+</resources>

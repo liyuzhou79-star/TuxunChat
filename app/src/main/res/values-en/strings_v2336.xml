@@ -6,4 +6,6 @@
     <string name="gmanage_members_section_admin">Admins · %1$d</string>
     <string name="gmanage_members_section_member">Members · %1$d</string>
     <string name="gmanage_member_name_me">%1$s (me)</string>
+    <!-- §101: About-page changelog catch-up. -->
+    <string name="about_log_2336">The group member list got a polish: members are grouped under owner, admins and members, each group headed by its count, and you sit first in your own group with Me after your name. The search box at the top filters by name or TChatID. Owner, admin and muted badges look the same in the member list, the join preview page and next to names in chat.</string>
 </resources>

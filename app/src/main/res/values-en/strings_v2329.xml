@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.29 (§101): About-page changelog catch-up — the
+     update log on the About page now covers v2.3.20 onward. -->
+<resources>
+    <!-- §101: About-page changelog catch-up. -->
+    <string name="about_log_2329">A polish release with no new features: the transfer page now shows the same Server still one step away card as the red packet page when the server is not set up yet. Coin management no longer loads the user list when you are not the stationmaster or the server is not ready. After the stationmaster grants coins, an open ledger list gains the new row right away. The wallet now reads the ledger and the check-in state together, so it opens faster.</string>
+</resources>

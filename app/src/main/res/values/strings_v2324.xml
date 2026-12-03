@@ -81,4 +81,6 @@
 
     <!-- Failures -->
     <string name="tcpay_error_not_member">你已经不在这个群里了，发不了红包。</string>
+    <!-- §101: About-page changelog catch-up. -->
+    <string name="about_log_2324">TCPay 多了红包和礼物：聊天里能发红包，1:1 是一份，群里可以选普通红包（每份一样多）或者拼手气红包（每份随机、总和不变），点卡片上的红包、再点「开」就能领，24 小时没领完剩下的自动退回，拼手气领完有「手气最佳」；礼物有鲜花、蛋糕、星星、奖杯、爱心、火箭六种样子，附一句祝福语，对方收下后卡片变成「已收下」。</string>
 </resources>

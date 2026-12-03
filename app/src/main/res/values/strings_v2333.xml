@@ -11,4 +11,6 @@
     <string name="tcpay_export_scope">只导出本页已加载的流水</string>
     <string name="tcpay_export_header">TuxunChat 账单 · 仅含已加载的 %1$d 笔流水</string>
     <string name="tcpay_export_note_label">备注：</string>
+    <!-- §101: About-page changelog catch-up. -->
+    <string name="about_log_2333">钱包账单打磨了一下：流水按月分组，每月开头写着这个月的收入、支出和结余，点一下月份就能展开看当月的每一笔，默认展开的是这个月；流水一次只加载最新的 100 笔，滑到底下点「加载更多」可以继续往前翻，汇总跟着重算；钱包页多了「导出账单」，能把已经加载的流水导成一份文字清单分享出去，文案里写明只含已加载的部分。</string>
 </resources>

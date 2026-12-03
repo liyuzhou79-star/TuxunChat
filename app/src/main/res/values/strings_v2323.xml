@@ -92,4 +92,6 @@
     <string name="main_summary_transfer">[转账]</string>
     <string name="tcpay_forward_skipped_all">转账卡片不能转发</string>
     <string name="tcpay_forward_skipped_some">有 %1$d 条转账卡片不会被转发</string>
+    <!-- §101: About-page changelog catch-up. -->
+    <string name="about_log_2323">TCPay 钱包来了：App 里的虚拟金币，能转给好友、也能收好友转来的钱；第一次打开点一下就开通，开通送 200 金币欢迎奖励；转账一次最多 1000 金币，对方点卡片上的「领取」钱才到账，24 小时没领自动退回；钱包里还有自己的收款码，好友扫一下就能向你转账。金币不能充值、不能提现、不能换成现金。</string>
 </resources>

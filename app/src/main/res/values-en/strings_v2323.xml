@@ -92,4 +92,6 @@
     <string name="main_summary_transfer">[Transfer]</string>
     <string name="tcpay_forward_skipped_all">Transfer cards can\'t be forwarded</string>
     <string name="tcpay_forward_skipped_some">%1$d transfer card(s) won\'t be forwarded</string>
+    <!-- §101: About-page changelog catch-up. -->
+    <string name="about_log_2323">TCPay wallet is here: virtual coins inside the app that you can send to friends and receive from them. Open it once and it turns on with a 200-coin welcome reward. One transfer is at most 1000 coins; the other side taps Claim on the card to receive, and unclaimed coins come back after 24 hours. Your own receive code lives in the wallet too. Coins cannot be topped up, withdrawn, or exchanged for cash.</string>
 </resources>

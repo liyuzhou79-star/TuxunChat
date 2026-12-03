@@ -3,4 +3,6 @@
 <resources>
     <string name="group_kick_no_permission">Only the owner or an admin can remove members from the group</string>
     <string name="group_kick_admin_member_only">Admins can only remove ordinary members</string>
+    <!-- §101: About-page changelog catch-up. -->
+    <string name="about_log_2331">Group management is now complete in three ways: the owner can hand the group to another member and stay on as an ordinary member, with members and the group key unchanged. The owner can make a member an admin or take it away again; admins review join requests and remove ordinary members. While the invite page is open, new requests appear in the pending list by themselves, with no manual refresh.</string>
 </resources>
