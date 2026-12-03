@@ -22,6 +22,71 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
+/**
+ * Audio-focus etiquette, as pure decisions (§127.9 ①): a
+ * transient loss (a notification ding, the Home transition)
+ * is worth auto-resuming from, but only while it was brief —
+ * a long transient loss is a phone call, and §87.5 still says
+ * music must never surprise anyone after a call. A permanent
+ * loss (another app took over) never resumes. Ducking never
+ * pauses at all — it only lowers the volume.
+ */
+object MusicFocusLogic {
+    /** A transient loss longer than this is treated as a call: no auto-resume. */
+    const val TRANSIENT_RESUME_WINDOW_MS: Long = 60_000L
+    /** Volume while ducked for another app's short sound (§127.9 ①). */
+    const val DUCK_VOLUME: Float = 0.25f
+
+    enum class Loss { PERMANENT, TRANSIENT }
+
+    fun shouldResumeOnGain(loss: Loss, lossDurationMs: Long): Boolean =
+        loss == Loss.TRANSIENT && lossDurationMs in 0 until TRANSIENT_RESUME_WINDOW_MS
+}
+
+/**
+ * The breakpoint that survives a killed process (§127.9 ①):
+ * the in-memory position dies with the process, so the current
+ * song key + position are also kept in SharedPreferences.
+ * [resumePositionMs] is the pure decision — memory first,
+ * disk second, only for the same song.
+ */
+object MusicResumeLogic {
+    fun resumePositionMs(
+        inMemoryPositionMs: Long,
+        persistedKey: String?,
+        persistedPositionMs: Long,
+        songKey: String
+    ): Long = when {
+        inMemoryPositionMs > 0 -> inMemoryPositionMs
+        persistedKey == songKey && persistedPositionMs > 0 -> persistedPositionMs
+        else -> 0L
+    }
+}
+
+/** Thin SharedPreferences wrapper behind [MusicResumeLogic]. */
+internal object MusicResumeStore {
+    private const val PREFS = "music_resume"
+    private const val KEY_SONG = "song_key"
+    private const val KEY_POS = "position_ms"
+
+    fun load(context: Context): Pair<String?, Long> {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return prefs.getString(KEY_SONG, null) to prefs.getLong(KEY_POS, 0L)
+    }
+
+    fun save(context: Context, songKey: String, positionMs: Long) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_SONG, songKey)
+            .putLong(KEY_POS, positionMs)
+            .apply()
+    }
+
+    fun clear(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .clear().apply()
+    }
+}
+
 /** One song, local or remote (§87.5). */
 data class MusicSong(
     val key: String,
@@ -67,12 +132,16 @@ object OpenMusicBus {
  * this state into a notification.
  *
  * Audio etiquette: playback holds audio focus (USAGE_MEDIA).
- * Losing focus — a call starting, another app taking the audio
- * — pauses and never auto-resumes (the user taps play again, so
- * music never surprises anyone after a call). Pulling the
- * headphones pauses too (ACTION_AUDIO_BECOMING_NOISY). A pause
- * longer than [MusicLogic.PAUSED_AUTO_STOP_MS] stops playback
- * outright and the service goes away with it.
+ * Losing focus pauses — a permanent loss (another app took
+ * over) stays paused, a brief transient loss (a notification
+ * ding, the Home transition) auto-resumes on gain while it
+ * lasted under a minute, and ducking only lowers the volume
+ * (§127.9 ①; a long transient loss is a call, and a call
+ * ending must not make music start by itself, §87.5).
+ * Pulling the headphones pauses too (ACTION_AUDIO_BECOMING_NOISY).
+ * A pause longer than [MusicLogic.PAUSED_AUTO_STOP_MS] stops playback
+ * outright and the service goes away with it — but the breakpoint
+ * stays on disk, so the next tap resumes where it stopped.
  */
 class MusicPlayer(
     context: Context,
@@ -100,16 +169,54 @@ class MusicPlayer(
     /** Set by the Application: starting music stops any voice clip first (§87.5, no overlap). */
     var onPlaybackStarted: (() -> Unit)? = null
 
+    // §127.9 ①: what the last focus loss was, so AUDIOFOCUS_GAIN
+    // can tell a brief transient loss (resume) from a call or a
+    // permanent takeover (stay paused). Null = no loss pending.
+    private var focusLoss: MusicFocusLogic.Loss? = null
+    private var focusLossAtMs: Long = 0L
+    private var ducked: Boolean = false
+    private var lastPersistMs: Long = 0L
+
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
         when (change) {
-            AudioManager.AUDIOFOCUS_LOSS,
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-                // §87.5: pause on any loss and never auto-resume —
-                // a call ending must not make music start by itself.
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                // Another app took over for good — pause and stay
+                // paused (§87.5, unchanged).
+                focusLoss = MusicFocusLogic.Loss.PERMANENT
+                focusLossAtMs = System.currentTimeMillis()
                 pauseInternal()
             }
-            AudioManager.AUDIOFOCUS_GAIN -> Unit
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                // A notification ding, the Home transition: pause
+                // now, resume on gain only while it was brief
+                // (§127.9 ① — a long one is a call, never resume).
+                focusLoss = MusicFocusLogic.Loss.TRANSIENT
+                focusLossAtMs = System.currentTimeMillis()
+                pauseInternal()
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                // §127.9 ①: ducking used to pause outright and
+                // never come back — now it only lowers the
+                // volume, the song keeps playing.
+                ducked = true
+                runCatching { player?.setVolume(
+                    MusicFocusLogic.DUCK_VOLUME, MusicFocusLogic.DUCK_VOLUME
+                ) }
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                if (ducked) {
+                    ducked = false
+                    runCatching { player?.setVolume(1f, 1f) }
+                }
+                val loss = focusLoss
+                if (loss != null) {
+                    val lasted = System.currentTimeMillis() - focusLossAtMs
+                    focusLoss = null
+                    if (MusicFocusLogic.shouldResumeOnGain(loss, lasted)) {
+                        resumeInternal()
+                    }
+                }
+            }
         }
     }
 
@@ -161,7 +268,7 @@ class MusicPlayer(
         val current = _state.value
         if (current.isCurrent(song.key) && player != null && !current.error) {
             if (current.playing) {
-                pauseInternal()
+                userPause()
             } else if (!current.loading) {
                 resumeInternal()
             }
@@ -177,12 +284,21 @@ class MusicPlayer(
             // §88 F-M5: a pause-timeout auto-stop keeps the song
             // and its position in state — replaying the same song
             // resumes where it stopped, it does not restart.
+            // §127.9 ①: the same rule now reaches past a killed
+            // process — the persisted breakpoint is the fallback
+            // when the in-memory position is gone (cold start).
+            val persisted = MusicResumeStore.load(appContext)
             val resumeAt = if (startPositionMs > 0) {
                 startPositionMs
-            } else if (_state.value.song?.key == song.key) {
-                _state.value.positionMs
             } else {
-                0L
+                MusicResumeLogic.resumePositionMs(
+                    if (_state.value.song?.key == song.key) {
+                        _state.value.positionMs
+                    } else {
+                        0L
+                    },
+                    persisted.first, persisted.second, song.key
+                )
             }
             _state.value = MusicPlaybackState(
                 song = song, loading = true, loop = _state.value.loop
@@ -217,6 +333,10 @@ class MusicPlayer(
             player = p
             try {
                 p.setAudioAttributes(musicAttributes)
+                // §127.9 ①: a fresh play starts at full volume —
+                // a ducked song must not stay quiet forever.
+                ducked = false
+                runCatching { p.setVolume(1f, 1f) }
                 p.setDataSource(file.absolutePath)
                 p.isLooping = _state.value.loop
                 p.setOnCompletionListener {
@@ -225,6 +345,9 @@ class MusicPlayer(
                     _state.value = _state.value.copy(
                         playing = false, positionMs = 0, loading = false
                     )
+                    // §127.9 ①: a finished song has no breakpoint
+                    // to resume from.
+                    runCatching { MusicResumeStore.clear(appContext) }
                     stopTicker()
                     abandonFocus()
                     stopService()
@@ -266,10 +389,20 @@ class MusicPlayer(
     }
 
     /** Pauses the current song; the position is kept (§87.4). */
-    fun pause() = pauseInternal()
+    fun pause() = userPause()
 
     /** Resumes the current song from its paused position. */
     fun resume() = resumeInternal()
+
+    /**
+     * A pause the user asked for (§127.9 ①): it clears any
+     * pending focus-loss resume, so a later AUDIOFOCUS_GAIN
+     * never restarts a song the user deliberately paused.
+     */
+    private fun userPause() {
+        focusLoss = null
+        pauseInternal()
+    }
 
     /** Seeks (fullscreen slider, §87.4): the drag updates the label, the release seeks. */
     fun seekTo(positionMs: Long) {
@@ -278,6 +411,21 @@ class MusicPlayer(
         val target = positionMs.coerceIn(0L, duration.toLong().coerceAtLeast(0L))
         runCatching { p.seekTo(target.toInt()) }
         _state.value = _state.value.copy(positionMs = target)
+    }
+
+    /**
+     * Capsule progress tap (§127.9 ②): seek inside the loaded
+     * song, or start it at that position when it is not loaded
+     * (a paused-out player, a fresh tap) — the fullscreen
+     * slider's F-M6 rule, shared by the capsule.
+     */
+    fun seekOrPlayFrom(song: MusicSong, source: MusicSource, positionMs: Long) {
+        val current = _state.value
+        if (current.isCurrent(song.key) && player != null && !current.error) {
+            seekTo(positionMs)
+        } else {
+            toggle(song, source, startPositionMs = positionMs)
+        }
     }
 
     /** Loop switch (fullscreen only, §87.4). */
@@ -290,6 +438,11 @@ class MusicPlayer(
     fun stop() {
         playJob?.cancel()
         releasePlayer()
+        focusLoss = null
+        ducked = false
+        // §127.9 ①: an explicit close means "start over next
+        // time" — the breakpoint goes with it.
+        runCatching { MusicResumeStore.clear(appContext) }
         _state.value = MusicPlaybackState(loop = _state.value.loop)
         stopService()
     }
@@ -300,6 +453,9 @@ class MusicPlayer(
             runCatching { p.pause() }
             abandonFocus()
             _state.value = _state.value.copy(playing = false)
+            // §127.9 ①: the breakpoint is written down at once,
+            // so even a kill in the next second keeps it.
+            persistBreakpoint()
             schedulePauseTimeout()
         }
     }
@@ -311,6 +467,7 @@ class MusicPlayer(
         if (_state.value.error) return
         if (_state.value.playing || _state.value.loading) return
         if (!requestFocus()) return
+        focusLoss = null
         cancelPauseTimeout()
         runCatching { p.start() }
         _state.value = _state.value.copy(playing = true, error = false)
@@ -336,6 +493,9 @@ class MusicPlayer(
     private fun autoStop() {
         releasePlayer()
         _state.value = _state.value.copy(playing = false, loading = false)
+        // §127.9 ①: the player is gone but the breakpoint stays
+        // (in state and on disk) — the next tap resumes.
+        persistBreakpoint()
         stopService()
     }
 
@@ -357,8 +517,24 @@ class MusicPlayer(
                     positionMs = position.toLong().coerceIn(0L, duration.toLong().coerceAtLeast(0L)),
                     durationMs = duration.toLong().coerceAtLeast(0L)
                 )
+                // §127.9 ①: while playing, the breakpoint is
+                // written down every two seconds at most — a
+                // kill mid-song still leaves a recent position.
+                val now = System.currentTimeMillis()
+                if (now - lastPersistMs >= 2_000L) {
+                    lastPersistMs = now
+                    persistBreakpoint()
+                }
             }
         }
+    }
+
+    /** Writes the current song + position to disk (§127.9 ①); no-op with no song. */
+    private fun persistBreakpoint() {
+        val song = _state.value.song ?: return
+        val pos = _state.value.positionMs
+        if (pos <= 0L) return
+        runCatching { MusicResumeStore.save(appContext, song.key, pos) }
     }
 
     private fun stopTicker() {

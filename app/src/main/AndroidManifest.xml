@@ -5,6 +5,10 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Strong reminders (§127.9 ④): without this declaration
+         the app never appears in the system's Do Not Disturb
+         access list, so the "go enable it" button led nowhere. -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <!-- Incoming calls (§119, FCM): the full-screen intent that
          rings a push-woken call. Android 14+ asks the user to
          allow full-screen notifications for the app; without the

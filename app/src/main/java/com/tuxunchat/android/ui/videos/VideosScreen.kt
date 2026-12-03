@@ -1,6 +1,8 @@
 package com.tuxunchat.android.ui.videos
 
 import android.annotation.SuppressLint
+import android.content.Intent
+import android.net.Uri
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -657,6 +659,10 @@ private fun VideoPage(
         is FeedEntry.FromSub ->
             ChatLogic.isoOf(entry.item.publishedMs).take(10)
     }
+    // §127.9 ⑥: the in-player error code, if YouTube is showing
+    // one — while it is set the bottom info overlay hides, so
+    // the title never sits on top of YouTube's error text.
+    var playerError by remember(entry.videoId) { mutableStateOf<String?>(null) }
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         if (active) {
             // Exactly one player exists at a time: it is composed
@@ -664,7 +670,11 @@ private fun VideoPage(
             // soon as the pager moves — leaving the page stops
             // the sound by construction.
             key(entry.videoId) {
-                YoutubePlayer(videoId = entry.videoId, thumbUrl = thumbUrl)
+                YoutubePlayer(
+                    videoId = entry.videoId,
+                    thumbUrl = thumbUrl,
+                    onPlayerError = { playerError = it }
+                )
             }
         } else {
             UrlImage(
@@ -681,13 +691,17 @@ private fun VideoPage(
             )
         }
         // Bottom info overlay: title, source, date, fallback note.
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 88.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
+        // §127.9 ⑥: hidden while the player-error fallback is up —
+        // the overlay sits on top of the player, so leaving it
+        // there would put the title on YouTube's error text.
+        if (playerError == null) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 88.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
             if (title.isNotEmpty()) {
                 Text(
                     title,
@@ -761,6 +775,7 @@ private fun VideoPage(
                 color = Color.White.copy(alpha = 0.55f),
                 style = MaterialTheme.typography.bodySmall
             )
+            }
         }
         if (mine) {
             IconButton(
@@ -833,7 +848,11 @@ internal fun ChannelAvatar(channel: SubChannel?, size: Int) {
  * player; this closes the one door composition cannot see.
  */
 @Composable
-private fun YoutubePlayer(videoId: String, thumbUrl: String) {
+private fun YoutubePlayer(
+    videoId: String,
+    thumbUrl: String,
+    onPlayerError: (String?) -> Unit = {}
+) {
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     var foreground by remember(videoId) { mutableStateOf(true) }
     DisposableEffect(lifecycleOwner, videoId) {
@@ -850,7 +869,11 @@ private fun YoutubePlayer(videoId: String, thumbUrl: String) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     if (foreground) {
-        YoutubePlayerView(videoId = videoId, thumbUrl = thumbUrl)
+        YoutubePlayerView(
+            videoId = videoId,
+            thumbUrl = thumbUrl,
+            onPlayerError = onPlayerError
+        )
     } else {
         Box(modifier = Modifier.fillMaxSize().background(Color.Black))
     }
@@ -858,7 +881,11 @@ private fun YoutubePlayer(videoId: String, thumbUrl: String) {
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun YoutubePlayerView(videoId: String, thumbUrl: String) {
+private fun YoutubePlayerView(
+    videoId: String,
+    thumbUrl: String,
+    onPlayerError: (String?) -> Unit = {}
+) {
     val context = LocalContext.current
     // §69 F9: the embed page failing to arrive (network died,
     // the embed host is blocked) used to be a silent black box,
@@ -877,6 +904,12 @@ private fun YoutubePlayerView(videoId: String, thumbUrl: String) {
     // DOM probe below; gets its own truthful fallback copy
     // instead of the "probably deleted" line.
     var configError by remember(videoId) { mutableStateOf(false) }
+    // §127.9 ⑥: the in-player error code (152 family — the
+    // owner disabled embedding, or the video is restricted).
+    // The document loads and the player element exists, so
+    // none of the three failures above fires; only this probe
+    // sees it. "true" = error surface present, code unparsed.
+    var playerErrorCode by remember(videoId) { mutableStateOf<String?>(null) }
     var loadTick by remember(videoId) { mutableIntStateOf(0) }
     val documentDone = remember(videoId) { mutableIntStateOf(0) }
     val failed = loadFailed || timedOut || configError
@@ -1005,10 +1038,35 @@ private fun YoutubePlayerView(videoId: String, thumbUrl: String) {
             kotlinx.coroutines.delay(900)
         }
     }
+    // §127.9 ⑥: in-player error probe — same cadence as the
+    // 153 probe. The error page can render after the player
+    // element exists, so readiness passing means nothing here.
+    // A hit reports the code up (the caller hides its title
+    // overlay) and swaps this surface to the embed-blocked
+    // fallback below.
+    LaunchedEffect(documentDone.intValue, loadTick) {
+        if (documentDone.intValue == 0 || playerErrorCode != null) {
+            return@LaunchedEffect
+        }
+        repeat(8) {
+            if (playerErrorCode != null) return@LaunchedEffect
+            webView.evaluateJavascript(
+                VideoLinkLogic.embedPlayerErrorProbeJs()
+            ) { result ->
+                val code = result?.trim('"')
+                if (code != null && code != "false") {
+                    playerErrorCode = code
+                }
+            }
+            kotlinx.coroutines.delay(900)
+        }
+    }
+    LaunchedEffect(playerErrorCode) { onPlayerError(playerErrorCode) }
     fun retryLoad() {
         loadFailed = false
         timedOut = false
         configError = false
+        playerErrorCode = null
         ready = false
         documentDone.intValue = 0
         loadTick++
@@ -1077,6 +1135,88 @@ private fun YoutubePlayerView(videoId: String, thumbUrl: String) {
                         style = MaterialTheme.typography.bodyMedium,
                         textAlign = TextAlign.Center
                     )
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = { retryLoad() }
+                    ) {
+                        Text(
+                            stringResource(R.string.videos_retry),
+                            color = Color.White
+                        )
+                    }
+                }
+            }
+        }
+        if (playerErrorCode != null) {
+            // §127.9 ⑥: YouTube's own in-player error (the owner
+            // disabled embedding, or the video is gone) — an
+            // opaque surface, so YouTube's error text is covered
+            // entirely and nothing overlaps it; the caller hides
+            // the title overlay while this is up. Retrying a
+            // blocked video never helps, so the way out is
+            // "watch on YouTube" — never a source workaround,
+            // never a fake player.
+            val code = playerErrorCode!!
+            val kind = VideoLinkLogic.playerErrorKind(code)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.padding(32.dp)
+                ) {
+                    Text(
+                        stringResource(R.string.videos_play_embed_blocked),
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleMedium,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        when (kind) {
+                            VideoLinkLogic.PlayerErrorKind.BLOCKED ->
+                                stringResource(
+                                    R.string.videos_play_embed_blocked_owner
+                                )
+                            VideoLinkLogic.PlayerErrorKind.GONE ->
+                                stringResource(
+                                    R.string.videos_play_embed_blocked_gone
+                                )
+                            VideoLinkLogic.PlayerErrorKind.OTHER ->
+                                if (code.length == 3 &&
+                                    code.all { it.isDigit() }
+                                ) {
+                                    stringResource(
+                                        R.string.videos_play_embed_blocked_other,
+                                        code
+                                    )
+                                } else {
+                                    stringResource(
+                                        R.string.videos_play_embed_blocked_other_unknown
+                                    )
+                                }
+                        },
+                        color = Color.White.copy(alpha = 0.85f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center
+                    )
+                    Button(
+                        onClick = {
+                            com.tuxunchat.android.util.SafeLaunch.startActivity(
+                                context,
+                                Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse(
+                                        VideoLinkLogic.canonicalUrl(videoId)
+                                    )
+                                )
+                            )
+                        }
+                    ) {
+                        Text(stringResource(R.string.videos_open_youtube))
+                    }
                     androidx.compose.material3.OutlinedButton(
                         onClick = { retryLoad() }
                     ) {

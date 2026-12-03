@@ -192,6 +192,49 @@ class VideoLinkLogicTest {
     }
 
     @Test
+    fun playerErrorProbeTargetsErrorSurfaceAndSpares153() {
+        // §127.9 ⑥: the in-player error probe reads the error
+        // surface's own text for a three-digit code — and hands
+        // 153 back to the §74.11 probe, so the two fallbacks
+        // never fight over the same page.
+        val js = VideoLinkLogic.embedPlayerErrorProbeJs()
+        assertTrue(js.contains(".ytp-error"))
+        assertTrue(js.contains("153"))
+        assertTrue(js.contains("match"))
+    }
+
+    @Test
+    fun playerErrorKindTable() {
+        // §127.9 ⑥: the owner-disabled-embedding family (101 /
+        // 150 / 152) is BLOCKED — retrying never helps, only
+        // "watch on YouTube" does. 100 is a gone video.
+        assertEquals(
+            VideoLinkLogic.PlayerErrorKind.BLOCKED,
+            VideoLinkLogic.playerErrorKind("101")
+        )
+        assertEquals(
+            VideoLinkLogic.PlayerErrorKind.BLOCKED,
+            VideoLinkLogic.playerErrorKind("150")
+        )
+        assertEquals(
+            VideoLinkLogic.PlayerErrorKind.BLOCKED,
+            VideoLinkLogic.playerErrorKind("152")
+        )
+        assertEquals(
+            VideoLinkLogic.PlayerErrorKind.GONE,
+            VideoLinkLogic.playerErrorKind("100")
+        )
+        assertEquals(
+            VideoLinkLogic.PlayerErrorKind.OTHER,
+            VideoLinkLogic.playerErrorKind("999")
+        )
+        assertEquals(
+            VideoLinkLogic.PlayerErrorKind.OTHER,
+            VideoLinkLogic.playerErrorKind("true")
+        )
+    }
+
+    @Test
     fun probeClassificationTable() {
         // §67 F5: only YouTube's own 204 is reachable. Any other
         // HTTP answer means a middlebox replied instead — the

@@ -345,9 +345,20 @@ fun MusicSettingsCard(
             ) {
                 val durationSec = pickedDurationSec
                 if (pickedBytes != null && durationSec != null) {
+                    // §127.9 ③: the file name is a muted one-line
+                    // caption now — it used to be a full-size,
+                    // untruncated bodyLarge line directly above
+                    // the title field (which is prefilled with
+                    // the same name), so the two ran together
+                    // and read as overlapping, distorted text.
+                    // The title field below stays the naming
+                    // control; the caption only says which file.
                     Text(
                         pickedName ?: "",
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Text(

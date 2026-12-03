@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -30,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -38,7 +40,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -236,24 +240,62 @@ fun ProfileMusicCapsule(
                         .padding(end = 14.dp, bottom = 8.dp)
                 )
                 // White progress bar, inside the bottom edge (§87.4).
+                // §127.9 ②: the bar is tappable — a tap seeks to
+                // that spot (the 12dp hit strip ends below the
+                // 28dp play button's lower edge, so it never
+                // steals its taps; the inner tap consumes the
+                // gesture, so it does not open the fullscreen
+                // player like the rest of the capsule does).
+                var barWidthPx by remember { mutableFloatStateOf(0f) }
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(start = 12.dp, end = 12.dp, bottom = 0.dp)
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(1.5.dp))
-                        .background(Color.White.copy(alpha = 0.25f))
+                        .padding(start = 12.dp, end = 12.dp)
+                        .height(12.dp)
+                        .onGloballyPositioned { barWidthPx = it.size.width.toFloat() }
+                        .pointerInput(interactive, songKey, durationMs) {
+                            detectTapGestures { offset ->
+                                if (!interactive || durationMs <= 0L ||
+                                    barWidthPx <= 0f
+                                ) return@detectTapGestures
+                                val path = profile.musicPath
+                                    ?: return@detectTapGestures
+                                val fraction =
+                                    (offset.x / barWidthPx).coerceIn(0f, 1f)
+                                val target = (fraction * durationMs).toLong()
+                                val song = MusicSong(
+                                    key = songKey,
+                                    ownerId = profile.id,
+                                    title = title,
+                                    ownerName = profile.shownName,
+                                    coverPath = profile.musicCoverPath,
+                                    durationMs = profileDurationMs
+                                )
+                                app.musicPlayer.seekOrPlayFrom(
+                                    song, MusicSource.Remote(path), target
+                                )
+                            }
+                        },
+                    contentAlignment = Alignment.Center
                 ) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(
-                                MusicLogic.progressFraction(positionMs, durationMs)
-                            )
+                            .fillMaxWidth()
                             .height(3.dp)
                             .clip(RoundedCornerShape(1.5.dp))
-                            .background(Color.White)
-                    )
+                            .background(Color.White.copy(alpha = 0.25f))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(
+                                    MusicLogic.progressFraction(positionMs, durationMs)
+                                )
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(1.5.dp))
+                                .background(Color.White)
+                        )
+                    }
                 }
             }
             AnimatedVisibility(visible = error && interactive) {

@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- v2.3.64 (§127): P0 支付密码设不上修好了（客户端参数名写错了）；输入栏＋媒体＋设置扫查修 bug——语音和表情包也过媒体配额的门；登录码扫码页加了手电。 -->
 <resources>
-    <string name="about_log_2364">支付密码设不上修好了：设密码、改密码、忘 PIN 重置以前提交就出「服务器还差一步」，是手机端参数名写错了，服务器没毛病；另扫查两处：配额用超被封住之后，语音和表情包也不再能发出去；登录码扫码页右上角加了手电，暗处也能扫。</string>
+    <string name="about_log_2364">支付密码设不上修好了：设密码、改密码、忘 PIN 重置以前提交就出「服务器还差一步」，是手机端参数名写错了，服务器没毛病；另修：主页音乐切出去回来不再自己停、从断点续播，胶囊进度条能点着跳时间，音频起名不再重叠，强提醒「去开启」能找到本应用了，禁嵌播的短视频会说清楚并能去 YouTube 看；配额被封后语音和表情包也发不出去了；登录码扫码页加了手电。</string>
+    <!-- §127.9 ④ 强提醒已开状态 -->
+    <string name="notif_strong_granted">已开启</string>
+    <!-- §127.9 ⑥ 短视频嵌播被禁的兜底 -->
+    <string name="videos_play_embed_blocked">这条视频不能在 App 里播放</string>
+    <string name="videos_play_embed_blocked_owner">视频的作者关掉了嵌播，只能去 YouTube 看。</string>
+    <string name="videos_play_embed_blocked_gone">这条视频可能已被删除，或者设成了私享。</string>
+    <string name="videos_play_embed_blocked_other">YouTube 那边拒绝了播放（错误码 %1$s）。</string>
+    <string name="videos_play_embed_blocked_other_unknown">YouTube 那边拒绝了播放，可能是视频受限，换个网络或去 YouTube 看看。</string>
+    <string name="videos_open_youtube">前往 YouTube 观看</string>
 </resources>

@@ -1,6 +1,7 @@
 package com.tuxunchat.android.ui.me
 
 import android.app.Activity
+import android.app.NotificationManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -1114,12 +1115,26 @@ fun SettingsAccountScreen(
     }
 }
 
+/** §127.9 ④: has the system granted this app Do Not Disturb access? */
+private fun isDndAccessGranted(context: Context): Boolean {
+    val manager = context.getSystemService(Context.NOTIFICATION_SERVICE)
+        as? NotificationManager
+    return manager?.isNotificationPolicyAccessGranted == true
+}
+
 @Composable
 fun SettingsNotificationsScreen(app: TuxunChatApp, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val notifications by app.settings.notificationsEnabled.collectAsState(initial = true)
     var permissionGranted by remember { mutableStateOf(app.notifier.permissionGranted()) }
+    // §127.9 ④: whether Do Not Disturb access is granted — the
+    // strong-reminder row shows "已开启" instead of the button
+    // once it is. Re-checked on return like the notification
+    // permission above (§50 F1).
+    var dndAccessGranted by remember {
+        mutableStateOf(isDndAccessGranted(context))
+    }
     // §50 F1: the status row deep-links to the system notification
     // settings — re-check on return so the row flips to "allowed"
     // right away instead of only after re-entering this page.
@@ -1128,6 +1143,7 @@ fun SettingsNotificationsScreen(app: TuxunChatApp, onBack: () -> Unit) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
                 permissionGranted = app.notifier.permissionGranted()
+                dndAccessGranted = isDndAccessGranted(context)
             }
         }
         notifLifecycleOwner.lifecycle.addObserver(observer)
@@ -1370,16 +1386,29 @@ fun SettingsNotificationsScreen(app: TuxunChatApp, onBack: () -> Unit) {
                             Icon(Icons.Filled.NotificationsActive, contentDescription = null)
                         },
                         trailingContent = {
-                            TextButton(onClick = {
-                                app.haptics.perform(HapticLevel.L1)
-                                com.tuxunchat.android.util.SafeLaunch.startActivity(
-                                    context,
-                                    Intent(
-                                        Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS
-                                    )
+                            // §127.9 ④: once granted the row says
+                            // so and the button goes away — before
+                            // this the button was always there and
+                            // led to a system list the app was not
+                            // even on (no manifest declaration).
+                            if (dndAccessGranted) {
+                                Text(
+                                    stringResource(R.string.notif_strong_granted),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.primary
                                 )
-                            }) {
-                                Text(stringResource(R.string.settings_notif_open))
+                            } else {
+                                TextButton(onClick = {
+                                    app.haptics.perform(HapticLevel.L1)
+                                    com.tuxunchat.android.util.SafeLaunch.startActivity(
+                                        context,
+                                        Intent(
+                                            Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS
+                                        )
+                                    )
+                                }) {
+                                    Text(stringResource(R.string.settings_notif_open))
+                                }
                             }
                         },
                         colors = CardRowColors()

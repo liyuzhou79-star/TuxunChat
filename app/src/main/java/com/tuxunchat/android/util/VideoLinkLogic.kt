@@ -180,6 +180,42 @@ object VideoLinkLogic {
             "return (t.indexOf('153')>=0).toString()})()"
 
     /**
+     * What the in-player error is, by YouTube's code (§127.9 ⑥).
+     * BLOCKED is the owner-disabled-embedding family (101/150/152)
+     * — retrying never helps, only "watch on YouTube" does. GONE
+     * is a deleted or private video. 153 stays with the §74.11
+     * probe and never reaches this classifier.
+     */
+    enum class PlayerErrorKind { BLOCKED, GONE, OTHER }
+
+    fun playerErrorKind(code: String): PlayerErrorKind = when (code) {
+        "101", "150", "152" -> PlayerErrorKind.BLOCKED
+        "100" -> PlayerErrorKind.GONE
+        else -> PlayerErrorKind.OTHER
+    }
+
+    /**
+     * DOM probe for the in-player error surface (§127.9 ⑥):
+     * evaluates to the three-digit error code (e.g. "152") when
+     * YouTube's own error page is showing inside the player, or
+     * "true" when the surface is there but no code parses, or
+     * "false" when there is no error surface. Error 153 returns
+     * "false" here on purpose — the §74.11 probe owns it, so the
+     * two fallbacks never fight over the same page. The probe
+     * only reads the error element's own text, never the whole
+     * body, so stray numbers elsewhere on the page cannot fake
+     * a code.
+     */
+    fun embedPlayerErrorProbeJs(): String =
+        "(function(){var e=document.querySelector('.ytp-error');" +
+            "if(e===null)return 'false';" +
+            "var t=e.innerText||'';" +
+            "var m=t.match(/\\b(\\d{3})\\b/);" +
+            "if(m===null)return 'true';" +
+            "if(m[1]==='153')return 'false';" +
+            "return m[1]})()"
+
+    /**
      * The single-page HTML wrapper for the embed (§59.24).
      * Retained for reference and its unit tests: since §73 F4
      * the player loads [embedUrl] directly instead — the

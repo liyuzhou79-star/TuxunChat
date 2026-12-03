@@ -10779,6 +10779,138 @@ class StructureGuardTest {
     }
 
     /**
+     * §127.9 ①: a brief transient focus loss auto-resumes on
+     * gain, a long one (a call) does not, ducking only lowers
+     * the volume — and the breakpoint survives a killed process
+     * on disk, so the next tap resumes instead of restarting.
+     */
+    @Test
+    fun v2364_music_focus_resume() {
+        val root = mainSourceRoot()
+        val player = File(root, "util/MusicPlayer.kt").readText()
+        assertTrue(
+            "focus gain resumes only a brief transient loss (§127.9 ①)",
+            player.contains("MusicFocusLogic.shouldResumeOnGain(loss, lasted)") &&
+                player.contains("AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK") &&
+                player.contains("MusicFocusLogic.DUCK_VOLUME")
+        )
+        assertTrue(
+            "a user pause clears any pending focus resume (§127.9 ①)",
+            player.contains("private fun userPause()") &&
+                player.contains("focusLoss = null")
+        )
+        assertTrue(
+            "the breakpoint is persisted and read back on play (§127.9 ①)",
+            player.contains("MusicResumeStore.save(appContext, song.key, pos)") &&
+                player.contains("MusicResumeLogic.resumePositionMs(") &&
+                player.contains("persistBreakpoint()")
+        )
+        assertTrue(
+            "an explicit stop clears the breakpoint (§127.9 ①)",
+            player.contains("MusicResumeStore.clear(appContext)")
+        )
+    }
+
+    /**
+     * §127.9 ②: the capsule's bottom progress bar is tappable —
+     * a tap seeks (or starts the song at that spot), and the tap
+     * is consumed inside the bar so it does not open the
+     * fullscreen player like the rest of the capsule.
+     */
+    @Test
+    fun v2364_capsule_tap_seek() {
+        val root = mainSourceRoot()
+        val capsule = File(root, "ui/music/MusicCapsule.kt").readText()
+        assertTrue(
+            "the capsule progress bar takes taps and seeks (§127.9 ②)",
+            capsule.contains("detectTapGestures { offset ->") &&
+                capsule.contains("seekOrPlayFrom(") &&
+                capsule.contains("barWidthPx")
+        )
+        val player = File(root, "util/MusicPlayer.kt").readText()
+        assertTrue(
+            "seekOrPlayFrom seeks a loaded song, else starts it there (§127.9 ②)",
+            player.contains("fun seekOrPlayFrom(song: MusicSong, source: MusicSource, positionMs: Long)")
+        )
+    }
+
+    /**
+     * §127.9 ③: the file name in the audio-naming editor is a
+     * muted one-line caption — it used to be a full-size,
+     * untruncated line directly above the title field (prefilled
+     * with the same name), so the two ran together.
+     */
+    @Test
+    fun v2364_music_title_no_overlap() {
+        val root = mainSourceRoot()
+        val card = File(root, "ui/music/MusicSettingsCard.kt").readText()
+        assertTrue(
+            "the editor file-name line is a truncated caption (§127.9 ③)",
+            card.contains("§127.9 ③") &&
+                card.contains("style = MaterialTheme.typography.bodySmall,") &&
+                card.contains("maxLines = 1,") &&
+                card.contains("overflow = TextOverflow.Ellipsis,")
+        )
+    }
+
+    /**
+     * §127.9 ④: Do Not Disturb access is declared in the
+     * manifest (without it the app never appears in the system
+     * list) and the strong-reminder row reads the real grant
+     * state instead of always showing the button.
+     */
+    @Test
+    fun v2364_dnd_access_declared() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val manifest = File(projectRoot, "app/src/main/AndroidManifest.xml").readText()
+        assertTrue(
+            "the manifest declares ACCESS_NOTIFICATION_POLICY (§127.9 ④)",
+            manifest.contains("android.permission.ACCESS_NOTIFICATION_POLICY")
+        )
+        val me = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the row reads the grant and shows the granted state (§127.9 ④)",
+            me.contains("isNotificationPolicyAccessGranted") &&
+                me.contains("dndAccessGranted") &&
+                me.contains("R.string.notif_strong_granted")
+        )
+    }
+
+    /**
+     * §127.9 ⑥: an in-player YouTube error (152 family — the
+     * owner disabled embedding) is probed from the DOM like the
+     * 153 probe, swaps the surface to the app's own fallback
+     * with a "watch on YouTube" way out, and hides the title
+     * overlay while it is up so nothing overlaps.
+     */
+    @Test
+    fun v2364_video_embed_error() {
+        val root = mainSourceRoot()
+        val logic = File(root, "util/VideoLinkLogic.kt").readText()
+        assertTrue(
+            "the player-error probe reads .ytp-error and spares 153 (§127.9 ⑥)",
+            logic.contains("fun embedPlayerErrorProbeJs()") &&
+                logic.contains("fun playerErrorKind(code: String)") &&
+                logic.contains("\"101\", \"150\", \"152\"")
+        )
+        val screen = File(root, "ui/videos/VideosScreen.kt").readText()
+        assertTrue(
+            "the player reports its error up and offers YouTube (§127.9 ⑥)",
+            screen.contains("embedPlayerErrorProbeJs()") &&
+                screen.contains("onPlayerError = { playerError = it }") &&
+                screen.contains("R.string.videos_open_youtube") &&
+                screen.contains("R.string.videos_play_embed_blocked")
+        )
+        assertTrue(
+            "the title overlay hides while the error fallback is up (§127.9 ⑥)",
+            screen.contains("if (playerError == null) {")
+        )
+    }
+
+    /**
      * §125.1: a failed key-backup upload is never swallowed
      * silently — it is retried in the uploader, surfaced as a
      * notice when a key refresh outruns it, and reconciled on the
