@@ -6,4 +6,7 @@
     <string name="main_pinned_fold_title">置顶聊天（%1$d）</string>
     <string name="main_pinned_fold_expand">展开置顶聊天</string>
     <string name="main_pinned_fold_collapse">收起置顶聊天</string>
+
+    <!-- §105: About-page changelog catch-up. -->
+    <string name="about_log_2341">置顶的会话可以折叠收起来了，点一行展开或收起，折叠状态按账号各记各的，未读数会汇总在折叠行上；其余没有变化。</string>
 </resources>

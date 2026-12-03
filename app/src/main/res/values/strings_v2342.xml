@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.43 (§105): About-page changelog catch-up — the
+     v2.3.42 entry; the v2.3.42 release added no strings of its own. -->
+<resources>
+    <!-- §105: About-page changelog catch-up. -->
+    <string name="about_log_2342">朋友圈的互动提醒页更好用了：点一条提醒能直接跳到那条朋友圈，未读角标实时涨，提醒页也能下拉刷新；其余没有变化。</string>
+</resources>

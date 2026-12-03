@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.43 (§105): About-page changelog catch-up — the
+     v2.3.42 entry; the v2.3.42 release added no strings of its own. -->
+<resources>
+    <!-- §105: About-page changelog catch-up. -->
+    <string name="about_log_2342">The Moments interaction inbox is easier to use: tapping a notification jumps straight to that Moment, the unread badge updates live, and the inbox can be pulled to refresh. Nothing else changed.</string>
+</resources>

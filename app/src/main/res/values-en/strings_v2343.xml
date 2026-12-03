@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.43 (§105): per-conversation storage — the rows, the
+     clear flow, and the About-page changelog entries for
+     v2.3.40 / v2.3.41 / v2.3.42 / v2.3.43. -->
+<resources>
+    <!-- §105: per-conversation storage. -->
+    <string name="storage_per_conv_title">By conversation</string>
+    <string name="storage_per_conv_desc">Only media already downloaded to this phone — images, videos, voice messages and stickers. Avatars and Moments covers are not counted here.</string>
+    <string name="storage_scanning">Calculating storage per conversation…</string>
+    <string name="storage_per_conv_empty">No downloaded media in any conversation</string>
+    <string name="storage_clear_conv">Clear</string>
+    <string name="storage_clear_conv_title">Clear cached media for "%1$s"?</string>
+    <string name="storage_clear_conv_body">Only clears this conversation\'s cached images, videos, voice messages and stickers on this phone (%1$s). Your chat history stays, and opening a message downloads it again. Nothing changes on the other side.</string>
+    <string name="storage_clear_confirm">Clear</string>
+    <string name="storage_cleared_toast">Cleared %1$s. Your chat history is untouched</string>
+
+    <!-- §105: About-page changelog catch-up. -->
+    <string name="about_log_2343">Storage now breaks down by conversation: each chat shows how much its photos, videos, voice messages and stickers take, and the total — so you can see at a glance which chat uses the most. Each conversation can also be cleared on its own: only the cached copies on this phone are removed, the chat history stays, and tapping a message downloads it again. Nothing else changed.</string>
+</resources>

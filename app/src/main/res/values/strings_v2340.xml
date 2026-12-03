@@ -9,4 +9,7 @@
     <string name="search_filter_links">链接</string>
     <string name="search_none_typed_title">在%2$s里没找到「%1$s」</string>
     <string name="search_media_voice">语音消息</string>
+
+    <!-- §105: About-page changelog catch-up. -->
+    <string name="about_log_2340">搜索可以按类型筛了：消息、图片、文件、链接各有一枚筛子，筛完按类型分组数条数；其余没有变化。</string>
 </resources>

@@ -7141,15 +7141,11 @@ class StructureGuardTest {
         val triples = Regex("Triple\\(\"([^\"]+)\", (true|false), R\\.string\\.(\\w+)\\)")
             .findAll(block).map { Triple(it.groupValues[1], it.groupValues[2], it.groupValues[3]) }.toList()
         assertTrue("entries list is not empty (§101.1)", triples.isNotEmpty())
+        // §101.1 (retired to §105): the entries-list top is pinned
+        // by the newest guard only — v2.3.43 tops the list now.
         assertTrue(
-            "top entry is v2.3.39 marked current (§101.1)",
-            triples.first().first == "v2.3.39" && triples.first().second == "true"
-        )
-        val wantTop = (20..39).map { "v2.3.$it" }.reversed()
-        assertTrue(
-            "entries run v2.3.39 down to v2.3.20, all but the top marked history (§101.1)",
-            triples.take(20).map { it.first } == wantTop &&
-                triples.take(20).drop(1).all { it.second == "false" }
+            "v2.3.39 is no longer marked current (§101.1)",
+            triples.first { it.first == "v2.3.39" }.second == "false"
         )
         assertTrue(
             "v2.3.19 is no longer marked current (§101.1)",
@@ -7494,13 +7490,9 @@ class StructureGuardTest {
                 inbox.contains("PullToRefreshBox(")
         )
 
-        // §104.5: version bump; no new permissions, no new schema.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.42 / versionCode 94 (§104.5)",
-            gradle.contains("versionCode = 94") &&
-                gradle.contains("versionName = \"2.3.42\"")
-        )
+        // §104.5: the version nail (2.3.42 / vc94) retired to
+        // §105 — the version is pinned by the newest guard only.
+        // No new permissions, no new schema.
         assertTrue(
             "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§104.5)",
             File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
@@ -7511,6 +7503,151 @@ class StructureGuardTest {
                 File(projectRoot, "schema-v23.sql").readText().contains("group_join_requests") &&
                 File(projectRoot, "schema-v24.sql").readText()
                     .contains("group_transfer_ownership")
+        )
+    }
+
+    /**
+     * §105 guards (v2.3.43): storage by conversation — the pure
+     * attribution logic reads both stores and counts each cached
+     * file once, the screen scans imgcache on IO and clears only
+     * the row's files out of imgcache behind a confirm dialog,
+     * the ten new strings exist in both languages, the About log
+     * tops at v2.3.43 with v2.3.40–v2.3.42 caught up, and the
+     * version nail is 2.3.43 / vc95.
+     */
+    @Test
+    fun v2343_storageByConversation() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §105.1: attribution reads both stores; a shared file
+        // counts once, for the earliest reference; clearFiles
+        // deletes only the named files inside the directory.
+        val logic = File(root, "data/ChatStorageLogic.kt").readText()
+        assertTrue(
+            "attribute reads DM and group messages (§105.1)",
+            logic.contains("dmMessages: List<LocalMessage>") &&
+                logic.contains("groupMessages: List<LocalGroupMessage>")
+        )
+        assertTrue(
+            "a shared file counts once, for the earliest reference (§105.1)",
+            logic.contains("createdMs < prev.createdMs")
+        )
+        assertTrue(
+            "clearFiles deletes only the named files in the directory (§105.1)",
+            logic.contains("fun clearFiles(cacheDir: File, files: Set<String>): Long") &&
+                logic.contains("name.contains('/')") &&
+                logic.contains("file.isFile")
+        )
+        val me = File(root, "ui/me/MeScreens.kt").readText()
+        val dataScreen = me.substringAfter("fun SettingsDataScreen(")
+            .substringBefore("fun SettingsPrivacyScreen(")
+        assertTrue(
+            "the scan runs on IO over both stores (§105.1)",
+            dataScreen.contains("Dispatchers.IO") &&
+                dataScreen.contains("app.chatStore.messages.value") &&
+                dataScreen.contains("app.groupStore.messages.value") &&
+                dataScreen.contains("ChatStorageLogic.attribute(")
+        )
+
+        // §105.2: the clear flow — the confirm copy says the
+        // history stays and the message re-downloads; the dialog
+        // clears only the row's files from imgcache; the top
+        // storage numbers are recomputed right after.
+        val zh2343 = File(resDir, "values/strings_v2343.xml").readText()
+        assertTrue(
+            "the confirm copy says the history stays and the message re-downloads (§105.2)",
+            zh2343.contains("聊天记录还在") && zh2343.contains("重新下载")
+        )
+        val dialog = dataScreen.substringAfter("pendingClear?.let { row ->")
+        assertTrue(
+            "the dialog clears only the row's files from imgcache (§105.2)",
+            dialog.contains("ChatStorageLogic.clearFiles(imgCacheDir, row.files)")
+        )
+        assertTrue(
+            "the top storage numbers are recomputed after a clear (§105.2)",
+            dialog.contains("sizes = storageSizes(context)")
+        )
+
+        // §105.3: ten new strings in both languages.
+        val wantKeys = listOf(
+            "storage_per_conv_title", "storage_per_conv_desc",
+            "storage_scanning", "storage_per_conv_empty",
+            "storage_clear_conv", "storage_clear_conv_title",
+            "storage_clear_conv_body", "storage_clear_confirm",
+            "storage_cleared_toast", "about_log_2343"
+        )
+        for (dirName in listOf("values", "values-en")) {
+            val text = File(resDir, "$dirName/strings_v2343.xml").readText()
+            for (key in wantKeys) {
+                assertTrue(
+                    "strings_v2343 carries $key in $dirName (§105.3)",
+                    text.contains("name=\"$key\"")
+                )
+            }
+        }
+        for (ver in 2340..2342) {
+            for (dirName in listOf("values", "values-en")) {
+                val text = File(resDir, "$dirName/strings_v$ver.xml").readText()
+                assertTrue(
+                    "strings_v$ver carries about_log_$ver in $dirName (§105.3)",
+                    text.contains("name=\"about_log_$ver\"")
+                )
+            }
+        }
+        // §105.3: the About entries top at v2.3.43 marked current,
+        // then v2.3.42 down to v2.3.20, all but the top history.
+        val block = me.substringAfter("val entries = listOf(")
+            .substringBefore("\n    )\n")
+        val triples = Regex("Triple\\(\"([^\"]+)\", (true|false), R\\.string\\.(\\w+)\\)")
+            .findAll(block).map { Triple(it.groupValues[1], it.groupValues[2], it.groupValues[3]) }.toList()
+        assertTrue(
+            "top entry is v2.3.43 marked current (§105.3)",
+            triples.first().first == "v2.3.43" && triples.first().second == "true"
+        )
+        val wantTop = (20..43).map { "v2.3.$it" }.reversed()
+        assertTrue(
+            "entries run v2.3.43 down to v2.3.20, all but the top marked history (§105.3)",
+            triples.take(24).map { it.first } == wantTop &&
+                triples.take(24).drop(1).all { it.second == "false" }
+        )
+
+        // §105.4: version bump; no new permissions, no new schema.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.43 / versionCode 95 (§105.4)",
+            gradle.contains("versionCode = 95") &&
+                gradle.contains("versionName = \"2.3.43\"")
+        )
+        assertTrue(
+            "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§105.4)",
+            File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
+                File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
+                File(projectRoot, "schema-v21.sql").readText()
+                    .contains("case when p_kind = 'gift' then 'gift_out'") &&
+                File(projectRoot, "schema-v22.sql").readText().contains("tcpay_checkins") &&
+                File(projectRoot, "schema-v23.sql").readText().contains("group_join_requests") &&
+                File(projectRoot, "schema-v24.sql").readText()
+                    .contains("group_transfer_ownership")
+        )
+
+        // §105.5: the unit tests for the new logic exist and cover
+        // the four kinds, the shared-file rule and the clear.
+        val test = File(
+            projectRoot,
+            "app/src/test/java/com/tuxunchat/android/data/ChatStorageLogicTest.kt"
+        )
+        assertTrue("ChatStorageLogicTest exists (§105.5)", test.exists())
+        val testText = test.readText()
+        assertTrue(
+            "the storage tests cover attribution, sharing and clearing (§105.5)",
+            testText.contains("fun image_countsTowardsDmPeer()") &&
+                testText.contains("fun video_countsBothPaths()") &&
+                testText.contains("fun sharedFile_countsOnceForEarliest()") &&
+                testText.contains("fun clearFiles_onlyDeletesListedNames()")
         )
     }
 }

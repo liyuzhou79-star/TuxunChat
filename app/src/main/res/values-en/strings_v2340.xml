@@ -9,4 +9,7 @@
     <string name="search_filter_links">Links</string>
     <string name="search_none_typed_title">No results for "%1$s" in %2$s</string>
     <string name="search_media_voice">Voice message</string>
+
+    <!-- §105: About-page changelog catch-up. -->
+    <string name="about_log_2340">Search can now filter by type: messages, images, files and links each get a filter, and results are grouped with counts per type. Nothing else changed.</string>
 </resources>

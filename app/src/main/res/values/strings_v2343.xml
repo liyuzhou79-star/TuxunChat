@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.43 (§105): per-conversation storage — the rows, the
+     clear flow, and the About-page changelog entries for
+     v2.3.40 / v2.3.41 / v2.3.42 / v2.3.43. -->
+<resources>
+    <!-- §105: per-conversation storage. -->
+    <string name="storage_per_conv_title">按会话查看</string>
+    <string name="storage_per_conv_desc">只算已下载到这台手机上的图片、视频、语音和贴纸；头像和朋友圈封面不在这里面。</string>
+    <string name="storage_scanning">正在算各会话占了多少……</string>
+    <string name="storage_per_conv_empty">各会话都没有已下载的媒体文件</string>
+    <string name="storage_clear_conv">清理</string>
+    <string name="storage_clear_conv_title">清理「%1$s」的缓存？</string>
+    <string name="storage_clear_conv_body">只清理这台手机上这个会话的图片、视频、语音和贴图缓存，共 %1$s。聊天记录还在，点开消息会重新下载，对方那边不受影响。</string>
+    <string name="storage_clear_confirm">清理</string>
+    <string name="storage_cleared_toast">已清理 %1$s，聊天记录还在</string>
+
+    <!-- §105: About-page changelog catch-up. -->
+    <string name="about_log_2343">存储管理里能按会话看了：每个会话的图片、视频、语音、贴图各占多少、合计多少，一眼看清谁最占地方；每个会话都能单独清理缓存，清的是这台手机上的副本，聊天记录还在，点开消息会重新下载；其余没有变化。</string>
+</resources>

@@ -101,8 +101,11 @@ import com.tuxunchat.android.BuildConfig
 import com.tuxunchat.android.R
 import com.tuxunchat.android.TuxunChatApp
 import com.tuxunchat.android.crypto.PublicKeyFingerprint
+import com.tuxunchat.android.data.ChatStorageLogic
+import com.tuxunchat.android.data.DisplayNames
 import com.tuxunchat.android.data.MomentsOutcome
 import com.tuxunchat.android.data.Profile
+import com.tuxunchat.android.data.RepoOutcome
 import com.tuxunchat.android.data.SavedAccount
 import com.tuxunchat.android.data.SwitchResult
 import com.tuxunchat.android.ui.common.AvatarBlock
@@ -1922,6 +1925,21 @@ fun SettingsDataScreen(
     var isAdmin by remember { mutableStateOf(false) }
     var serverUsage by remember { mutableStateOf<Pair<Long, Long>?>(null) }
     var serverLoaded by remember { mutableStateOf(false) }
+    // §105: per-conversation storage — which conversations' sealed
+    // media actually sits in filesDir/imgcache, largest first.
+    val imgCacheDir = remember { File(context.filesDir, "imgcache") }
+    var convUsage by remember { mutableStateOf<List<ChatStorageLogic.ConvUsage>?>(null) }
+    var peerNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var pendingClear by remember { mutableStateOf<ChatStorageLogic.ConvUsage?>(null) }
+    val myGroups by app.groups.myGroups.collectAsState()
+    val groupFallback = stringResource(R.string.notif_group_fallback)
+    val groupNames = remember(myGroups) { myGroups.associate { it.id to it.displayName } }
+    val convNames = remember(convUsage, peerNames, groupNames, groupFallback) {
+        (convUsage ?: emptyList()).associate { row ->
+            row.key to if (row.isGroup) groupNames[row.groupId] ?: groupFallback
+            else DisplayNames.nameOrUnknown(peerNames[row.peerId])
+        }
+    }
     val cacheLimitMb by app.settings.cacheLimitMb.collectAsState(initial = 0)
     var showCacheDialog by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -1929,6 +1947,33 @@ fun SettingsDataScreen(
             isAdmin = true
             serverUsage = app.admin.storageUsage()
             serverLoaded = true
+        }
+    }
+    // §105: scan imgcache once, on IO — names resolve afterwards
+    // from one profile load; nothing here touches the server.
+    LaunchedEffect(Unit) {
+        val usage = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val files = imgCacheDir.listFiles()
+                ?.filter { it.isFile }
+                ?.associate { it.name to it.length() }
+                ?: emptyMap()
+            ChatStorageLogic.attribute(
+                app.chatStore.messages.value,
+                app.groupStore.messages.value,
+                app.auth.currentProfile()?.id,
+                files,
+                app.messageCrypto
+            )
+        }
+        convUsage = usage
+        val peerIds = usage.filter { !it.isGroup }.mapNotNull { it.peerId }.distinct()
+        if (peerIds.isNotEmpty()) {
+            when (val loaded = app.friends.loadProfiles(peerIds)) {
+                is RepoOutcome.Ok -> peerNames = loaded.value.mapValues { (_, profile) ->
+                    app.displayProfile(profile).shownName
+                }
+                else -> Unit
+            }
         }
     }
     val cacheOptions = listOf(0, 100, 300, 1024)
@@ -1965,6 +2010,84 @@ fun SettingsDataScreen(
                         }
                     }
                 )
+            }
+            // §105: per-conversation storage — one row per conversation
+            // with the sealed media it actually holds on this phone,
+            // largest first; the clear button frees only that row's
+            // cached files (messages stay, re-download on demand).
+            Card {
+                Column(modifier = Modifier.padding(top = 20.dp, bottom = 8.dp)) {
+                    Text(
+                        stringResource(R.string.storage_per_conv_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(horizontal = 20.dp)
+                    )
+                    Text(
+                        stringResource(R.string.storage_per_conv_desc),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 20.dp, top = 4.dp)
+                    )
+                    val usage = convUsage
+                    if (usage == null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                            Text(
+                                stringResource(R.string.storage_scanning),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    } else if (usage.isEmpty()) {
+                        Text(
+                            stringResource(R.string.storage_per_conv_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)
+                        )
+                    } else {
+                        usage.forEach { row ->
+                            val parts = listOf(
+                                row.imageBytes to R.string.cleanup_kind_image,
+                                row.videoBytes to R.string.cleanup_kind_video,
+                                row.voiceBytes to R.string.cleanup_kind_voice,
+                                row.stickerBytes to R.string.cleanup_kind_sticker
+                            ).filter { it.first > 0 }
+                                .joinToString(" · ") { (bytes, res) ->
+                                    "${stringResource(res)} ${sizeLabel(bytes)}"
+                                }
+                            ListItem(
+                                headlineContent = {
+                                    Text(
+                                        convNames[row.key] ?: row.key,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                    )
+                                },
+                                supportingContent = { Text(parts) },
+                                trailingContent = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            sizeLabel(row.totalBytes),
+                                            style = MaterialTheme.typography.titleMedium
+                                        )
+                                        TextButton(onClick = { pendingClear = row }) {
+                                            Text(
+                                                stringResource(R.string.storage_clear_conv),
+                                                color = MaterialTheme.colorScheme.error
+                                            )
+                                        }
+                                    }
+                                },
+                                colors = CardRowColors()
+                            )
+                        }
+                    }
+                }
             }
             if (isAdmin && serverLoaded && serverUsage != null) {
                 ServerStorageCard(usage = serverUsage, loaded = true)
@@ -2048,6 +2171,63 @@ fun SettingsDataScreen(
                 }
             },
             onDismiss = { showCacheDialog = false }
+        )
+    }
+    // §105: per-conversation clear — confirm first, then delete only
+    // this row's files from imgcache; the messages, the favorites,
+    // the server copies and every other conversation stay untouched.
+    pendingClear?.let { row ->
+        AlertDialog(
+            onDismissRequest = { pendingClear = null },
+            title = {
+                Text(
+                    stringResource(
+                        R.string.storage_clear_conv_title,
+                        convNames[row.key] ?: row.key
+                    )
+                )
+            },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.storage_clear_conv_body,
+                        sizeLabel(row.totalBytes)
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingClear = null
+                    scope.launch {
+                        val freed = kotlinx.coroutines.withContext(
+                            kotlinx.coroutines.Dispatchers.IO
+                        ) {
+                            ChatStorageLogic.clearFiles(imgCacheDir, row.files)
+                        }
+                        convUsage = convUsage?.filter { it.key != row.key }
+                        sizes = storageSizes(context)
+                        app.haptics.perform(HapticLevel.L2)
+                        android.widget.Toast.makeText(
+                            context,
+                            context.getString(
+                                R.string.storage_cleared_toast,
+                                sizeLabel(freed)
+                            ),
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }) {
+                    Text(
+                        stringResource(R.string.storage_clear_confirm),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingClear = null }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            }
         )
     }
 }
@@ -2853,7 +3033,11 @@ private fun ChangelogEntry(
 @Composable
 fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
     val entries = listOf(
-        Triple("v2.3.39", true, R.string.about_log_2339),
+        Triple("v2.3.43", true, R.string.about_log_2343),
+        Triple("v2.3.42", false, R.string.about_log_2342),
+        Triple("v2.3.41", false, R.string.about_log_2341),
+        Triple("v2.3.40", false, R.string.about_log_2340),
+        Triple("v2.3.39", false, R.string.about_log_2339),
         Triple("v2.3.38", false, R.string.about_log_2338),
         Triple("v2.3.37", false, R.string.about_log_2337),
         Triple("v2.3.36", false, R.string.about_log_2336),

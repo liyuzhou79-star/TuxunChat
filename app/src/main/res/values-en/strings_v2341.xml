@@ -6,4 +6,7 @@
     <string name="main_pinned_fold_title">Pinned chats (%1$d)</string>
     <string name="main_pinned_fold_expand">Expand pinned chats</string>
     <string name="main_pinned_fold_collapse">Collapse pinned chats</string>
+
+    <!-- §105: About-page changelog catch-up. -->
+    <string name="about_log_2341">Pinned conversations can now be folded away: tap the row to expand or collapse, the folded state is remembered per account, and unread counts roll up onto the folded row. Nothing else changed.</string>
 </resources>
