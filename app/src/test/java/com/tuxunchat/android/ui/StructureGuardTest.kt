@@ -7588,22 +7588,11 @@ class StructureGuardTest {
                 )
             }
         }
-        // §105.3: the About entries top at v2.3.43 marked current,
-        // then v2.3.42 down to v2.3.20, all but the top history.
-        val block = me.substringAfter("val entries = listOf(")
-            .substringBefore("\n    )\n")
-        val triples = Regex("Triple\\(\"([^\"]+)\", (true|false), R\\.string\\.(\\w+)\\)")
-            .findAll(block).map { Triple(it.groupValues[1], it.groupValues[2], it.groupValues[3]) }.toList()
-        assertTrue(
-            "top entry is v2.3.43 marked current (§105.3)",
-            triples.first().first == "v2.3.43" && triples.first().second == "true"
-        )
-        val wantTop = (20..43).map { "v2.3.$it" }.reversed()
-        assertTrue(
-            "entries run v2.3.43 down to v2.3.20, all but the top marked history (§105.3)",
-            triples.take(24).map { it.first } == wantTop &&
-                triples.take(24).drop(1).all { it.second == "false" }
-        )
+        // §105.3, retired in §107: the About-entries top nail
+        // (top v2.3.43 current, then down to v2.3.20) lives only
+        // in the newest guard test — v2344_voiceAndMeStaysWired
+        // pins the top at v2.3.44 with v2.3.43 as history.
+        // (The strings_v2343 / v2340–v2342 key nails above stay.)
 
         // §105.4, retired in §107: the version pin lives only
         // in the newest guard test — 2.3.44 / versionCode 96 is
