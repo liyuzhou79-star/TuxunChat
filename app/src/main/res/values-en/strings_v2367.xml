@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.67 (§130): settings + notifications + drafts + temp rooms bug sweep — About opens on the current version, status editor recent emojis no longer reset. -->
+<resources>
+    <string name="about_log_2367">Settings, notifications, drafts and temporary rooms bug sweep: opening About now shows the current version update notes expanded — before, it opened on a much older entry while the current one sat folded. The status editor recently used emoji row no longer resets, and removing an account now clears it along with everything else. Everything else on these screens checked out clean: notifications, drafts, temporary rooms and the wallet had no new issues.</string>
+</resources>

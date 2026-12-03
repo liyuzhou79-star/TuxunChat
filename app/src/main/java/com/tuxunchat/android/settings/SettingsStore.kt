@@ -68,6 +68,11 @@ class SettingsStore(context: Context) {
                 adopt(prefs, KEY_INTERACTIONS_SEEN, longPreferencesKey("moments_interactions_last_seen_ms_$uid"))
                 adopt(prefs, KEY_CHAT_BACKGROUND, stringPreferencesKey("chat_background_path_$uid"))
                 adopt(prefs, KEY_RECENT_SEARCHES, stringPreferencesKey("recent_searches_$uid"))
+                // §130 F2: the recent-status-emojis key is per-account
+                // like its siblings — it used to be missing from this
+                // adoption list, so the legacy "recently used" row
+                // reset on the first bind after the upgrade.
+                adopt(prefs, KEY_RECENT_STATUS_EMOJIS, stringPreferencesKey("recent_status_emojis_$uid"))
                 adopt(prefs, KEY_CALL_RINGTONE, stringPreferencesKey("call_ringtone_uri_$uid"))
                 adopt(prefs, KEY_MEDIA_AUTOCLEAN, longPreferencesKey("media_autoclean_stamp_$uid"))
                 adopt(prefs, KEY_MEDIA_OVERSINCE, longPreferencesKey("media_oversince_stamp_$uid"))
@@ -84,7 +89,7 @@ class SettingsStore(context: Context) {
     /**
      * Drops every per-account key of [uid] (§51 F3): removing an
      * account from this device deleted its files but used to leave
-     * these six scoped keys behind as orphans in this store.
+     * these scoped keys behind as orphans in this store.
      */
     fun forgetAccount(uid: String) {
         scope.launch {
@@ -94,6 +99,21 @@ class SettingsStore(context: Context) {
                 prefs.remove(longPreferencesKey("moments_interactions_last_seen_ms_$uid"))
                 prefs.remove(stringPreferencesKey("chat_background_path_$uid"))
                 prefs.remove(stringPreferencesKey("recent_searches_$uid"))
+                // §130 F2: the recent-status-emojis scoped key used to
+                // survive account removal while every sibling key was
+                // dropped (same class as the §124 F3 file leak).
+                prefs.remove(stringPreferencesKey("recent_status_emojis_$uid"))
+                // §130 F2: the dismissed-announcements set is global
+                // but keyed "uid|hash" — drop this account's entries
+                // with it instead of leaving them orphaned.
+                prefs[KEY_ANNOUNCEMENT_DISMISSED]
+                    ?.split("\n")
+                    ?.filter { it.isNotEmpty() && !it.startsWith("$uid|") }
+                    ?.joinToString("\n")
+                    ?.let { kept ->
+                        if (kept.isEmpty()) prefs.remove(KEY_ANNOUNCEMENT_DISMISSED)
+                        else prefs[KEY_ANNOUNCEMENT_DISMISSED] = kept
+                    }
                 prefs.remove(stringPreferencesKey("call_ringtone_uri_$uid"))
                 prefs.remove(longPreferencesKey("media_autoclean_stamp_$uid"))
                 prefs.remove(longPreferencesKey("media_oversince_stamp_$uid"))

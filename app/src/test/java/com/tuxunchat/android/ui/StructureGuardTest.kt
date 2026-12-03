@@ -10522,25 +10522,25 @@ class StructureGuardTest {
     }
 
     /**
-     * §127: input-bar / media / settings bug sweep — version nail
-     * is 2.3.64 / vc116; schemas v19–v29 untouched; the About log
-     * tops at v2.3.64.
+     * §130: settings / notifications / drafts / temp rooms bug
+     * sweep — version nail is 2.3.67 / vc119; schemas v19–v29
+     * untouched; the About log tops at v2.3.67.
      */
     @Test
-    fun v2366_session() {
+    fun v2367_session() {
         val root = mainSourceRoot()
         var projectRoot = root
         repeat(7) { projectRoot = projectRoot.parentFile!! }
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §129: the nail moves to 2.3.66 / vc118 — the version
+        // §130: the nail moves to 2.3.67 / vc119 — the version
         // pin lives only in the newest guard test.
         val gradle = File(projectRoot, "app/build.gradle.kts").readText()
         assertTrue(
-            "version is 2.3.66 / versionCode 118 (§129)",
-            gradle.contains("versionCode = 118") &&
-                gradle.contains("versionName = \"2.3.66\"")
+            "version is 2.3.67 / versionCode 119 (§130)",
+            gradle.contains("versionCode = 119") &&
+                gradle.contains("versionName = \"2.3.67\"")
         )
         val pinnedMd5 = mapOf(
             "schema-v19.sql" to "621d7c6783062518aeba0f17b6c67038",
@@ -10564,34 +10564,87 @@ class StructureGuardTest {
         for ((name, md5) in pinnedMd5) {
             val file = File(projectRoot, name)
             assertTrue(
-                "$name md5 is pinned (§129)",
+                "$name md5 is pinned (§130)",
                 file.exists() && md5Hex(file) == md5
             )
         }
 
-        // §129: the About log tops at v2.3.66, v2.3.65 is history.
+        // §130: the About log tops at v2.3.67, v2.3.66 is history.
         val meScreens = File(root, "ui/me/MeScreens.kt").readText()
         assertTrue(
-            "the About log must top at v2.3.66 with v2.3.65 as history (§129)",
-            meScreens.contains("Triple(\"v2.3.66\", true, R.string.about_log_2366)") &&
-                meScreens.contains("Triple(\"v2.3.65\", false, R.string.about_log_2365)")
+            "the About log must top at v2.3.67 with v2.3.66 as history (§130)",
+            meScreens.contains("Triple(\"v2.3.67\", true, R.string.about_log_2367)") &&
+                meScreens.contains("Triple(\"v2.3.66\", false, R.string.about_log_2366)")
         )
 
-        // §129: the new strings exist in both locales, same keys.
-        val zh66 = Regex("name=\"([^\"]+)\"")
-            .findAll(File(resDir, "values/strings_v2366.xml").readText())
+        // §130: the new strings exist in both locales, same keys.
+        val zh67 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2367.xml").readText())
             .map { it.groupValues[1] }.toSet()
-        val en66 = Regex("name=\"([^\"]+)\"")
-            .findAll(File(resDir, "values-en/strings_v2366.xml").readText())
+        val en67 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2367.xml").readText())
             .map { it.groupValues[1] }.toSet()
         assertTrue(
-            "strings_v2366 must exist in both locales with the same keys (§129)",
-            zh66.isNotEmpty() && zh66 == en66 &&
-                zh66.containsAll(
+            "strings_v2367 must exist in both locales with the same keys (§130)",
+            zh67.isNotEmpty() && zh67 == en67 &&
+                zh67.containsAll(
                     listOf(
-                        "about_log_2366"
+                        "about_log_2367"
                     )
                 )
+        )
+    }
+
+    /**
+     * §130 F1: About opens on the newest changelog entry — the
+     * default used to be a hardcoded "v2.1.3", so every version
+     * since opened on an ancient log while the current one sat
+     * folded. The default follows the list head now.
+     */
+    @Test
+    fun v2367_about_expands_current() {
+        val root = mainSourceRoot()
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "About expands the newest entry by default, never a hardcoded old version (§130 F1)",
+            meScreens.contains("mutableStateOf(setOf(entries.first().first))") &&
+                !meScreens.contains("setOf(\"v2.1.3\")")
+        )
+    }
+
+    /**
+     * §130 F2: the recent-status-emojis key is per-account like
+     * its siblings — adopted on first bind, dropped on account
+     * removal. It used to be missing from both lists, so the
+     * "recently used" row reset on upgrade and the scoped key
+     * survived account removal.
+     */
+    @Test
+    fun v2367_recent_emojis_scoped() {
+        val root = mainSourceRoot()
+        val store = File(root, "settings/SettingsStore.kt").readText()
+        assertTrue(
+            "bindAccount adopts recent_status_emojis like every sibling key (§130 F2)",
+            store.contains("adopt(prefs, KEY_RECENT_STATUS_EMOJIS, stringPreferencesKey(\"recent_status_emojis_\$uid\"))")
+        )
+        assertTrue(
+            "forgetAccount drops the recent_status_emojis scoped key (§130 F2)",
+            store.contains("prefs.remove(stringPreferencesKey(\"recent_status_emojis_\$uid\"))")
+        )
+    }
+
+    /**
+     * §130 F2: the dismissed-announcements set is global but
+     * keyed "uid|hash" — removing an account must drop that
+     * account's entries instead of leaving them orphaned.
+     */
+    @Test
+    fun v2367_announcement_forget_filters_uid() {
+        val root = mainSourceRoot()
+        val store = File(root, "settings/SettingsStore.kt").readText()
+        assertTrue(
+            "forgetAccount filters the removed account out of announcementDismissed (§130 F2)",
+            store.contains("!it.startsWith(\"\$uid|\")")
         )
     }
 

@@ -3119,7 +3119,8 @@ private fun ChangelogEntry(
 @Composable
 fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
     val entries = listOf(
-        Triple("v2.3.66", true, R.string.about_log_2366),
+        Triple("v2.3.67", true, R.string.about_log_2367),
+        Triple("v2.3.66", false, R.string.about_log_2366),
         Triple("v2.3.65", false, R.string.about_log_2365),
         Triple("v2.3.64", false, R.string.about_log_2364),
         Triple("v2.3.63", false, R.string.about_log_2363),
@@ -3237,7 +3238,10 @@ fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
         Triple("v1.1.0", false, R.string.about_log_110),
         Triple("v1.0.0", false, R.string.about_log_100)
     )
-    var expanded by remember { mutableStateOf(setOf("v2.1.3")) }
+    // §130 F1: the newest entry is open on entry — the default
+    // used to be a hardcoded "v2.1.3", so every version since
+    // opened on an ancient log while the current one sat folded.
+    var expanded by remember { mutableStateOf(setOf(entries.first().first)) }
     DetailScaffold(title = stringResource(R.string.about_title), onBack = onBack) { padding ->
         ScrollPage(padding) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
