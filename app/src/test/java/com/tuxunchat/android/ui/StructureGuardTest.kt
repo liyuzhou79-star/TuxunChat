@@ -7996,12 +7996,14 @@ class StructureGuardTest {
         // one MessageTextSelection per list, keyed by message id.
         val selection = File(root, "ui/chats/TextSelection.kt").readText()
         assertTrue(
-            "SelectableMessageText is a read-only BasicTextField with a controlled value (§108.1)",
+            "SelectableMessageText is a read-only BasicTextField with a controlled value, link normalization and focus-loss clearing (§108.1)",
             selection.contains("data class MessageTextSelection(") &&
                 selection.contains("fun SelectableMessageText(") &&
                 selection.contains("BasicTextField(") &&
                 selection.contains("readOnly = true") &&
-                selection.contains("TextFieldValue(")
+                selection.contains("TextFieldValue(") &&
+                selection.contains("normalizeSelection") &&
+                selection.contains("onFocusChanged")
         )
 
         // §108.1: both bubbles take the five selection params, and
