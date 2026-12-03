@@ -1095,7 +1095,9 @@ private fun ShareHostPage(
             Text(
                 stringResource(
                     R.string.share_host_title,
-                    peer?.shownName
+                    // §117.1: the host title shows my remark for the
+                    // peer, like the call screens' PeerHeader.
+                    peer?.let { app.displayName(it) }
                         ?: stringResource(R.string.chat_peer_fallback)
                 ),
                 style = MaterialTheme.typography.titleMedium,
@@ -1175,7 +1177,9 @@ private fun ShareViewPage(
         Text(
             stringResource(
                 R.string.share_view_title,
-                peer?.shownName ?: stringResource(R.string.chat_peer_fallback)
+                // §117.1: same remark-resolved title as the host side.
+                peer?.let { app.displayName(it) }
+                    ?: stringResource(R.string.chat_peer_fallback)
             ),
             style = MaterialTheme.typography.titleMedium,
             color = Color.White,

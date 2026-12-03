@@ -85,8 +85,13 @@ private fun rememberFriends(
             is RepoOutcome.Ok -> {
                 val ids = Relations.friendIds(myId, outcome.value)
                 when (val profiles = app.friends.loadProfiles(ids)) {
+                    // §117.1: resolve remarks at load, then sort by
+                    // the resolved name — the rows show what the
+                    // sort promises, and the avatar initial matches
+                    // the name next to it.
                     is RepoOutcome.Ok -> ui = FriendsUi.Loaded(
-                        profiles.value.values.sortedBy { it.shownName }
+                        profiles.value.values.map { app.displayProfile(it) }
+                            .sortedBy { it.shownName }
                     )
                     is RepoOutcome.Failed -> ui = FriendsUi.Failed(profiles.message)
                     RepoOutcome.NotConfigured -> ui = FriendsUi.NotConfigured

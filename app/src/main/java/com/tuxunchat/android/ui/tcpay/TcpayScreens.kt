@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -52,8 +53,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -288,7 +291,7 @@ fun TcpayWalletScreen(
                             ui = if (ledger.failure == TcpayRepository.Failure.RPC_MISSING) {
                                 TcpayWalletUi.ServerPending
                             } else {
-                                TcpayWalletUi.Failed(ledger.failure)
+                                TcpayWalletUi.Failed(ledger.failure, ledger.detail)
                             }
                         TcpayRepository.Outcome.NotConfigured ->
                             ui = TcpayWalletUi.Failed(
@@ -301,7 +304,7 @@ fun TcpayWalletScreen(
                 ui = if (wallet.failure == TcpayRepository.Failure.RPC_MISSING) {
                     TcpayWalletUi.ServerPending
                 } else {
-                    TcpayWalletUi.Failed(wallet.failure)
+                    TcpayWalletUi.Failed(wallet.failure, wallet.detail)
                 }
             TcpayRepository.Outcome.NotConfigured ->
                 ui = TcpayWalletUi.Failed(TcpayRepository.Failure.UNKNOWN)
@@ -376,7 +379,7 @@ fun TcpayWalletScreen(
                                                     TcpayWalletUi.ServerPending
                                                 } else {
                                                     TcpayWalletUi.Failed(
-                                                        ledger.failure
+                                                        ledger.failure, ledger.detail
                                                     )
                                                 }
                                             TcpayRepository.Outcome.NotConfigured ->
@@ -389,7 +392,7 @@ fun TcpayWalletScreen(
                                         ui = if (opened.failure == TcpayRepository.Failure.RPC_MISSING) {
                                             TcpayWalletUi.ServerPending
                                         } else {
-                                            TcpayWalletUi.Failed(opened.failure)
+                                            TcpayWalletUi.Failed(opened.failure, opened.detail)
                                         }
                                     TcpayRepository.Outcome.NotConfigured ->
                                         ui = TcpayWalletUi.Failed(
@@ -405,20 +408,50 @@ fun TcpayWalletScreen(
                 // §106: a bounded Box, not ScrollPage — EmptyState
                 // scrolls itself, and a scrollable measured with an
                 // infinite height throws on the first frame.
+                // §117.7: the copy button lives on this card itself
+                // (one tap copies the error detail) — never in the
+                // About page. The Column does not scroll; EmptyState
+                // stays the only scrollable, so the nested-scroll
+                // ban still holds.
+                val clipboard = LocalClipboardManager.current
+                val context = LocalContext.current
+                val copiedText = stringResource(R.string.me_fingerprint_copied)
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(padding)
                 ) {
-                    EmptyState(
-                        icon = Icons.Filled.AccountBalanceWallet,
-                        title = stringResource(R.string.tcpay_wallet_load_failed),
-                        subtitle = stringResource(
-                            tcpayFailureText(current.failure)
-                        ),
-                        buttonText = stringResource(R.string.common_retry),
-                        onButton = { load() }
-                    )
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        EmptyState(
+                            icon = Icons.Filled.AccountBalanceWallet,
+                            title = stringResource(R.string.tcpay_wallet_load_failed),
+                            subtitle = stringResource(
+                                tcpayFailureText(current.failure)
+                            ),
+                            buttonText = stringResource(R.string.common_retry),
+                            onButton = { load() },
+                            modifier = Modifier.weight(1f)
+                        )
+                        val detail = current.detail
+                        if (detail != null) {
+                            TextButton(
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(detail))
+                                    Toast.makeText(
+                                        context, copiedText, Toast.LENGTH_SHORT
+                                    ).show()
+                                },
+                                modifier = Modifier.padding(bottom = 16.dp)
+                            ) {
+                                Text(
+                                    stringResource(R.string.tcpay_copy_error_detail)
+                                )
+                            }
+                        }
+                    }
                 }
             }
             is TcpayWalletUi.Ready -> {
@@ -629,7 +662,13 @@ private sealed interface TcpayWalletUi {
     data object Loading : TcpayWalletUi
     data object ServerPending : TcpayWalletUi
     data object NeedOpen : TcpayWalletUi
-    data class Failed(val failure: TcpayRepository.Failure) : TcpayWalletUi
+    // §117.7: [detail] is the copyable one-line diagnosis from
+    // the failed call (type name + short message, no accounts, no
+    // keys, no tokens). Null when there is no exception to report.
+    data class Failed(
+        val failure: TcpayRepository.Failure,
+        val detail: String? = null
+    ) : TcpayWalletUi
     data class Ready(
         val wallet: TcpayRepository.WalletState,
         val ledger: List<com.tuxunchat.android.data.TcpayLedgerRow>
@@ -646,6 +685,9 @@ internal fun tcpayFailureText(failure: TcpayRepository.Failure): Int =
         TcpayRepository.Failure.LIMIT -> R.string.tcpay_error_limit
         TcpayRepository.Failure.RPC_MISSING -> R.string.tcpay_server_pending_body
         TcpayRepository.Failure.UNKNOWN -> R.string.tcpay_error_unknown
+        // §117.7: the login is dead — say so in words, never the
+        // generic failure. The login flow itself is v2.3.55's work.
+        TcpayRepository.Failure.SESSION_EXPIRED -> R.string.tcpay_error_session_expired
         // §89.1: the wallet was never opened — the pages answer
         // with the open guide, never a generic failure.
         TcpayRepository.Failure.NOT_OPENED -> R.string.tcpay_error_not_opened

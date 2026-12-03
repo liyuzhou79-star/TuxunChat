@@ -1,7 +1,6 @@
 package com.tuxunchat.android.data
 
 import io.github.jan.supabase.auth.auth
-import io.github.jan.supabase.exceptions.RestException
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Order
@@ -126,13 +125,23 @@ class TcpayRepository {
         // §90.4: the caller is not the admin — the admin RPCs
         // refuse inside the function, so this is a server verdict,
         // never a client-side role guess.
-        NOT_ADMIN
+        NOT_ADMIN,
+        // §117.7: the login is dead — no user id to read with, or
+        // the server answered 401 with an expired JWT. The wallet
+        // page says so in words instead of the generic failure;
+        // the login flow itself is v2.3.55's work, not this enum's.
+        SESSION_EXPIRED
     }
 
     /** Result of a TCPay call: the value, or the failure class. */
     sealed interface Outcome<out T> {
         data class Ok<T>(val value: T) : Outcome<T>
-        data class Failed(val failure: Failure) : Outcome<Nothing>
+        // §117.7: [detail] is the copyable one-line diagnosis for
+        // the failure card ("Copy error details") — the exception's
+        // type name plus a short, identifier-free message, built by
+        // [TcpayLogic.shortErrorDetail]. Null when there is no
+        // exception to report (NotConfigured, missing session).
+        data class Failed(val failure: Failure, val detail: String? = null) : Outcome<Nothing>
         data object NotConfigured : Outcome<Nothing>
     }
 
@@ -154,56 +163,11 @@ class TcpayRepository {
 
     private fun myId(): String? = Backend.client?.auth?.currentUserOrNull()?.id
 
-    private fun classify(e: Exception): Failure {
-        val rest = e as? RestException
-        val raw = ((rest?.description ?: e.message) ?: "").lowercase()
-        return when {
-            NetErrorLogic.isNetworkError(e) -> Failure.NETWORK
-            // §88 F-T1: a missing table is a missing schema — the
-            // wallet/transfer/packet pages answer "the server still
-            // needs one step" instead of a generic failure.
-            TcpayLogic.isSchemaMissing(rest?.error, rest?.description ?: e.message) ->
-                Failure.RPC_MISSING
-            raw.contains("tcpay: not a friend") -> Failure.NOT_FRIEND
-            raw.contains("tcpay: not a group member") -> Failure.NOT_MEMBER
-            // §90.4: the admin RPCs' own guard message — the server
-            // refused because the caller is not the admin.
-            raw.contains("tcpay: not admin") -> Failure.NOT_ADMIN
-            raw.contains("tcpay: insufficient balance") -> Failure.INSUFFICIENT
-            raw.contains("tcpay: daily limit exceeded") ||
-                raw.contains("tcpay: amount out of range") -> Failure.LIMIT
-            // A missing function is a missing schema: 404 / PGRST202,
-            // or the function's own name in a "not found" error.
-            raw.contains("404") || raw.contains("pgrst202") ||
-                raw.contains("tcpay_open_wallet") ||
-                raw.contains("tcpay_transfer") ||
-                raw.contains("tcpay_claim_transfer") ||
-                raw.contains("tcpay_transfer_status") ||
-                raw.contains("tcpay_send_packet") ||
-                raw.contains("tcpay_claim_packet") ||
-                raw.contains("tcpay_packet_detail") ||
-                // §90.4: the check-in / admin functions are missing
-                // when schema-v22 (check-in) or schema-v19 (admin)
-                // has not run yet — same honest "server still needs
-                // one step" answer as the older RPCs.
-                raw.contains("tcpay_checkin") ||
-                raw.contains("admin_tcpay_grant") ||
-                raw.contains("admin_tcpay_overview") ||
-                raw.contains("admin_tcpay_ledger") -> Failure.RPC_MISSING
-            // §107.7: a decode failure that names a tcpay row
-            // type is a missing-schema answer in disguise — the
-            // PGRST205 error body is a JSON object, and decoding
-            // it as TcpayWalletRow throws MissingFieldException
-            // instead of arriving as a RestException carrying
-            // PGRST205 (the §88 pure-function fix never saw this
-            // shape; the wallet / packet pages proved it on device
-            // in v2.3.43). Narrowed on purpose: only decode
-            // failures that name tcpay types take this branch.
-            e is kotlinx.serialization.SerializationException &&
-                raw.contains("tcpay") -> Failure.RPC_MISSING
-            else -> Failure.UNKNOWN
-        }
-    }
+    // §117.1: the mapping lives in TcpayLogic as a pure function
+    // so unit tests can pin every shape; this stays a one-line
+    // delegate so the call sites do not change.
+    private fun classify(e: Exception): Failure =
+        TcpayLogic.classifyTcpayFailure(e)
 
     private fun parseObject(result: io.github.jan.supabase.postgrest.result.PostgrestResult): JsonObject? =
         result.decodeAsOrNull<JsonObject>()
@@ -236,14 +200,19 @@ class TcpayRepository {
                 )
             )
         } catch (e: Exception) {
-            Outcome.Failed(classify(e))
+            // §117.7: carry the copyable diagnosis for the wallet
+            // failure card; the ledger call below does the same.
+            Outcome.Failed(classify(e), TcpayLogic.shortErrorDetail(e))
         }
     }
 
     /** Reads my wallet row (null when the wallet was never opened). */
     suspend fun loadWallet(): Outcome<WalletState?> {
         val client = Backend.client ?: return Outcome.NotConfigured
-        val me = myId() ?: return Outcome.Failed(Failure.UNKNOWN)
+        // §117.7: no user id means the login is dead — say so,
+        // never the generic failure (there is no exception here
+        // for classify() to read).
+        val me = myId() ?: return Outcome.Failed(Failure.SESSION_EXPIRED)
         return try {
             val row = client.from("tcpay_wallets").select {
                 filter { eq("user_id", me) }
@@ -252,14 +221,18 @@ class TcpayRepository {
                 row?.let { WalletState(balance = it.balance, welcomed = it.welcomed) }
             )
         } catch (e: Exception) {
-            Outcome.Failed(classify(e))
+            // §117.7: carry the copyable diagnosis for the wallet
+            // failure card.
+            Outcome.Failed(classify(e), TcpayLogic.shortErrorDetail(e))
         }
     }
 
     /** Newest-first ledger rows for my wallet. */
     suspend fun loadLedger(limit: Int = 100): Outcome<List<TcpayLedgerRow>> {
         val client = Backend.client ?: return Outcome.NotConfigured
-        val me = myId() ?: return Outcome.Failed(Failure.UNKNOWN)
+        // §117.7: same dead-login answer as loadWallet — the
+        // ledger rides on the same wallet page.
+        val me = myId() ?: return Outcome.Failed(Failure.SESSION_EXPIRED)
         return try {
             val rows = client.from("tcpay_ledger").select {
                 filter { eq("user_id", me) }
@@ -268,7 +241,9 @@ class TcpayRepository {
             }.decodeList<TcpayLedgerRow>()
             Outcome.Ok(rows)
         } catch (e: Exception) {
-            Outcome.Failed(classify(e))
+            // §117.7: carry the copyable diagnosis — a ledger
+            // failure lands on the same wallet failure card.
+            Outcome.Failed(classify(e), TcpayLogic.shortErrorDetail(e))
         }
     }
 

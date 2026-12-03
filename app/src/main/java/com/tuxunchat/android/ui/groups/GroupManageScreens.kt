@@ -680,7 +680,9 @@ fun GroupManageScreen(
             text = {
                 Text(
                     stringResource(com.tuxunchat.android.R.string.gmanage_transfer_body).format(
-                        app.displayProfile(transfer.second).shownName
+                        // §117.1: management dialogs use the server
+                        // name, never my local remark.
+                        transfer.second.shownName
                     )
                 )
             },
@@ -790,10 +792,10 @@ private fun GroupManageBody(
     }
     val filteredCells = GroupMemberListLogic.filterMembers(
         memberCells, memberQuery
-    ) { it.second.shownName }
+    ) { app.displayName(it.second) }
     val memberSections = GroupMemberListLogic.groupSections(
         filteredCells, myId
-    ) { it.second.shownName }
+    ) { app.displayName(it.second) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1242,6 +1244,10 @@ private fun MemberTile(
     onTransfer: () -> Unit = {}
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    // §117.1: the tile shows my remark for this member; my own
+    // tile keeps my nickname (a remark is how I name someone
+    // else). The group nickname stays out of the grid (§98.1).
+    val displayName = if (isMe) profile.shownName else app.displayName(profile)
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1249,7 +1255,7 @@ private fun MemberTile(
     ) {
         Box {
             AvatarBlock(
-                displayName = profile.shownName,
+                displayName = displayName,
                 username = profile.username,
                 size = 52,
                 avatarPath = profile.avatarPath,
@@ -1369,7 +1375,7 @@ private fun MemberTile(
                     profile.shownName
                 )
             } else {
-                profile.shownName
+                displayName
             },
             style = MaterialTheme.typography.labelMedium,
             maxLines = 1,

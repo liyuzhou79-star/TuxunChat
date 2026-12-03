@@ -144,8 +144,12 @@ object TcpayLogic {
      * missing table as PGRST205 / a schema-cache miss; Postgres
      * itself uses 42P01 ("relation ... does not exist") — the same
      * signals MomentsLogic.isSchemaMissing reads for the v2 tables.
-     * [code] is the PostgREST error code (RestException.error),
-     * [text] the error description or message, either may be null.
+     * [code] is the PostgREST error code — [PostgrestRestException.code],
+     * NOT RestException.error: for a PostgREST error that field holds
+     * the human message (e.g. "Could not find the table ..."), and
+     * the code lives in the description's "Code: ..." line (§117.7
+     * correction, read from the supabase-kt 3.9.0 sources). [text]
+     * the error description or message, either may be null.
      */
     fun isSchemaMissing(code: String?, text: String?): Boolean {
         val errorCode = code.orEmpty().uppercase()
@@ -155,6 +159,189 @@ object TcpayLogic {
             lower.contains("could not find the table") ||
             (lower.contains("tcpay") && lower.contains("does not exist"))
     }
+
+    /**
+     * The UI-safe facts of a TCPay failure, extracted from the thrown
+     * exception (§117.7). The decision ([classifyTcpayFailureFacts])
+     * and the copyable line ([shortErrorDetailFacts]) are pure
+     * functions of these facts, so unit tests can pin every failure
+     * shape with plain values: a real RestException needs a live
+     * HttpResponse to construct (supabase-kt 3.9.0 sources:
+     * `RestException(error, description, response)`), which unit
+     * tests cannot build. [restError] is non-null exactly when the
+     * failure is a RestException (the library's `error` is a
+     * non-null String); for a PostgREST error it holds the human
+     * message, while the machine code lives in [postgrestCode].
+     */
+    data class TcpayFailureFacts(
+        val typeName: String,
+        val postgrestCode: String?,
+        val restError: String?,
+        val restDescription: String?,
+        val messageFirstLine: String?,
+        val rawText: String,
+        val isSerialization: Boolean,
+        val isNetwork: Boolean,
+    )
+
+    /** Extracts [TcpayFailureFacts] from a thrown failure. */
+    fun extractTcpayFailureFacts(e: Exception): TcpayFailureFacts {
+        val postgrest =
+            e as? io.github.jan.supabase.postgrest.exception.PostgrestRestException
+        val rest = e as? io.github.jan.supabase.exceptions.RestException
+        val raw = ((rest?.description ?: "") + " " + (e.message ?: "")).lowercase()
+        return TcpayFailureFacts(
+            typeName = e::class.simpleName ?: "Exception",
+            postgrestCode = postgrest?.code,
+            restError = rest?.error,
+            restDescription = rest?.description,
+            messageFirstLine = e.message
+                ?.lineSequence()?.firstOrNull()?.trim()
+                ?.takeIf { it.isNotEmpty() },
+            rawText = raw,
+            isSerialization = e is kotlinx.serialization.SerializationException,
+            isNetwork = NetErrorLogic.isNetworkError(e),
+        )
+    }
+
+    /**
+     * Why a TCPay call failed, in user-presentable classes (§75.13:
+     * typed, never a bare false). Moved here from
+     * [TcpayRepository] in §117 so unit tests can pin every shape
+     * through [TcpayFailureFacts]. The branch order is the
+     * v2.3.53 order, plus the §117.7 additions (decode-shape
+     * array mismatch, expired session) and the §117.7 correction:
+     * the PostgREST code is read from [TcpayFailureFacts.postgrestCode],
+     * and the matched text is the description AND the message.
+     * v2.3.53 matched the description only and read the code from
+     * RestException.error — but for a PostgREST error that field is
+     * the human message, so a real PGRST205 fell through every
+     * branch to UNKNOWN (the "Code: PGRST205" line never matched
+     * the "pgrst202" check, and "could not find the table" sat in
+     * the message, which no branch read). That is the leak behind
+     * the 2026-12-03 18:20 wallet screenshot, not the decode shape:
+     * the API layer throws PostgrestRestException on any non-2xx
+     * before decode, so the error object never reaches
+     * decodeSingleOrNull (supabase-kt 3.9.0 sources:
+     * SupabaseApi.kt throws on `!status.isSuccess()`,
+     * PostgrestResult.decodeSingleOrNull decodes as a list).
+     */
+    fun classifyTcpayFailureFacts(f: TcpayFailureFacts): TcpayRepository.Failure {
+        // The PostgREST code when there is one, else the rest
+        // error string (a generic RestException's error word).
+        val code = f.postgrestCode ?: f.restError
+        val raw = f.rawText
+        return when {
+            f.isNetwork -> TcpayRepository.Failure.NETWORK
+            // §88 F-T1: a missing table is a missing schema — the
+            // wallet/transfer/packet pages answer "the server still
+            // needs one step" instead of a generic failure.
+            isSchemaMissing(code, raw) ->
+                TcpayRepository.Failure.RPC_MISSING
+            // §117.7: the login is dead — PostgREST 401 for an
+            // expired JWT (PGRST301), or the same words in plain
+            // text. A dead login is a fact about the session, not
+            // a mystery failure; the page says so in words.
+            code?.uppercase() == "PGRST301" ||
+                raw.contains("jwt expired") ||
+                raw.contains("invalid jwt") ||
+                raw.contains("token expired") ||
+                raw.contains("session expired") -> TcpayRepository.Failure.SESSION_EXPIRED
+            raw.contains("tcpay: not a friend") -> TcpayRepository.Failure.NOT_FRIEND
+            raw.contains("tcpay: not a group member") -> TcpayRepository.Failure.NOT_MEMBER
+            // §90.4: the admin RPCs' own guard message — the server
+            // refused because the caller is not the admin.
+            raw.contains("tcpay: not admin") -> TcpayRepository.Failure.NOT_ADMIN
+            raw.contains("tcpay: insufficient balance") -> TcpayRepository.Failure.INSUFFICIENT
+            raw.contains("tcpay: daily limit exceeded") ||
+                raw.contains("tcpay: amount out of range") -> TcpayRepository.Failure.LIMIT
+            // A missing function is a missing schema: 404 / PGRST202,
+            // or the function's own name in a "not found" error.
+            raw.contains("404") || raw.contains("pgrst202") ||
+                raw.contains("tcpay_open_wallet") ||
+                raw.contains("tcpay_transfer") ||
+                raw.contains("tcpay_claim_transfer") ||
+                raw.contains("tcpay_transfer_status") ||
+                raw.contains("tcpay_send_packet") ||
+                raw.contains("tcpay_claim_packet") ||
+                raw.contains("tcpay_packet_detail") ||
+                // §90.4: the check-in / admin functions are missing
+                // when schema-v22 (check-in) or schema-v19 (admin)
+                // has not run yet — same honest "server still needs
+                // one step" answer as the older RPCs.
+                raw.contains("tcpay_checkin") ||
+                raw.contains("admin_tcpay_grant") ||
+                raw.contains("admin_tcpay_overview") ||
+                raw.contains("admin_tcpay_ledger") -> TcpayRepository.Failure.RPC_MISSING
+            // §117.7, defence in depth: a row query that gets a
+            // non-row body is a missing-schema answer in disguise.
+            // `decodeSingleOrNull` decodes the body AS A LIST, so a
+            // 2xx object body throws "Expected start of the array
+            // '[', but had '{' instead" (or the object twin) before
+            // any field is read. That message names no table and no
+            // code, so this branch matches the shape, not the name.
+            // (An error body never reaches decode — the API layer
+            // throws PostgrestRestException first — so this branch
+            // guards the success-with-wrong-shape case, not PGRST205.)
+            f.isSerialization &&
+                (raw.contains("expected start of the array") ||
+                    raw.contains("expected start of the object")) ->
+                TcpayRepository.Failure.RPC_MISSING
+            // §107.7: a decode failure that names a tcpay row
+            // type is a missing-schema answer in disguise. Kept:
+            // a MissingFieldException from another decode point
+            // names the type in its message ("... serial name
+            // '...TcpayWalletRow' ..."), so it lands here too.
+            // Narrowed on purpose: only decode failures that name
+            // tcpay types take this branch.
+            f.isSerialization &&
+                raw.contains("tcpay") -> TcpayRepository.Failure.RPC_MISSING
+            else -> TcpayRepository.Failure.UNKNOWN
+        }
+    }
+
+    /** [classifyTcpayFailureFacts] for a thrown failure. */
+    fun classifyTcpayFailure(e: Exception): TcpayRepository.Failure =
+        classifyTcpayFailureFacts(extractTcpayFailureFacts(e))
+
+    /**
+     * One copyable line of diagnosis for a TCPay failure (§117.7):
+     * the exception's type name plus a short, identifier-free
+     * message, for the failure card's "Copy error details" button.
+     * NEVER the raw `message`: supabase-kt embeds the request URL
+     * (path + query string, filter values like `user_id=eq.…`) and
+     * masked request headers in it, and Ktor's response exceptions
+     * do the same — so only the server's own `code`/`description`
+     * fields (table/column/policy names, no accounts, no keys, no
+     * tokens) and a decode error's first line are ever copied.
+     * Other exception types contribute only their type name.
+     */
+    fun shortErrorDetailFacts(f: TcpayFailureFacts): String {
+        val restError = f.restError
+        if (restError != null) {
+            val code = restError.takeIf { it.isNotBlank() }?.take(DETAIL_MAX)
+            val desc = f.restDescription
+                ?.lineSequence()?.firstOrNull()?.trim()
+                ?.takeIf { it.isNotEmpty() }?.take(DETAIL_MAX)
+            return buildString {
+                append(f.typeName)
+                if (code != null) append(": ").append(code)
+                if (desc != null) append(": ").append(desc)
+            }
+        }
+        if (f.isSerialization) {
+            val firstLine = f.messageFirstLine?.take(DETAIL_MAX)
+            return if (firstLine != null) "${f.typeName}: $firstLine" else f.typeName
+        }
+        return f.typeName
+    }
+
+    /** [shortErrorDetailFacts] for a thrown failure. */
+    fun shortErrorDetail(e: Exception): String =
+        shortErrorDetailFacts(extractTcpayFailureFacts(e))
+
+    /** Cap for one copied error-detail line (§117.7). */
+    const val DETAIL_MAX: Int = 120
 
     /** Month key ("yyyy-MM") for ledger grouping, from an ISO instant; "" when unreadable. */
     fun monthKeyOf(isoCreatedAt: String?): String {

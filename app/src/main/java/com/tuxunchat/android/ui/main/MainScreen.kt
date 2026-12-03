@@ -1177,7 +1177,12 @@ private fun ChatsTab(
                                 leadingContent = {
                                     Box {
                                         AvatarBlock(
-                                            displayName = peerProfile?.shownName ?: "?",
+                                            // §117.1: the avatar initial
+                                            // matches the resolved name
+                                            // in the headline above.
+                                            displayName = peerProfile?.let {
+                                                app.displayProfile(it).shownName
+                                            } ?: "?",
                                             username = peerProfile?.username ?: "",
                                             size = 48,
                                             avatarPath = peerProfile?.avatarPath

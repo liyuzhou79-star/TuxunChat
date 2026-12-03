@@ -359,4 +359,195 @@ class TcpayLogicTest {
             )
         )
     }
+
+    // ---- §117.7: wallet failure mapping + copyable detail ----
+    //
+    // A real RestException needs a live HttpResponse to construct,
+    // so the PostgREST shapes below drive the pure core
+    // (classifyTcpayFailureFacts / shortErrorDetailFacts) through
+    // TcpayFailureFacts, built here the same way
+    // extractTcpayFailureFacts builds them.
+
+    private fun facts(
+        typeName: String = "Exception",
+        postgrestCode: String? = null,
+        restError: String? = null,
+        restDescription: String? = null,
+        message: String? = null,
+        isSerialization: Boolean = false,
+        isNetwork: Boolean = false,
+    ) = TcpayLogic.TcpayFailureFacts(
+        typeName = typeName,
+        postgrestCode = postgrestCode,
+        restError = restError,
+        restDescription = restDescription,
+        messageFirstLine = message
+            ?.lineSequence()?.firstOrNull()?.trim()
+            ?.takeIf { it.isNotEmpty() },
+        rawText = ((restDescription ?: "") + " " + (message ?: "")).lowercase(),
+        isSerialization = isSerialization,
+        isNetwork = isNetwork,
+    )
+
+    private fun postgrest205Facts() = facts(
+        typeName = "PostgrestRestException",
+        postgrestCode = "PGRST205",
+        restError = "Could not find the table 'public.tcpay_wallets' in the schema cache",
+        restDescription = "Code: PGRST205\nHint: null\nDetails: null",
+        message = "Could not find the table 'public.tcpay_wallets' in the schema cache\n" +
+            "Code: PGRST205\nHint: null\nDetails: null\n" +
+            "URL: https://example.invalid/rest/v1/tcpay_wallets?select=*\n" +
+            "Headers: {apikey=***}\nHttp Method: GET",
+    )
+
+    @Test
+    fun `decode array mismatch maps to RPC_MISSING`() {
+        assertEquals(
+            TcpayRepository.Failure.RPC_MISSING,
+            TcpayLogic.classifyTcpayFailure(
+                kotlinx.serialization.SerializationException(
+                    "Expected start of the array '[', but had '{' instead"
+                )
+            )
+        )
+    }
+
+    @Test
+    fun `decode object mismatch maps to RPC_MISSING`() {
+        assertEquals(
+            TcpayRepository.Failure.RPC_MISSING,
+            TcpayLogic.classifyTcpayFailure(
+                kotlinx.serialization.SerializationException(
+                    "Expected start of the object '{', but had '[' instead"
+                )
+            )
+        )
+    }
+
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @Test
+    fun `missing field on a tcpay row maps to RPC_MISSING`() {
+        assertEquals(
+            TcpayRepository.Failure.RPC_MISSING,
+            TcpayLogic.classifyTcpayFailure(
+                kotlinx.serialization.MissingFieldException(
+                    listOf("balance"),
+                    "com.tuxunchat.android.data.TcpayWalletRow"
+                )
+            )
+        )
+    }
+
+    @Test
+    fun `postgrest PGRST205 facts map to RPC_MISSING`() {
+        // §117.7 regression test for the 2026-12-03 18:20 wallet
+        // screenshot: the code sits in PostgrestRestException.code
+        // while RestException.error holds the human message. The
+        // old code read the error as the code and matched the
+        // description only, so a real PGRST205 fell to UNKNOWN.
+        assertEquals(
+            TcpayRepository.Failure.RPC_MISSING,
+            TcpayLogic.classifyTcpayFailureFacts(postgrest205Facts())
+        )
+    }
+
+    @Test
+    fun `postgrest PGRST301 facts map to SESSION_EXPIRED`() {
+        assertEquals(
+            TcpayRepository.Failure.SESSION_EXPIRED,
+            TcpayLogic.classifyTcpayFailureFacts(
+                facts(
+                    typeName = "PostgrestRestException",
+                    postgrestCode = "PGRST301",
+                    restError = "JWT expired",
+                    restDescription = "Code: PGRST301\nHint: null\nDetails: null",
+                    message = "JWT expired\nCode: PGRST301\nHint: null\nDetails: null",
+                )
+            )
+        )
+    }
+
+    @Test
+    fun `jwt expired text maps to SESSION_EXPIRED`() {
+        assertEquals(
+            TcpayRepository.Failure.SESSION_EXPIRED,
+            TcpayLogic.classifyTcpayFailure(Exception("JWT expired"))
+        )
+    }
+
+    @Test
+    fun `invalid jwt text maps to SESSION_EXPIRED`() {
+        assertEquals(
+            TcpayRepository.Failure.SESSION_EXPIRED,
+            TcpayLogic.classifyTcpayFailure(Exception("Invalid JWT"))
+        )
+    }
+
+    @Test
+    fun `network error still maps to NETWORK`() {
+        assertEquals(
+            TcpayRepository.Failure.NETWORK,
+            TcpayLogic.classifyTcpayFailure(
+                Exception("Unable to resolve host \"wauzvnboblhmqgwudhiz.supabase.co\"")
+            )
+        )
+    }
+
+    @Test
+    fun `insufficient balance still maps to INSUFFICIENT`() {
+        assertEquals(
+            TcpayRepository.Failure.INSUFFICIENT,
+            TcpayLogic.classifyTcpayFailure(
+                Exception("tcpay: insufficient balance")
+            )
+        )
+    }
+
+    @Test
+    fun `detail for a postgrest error copies code and description never the URL`() {
+        val detail = TcpayLogic.shortErrorDetailFacts(postgrest205Facts())
+        assertEquals(
+            "PostgrestRestException: Could not find the table 'public.tcpay_wallets' in the schema cache: Code: PGRST205",
+            detail
+        )
+        assertFalse(detail.contains("http"))
+        assertFalse(detail.contains("example.invalid"))
+        assertFalse(detail.contains("user_id="))
+        assertFalse(detail.contains("apikey"))
+    }
+
+    @Test
+    fun `detail for a decode error copies only the first line`() {
+        assertEquals(
+            "SerializationException: Expected start of the array '[', but had '{' instead",
+            TcpayLogic.shortErrorDetail(
+                kotlinx.serialization.SerializationException(
+                    "Expected start of the array '[', but had '{' instead\nsecond line"
+                )
+            )
+        )
+    }
+
+    @Test
+    fun `detail for a generic exception is the type name only`() {
+        assertEquals(
+            "Exception",
+            TcpayLogic.shortErrorDetail(Exception("boom secret"))
+        )
+    }
+
+    @Test
+    fun `detail with an empty description has no empty fragment`() {
+        assertEquals(
+            "PostgrestRestException: Something broke",
+            TcpayLogic.shortErrorDetailFacts(
+                facts(
+                    typeName = "PostgrestRestException",
+                    restError = "Something broke",
+                    restDescription = "",
+                    message = "Something broke",
+                )
+            )
+        )
+    }
 }

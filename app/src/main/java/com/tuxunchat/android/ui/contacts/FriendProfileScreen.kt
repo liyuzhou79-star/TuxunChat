@@ -1086,6 +1086,26 @@ fun FriendSettingsScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                // §117.1: a visible clear entry — blank
+                                // save already clears, but nothing on
+                                // screen said so. Only when a remark
+                                // exists; clearing restores the nickname.
+                                if (remark != null) {
+                                    TextButton(
+                                        onClick = {
+                                            editRemark = false
+                                            remarkInput = ""
+                                            app.remarks.setRemark(userId, "")
+                                            app.haptics.perform(HapticLevel.L1)
+                                            toast(remarkSavedText)
+                                        },
+                                        modifier = Modifier.align(Alignment.Start)
+                                    ) {
+                                        Text(
+                                            stringResource(R.string.profile_remark_clear)
+                                        )
+                                    }
+                                }
                             }
                         },
                         confirmButton = {

@@ -9487,14 +9487,12 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §116.3: version bump; v19–v24 untouched; schema-v25 in
-        // place with the pinned md5.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.53 / versionCode 105 (§116.3)",
-            gradle.contains("versionCode = 105") &&
-                gradle.contains("versionName = \"2.3.53\"")
-        )
+        // §116.3, retired in §117: the version pin lives only
+        // in the newest guard test — 2.3.54 / versionCode 106 is
+        // pinned by v2354_remark below, and this §116 test no
+        // longer gets to claim the tree is 2.3.53.
+        // (The schema-untouched nail stays, and the schema-v25
+        // md5 nail stays.)
         assertTrue(
             "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§116.3)",
             File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
@@ -9514,13 +9512,9 @@ class StructureGuardTest {
                 md5Hex(v25) == "15077a456f851c47f2fc4e5ef038f4b9"
         )
 
-        // §116.3: the About log tops at v2.3.53, v2.3.52 is history.
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.53 with v2.3.52 as history (§116.3)",
-            meScreens.contains("Triple(\"v2.3.53\", true, R.string.about_log_2353)") &&
-                meScreens.contains("Triple(\"v2.3.52\", false, R.string.about_log_2352)")
-        )
+        // §116.3, retired in §117: the About-top pin lives only
+        // in the newest guard test — the log now tops at v2.3.54
+        // (pinned by v2354_remark below), v2.3.53 is history.
 
         // §116.3: the new strings exist in both locales, same keys.
         val zh53 = Regex("name=\"([^\"]+)\"")
@@ -9588,6 +9582,220 @@ class StructureGuardTest {
         ).readText()
         assertTrue(
             "the §106 no-nested-scroll guard is retained (§116.3)",
+            guardSelf.contains("fun v2343_crashHotfix_noNestedScroll()")
+        )
+    }
+
+    /**
+     * §117: remark names, finished — the seven gaps. The remark
+     * (DisplayNames, §13.2) wins over the nickname on every
+     * listing surface, while management dialogs keep the server
+     * name. Version nail is 2.3.54 / vc106; no new schema, no new
+     * permissions; v19–v25 untouched (running them is the main
+     * session's job, not this version's).
+     */
+    @Test
+    fun v2354_remark() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §117.3: version bump; v19–v24 untouched; schema-v25 in
+        // place with the pinned md5.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.54 / versionCode 106 (§117.3)",
+            gradle.contains("versionCode = 106") &&
+                gradle.contains("versionName = \"2.3.54\"")
+        )
+        assertTrue(
+            "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§117.3)",
+            File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
+                File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
+                File(projectRoot, "schema-v21.sql").readText()
+                    .contains("case when p_kind = 'gift' then 'gift_out'") &&
+                File(projectRoot, "schema-v22.sql").readText().contains("tcpay_checkins") &&
+                File(projectRoot, "schema-v23.sql").readText().contains("group_join_requests") &&
+                File(projectRoot, "schema-v24.sql").readText()
+                    .contains("group_transfer_ownership")
+        )
+        val v25 = File(projectRoot, "schema-v25.sql")
+        assertTrue(
+            "schema-v25.sql is in place with create_group_with_members and the pinned md5 (§117.3)",
+            v25.exists() &&
+                v25.readText().contains("create_group_with_members") &&
+                md5Hex(v25) == "15077a456f851c47f2fc4e5ef038f4b9"
+        )
+
+        // §117.3: the About log tops at v2.3.54, v2.3.53 is history.
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.54 with v2.3.53 as history (§117.3)",
+            meScreens.contains("Triple(\"v2.3.54\", true, R.string.about_log_2354)") &&
+                meScreens.contains("Triple(\"v2.3.53\", false, R.string.about_log_2353)")
+        )
+
+        // §117.3: the new strings exist in both locales, same keys.
+        val zh54 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2354.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en54 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2354.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2354 must exist in both locales with the same keys (§117.3)",
+            zh54.isNotEmpty() && zh54 == en54 &&
+                zh54.containsAll(
+                    listOf(
+                        "about_log_2354",
+                        "profile_remark_clear",
+                        "tcpay_error_session_expired",
+                        "tcpay_copy_error_detail"
+                    )
+                )
+        )
+
+        // §117.1 gap ①: the member grid reads the resolved name,
+        // except my own tile, which keeps my nickname.
+        val manage = File(root, "ui/groups/GroupManageScreens.kt").readText()
+        assertTrue(
+            "the member grid reads the resolved name, my own tile keeps my nickname (§117.1)",
+            manage.contains("val displayName = if (isMe) profile.shownName else app.displayName(profile)")
+        )
+
+        // §117.1 gap ⑥: the transfer dialog uses the server name,
+        // never my local remark.
+        assertTrue(
+            "the transfer dialog reads the raw nickname, never displayProfile (§117.1)",
+            manage.contains("transfer.second.shownName") &&
+                !manage.contains("displayProfile(transfer.second)")
+        )
+
+        // §117.1 gaps ②③: pickers resolve remarks at load, then
+        // sort by the resolved name.
+        val pickers = File(root, "ui/groups/GroupPickers.kt").readText()
+        assertTrue(
+            "the create-group/invite picker resolves remarks at load and sorts by the resolved name (§117.1)",
+            pickers.contains("profiles.value.values.map { app.displayProfile(it) }") &&
+                pickers.contains(".sortedBy { it.shownName }")
+        )
+        val chatScreen = File(root, "ui/chats/ChatScreen.kt").readText()
+        assertTrue(
+            "the 1:1 contact-card picker resolves remarks at load and sorts by the resolved name (§117.1)",
+            chatScreen.contains("cardFriends = loaded.value.values.map { app.displayProfile(it) }") &&
+                chatScreen.contains(".sortedBy { it.shownName }")
+        )
+        val groupScreen = File(root, "ui/groups/GroupChatScreen.kt").readText()
+        assertTrue(
+            "the group contact-card picker resolves remarks at load and sorts by the resolved name (§117.1)",
+            groupScreen.contains("cardFriends = profiles.value.values.map { app.displayProfile(it) }") &&
+                groupScreen.contains(".sortedBy { it.shownName }")
+        )
+
+        // §117.1 gap ④: the temp-room list row avatar matches the
+        // resolved headline name.
+        val mainScreen = File(root, "ui/main/MainScreen.kt").readText()
+        assertTrue(
+            "the temp-room list row avatar reads the resolved name (§117.1)",
+            mainScreen.contains("app.displayProfile(it).shownName")
+        )
+
+        // §117.1 gap ⑤: screen-share titles read the resolved name.
+        val callScreens = File(root, "ui/call/CallScreens.kt").readText()
+        assertTrue(
+            "both screen-share titles read the resolved name (§117.1)",
+            callScreens.contains("peer?.let { app.displayName(it) }")
+        )
+
+        // §117.1 gap ⑦: the remark dialog has a visible clear entry.
+        val friendProfile = File(root, "ui/contacts/FriendProfileScreen.kt").readText()
+        assertTrue(
+            "the remark dialog has a visible clear-remark entry (§117.1)",
+            friendProfile.contains("stringResource(R.string.profile_remark_clear)") &&
+                friendProfile.contains("app.remarks.setRemark(userId, \"\")")
+        )
+
+        // §117.3: the §106 no-nested-scroll guard is retained.
+        val guardSelf = File(
+            projectRoot,
+            "app/src/test/java/com/tuxunchat/android/ui/StructureGuardTest.kt"
+        ).readText()
+        assertTrue(
+            "the §106 no-nested-scroll guard is retained (§117.3)",
+            guardSelf.contains("fun v2343_crashHotfix_noNestedScroll()")
+        )
+    }
+
+    /**
+     * §117: the wallet failure tells the truth — the PostgREST
+     * code is read from PostgrestRestException.code (not
+     * RestException.error, which is the human message), the
+     * matched text is the description AND the message, and the
+     * failure card carries a one-tap copy of the error detail.
+     * SESSION_EXPIRED is a first-class failure: a dead login
+     * (myId null, or PGRST301 / JWT expired) says so in words.
+     */
+    @Test
+    fun v2354_wallet_copy() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+
+        // §117.1: the classifier and the copyable detail live in
+        // TcpayLogic as pure functions, with the testable Facts
+        // core (a real RestException needs a live HttpResponse).
+        val logic = File(root, "data/TcpayLogic.kt").readText()
+        assertTrue(
+            "TcpayLogic holds the classifier, the Facts core and the copyable detail (§117.1)",
+            logic.contains("fun classifyTcpayFailure(e: Exception)") &&
+                logic.contains("fun classifyTcpayFailureFacts(f: TcpayFailureFacts)") &&
+                logic.contains("data class TcpayFailureFacts(") &&
+                logic.contains("fun shortErrorDetail(e: Exception)") &&
+                logic.contains("fun shortErrorDetailFacts(f: TcpayFailureFacts)")
+        )
+        assertTrue(
+            "the PostgREST code is read from PostgrestRestException.code, never from RestException.error (§117.7)",
+            logic.contains("PostgrestRestException") &&
+                logic.contains("postgrest?.code") &&
+                !logic.contains("rest?.error?.uppercase() == \"PGRST301\"")
+        )
+        assertTrue(
+            "the matched text is the description AND the message (§117.7)",
+            logic.contains("(rest?.description ?: \"\") + \" \" + (e.message ?: \"\")")
+        )
+
+        // §117.1: no myId-null site may still answer UNKNOWN —
+        // both wallet-chain sites answer SESSION_EXPIRED.
+        val repo = File(root, "data/TcpayRepository.kt").readText()
+        assertTrue(
+            "no myId-null site answers UNKNOWN any more (§117.1)",
+            !repo.contains("myId() ?: return Outcome.Failed(Failure.UNKNOWN)") &&
+                repo.contains("myId() ?: return Outcome.Failed(Failure.SESSION_EXPIRED)")
+        )
+
+        // §117.1: the wallet Failed branch carries the copy
+        // button, and only when there is a detail to copy.
+        val screens = File(root, "ui/tcpay/TcpayScreens.kt").readText()
+        assertTrue(
+            "the wallet failure card has the copy-details button, only when detail != null (§117.1)",
+            screens.contains("if (detail != null)") &&
+                screens.contains("stringResource(R.string.tcpay_copy_error_detail)")
+        )
+        assertTrue(
+            "SESSION_EXPIRED has its own words in tcpayFailureText (§117.1)",
+            screens.contains("SESSION_EXPIRED -> R.string.tcpay_error_session_expired")
+        )
+
+        // §117.3: the §106 no-nested-scroll guard is retained.
+        val guardSelf = File(
+            projectRoot,
+            "app/src/test/java/com/tuxunchat/android/ui/StructureGuardTest.kt"
+        ).readText()
+        assertTrue(
+            "the §106 no-nested-scroll guard is retained (§117.3)",
             guardSelf.contains("fun v2343_crashHotfix_noNestedScroll()")
         )
     }

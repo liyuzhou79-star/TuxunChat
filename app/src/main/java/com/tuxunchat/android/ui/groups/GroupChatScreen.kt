@@ -2134,7 +2134,11 @@ fun GroupChatScreen(
                     friendships.value.map { it.otherId(myProfile.id) }
                 )
                 if (profiles is RepoOutcome.Ok) {
+                    // §117.1: profiles arrive remark-resolved via
+                    // displayProfile; sort by the resolved name so
+                    // the list order matches what the rows show.
                     cardFriends = profiles.value.values.map { app.displayProfile(it) }
+                        .sortedBy { it.shownName }
                 }
             }
         }

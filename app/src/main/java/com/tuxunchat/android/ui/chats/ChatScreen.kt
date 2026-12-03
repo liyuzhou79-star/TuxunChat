@@ -932,7 +932,10 @@ fun ChatScreen(
                     .friendIds(myProfile.id, rel.value)
                 val loaded = app.friends.loadProfiles(ids)
                 if (loaded is RepoOutcome.Ok) {
-                    cardFriends = loaded.value.values
+                    // §117.1: resolve remarks at load, then sort by
+                    // the resolved name — the rows show what the
+                    // sort promises.
+                    cardFriends = loaded.value.values.map { app.displayProfile(it) }
                         .sortedBy { it.shownName }
                 }
             }
