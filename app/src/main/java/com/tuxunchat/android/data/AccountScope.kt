@@ -68,7 +68,9 @@ object AccountScope {
             // §59.10: message reminders are per-account too.
             "reminders_$uid.json",
             // §59.25: channel subscriptions are per-account too.
-            "video_subs_$uid.json"
+            "video_subs_$uid.json",
+            // §96.2: an unfinished moments post is per-account too.
+            "moments_draft_$uid.json"
         )
         for (name in fileNames) {
             runCatching { File(filesDir, name).delete() }
@@ -83,7 +85,9 @@ object AccountScope {
             "favorites_$uid",
             "stickers_$uid",
             // §63 F3: my status background local copies.
-            "status_local_$uid"
+            "status_local_$uid",
+            // §96.2: the moments-draft media directory.
+            "moments_draft_$uid"
         )) {
             runCatching { File(filesDir, name).deleteRecursively() }
         }

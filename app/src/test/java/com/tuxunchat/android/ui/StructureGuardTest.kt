@@ -6498,14 +6498,12 @@ class StructureGuardTest {
                 pendingBranch.contains("TcpayServerPendingCard")
         )
 
-        // §95.5: version bump, the bilingual string file, and the
-        // untouched schemas (this version adds no schema file).
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.33 / versionCode 85 (§95.6)",
-            gradle.contains("versionCode = 85") &&
-                gradle.contains("versionName = \"2.3.33\"")
-        )
+        // §95.6, retired in §96: the version pin lives only in the
+        // newest guard test — v2.3.34 / versionCode 86 is pinned
+        // by v2334_momentsDraftStaysWired below, and this §95
+        // test no longer gets to claim the tree is 2.3.33.
+        // (The strings_v2333 bilingual check stays: the file is
+        // still there and still has to match across locales.)
         val resDir = File(root, "../../../../res").canonicalFile
         val zhKeys = Regex("name=\"([^\"]+)\"")
             .findAll(File(resDir, "values/strings_v2333.xml").readText())
@@ -6529,6 +6527,141 @@ class StructureGuardTest {
         )
         assertTrue(
             "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§95.6)",
+            File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
+                File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
+                File(projectRoot, "schema-v21.sql").readText()
+                    .contains("case when p_kind = 'gift' then 'gift_out'") &&
+                File(projectRoot, "schema-v22.sql").readText().contains("tcpay_checkins") &&
+                File(projectRoot, "schema-v23.sql").readText().contains("group_join_requests") &&
+                File(projectRoot, "schema-v24.sql").readText()
+                    .contains("group_transfer_ownership")
+        )
+    }
+
+    @Test
+    fun v2334_momentsDraftStaysWired() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+
+        // §96.2: the moments-draft store exists and follows the
+        // DraftsStore shape — per-account files, atomic writes,
+        // media next to the JSON, no server anywhere.
+        val storeRaw = File(
+            root, "data/MomentsDraftStore.kt"
+        ).readText()
+        assertTrue(
+            "MomentsDraftStore must bind per account and persist the draft (§96.2)",
+            storeRaw.contains("fun bindAccount(uid: String?)") &&
+                storeRaw.contains("fun saveDraft(") &&
+                storeRaw.contains("fun clearDraft()") &&
+                storeRaw.contains("fun readMedia(") &&
+                storeRaw.contains("fun loadDraftMedia(") &&
+                storeRaw.contains("moments_draft_") &&
+                storeRaw.contains("scopedFile") &&
+                storeRaw.contains("scopedDir") &&
+                storeRaw.contains("AtomicFiles.writeTextAtomic") &&
+                storeRaw.contains("AtomicFiles.writeBytesAtomic")
+        )
+        assertTrue(
+            "MomentsDraftLogic must define the empty rule and the canonical form (§96.2)",
+            storeRaw.contains("fun isEmpty(") &&
+                storeRaw.contains("fun normalizeVisibility(") &&
+                storeRaw.contains("fun normalizeRemindIds(") &&
+                storeRaw.contains("fun hasVideo(") &&
+                storeRaw.contains("fun toDraft(") &&
+                storeRaw.contains("MAX_REMIND_IDS = 10")
+        )
+
+        // §96.2: the compose page asks about the unfinished post,
+        // saves while editing, saves again on exit, and clears the
+        // draft once the post is published.
+        val composeRaw = File(
+            root, "ui/discover/MomentsComposeScreen.kt"
+        ).readText()
+        assertTrue(
+            "the compose page must offer to resume an unfinished post (§96.2)",
+            composeRaw.contains("moments_draft_resume_title") &&
+                composeRaw.contains("moments_draft_resume_body") &&
+                composeRaw.contains("moments_draft_resume_continue") &&
+                composeRaw.contains("moments_draft_resume_discard") &&
+                composeRaw.contains("loadDraftMedia(")
+        )
+        assertTrue(
+            "the compose page must debounce-save, save on exit, and clear on publish (§96.2)",
+            composeRaw.contains("fun saveCurrentDraft()") &&
+                composeRaw.contains("delay(500)") &&
+                composeRaw.contains("DisposableEffect(Unit)") &&
+                composeRaw.contains("momentsDrafts.clearDraft()") &&
+                composeRaw.contains("momentsDrafts.saveDraft(")
+        )
+
+        // §96.3: the temp room keeps its draft like every other chat.
+        val tempRaw = File(
+            root, "ui/chats/TempChatScreen.kt"
+        ).readText()
+        assertTrue(
+            "the temp room must restore, debounce-save and clear its draft on send (§96.3)",
+            tempRaw.contains("DraftLogic.tempKey(roomId)") &&
+                tempRaw.contains("draftRestored") &&
+                tempRaw.contains("delay(500)") &&
+                tempRaw.contains("app.drafts.setDraft(draftKey, \"\")")
+        )
+
+        // §96.2: the store is wired into the app, bound per
+        // account, cleaned up on account removal, and reported
+        // by the recovery notice when its file is damaged.
+        val appRaw = File(root, "../TuxunChatApp.kt").readText()
+        assertTrue(
+            "TuxunChatApp must own and bind the moments-draft store (§96.2)",
+            appRaw.contains("momentsDrafts") &&
+                appRaw.contains("MomentsDraftStore(this)") &&
+                appRaw.contains("momentsDrafts.bindAccount(uid)")
+        )
+        val scopeRaw = File(root, "data/AccountScope.kt").readText()
+        assertTrue(
+            "account removal must delete the moments-draft file and media dir (§96.2)",
+            scopeRaw.contains("moments_draft_\$uid.json") &&
+                scopeRaw.contains("\"moments_draft_\$uid\"")
+        )
+        val recoveryRaw = File(root, "util/StoreRecovery.kt").readText()
+        assertTrue(
+            "StoreRecovery must know the moments-draft label (§96.2)",
+            recoveryRaw.contains("MOMENTS_DRAFT = \"moments_draft\"")
+        )
+        val activityRaw = File(root, "../MainActivity.kt").readText()
+        assertTrue(
+            "the recovery notice must map the moments-draft label to words (§96.2)",
+            activityRaw.contains("MOMENTS_DRAFT to R.string.recovery_item_moments_draft")
+        )
+
+        // §96.5/96.6: version bump, the bilingual string file, and
+        // the untouched schemas (this version adds no schema file).
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.34 / versionCode 86 (§96.6)",
+            gradle.contains("versionCode = 86") &&
+                gradle.contains("versionName = \"2.3.34\"")
+        )
+        val resDir = File(root, "../../../../res").canonicalFile
+        val zhKeys = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2334.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val enKeys = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2334.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2334 must exist in both locales with the same keys (§96.5)",
+            zhKeys.isNotEmpty() && zhKeys == enKeys &&
+                zhKeys.contains("moments_draft_resume_title") &&
+                zhKeys.contains("moments_draft_resume_body") &&
+                zhKeys.contains("moments_draft_resume_continue") &&
+                zhKeys.contains("moments_draft_resume_discard") &&
+                zhKeys.contains("recovery_item_moments_draft")
+        )
+        assertTrue(
+            "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§96.6)",
             File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
                 File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
                 File(projectRoot, "schema-v21.sql").readText()

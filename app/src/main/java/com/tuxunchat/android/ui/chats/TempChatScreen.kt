@@ -228,6 +228,33 @@ fun TempChatScreen(
         mutableStateOf<com.tuxunchat.android.data.QuoteData?>(null)
     }
 
+    // ---- draft (§96.3): same restore / debounce-save / clear-on-send as ChatScreen ----
+    val draftKey = remember(roomId) {
+        com.tuxunchat.android.data.DraftLogic.tempKey(roomId)
+    }
+    val draftsLoaded by app.drafts.loaded.collectAsState()
+    var draftRestored by remember { mutableStateOf(false) }
+    LaunchedEffect(draftsLoaded) {
+        if (draftsLoaded && !draftRestored) {
+            draftRestored = true
+            val saved = app.drafts.draftFor(draftKey)
+            if (saved != null && input.text.isEmpty()) {
+                input = TextFieldValue(saved, TextRange(saved.length))
+            }
+        }
+    }
+    LaunchedEffect(input.text) {
+        if (!draftRestored) return@LaunchedEffect
+        kotlinx.coroutines.delay(500)
+        app.drafts.setDraft(draftKey, input.text)
+    }
+    DisposableEffect(draftKey) {
+        onDispose {
+            // Leaving the page keeps whatever is still in the box (§13.4).
+            app.drafts.setDraft(draftKey, input.text)
+        }
+    }
+
     // ---- spoiler typing (§59.18 machinery, same as ChatScreen) ----
     var spoilerOn by remember { mutableStateOf(false) }
     var spoilerSegs by remember { mutableStateOf<List<IntRange>>(emptyList()) }
@@ -326,6 +353,8 @@ fun TempChatScreen(
         val spoilerRanges = com.tuxunchat.android.util.SpoilerRanges
             .shiftForTrimmedText(input.text, currentSpoilerRanges())
         input = TextFieldValue("")
+        // §96.3: sent — the draft is done.
+        app.drafts.setDraft(draftKey, "")
         spoilerSegs = emptyList()
         spoilerFrom = null
         spoilerOn = false

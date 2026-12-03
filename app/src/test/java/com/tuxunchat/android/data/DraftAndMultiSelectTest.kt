@@ -18,6 +18,13 @@ class DraftAndMultiSelectTest {
     }
 
     @Test
+    fun draftKeys_tempRoomHasItsOwnNamespace() {
+        assertEquals("temp:r-1", DraftLogic.tempKey("r-1"))
+        assertTrue(DraftLogic.tempKey("x") != DraftLogic.peerKey("x"))
+        assertTrue(DraftLogic.tempKey("x") != DraftLogic.groupKey("x"))
+    }
+
+    @Test
     fun draftNormalize_keepsTextTrimsEdges() {
         assertEquals("你好", DraftLogic.normalize("  你好  "))
         assertEquals("写了一半的消息", DraftLogic.normalize("写了一半的消息"))

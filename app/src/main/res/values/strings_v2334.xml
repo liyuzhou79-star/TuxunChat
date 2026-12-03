@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- §96 (v2.3.34): moments compose draft — resume prompt, recovery label. -->
+<resources>
+    <string name="moments_draft_resume_title">上次没发完的朋友圈</string>
+    <string name="moments_draft_resume_body">上次写到一半没发出去，要继续写吗？</string>
+    <string name="moments_draft_resume_continue">继续编辑</string>
+    <string name="moments_draft_resume_discard">丢弃</string>
+    <string name="recovery_item_moments_draft">朋友圈草稿</string>
+</resources>

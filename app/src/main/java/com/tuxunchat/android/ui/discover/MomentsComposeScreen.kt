@@ -42,6 +42,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -99,6 +102,65 @@ fun MomentsComposeScreen(
     }
     var publishing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+
+    // ---- moments draft (§96.2): resume prompt, debounce-save, save on exit ----
+    val momentsDraft by app.momentsDrafts.draft.collectAsState()
+    val momentsDraftLoaded by app.momentsDrafts.loaded.collectAsState()
+    var resumeDialogOpen by remember { mutableStateOf(false) }
+    var draftDecisionDone by remember { mutableStateOf(false) }
+    var resumeDismissed by remember { mutableStateOf(false) }
+    var saveArmed by remember { mutableStateOf(false) }
+
+    // Declared before every effect that uses it (local-fun ordering).
+    fun saveCurrentDraft() {
+        app.momentsDrafts.saveDraft(
+            com.tuxunchat.android.data.MomentsDraftLogic.Input(
+                text = text,
+                images = images,
+                videoBytes = video?.bytes,
+                videoThumb = video?.thumbJpeg,
+                videoDurationSec = video?.durationSec ?: 0,
+                visibility = visibility,
+                spoiler = spoilerPost,
+                remindIds = remindIds.toList()
+            )
+        )
+    }
+
+    fun editorIsEmpty(): Boolean =
+        text.isBlank() && images.isEmpty() && video == null &&
+            visibility == Moment.VISIBILITY_PUBLIC && !spoilerPost &&
+            remindIds.isEmpty()
+
+    LaunchedEffect(momentsDraftLoaded) {
+        if (momentsDraftLoaded && !draftDecisionDone) {
+            draftDecisionDone = true
+            val saved = momentsDraft
+            if (saved != null && editorIsEmpty() && !resumeDismissed) {
+                resumeDialogOpen = true
+            } else {
+                saveArmed = true
+            }
+        }
+    }
+    LaunchedEffect(text, images, video, visibility, spoilerPost, remindIds) {
+        if (!saveArmed) {
+            // The resume dialog was dismissed without a choice: only
+            // start saving once the user actually types something —
+            // an untouched empty editor must never clear the draft
+            // they have not decided on yet.
+            if (!editorIsEmpty()) saveArmed = true else return@LaunchedEffect
+        }
+        if (resumeDialogOpen) return@LaunchedEffect
+        kotlinx.coroutines.delay(500)
+        saveCurrentDraft()
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            // Leaving the page keeps whatever is still in the editor (§96.2).
+            if (saveArmed && !resumeDialogOpen) saveCurrentDraft()
+        }
+    }
     val videoTooLongText = stringResource(com.tuxunchat.android.R.string.moments_video_too_long)
     val tooLongText = stringResource(
         com.tuxunchat.android.R.string.input_too_long,
@@ -212,6 +274,8 @@ fun MomentsComposeScreen(
                     spoiler = spoilerPost && text.isNotBlank()
                 )) {
                     is MomentsOutcome.Ok -> {
+                        // §96.2: published — the draft is done, clear it.
+                        app.momentsDrafts.clearDraft()
                         app.haptics.perform(HapticLevel.L2)
                         onPublished()
                         return@launch
@@ -490,6 +554,59 @@ fun MomentsComposeScreen(
                 )
             }
         }
+    }
+    if (resumeDialogOpen) {
+        // §96.2: an unfinished post is waiting — resume it or throw
+        // it away. Dismissing the dialog (back) leaves the draft
+        // alone; it is asked about again next time the page opens.
+        val savedDraft = momentsDraft
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = {
+                resumeDialogOpen = false
+                resumeDismissed = true
+            },
+            title = {
+                Text(stringResource(com.tuxunchat.android.R.string.moments_draft_resume_title))
+            },
+            text = {
+                Text(stringResource(com.tuxunchat.android.R.string.moments_draft_resume_body))
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        resumeDialogOpen = false
+                        saveArmed = true
+                        val draft = savedDraft
+                        if (draft != null) {
+                            scope.launch {
+                                val media = app.momentsDrafts.loadDraftMedia(draft)
+                                text = draft.text
+                                images = media.images
+                                video = media.video
+                                visibility =
+                                    com.tuxunchat.android.data.MomentsDraftLogic
+                                        .normalizeVisibility(draft.visibility)
+                                spoilerPost = draft.spoiler
+                                remindIds = draft.remindIds.toSet()
+                            }
+                        }
+                    }
+                ) {
+                    Text(stringResource(com.tuxunchat.android.R.string.moments_draft_resume_continue))
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        resumeDialogOpen = false
+                        saveArmed = true
+                        app.momentsDrafts.clearDraft()
+                    }
+                ) {
+                    Text(stringResource(com.tuxunchat.android.R.string.moments_draft_resume_discard))
+                }
+            }
+        )
     }
     if (remindPickerOpen) {
         androidx.compose.runtime.LaunchedEffect(remindPickerOpen) {

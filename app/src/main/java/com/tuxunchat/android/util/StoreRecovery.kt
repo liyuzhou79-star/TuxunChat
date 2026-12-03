@@ -39,11 +39,13 @@ object StoreRecovery {
     const val SETTINGS = "settings"
     const val VIDEO_SUBS = "video_subs"
     const val REMINDERS = "reminders"
+    /** §96.2: an unfinished moments post. */
+    const val MOMENTS_DRAFT = "moments_draft"
 
     /** Display order for the notice (roughly: most important first). */
     val ALL_LABELS = listOf(
         CHAT, GROUP, FAVORITES, DRAFTS, REMARKS, STICKERS, TAGS,
-        DESTROY, ACCOUNTS, SETTINGS, VIDEO_SUBS, REMINDERS
+        DESTROY, ACCOUNTS, SETTINGS, VIDEO_SUBS, REMINDERS, MOMENTS_DRAFT
     )
 
     private const val FILE = "store_recovery"

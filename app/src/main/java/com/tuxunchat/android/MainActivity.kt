@@ -2588,7 +2588,8 @@ private fun AppRoot(app: TuxunChatApp) {
             StoreRecovery.ACCOUNTS to R.string.recovery_item_accounts,
             StoreRecovery.SETTINGS to R.string.recovery_item_settings,
             StoreRecovery.VIDEO_SUBS to R.string.recovery_item_video_subs,
-            StoreRecovery.REMINDERS to R.string.recovery_item_reminders
+            StoreRecovery.REMINDERS to R.string.recovery_item_reminders,
+            StoreRecovery.MOMENTS_DRAFT to R.string.recovery_item_moments_draft
         )
         AlertDialog(
             onDismissRequest = { recoveryNote = emptySet() },

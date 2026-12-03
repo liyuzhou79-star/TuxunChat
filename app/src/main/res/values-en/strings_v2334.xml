@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- §96 (v2.3.34): moments compose draft — resume prompt, recovery label. -->
+<resources>
+    <string name="moments_draft_resume_title">Unfinished post</string>
+    <string name="moments_draft_resume_body">You left a post unfinished. Keep editing it?</string>
+    <string name="moments_draft_resume_continue">Keep editing</string>
+    <string name="moments_draft_resume_discard">Discard</string>
+    <string name="recovery_item_moments_draft">Moments draft</string>
+</resources>

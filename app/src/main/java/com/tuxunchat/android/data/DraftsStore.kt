@@ -25,6 +25,9 @@ object DraftLogic {
 
     fun groupKey(groupId: String): String = "group:$groupId"
 
+    /** §96.3: a temp room's draft key — its own namespace, never colliding with peer:/group:. */
+    fun tempKey(roomId: String): String = "temp:$roomId"
+
     /**
      * The text to store, or null when the draft must be cleared.
      * §55.3 F7: a draft of nothing but zero-width characters is
