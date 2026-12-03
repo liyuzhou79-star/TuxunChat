@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -102,6 +103,16 @@ fun NewFriendsScreen(
                             }
                         val incomingRows =
                             rowsOf(Relations.incomingRequests(myProfile.id, rows))
+                        // §136.1 F1: rows I just accepted stay visible,
+                        // flipped to "已添加" — a realtime reload would
+                        // otherwise drop them the moment the accept
+                        // lands (they are no longer pending).
+                        val acceptedRows = rows.filter {
+                            it.status == Friendship.STATUS_ACCEPTED &&
+                                it.otherId(myProfile.id) in justAccepted
+                        }.mapNotNull { f ->
+                            map[f.otherId(myProfile.id)]?.let { RequestRow(f, it) }
+                        }
                         // §66 F3: the request list has been seen —
                         // the posted request notifications are
                         // stale now and go with the viewing, the
@@ -114,7 +125,7 @@ fun NewFriendsScreen(
                             )
                         }
                         ui = NewFriendsUi.Loaded(
-                            incoming = incomingRows,
+                            incoming = incomingRows + acceptedRows,
                             outgoing = rowsOf(Relations.outgoingRequests(myProfile.id, rows))
                         )
                     }
@@ -136,6 +147,21 @@ fun NewFriendsScreen(
         } catch (e: Throwable) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             ui = NewFriendsUi.Failed(cannotLoadText)
+        }
+    }
+
+    // §136.1 F1: a request that arrives — or is answered or
+    // withdrawn elsewhere — while this page is open reloads the
+    // list. The bottom-nav badge already did this (MainScreen
+    // C11: the same counter), the open page did not, so a new
+    // request only surfaced on re-entry.
+    val friendshipChanges by app.chat.friendshipChanges.collectAsState()
+    LaunchedEffect(friendshipChanges) {
+        if (friendshipChanges == 0) return@LaunchedEffect
+        try {
+            load()
+        } catch (e: Throwable) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
         }
     }
 

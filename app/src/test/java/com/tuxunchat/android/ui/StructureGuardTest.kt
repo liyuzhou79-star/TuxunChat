@@ -10708,14 +10708,10 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §135: the nail moves to 2.3.72 / vc124 — the version
-        // pin lives only in the newest guard test.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.72 / versionCode 124 (§135)",
-            gradle.contains("versionCode = 124") &&
-                gradle.contains("versionName = \"2.3.72\"")
-        )
+        // §136: the nail moves to 2.3.73 / vc125 — the version
+        // pin lives only in the newest guard test (v2373_session).
+        // (The version assertion that used to live here moved
+        // with it; this guard keeps only the schema pins below.)
         // §135: no new schema this version — the v19–v29 pins
         // carry over unchanged from §133.
         val pinnedMd5 = mapOf(
@@ -10739,13 +10735,8 @@ class StructureGuardTest {
             )
         }
 
-        // §135: the About log tops at v2.3.72, v2.3.71 is history.
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.72 with v2.3.71 as history (§135)",
-            meScreens.contains("Triple(\"v2.3.72\", true, R.string.about_log_2372)") &&
-                meScreens.contains("Triple(\"v2.3.71\", false, R.string.about_log_2371)")
-        )
+        // §136: the About log tops at v2.3.73 now — the top-entry
+        // assertion moved to v2373_session with the version pin.
 
         // §135: the new strings exist in both locales, same keys.
         val zh72 = Regex("name=\"([^\"]+)\"")
@@ -10762,6 +10753,115 @@ class StructureGuardTest {
                         "about_log_2372"
                     )
                 )
+        )
+    }
+
+    @Test
+    fun v2373_session() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §136: the nail moves to 2.3.73 / vc125 — the version
+        // pin lives only in the newest guard test.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.73 / versionCode 125 (§136)",
+            gradle.contains("versionCode = 125") &&
+                gradle.contains("versionName = \"2.3.73\"")
+        )
+        // §136: no new schema this version — the v19–v29 pins
+        // carry over unchanged from §133.
+        val pinnedMd5 = mapOf(
+            "schema-v19.sql" to "621d7c6783062518aeba0f17b6c67038",
+            "schema-v20.sql" to "77f686eabb2257c1e33888cea2c6d6a2",
+            "schema-v21.sql" to "58d2f78bb53913e3a1ab05d2ae53c0de",
+            "schema-v22.sql" to "e6a7325a2e833fb5f02b0e2e78e4851c",
+            "schema-v23.sql" to "fb85e00e4a82a3c96979533769deb747",
+            "schema-v24.sql" to "adaec838a6516c4680ebafe0e3e1a962",
+            "schema-v25.sql" to "15077a456f851c47f2fc4e5ef038f4b9",
+            "schema-v26.sql" to "f20c943325248cf1ffb78c2c33c49fe2",
+            "schema-v27.sql" to "6c5c6041c6f647195161e5cbe0e3721b",
+            "schema-v28.sql" to "bc372ecae760a63fefcd199f9fbe6d9c",
+            "schema-v29.sql" to "1ec006fe96a742e3019b04273fb94924"
+        )
+        for ((name, md5) in pinnedMd5) {
+            val file = File(projectRoot, name)
+            assertTrue(
+                "$name md5 is pinned (§133)",
+                file.exists() && md5Hex(file) == md5
+            )
+        }
+
+        // §136: the About log tops at v2.3.73, v2.3.72 is history.
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.73 with v2.3.72 as history (§136)",
+            meScreens.contains("Triple(\"v2.3.73\", true, R.string.about_log_2373)") &&
+                meScreens.contains("Triple(\"v2.3.72\", false, R.string.about_log_2372)")
+        )
+
+        // §136: the new strings exist in both locales, same keys.
+        val zh73 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2373.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en73 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2373.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2373 must exist in both locales with the same keys (§136)",
+            zh73.isNotEmpty() && zh73 == en73 &&
+                zh73.containsAll(
+                    listOf(
+                        "about_log_2373"
+                    )
+                )
+        )
+    }
+
+    /**
+     * §136.1 F1: the new-friends page used to load its list once
+     * on entry (and after a local remove) — a request arriving,
+     * answered or withdrawn elsewhere while the page was open
+     * only surfaced on re-entry, even though the same realtime
+     * counter already refreshed the bottom-nav badge (MainScreen
+     * C11). The page now collects friendshipChanges and reloads
+     * on every bump (skipping the initial 0), and the reload
+     * keeps rows just accepted visible, flipped to "已添加".
+     * The channel also gained the DELETE leg (both directions),
+     * so a withdrawal or rejection bumps the counter too — the
+     * audit D14 member-delete precedent on group_members.
+     */
+    @Test
+    fun v2373_new_friends_live_refresh() {
+        val root = mainSourceRoot()
+        val screen = File(root, "ui/contacts/NewFriendsScreen.kt").readText()
+        assertTrue(
+            "the new-friends page must collect friendshipChanges (§136.1 F1)",
+            screen.contains(
+                "val friendshipChanges by app.chat.friendshipChanges.collectAsState()"
+            ) &&
+                screen.contains("LaunchedEffect(friendshipChanges)") &&
+                screen.contains("if (friendshipChanges == 0) return@LaunchedEffect")
+        )
+        assertTrue(
+            "a realtime reload must keep just-accepted rows visible as added (§136.1 F1)",
+            screen.contains("it.otherId(myProfile.id) in justAccepted") &&
+                screen.contains("incoming = incomingRows + acceptedRows")
+        )
+        val repo = File(root, "data/ChatRepository.kt").readText()
+        assertTrue(
+            "the friend channel must subscribe to deletes in both directions (§136.1 F1)",
+            repo.contains(
+                "val friendDeletes = friendChannelRef.postgresChangeFlow<PostgresAction.Delete>(\"public\")"
+            ) &&
+                repo.contains(
+                    "val friendDeletesMine = friendChannelRef.postgresChangeFlow<PostgresAction.Delete>(\"public\")"
+                ) &&
+                repo.contains("friendDeletes.collect {") &&
+                repo.contains("friendDeletesMine.collect {")
         )
     }
 

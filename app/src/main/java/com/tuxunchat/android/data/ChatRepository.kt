@@ -882,6 +882,23 @@ class ChatRepository(
             table = "friendships"
             filter("requester_id", FilterOperator.EQ, me)
         }
+        // §136.1 F1: a withdrawal or a rejection is a DELETE, not
+        // an UPDATE — without this leg the open request list (and
+        // the tab badge) only refreshed on re-entry for those two
+        // cases, while inserts/updates already bumped live (C11).
+        // Same shape as audit D14's member-delete flow on
+        // group_members; the payload is never read, only the bump.
+        // If the server never delivers deletes, the page still
+        // refreshes on entry and accepting a withdrawn row fails
+        // honestly (65 F3 verify), so this leg can only help.
+        val friendDeletes = friendChannelRef.postgresChangeFlow<PostgresAction.Delete>("public") {
+            table = "friendships"
+            filter("addressee_id", FilterOperator.EQ, me)
+        }
+        val friendDeletesMine = friendChannelRef.postgresChangeFlow<PostgresAction.Delete>("public") {
+            table = "friendships"
+            filter("requester_id", FilterOperator.EQ, me)
+        }
         friendChannel = friendChannelRef
         runCatching { friendChannelRef.subscribe() }
         synchronized(realtimeJobs) {
@@ -894,6 +911,20 @@ class ChatRepository(
             }
             realtimeJobs += scope.launch {
                 friendUpdates.collect {
+                    if (SyncOwnership.isCurrent(me, AccountScope.currentUid)) {
+                        friendshipChanges.value += 1
+                    }
+                }
+            }
+            realtimeJobs += scope.launch {
+                friendDeletes.collect {
+                    if (SyncOwnership.isCurrent(me, AccountScope.currentUid)) {
+                        friendshipChanges.value += 1
+                    }
+                }
+            }
+            realtimeJobs += scope.launch {
+                friendDeletesMine.collect {
                     if (SyncOwnership.isCurrent(me, AccountScope.currentUid)) {
                         friendshipChanges.value += 1
                     }
