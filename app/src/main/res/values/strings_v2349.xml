@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.49 (§112): merged forwarding — pick several messages,
+     tap Merge forward, and the other side gets one chat-history
+     card; tap it to read each message, open pictures, listen to
+     voice clips and play videos. Red packets, transfers and
+     burn-after-reading messages are never merged in. -->
+<resources>
+    <string name="chat_merge_forward">合并转发</string>
+    <string name="merge_forward_title">合并转发</string>
+    <string name="merge_forward_skipped_some">有 %1$d 条消息不能转发，已跳过</string>
+    <string name="merge_forward_all_blocked">选中的消息都不能合并转发</string>
+    <string name="main_summary_mergefwd">[聊天记录]</string>
+    <string name="merge_record_title">聊天记录</string>
+    <string name="merge_record_subtitle">%1$s · 共 %2$d 条</string>
+    <string name="merge_record_subtitle_no_source">共 %1$d 条</string>
+    <string name="merge_record_media_failed">这条媒体打不开</string>
+    <string name="about_log_2349">多选消息可以合并转发了：选几条消息点「合并转发」，对方收到一张聊天记录卡片，点开逐条看，图片能放大、语音能听、视频能播；红包、转账、阅后即焚的消息不会被合进来。</string>
+</resources>

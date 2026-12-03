@@ -122,6 +122,8 @@ fun GroupChatScreen(
     onOpenForward: () -> Unit,
     onOpenCardProfile: (String) -> Unit,
     onBack: () -> Unit,
+    // §112.1: tapping a merged-forward card opens its record detail.
+    onOpenMergedRecord: () -> Unit = {},
     // §76.6: the map picker (send) and map viewer (tap a bubble).
     onOpenLocationPicker: () -> Unit = {},
     onOpenLocationView: () -> Unit = {},
@@ -565,10 +567,14 @@ fun GroupChatScreen(
                 else -> {
                     val decoded = app.groups.decryptEnvelope(message)
                     if (decoded == null ||
-                        decoded.isTransfer || decoded.isPacket
+                        decoded.isTransfer || decoded.isPacket ||
+                        decoded.isMergeForward
                     ) {
                         // §86.1: a packet card is a claim
                         // credential, never a keepsake.
+                        // §112.1: a merged record's media pointers
+                        // are sealed under this group's key — the
+                        // favorites page could not open them.
                         null
                     } else {
                         // §67 F3: spoiler ranges ride along, as on
@@ -985,6 +991,9 @@ fun GroupChatScreen(
     val packetForwardSkippedAllText = stringResource(
         com.tuxunchat.android.R.string.tcpay_packet_forward_skipped_all
     )
+    val mergeForwardAllBlockedText = stringResource(
+        com.tuxunchat.android.R.string.merge_forward_all_blocked
+    )
 
     // §86.4: packet-card states live in the TCPay cache (server
     // reads). On entry and on new messages, re-read every
@@ -1167,8 +1176,14 @@ fun GroupChatScreen(
         // §86.1: a packet card is a claim credential — it never
         // leaves this conversation. Filter it out here and say so
         // once on the picker (ForwardBus.skippedPacketCount).
+        // §112.1: a merged record is filtered the same way — a
+        // single forward would arrive as its bare title.
         val (forwardable, skipped) = picked.partition { message ->
-            app.groups.decryptEnvelope(message)?.isPacket != true
+            val decoded = app.groups.decryptEnvelope(message)
+            decoded?.isPacket != true && decoded?.isMergeForward != true
+        }
+        val skippedMerged = skipped.count { message ->
+            app.groups.decryptEnvelope(message)?.isMergeForward == true
         }
         if (forwardable.isEmpty()) {
             exitMultiSelect()
@@ -1178,12 +1193,95 @@ fun GroupChatScreen(
             return
         }
         val sources = forwardable.map { forwardSourceOf(it) }
-        com.tuxunchat.android.data.ForwardBus.skippedPacketCount = skipped.size
+        com.tuxunchat.android.data.ForwardBus.skippedPacketCount =
+            skipped.size - skippedMerged
+        com.tuxunchat.android.data.ForwardBus.skippedMergeCount = skippedMerged
         com.tuxunchat.android.data.ForwardBus.sources = sources
         com.tuxunchat.android.data.ForwardBus.source = sources.first()
         exitMultiSelect()
         app.haptics.perform(HapticLevel.L1)
         onOpenForward()
+    }
+
+    /**
+     * Merged forwarding (§112.1): builds one record draft from the
+     * selection and opens the picker in merged mode. Blocked rows
+     * are counted, never silently dropped; when nothing is
+     * mergeable the picker never opens.
+     */
+    fun multiMergeForward() {
+        val picked = selectedMessages()
+        if (picked.isEmpty()) return
+        val classified = picked.map { message ->
+            val decoded = app.groups.decryptEnvelope(message)
+            message to com.tuxunchat.android.data.MergeForwardLogic.classify(
+                isText = message.msgType == com.tuxunchat.android.data.MessageRow.TYPE_TEXT,
+                isImage = message.isImage(),
+                isVoice = message.isVoice(),
+                isVideo = message.isVideo(),
+                isSticker = message.isSticker(),
+                decoded = decoded,
+                burnSeconds = message.burnSeconds,
+                tempId = message.tempId
+            )
+        }
+        val mergeable = classified.filter { it.second == null }.map { it.first }
+        val blocked = classified.size - mergeable.size
+        if (mergeable.isEmpty()) {
+            exitMultiSelect()
+            scope.launch { snackbar.showSnackbar(mergeForwardAllBlockedText) }
+            return
+        }
+        val draft = com.tuxunchat.android.data.MergedDraft(
+            id = java.util.UUID.randomUUID().toString(),
+            items = mergeable.map { message ->
+                com.tuxunchat.android.data.MergedDraftItem(
+                    source = forwardSourceOf(message),
+                    senderName = senderNameOf(message)
+                )
+            },
+            sourceName = group?.displayName ?: groupFallback
+        )
+        com.tuxunchat.android.data.ForwardBus.mergedDraft = draft
+        com.tuxunchat.android.data.ForwardBus.skippedMergeCount = blocked
+        com.tuxunchat.android.data.ForwardBus.sources = emptyList()
+        com.tuxunchat.android.data.ForwardBus.source = null
+        exitMultiSelect()
+        app.haptics.perform(HapticLevel.L1)
+        onOpenForward()
+    }
+
+    /**
+     * Opens a merged-forward record (§112.1): decrypts the header
+     * row and hands the record plus a pointer loader to the detail
+     * screen, then navigates. The loader closes over this group's
+     * id (the key vault resolves versions per pointer).
+     */
+    fun openMergedRecord(message: LocalGroupMessage) {
+        val decoded = app.groups.decryptEnvelope(message) ?: return
+        if (!decoded.isMergeForward) return
+        val loader = object : com.tuxunchat.android.data.MergedMediaLoader {
+            override suspend fun imageBytes(pointer: String): ByteArray? =
+                app.groups.groupImageBytesFromPointer(pointer, groupId)
+
+            override suspend fun voiceBytes(pointer: String): ByteArray? =
+                app.groups.groupVoiceBytesFromPointer(pointer, groupId)
+
+            override suspend fun videoBytes(pointer: String): ByteArray? =
+                app.groups.groupVideoBytesFromPointer(pointer, groupId)
+
+            override suspend fun videoThumbBytes(pointer: String): ByteArray? =
+                app.groups.groupVideoThumbBytesFromPointer(pointer, groupId)
+        }
+        com.tuxunchat.android.ui.chats.MergedRecordState.open(
+            com.tuxunchat.android.data.MergedRecord(
+                messageId = message.id,
+                sourceName = decoded.mergeSourceName,
+                items = decoded.mergeItems
+            ),
+            loader
+        )
+        onOpenMergedRecord()
     }
 
     fun multiFavorite() {
@@ -1327,6 +1425,7 @@ fun GroupChatScreen(
                 com.tuxunchat.android.ui.chats.MultiSelectBar(
                     count = selectedIds.size,
                     onForward = { multiForward() },
+                    onMergeForward = { multiMergeForward() },
                     onFavorite = { multiFavorite() },
                     onDelete = { confirmMultiDelete = true }
                 )
@@ -1512,6 +1611,7 @@ fun GroupChatScreen(
                             },
                             onForward = { message -> forwardMessage(message) },
                             onFavorite = { message -> favoriteMessage(message) },
+                            onOpenMergedRecord = { message -> openMergedRecord(message) },
                             onRemind = { message -> remindTarget = message },
                             myProfile = myProfile,
                             onQuoteMissing = {
@@ -2388,6 +2488,8 @@ private fun GroupMessageList(
     packetStates: Map<String, com.tuxunchat.android.data.TcpayRepository.PacketState> = emptyMap(),
     /** §86.4: tapping a packet card opens its claim sheet. */
     onOpenPacket: (String) -> Unit = {},
+    /** §112.1: tapping a merged-forward card opens its record detail. */
+    onOpenMergedRecord: (LocalGroupMessage) -> Unit = {},
     onVote: (LocalGroupMessage, List<Int>) -> Unit = { _, _ -> },
     onClosePoll: (LocalGroupMessage) -> Unit = {},
     onJoinChain: (LocalGroupMessage, String) -> Unit = { _, _ -> },
@@ -2587,6 +2689,7 @@ private fun GroupMessageList(
                             onOpenLocation = onOpenLocation,
                             packetStates = packetStates,
                             onOpenPacket = onOpenPacket,
+                            onOpenMergedRecord = onOpenMergedRecord,
                             sender = senderProfiles[item.message.senderId],
                             senderMember = members.firstOrNull {
                                 it.userId == item.message.senderId
@@ -2712,6 +2815,8 @@ private fun GroupMessageBubble(
     packetStates: Map<String, com.tuxunchat.android.data.TcpayRepository.PacketState> = emptyMap(),
     /** §86.4: tapping a packet card opens its claim sheet. */
     onOpenPacket: (String) -> Unit = {},
+    /** §112.1: tapping a merged-forward card opens its record detail. */
+    onOpenMergedRecord: (LocalGroupMessage) -> Unit = {},
     /** §98.3: the sender's member row — the name row renders the
      * same role chip and current mute line as the member list.
      * Null when the sender is no longer a member: the name then
@@ -2780,12 +2885,16 @@ private fun GroupMessageBubble(
     // favorite stay off for them.
     // §86.1: a packet card is a claim credential — forward,
     // favorite, copy, recall and translate stay off for it too.
+    // §112.1: a merged record is not re-forwarded and not a
+    // keepsake, for the same reasons as on the one-to-one side.
     val isFunHeader = decoded?.isPoll == true || decoded?.isChain == true
     val canQuote = actionable &&
         (message.isImage() || message.isVoice() || message.isVideo() || decoded != null)
-    val canForward = canQuote && !isFunHeader && decoded?.isPacket != true
+    val canForward = canQuote && !isFunHeader && decoded?.isPacket != true &&
+        decoded?.isMergeForward != true
     // Favorites have no video kind (§13.1), so video is forward-only.
     val canFavorite = actionable && !isFunHeader && decoded?.isPacket != true &&
+        decoded?.isMergeForward != true &&
         (message.isImage() || message.isVoice() || decoded != null)
 
     fun quoteData(): com.tuxunchat.android.data.QuoteData =
@@ -2968,6 +3077,15 @@ private fun GroupMessageBubble(
             onJoinChain = onJoinChain,
             onLeaveChain = onLeaveChain,
             onCloseChain = onCloseChain
+        )
+        return
+    }
+    if (decoded?.isMergeForward == true) {
+        // §112.1: the merged-forward record card (shared with the
+        // one-to-one bubble) — tapping opens the record detail.
+        com.tuxunchat.android.ui.chats.MergeForwardCard(
+            decoded = decoded,
+            onOpenRecord = { onOpenMergedRecord(message) }
         )
         return
     }

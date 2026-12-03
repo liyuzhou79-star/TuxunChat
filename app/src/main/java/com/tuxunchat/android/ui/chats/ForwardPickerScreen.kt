@@ -99,9 +99,23 @@ fun ForwardPickerScreen(
     val skippedPackets = remember {
         ForwardBus.skippedPacketCount
     }
+    // §112.1: merged forwarding stashes one draft instead of a
+    // source list. Merged mode wins when both are set — the two
+    // modes are mutually exclusive by construction (multiForward
+    // never touches the draft, multiMergeForward clears sources),
+    // but the picker trusts the draft first either way.
+    val mergedDraft = remember { ForwardBus.mergedDraft }
+    val isMerged = mergedDraft != null
+    // §112.1: the same, for rows the merged-forward classifier
+    // filtered out (or merged records filtered out of a
+    // one-by-one forward).
+    val skippedMerge = remember {
+        ForwardBus.skippedMergeCount
+    }
     LaunchedEffect(Unit) {
         ForwardBus.skippedTransferCount = 0
         ForwardBus.skippedPacketCount = 0
+        ForwardBus.skippedMergeCount = 0
     }
 
     var ui by remember { mutableStateOf<PickerUi>(PickerUi.Loading) }
@@ -118,7 +132,7 @@ fun ForwardPickerScreen(
     val loadFailedText = stringResource(R.string.common_load_failed)
 
     suspend fun load() {
-        if (source == null) {
+        if (source == null && mergedDraft == null) {
             ui = PickerUi.NoSource
             return
         }
@@ -200,32 +214,60 @@ fun ForwardPickerScreen(
     }
 
     fun sendAll() {
-        if (sources.isEmpty()) return
+        if (sources.isEmpty() && mergedDraft == null) return
         sending = true
         scope.launch {
             var okCount = 0
             var failCount = 0
-            for (peerId in selectedPeers) {
-                for (src in sources) {
-                    val key = pairKey(src, "peer:$peerId")
+            if (mergedDraft != null) {
+                // §112.1: one merged send per target — the record
+                // is a single message, not one send per item. The
+                // pair key is keyed on the draft id so a retry
+                // never re-sends a target that already got it.
+                val draft = mergedDraft
+                for (peerId in selectedPeers) {
+                    val key = "merged:${draft.id}→peer:$peerId"
                     if (key in completedPairs) continue
-                    if (app.forwarder.forward(src, ForwardTarget.Peer(peerId))) {
+                    if (app.forwarder.forwardMerged(draft, ForwardTarget.Peer(peerId))) {
                         completedPairs += key
                         okCount++
                     } else {
                         failCount++
                     }
                 }
-            }
-            for (groupId in selectedGroups) {
-                for (src in sources) {
-                    val key = pairKey(src, "group:$groupId")
+                for (groupId in selectedGroups) {
+                    val key = "merged:${draft.id}→group:$groupId"
                     if (key in completedPairs) continue
-                    if (app.forwarder.forward(src, ForwardTarget.Group(groupId))) {
+                    if (app.forwarder.forwardMerged(draft, ForwardTarget.Group(groupId))) {
                         completedPairs += key
                         okCount++
                     } else {
                         failCount++
+                    }
+                }
+            } else {
+                for (peerId in selectedPeers) {
+                    for (src in sources) {
+                        val key = pairKey(src, "peer:$peerId")
+                        if (key in completedPairs) continue
+                        if (app.forwarder.forward(src, ForwardTarget.Peer(peerId))) {
+                            completedPairs += key
+                            okCount++
+                        } else {
+                            failCount++
+                        }
+                    }
+                }
+                for (groupId in selectedGroups) {
+                    for (src in sources) {
+                        val key = pairKey(src, "group:$groupId")
+                        if (key in completedPairs) continue
+                        if (app.forwarder.forward(src, ForwardTarget.Group(groupId))) {
+                            completedPairs += key
+                            okCount++
+                        } else {
+                            failCount++
+                        }
                     }
                 }
             }
@@ -235,6 +277,9 @@ fun ForwardPickerScreen(
                     app.haptics.perform(HapticLevel.L2)
                     ForwardBus.source = null
                     ForwardBus.sources = emptyList()
+                    // §112.1: the draft is spent — a second picker
+                    // open must not re-send the same record.
+                    ForwardBus.mergedDraft = null
                     onDone()
                 }
                 okCount == 0 -> {
@@ -253,7 +298,17 @@ fun ForwardPickerScreen(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.picker_forward_title)) },
+                title = {
+                    Text(
+                        stringResource(
+                            if (isMerged) {
+                                R.string.merge_forward_title
+                            } else {
+                                R.string.picker_forward_title
+                            }
+                        )
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back))
@@ -356,6 +411,25 @@ fun ForwardPickerScreen(
                                     stringResource(
                                         R.string.tcpay_packet_forward_skipped_some,
                                         skippedPackets
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(
+                                        horizontal = 16.dp, vertical = 8.dp
+                                    )
+                                )
+                            }
+                        }
+                        // §112.1: the same, for rows the merged
+                        // classifier filtered out — and for merged
+                        // records filtered out of a one-by-one
+                        // forward. Shown in both modes.
+                        if (skippedMerge > 0) {
+                            item(key = "forward-skipped-merge") {
+                                Text(
+                                    stringResource(
+                                        R.string.merge_forward_skipped_some,
+                                        skippedMerge
                                     ),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,

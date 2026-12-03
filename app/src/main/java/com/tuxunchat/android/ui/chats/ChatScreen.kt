@@ -127,6 +127,8 @@ fun ChatScreen(
     onOpenVideo: () -> Unit,
     onOpenForward: () -> Unit,
     onBack: () -> Unit,
+    // §112.1: tapping a merged-forward card opens its record detail.
+    onOpenMergedRecord: () -> Unit = {},
     // §59.17: opens the screenshot-blocked temp room by id.
     onOpenTempRoom: (String) -> Unit = {},
     // §76.6: the map picker (send) and map viewer (tap a bubble).
@@ -551,6 +553,7 @@ fun ChatScreen(
     // forwardable, so the forward is refused out loud, here.
     val transferForwardSkippedAllText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.tcpay_forward_skipped_all)
     val packetForwardSkippedAllText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.tcpay_packet_forward_skipped_all)
+    val mergeForwardAllBlockedText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.merge_forward_all_blocked)
 
     fun reportSendFailure() {
         app.haptics.perform(HapticLevel.L4)
@@ -695,10 +698,14 @@ fun ChatScreen(
                         null
                     }
                     if (decoded == null ||
-                        decoded.isTransfer || decoded.isPacket
+                        decoded.isTransfer || decoded.isPacket ||
+                        decoded.isMergeForward
                     ) {
                         // §85.3/§86.1: a transfer or packet card is
                         // a claim credential, never a keepsake.
+                        // §112.1: a merged record's media pointers
+                        // are sealed under this conversation's keys —
+                        // the favorites page could not open them.
                         null
                     } else {
                         // §67 F3: a spoiler favorite keeps its
@@ -1299,10 +1306,17 @@ fun ChatScreen(
         }
         val (forwardable, skipped) = picked.partition { message ->
             val decoded = decodedByMessage[message]
-            decoded?.isTransfer != true && decoded?.isPacket != true
+            decoded?.isTransfer != true && decoded?.isPacket != true &&
+                // §112.1: a merged record forwarded one-by-one would
+                // arrive as its bare "[聊天记录]" title — the record
+                // itself is lost. Count it as a merge skip instead.
+                decoded?.isMergeForward != true
         }
         val skippedPackets = skipped.count { message ->
             decodedByMessage[message]?.isPacket == true
+        }
+        val skippedMerged = skipped.count { message ->
+            decodedByMessage[message]?.isMergeForward == true
         }
         if (forwardable.isEmpty()) {
             // Nothing left to forward: stay here and say so, instead
@@ -1320,13 +1334,103 @@ fun ChatScreen(
             return
         }
         val sources = forwardable.map { forwardSourceOf(it) }
-        com.tuxunchat.android.data.ForwardBus.skippedTransferCount = skipped.size - skippedPackets
+        com.tuxunchat.android.data.ForwardBus.skippedTransferCount = skipped.size - skippedPackets - skippedMerged
         com.tuxunchat.android.data.ForwardBus.skippedPacketCount = skippedPackets
+        com.tuxunchat.android.data.ForwardBus.skippedMergeCount = skippedMerged
         com.tuxunchat.android.data.ForwardBus.sources = sources
         com.tuxunchat.android.data.ForwardBus.source = sources.first()
         exitMultiSelect()
         app.haptics.perform(HapticLevel.L1)
         onOpenForward()
+    }
+
+    /**
+     * Merged forwarding (§112.1): builds one record draft from the
+     * selection and opens the picker in merged mode. Blocked rows
+     * are counted, never silently dropped; when nothing is
+     * mergeable the picker never opens.
+     */
+    fun multiMergeForward() {
+        val picked = selectedMessages()
+        if (picked.isEmpty()) return
+        val key = peerKey
+        val classified = picked.map { message ->
+            val decoded = key?.let { app.chat.decryptEnvelope(message, it) }
+            message to com.tuxunchat.android.data.MergeForwardLogic.classify(
+                isText = message.msgType == com.tuxunchat.android.data.MessageRow.TYPE_TEXT,
+                isImage = message.isImage(),
+                isVoice = message.isVoice(),
+                isVideo = message.isVideo(),
+                isSticker = message.isSticker(),
+                decoded = decoded,
+                burnSeconds = message.burnSeconds,
+                tempId = message.tempId
+            )
+        }
+        val mergeable = classified.filter { it.second == null }.map { it.first }
+        val blocked = classified.size - mergeable.size
+        if (mergeable.isEmpty()) {
+            exitMultiSelect()
+            scope.launch { snackbar.showSnackbar(mergeForwardAllBlockedText) }
+            return
+        }
+        val draft = com.tuxunchat.android.data.MergedDraft(
+            id = java.util.UUID.randomUUID().toString(),
+            items = mergeable.map { message ->
+                com.tuxunchat.android.data.MergedDraftItem(
+                    source = forwardSourceOf(message),
+                    senderName = if (message.isMine(myProfile.id)) {
+                        myProfile.shownName
+                    } else {
+                        peerDisplay?.shownName
+                            ?: com.tuxunchat.android.data.DisplayNames.UNKNOWN
+                    }
+                )
+            },
+            sourceName = peerDisplay?.shownName
+                ?: com.tuxunchat.android.data.DisplayNames.UNKNOWN
+        )
+        com.tuxunchat.android.data.ForwardBus.mergedDraft = draft
+        com.tuxunchat.android.data.ForwardBus.skippedMergeCount = blocked
+        com.tuxunchat.android.data.ForwardBus.sources = emptyList()
+        com.tuxunchat.android.data.ForwardBus.source = null
+        exitMultiSelect()
+        app.haptics.perform(HapticLevel.L1)
+        onOpenForward()
+    }
+
+    /**
+     * Opens a merged-forward record (§112.1): decrypts the header
+     * row and hands the record plus a pointer loader to the detail
+     * screen, then navigates. The loader closes over this
+     * conversation's peer key.
+     */
+    fun openMergedRecord(message: LocalMessage) {
+        val key = peerKey ?: return
+        val decoded = app.chat.decryptEnvelope(message, key) ?: return
+        if (!decoded.isMergeForward) return
+        val loader = object : com.tuxunchat.android.data.MergedMediaLoader {
+            override suspend fun imageBytes(pointer: String): ByteArray? =
+                app.chat.imageBytesFromPointer(pointer, peerId, key)
+
+            override suspend fun voiceBytes(pointer: String): ByteArray? =
+                app.chat.voiceBytesFromPointer(pointer, peerId, key)
+
+            override suspend fun videoBytes(pointer: String): ByteArray? =
+                app.chat.videoBytesFromPointer(pointer, peerId, key)
+
+            override suspend fun videoThumbBytes(pointer: String): ByteArray? =
+                app.chat.videoThumbBytesFromPointer(pointer, peerId, key)
+        }
+        com.tuxunchat.android.ui.chats.MergedRecordState.open(
+            com.tuxunchat.android.data.MergedRecord(
+                messageId = message.id,
+                sourceName = decoded.mergeSourceName,
+                items = decoded.mergeItems
+            ),
+            loader
+        )
+        onOpenMergedRecord()
     }
 
     fun multiFavorite() {
@@ -1539,6 +1643,7 @@ fun ChatScreen(
                 MultiSelectBar(
                     count = selectedIds.size,
                     onForward = { multiForward() },
+                    onMergeForward = { multiMergeForward() },
                     onFavorite = { multiFavorite() },
                     onDelete = { confirmMultiDelete = true }
                 )
@@ -2738,6 +2843,7 @@ private fun MessageList(
                         onForward = onForward,
                         onFavorite = onFavorite,
                         onOpenVideo = onOpenVideo,
+                        onOpenMergedRecord = { message -> openMergedRecord(message) },
                         onMultiSelect = onMultiSelect,
                         onRecall = onRecall,
                         // §110: message pinning.

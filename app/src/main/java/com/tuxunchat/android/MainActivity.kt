@@ -1478,6 +1478,7 @@ private fun AppRoot(app: TuxunChatApp) {
                         onOpenImage = { navController.navigate("image_viewer") },
                         onOpenVideo = { navController.navigate("video_player") },
                         onOpenForward = { navController.navigate("forward_picker") },
+                        onOpenMergedRecord = { navController.navigate("merged_record") },
                         onStartCall = { peerId, video ->
                             // §30.6: the calls feature flag gates the
                             // start of a call here as a backstop (the
@@ -1746,6 +1747,21 @@ private fun AppRoot(app: TuxunChatApp) {
                     onBack = { navController.popBackStack() }
                 )
             }
+            // §112.1: the merged-forward record detail. The record
+            // and its pointer loader ride MergedRecordState (the
+            // same one-shot pattern as the image viewer); leaving
+            // clears the hand-off so a stale record never shows.
+            composable("merged_record") {
+                com.tuxunchat.android.ui.chats.MergedRecordScreen(
+                    app = app,
+                    onBack = {
+                        com.tuxunchat.android.ui.chats.MergedRecordState.clear()
+                        navController.popBackStack()
+                    },
+                    onOpenImage = { navController.navigate("image_viewer") },
+                    onOpenVideo = { navController.navigate("video_player") }
+                )
+            }
             composable("create_group") {
                 val current = profile
                 val siteConfig by app.siteConfig.state.collectAsState()
@@ -1796,6 +1812,7 @@ private fun AppRoot(app: TuxunChatApp) {
                         onOpenImage = { navController.navigate("image_viewer") },
                         onOpenVideo = { navController.navigate("video_player") },
                         onOpenForward = { navController.navigate("forward_picker") },
+                        onOpenMergedRecord = { navController.navigate("merged_record") },
                         onOpenCardProfile = {
                             navController.navigate("friend_profile/$it")
                         },

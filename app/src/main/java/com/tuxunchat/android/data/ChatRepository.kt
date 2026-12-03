@@ -1970,6 +1970,102 @@ class ChatRepository(
         return swapped
     }
 
+    /** Sends a merged-forward record (§112.1): a pre-encoded envelope plaintext. */
+    suspend fun sendMergeRecord(peerId: String, plaintext: String): Boolean =
+        sendEnvelopePlaintext(peerId, plaintext)
+
+    /**
+     * Merged forwarding (§112.1): seals [jpegBytes] for [peerId]
+     * and uploads it, returning the `img2:` pointer payload to
+     * embed in the record — no message row is built. Null when
+     * the peer key is missing, the seal fails or the upload fails.
+     */
+    suspend fun uploadImagePointer(peerId: String, jpegBytes: ByteArray): String? {
+        val client = Backend.client ?: return null
+        val me = myId() ?: return null
+        val keys = myKeyPair() ?: return null
+        val peerKey = peerPublicKey(peerId) ?: return null
+        val fileName = UUID.randomUUID().toString() + ".bin"
+        val path = "$me/$peerId/$fileName"
+        val sealed = try {
+            crypto.encryptImage(jpegBytes, path, keys.secretKey, peerKey, forwarded = true)
+        } catch (e: Exception) {
+            return null
+        }
+        runCatching { File(imageCacheDir, fileName).writeBytes(sealed.fileBytes) }
+        val uploaded = runCatching {
+            client.storage.from(BUCKET).upload(path, sealed.fileBytes)
+            true
+        }.getOrDefault(false)
+        return if (uploaded) sealed.payload else null
+    }
+
+    /** Merged forwarding (§112.1): the voice twin of [uploadImagePointer]. */
+    suspend fun uploadVoicePointer(
+        peerId: String,
+        audioBytes: ByteArray,
+        durationSec: Int
+    ): String? {
+        val client = Backend.client ?: return null
+        val me = myId() ?: return null
+        val keys = myKeyPair() ?: return null
+        val peerKey = peerPublicKey(peerId) ?: return null
+        val fileName = UUID.randomUUID().toString() + ".bin"
+        val path = "$me/$peerId/$fileName"
+        val sealed = try {
+            crypto.encryptVoice(
+                audioBytes, path, durationSec, keys.secretKey, peerKey, forwarded = true
+            )
+        } catch (e: Exception) {
+            return null
+        }
+        runCatching { File(imageCacheDir, fileName).writeBytes(sealed.fileBytes) }
+        val uploaded = runCatching {
+            client.storage.from(BUCKET).upload(path, sealed.fileBytes)
+            true
+        }.getOrDefault(false)
+        return if (uploaded) sealed.payload else null
+    }
+
+    /**
+     * Merged forwarding (§112.1): the video twin of
+     * [uploadImagePointer]. Returns the `vid2:` payload — it
+     * already carries the thumbnail path, so the record embeds
+     * this one pointer for both the video and its thumbnail.
+     */
+    suspend fun uploadVideoPointer(
+        peerId: String,
+        videoBytes: ByteArray,
+        thumbBytes: ByteArray,
+        durationSec: Int
+    ): String? {
+        val client = Backend.client ?: return null
+        val me = myId() ?: return null
+        val keys = myKeyPair() ?: return null
+        val peerKey = peerPublicKey(peerId) ?: return null
+        val stem = UUID.randomUUID().toString()
+        val videoFileName = "$stem.mp4.bin"
+        val thumbFileName = "$stem.thumb.bin"
+        val videoPath = "$me/$peerId/$videoFileName"
+        val thumbPath = "$me/$peerId/$thumbFileName"
+        val sealed = try {
+            crypto.encryptVideo(
+                videoBytes, thumbBytes, videoPath, thumbPath, durationSec,
+                keys.secretKey, peerKey, forwarded = true
+            )
+        } catch (e: Exception) {
+            return null
+        }
+        runCatching { File(imageCacheDir, videoFileName).writeBytes(sealed.fileBytes) }
+        runCatching { File(imageCacheDir, thumbFileName).writeBytes(sealed.thumbFileBytes) }
+        val uploaded = runCatching {
+            client.storage.from(BUCKET).upload(videoPath, sealed.fileBytes)
+            client.storage.from(BUCKET).upload(thumbPath, sealed.thumbFileBytes)
+            true
+        }.getOrDefault(false)
+        return if (uploaded) sealed.payload else null
+    }
+
     /**
      * Retries a failed bubble. Text re-inserts its stored ciphertext.
      * Attachments first make sure the sealed file is actually in the
@@ -2123,25 +2219,33 @@ class ChatRepository(
      */
     suspend fun imagePlainBytes(message: LocalMessage, peerKey: ByteArray): ByteArray? = withContext(Dispatchers.Default) plainBytes@{
         pendingImageBytes[message.id]?.let { return@plainBytes it }
-        val pointer = crypto.parseImagePayload(message.ciphertext) ?: return@plainBytes null
-        if (myKeyPair() == null) return@plainBytes null
-        val fileName = pointer.path.substringAfterLast('/')
-        val cacheFile = File(imageCacheDir, fileName)
-        val fileBytes: ByteArray = if (cacheFile.exists()) {
-            runCatching { cacheFile.readBytes() }.getOrNull()
-        } else {
-            null
-        } ?: run {
-            val client = Backend.client ?: return@plainBytes null
-            val downloaded = runCatching {
-                client.storage.from(BUCKET).downloadAuthenticated(pointer.path)
-            }.getOrNull() ?: return@plainBytes null
-            runCatching { cacheFile.writeBytes(downloaded) }
-            downloaded
+        return@plainBytes imageBytesFromPointer(
+            message.ciphertext,
+            message.peerId(myId() ?: return@plainBytes null),
+            peerKey
+        )
+    }
+
+    /**
+     * Plaintext bytes of an image sealed under a pointer payload
+     * (§112.1): cipher cache first, then the bucket (cached on the
+     * way), opened under every authorized key candidate for
+     * [peerId]. The merged-record detail screen loads through here
+     * — a record item carries only its pointer, not a message row.
+     */
+    suspend fun imageBytesFromPointer(
+        payload: String,
+        peerId: String,
+        peerKey: ByteArray
+    ): ByteArray? = withContext(Dispatchers.Default) {
+        val pointer = crypto.parseImagePayload(payload) ?: return@withContext null
+        if (myKeyPair() == null) return@withContext null
+        val fileBytes = loadSealedFile(pointer.path) ?: return@withContext null
+        for ((secret, pub) in authorizedCandidates(peerId, peerKey)) {
+            crypto.decryptImage(fileBytes, payload, secret, pub)
+                ?.let { return@withContext it }
         }
-        return@plainBytes openMediaWithCandidates(message, peerKey) { secret, pub ->
-            crypto.decryptImage(fileBytes, message.ciphertext, secret, pub)
-        }
+        null
     }
 
     /**
@@ -2151,25 +2255,27 @@ class ChatRepository(
      */
     suspend fun voicePlainBytes(message: LocalMessage, peerKey: ByteArray): ByteArray? = withContext(Dispatchers.Default) plainBytes@{
         pendingVoiceBytes[message.id]?.let { return@plainBytes it }
-        val pointer = crypto.parseVoicePayload(message.ciphertext) ?: return@plainBytes null
-        if (myKeyPair() == null) return@plainBytes null
-        val fileName = pointer.path.substringAfterLast('/')
-        val cacheFile = File(imageCacheDir, fileName)
-        val fileBytes: ByteArray = if (cacheFile.exists()) {
-            runCatching { cacheFile.readBytes() }.getOrNull()
-        } else {
-            null
-        } ?: run {
-            val client = Backend.client ?: return@plainBytes null
-            val downloaded = runCatching {
-                client.storage.from(BUCKET).downloadAuthenticated(pointer.path)
-            }.getOrNull() ?: return@plainBytes null
-            runCatching { cacheFile.writeBytes(downloaded) }
-            downloaded
+        return@plainBytes voiceBytesFromPointer(
+            message.ciphertext,
+            message.peerId(myId() ?: return@plainBytes null),
+            peerKey
+        )
+    }
+
+    /** The voice twin of [imageBytesFromPointer] (§112.1). */
+    suspend fun voiceBytesFromPointer(
+        payload: String,
+        peerId: String,
+        peerKey: ByteArray
+    ): ByteArray? = withContext(Dispatchers.Default) {
+        val pointer = crypto.parseVoicePayload(payload) ?: return@withContext null
+        if (myKeyPair() == null) return@withContext null
+        val fileBytes = loadSealedFile(pointer.path) ?: return@withContext null
+        for ((secret, pub) in authorizedCandidates(peerId, peerKey)) {
+            crypto.decryptVoice(fileBytes, payload, secret, pub)
+                ?.let { return@withContext it }
         }
-        return@plainBytes openMediaWithCandidates(message, peerKey) { secret, pub ->
-            crypto.decryptVoice(fileBytes, message.ciphertext, secret, pub)
-        }
+        null
     }
 
     /**
@@ -2179,12 +2285,27 @@ class ChatRepository(
      */
     suspend fun videoPlainBytes(message: LocalMessage, peerKey: ByteArray): ByteArray? = withContext(Dispatchers.Default) plainBytes@{
         pendingVideoBytes[message.id]?.let { return@plainBytes it }
-        val pointer = crypto.parseVideoPayload(message.ciphertext) ?: return@plainBytes null
-        if (myKeyPair() == null) return@plainBytes null
-        val sealedBytes = loadSealedFile(pointer.videoPath) ?: return@plainBytes null
-        return@plainBytes openMediaWithCandidates(message, peerKey) { secret, pub ->
-            crypto.decryptVideoFile(sealedBytes, message.ciphertext, secret, pub)
+        return@plainBytes videoBytesFromPointer(
+            message.ciphertext,
+            message.peerId(myId() ?: return@plainBytes null),
+            peerKey
+        )
+    }
+
+    /** The video twin of [imageBytesFromPointer] (§112.1). */
+    suspend fun videoBytesFromPointer(
+        payload: String,
+        peerId: String,
+        peerKey: ByteArray
+    ): ByteArray? = withContext(Dispatchers.Default) {
+        val pointer = crypto.parseVideoPayload(payload) ?: return@withContext null
+        if (myKeyPair() == null) return@withContext null
+        val sealedBytes = loadSealedFile(pointer.videoPath) ?: return@withContext null
+        for ((secret, pub) in authorizedCandidates(peerId, peerKey)) {
+            crypto.decryptVideoFile(sealedBytes, payload, secret, pub)
+                ?.let { return@withContext it }
         }
+        null
     }
 
     /**
@@ -2194,12 +2315,31 @@ class ChatRepository(
      */
     suspend fun videoThumbBytes(message: LocalMessage, peerKey: ByteArray): ByteArray? = withContext(Dispatchers.Default) plainBytes@{
         pendingVideoThumbBytes[message.id]?.let { return@plainBytes it }
-        val pointer = crypto.parseVideoPayload(message.ciphertext) ?: return@plainBytes null
-        if (myKeyPair() == null) return@plainBytes null
-        val sealedBytes = loadSealedFile(pointer.thumbPath) ?: return@plainBytes null
-        return@plainBytes openMediaWithCandidates(message, peerKey) { secret, pub ->
-            crypto.decryptVideoFile(sealedBytes, message.ciphertext, secret, pub)
+        return@plainBytes videoThumbBytesFromPointer(
+            message.ciphertext,
+            message.peerId(myId() ?: return@plainBytes null),
+            peerKey
+        )
+    }
+
+    /**
+     * The thumbnail twin of [videoBytesFromPointer] (§112.1): the
+     * thumbnail is a separate file sealed under the same one-time
+     * key, so the video payload alone opens it.
+     */
+    suspend fun videoThumbBytesFromPointer(
+        payload: String,
+        peerId: String,
+        peerKey: ByteArray
+    ): ByteArray? = withContext(Dispatchers.Default) {
+        val pointer = crypto.parseVideoPayload(payload) ?: return@withContext null
+        if (myKeyPair() == null) return@withContext null
+        val sealedBytes = loadSealedFile(pointer.thumbPath) ?: return@withContext null
+        for ((secret, pub) in authorizedCandidates(peerId, peerKey)) {
+            crypto.decryptVideoFile(sealedBytes, payload, secret, pub)
+                ?.let { return@withContext it }
         }
+        null
     }
 
     /** A sealed attachment file: cipher cache first, then the bucket (cached on the way). */

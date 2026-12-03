@@ -18,6 +18,29 @@ data class QuoteData(
     @SerialName("t") val summary: String
 )
 
+/**
+ * One item inside a merged-forward record (§112.1): the sender's
+ * name and the original send time are snapshots taken when the
+ * record was built; text rides inline, media rides as a pointer
+ * payload already sealed for the target conversation (see
+ * [com.tuxunchat.android.data.Forwarder.forwardMerged]).
+ */
+@Serializable
+data class MergeItem(
+    /** "text" | "image" | "voice" | "video" (see MergeForwardLogic). */
+    @SerialName("t") val type: String,
+    @SerialName("n") val senderName: String,
+    @SerialName("s") val sentMs: Long,
+    /** Text items only. */
+    @SerialName("b") val body: String? = null,
+    /** Media items only: the full img2:/aud2:/vid2: (or gimg2:/gaud2:/gvid2:) payload. */
+    @SerialName("p") val pointer: String? = null,
+    /** Voice / video items only: clip length in seconds. */
+    @SerialName("d") val durationSec: Int? = null
+    // No separate thumb pointer: the video payload itself carries
+    // the thumbnail path (§112.1), so one pointer opens both files.
+)
+
 @Serializable
 private data class EnvelopeJson(
     @SerialName("b") val body: String,
@@ -112,7 +135,11 @@ private data class EnvelopeJson(
     /** TCPay packet (§86.1): gift skin key (packets carry none). */
     @SerialName("psk") val packetSkin: String? = null,
     /** TCPay packet (§86.1): blessing snapshot. */
-    @SerialName("pb") val packetBlessing: String? = null
+    @SerialName("pb") val packetBlessing: String? = null,
+    /** Merged forward (§112.1): the record's items, in send order. */
+    @SerialName("mf") val mergeItems: List<MergeItem> = emptyList(),
+    /** Merged forward (§112.1): the source conversation's display-name snapshot. */
+    @SerialName("sn") val mergeSourceName: String? = null
 )
 
 /** A location payload carried by a kind="loc" envelope (§18.11). */
@@ -202,7 +229,11 @@ object TextEnvelope {
         /** TCPay packet (§86.1): gift skin key (packets carry none). */
         val packetSkin: String? = null,
         /** TCPay packet (§86.1): blessing snapshot. */
-        val packetBlessing: String? = null
+        val packetBlessing: String? = null,
+        /** Merged forward (§112.1): the record's items, in send order. */
+        val mergeItems: List<MergeItem> = emptyList(),
+        /** Merged forward (§112.1): the source conversation's display-name snapshot. */
+        val mergeSourceName: String? = null
     ) {
         val isPat: Boolean get() = kind == KIND_PAT
         val isCard: Boolean get() = kind == KIND_CARD && card != null
@@ -232,6 +263,14 @@ object TextEnvelope {
         val isPacket: Boolean get() = kind == KIND_PACKET && packetId != null
         /** §86.1: this packet card is a gift (a reskinned 1-share packet). */
         val isGift: Boolean get() = isPacket && packetKind == "gift"
+
+        /**
+         * §112.1: a merged-forward record card. An empty item list
+         * never counts — a damaged or hand-made envelope with the
+         * kind but no items renders as plain text, not as a card.
+         */
+        val isMergeForward: Boolean
+            get() = kind == KIND_MERGE_FORWARD && mergeItems.isNotEmpty()
 
         /** §79: any screen-share row (the request card or one of its outcome lines). */
         val isShareRow: Boolean
@@ -303,6 +342,8 @@ object TextEnvelope {
     const val KIND_PACKET = "packet"
     const val PACKET_SUMMARY = "[红包]"
     const val GIFT_SUMMARY = "[礼物]"
+    const val KIND_MERGE_FORWARD = "mergefwd"
+    const val MERGE_SUMMARY = "[聊天记录]"
     const val LOCATION_SUMMARY = "[位置]"
     const val CALL_SUMMARY = "[通话]"
     const val POLL_SUMMARY = "[投票]"
@@ -600,6 +641,28 @@ object TextEnvelope {
         )
     }
 
+    /**
+     * A merged-forward record (§112.1): [items] in send order and
+     * the source conversation's display-name snapshot. The body
+     * carries "[聊天记录]" so builds from before 2.3.49 — which
+     * render the envelope as plain text — still see a label
+     * instead of an empty bubble (§109); current builds render
+     * the card from the kind and never show the body.
+     */
+    fun encodeMergeForward(
+        items: List<MergeItem>,
+        sourceName: String?
+    ): String =
+        PREFIX + json.encodeToString(
+            EnvelopeJson.serializer(),
+            EnvelopeJson(
+                body = MERGE_SUMMARY,
+                kind = KIND_MERGE_FORWARD,
+                mergeItems = items,
+                mergeSourceName = sourceName?.trim()?.takeIf { it.isNotEmpty() }
+            )
+        )
+
     /** A contact-card message (§17.6): the profile snapshot rides the envelope. */
     fun encodeCard(card: ContactCard): String =
         PREFIX + json.encodeToString(
@@ -715,7 +778,9 @@ object TextEnvelope {
                 packetCount = parsed.packetCount,
                 packetKind = parsed.packetKind,
                 packetSkin = parsed.packetSkin,
-                packetBlessing = parsed.packetBlessing
+                packetBlessing = parsed.packetBlessing,
+                mergeItems = parsed.mergeItems,
+                mergeSourceName = parsed.mergeSourceName
             )
         }
     }

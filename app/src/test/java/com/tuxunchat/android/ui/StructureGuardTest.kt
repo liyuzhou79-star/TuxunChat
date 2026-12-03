@@ -8383,10 +8383,11 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §110.3, retired in §111: the version pin lives only
-        // in the newest guard test — 2.3.48 / versionCode 100 is
-        // pinned by v2348_chainRelay below, and this §110 test no
-        // longer gets to claim the tree is 2.3.47.
+        // §110.3, retired in §111, re-pinned in §112: the version
+        // pin lives only in the newest guard test — 2.3.49 /
+        // versionCode 101 is pinned by v2349_mergeForward below,
+        // and this §110 test no longer gets to claim the tree
+        // is 2.3.47.
         assertTrue(
             "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§110.3)",
             File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
@@ -8406,9 +8407,10 @@ class StructureGuardTest {
                 md5Hex(v25) == "15077a456f851c47f2fc4e5ef038f4b9"
         )
 
-        // §110.3, retired in §111: the About-top pin lives only
-        // in the newest guard test — the log now tops at v2.3.48
-        // (pinned by v2348_chainRelay below), v2.3.47 is history.
+        // §110.3, retired in §111, re-pinned in §112: the
+        // About-top pin lives only in the newest guard test — the
+        // log now tops at v2.3.49 (pinned by v2349_mergeForward
+        // below), v2.3.48 is history.
         val zh47 = Regex("name=\"([^\"]+)\"")
             .findAll(File(resDir, "values/strings_v2347.xml").readText())
             .map { it.groupValues[1] }.toSet()
@@ -8525,14 +8527,11 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §111.6: version bump; v19–v24 untouched; schema-v25 in
-        // place with the pinned md5.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.48 / versionCode 100 (§111.6)",
-            gradle.contains("versionCode = 100") &&
-                gradle.contains("versionName = \"2.3.48\"")
-        )
+        // §111.6, retired in §112: the version pin lives only
+        // in the newest guard test — 2.3.49 / versionCode 101 is
+        // pinned by v2349_mergeForward below, and this §111 test
+        // no longer gets to claim the tree is 2.3.48.
+        // v19–v24 untouched; schema-v25 in place with the pinned md5.
         assertTrue(
             "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§111.6)",
             File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
@@ -8552,13 +8551,10 @@ class StructureGuardTest {
                 md5Hex(v25) == "15077a456f851c47f2fc4e5ef038f4b9"
         )
 
-        // §111.6: the About log tops at v2.3.48, v2.3.47 is history.
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.48 with v2.3.47 as history (§111.6)",
-            meScreens.contains("Triple(\"v2.3.48\", true, R.string.about_log_2348)") &&
-                meScreens.contains("Triple(\"v2.3.47\", false, R.string.about_log_2347)")
-        )
+        // §111.6, retired in §112: the About-top pin lives only
+        // in the newest guard test — the log now tops at v2.3.49
+        // (pinned by v2349_mergeForward below), v2.3.48 is history.
+        // The strings check below still pins the §111 keys.
 
         // §111.6: the new strings exist in both locales, same keys.
         val zh48 = Regex("name=\"([^\"]+)\"")
@@ -8714,6 +8710,285 @@ class StructureGuardTest {
         ).readText()
         assertTrue(
             "the §106 no-nested-scroll guard is retained (§111.6)",
+            guardSelf.contains("fun v2343_crashHotfix_noNestedScroll()")
+        )
+    }
+
+    /**
+     * v2.3.49 (§112): merged forwarding — pick several messages,
+     * tap Merge forward, and the other side gets one chat-history
+     * card; tap it to read each message, open pictures, listen to
+     * voice clips and play videos. Transfer / packet cards, burn
+     * rows, temp-room rows, spoilers, other special kinds and
+     * custom stickers never enter a record; a failed item fails
+     * the whole send. No new schema, no new permissions, no
+     * create_group_with_members call (the function is still
+     * unrunned server-side — see §110.3). Version nail is
+     * 2.3.49 / vc101. Payment surfaces are verified in place (§112.6).
+     */
+    @Test
+    fun v2349_mergeForward() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §112.3: version bump; v19–v24 untouched; schema-v25 in
+        // place with the pinned md5.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.49 / versionCode 101 (§112.3)",
+            gradle.contains("versionCode = 101") &&
+                gradle.contains("versionName = \"2.3.49\"")
+        )
+        assertTrue(
+            "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§112.3)",
+            File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
+                File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
+                File(projectRoot, "schema-v21.sql").readText()
+                    .contains("case when p_kind = 'gift' then 'gift_out'") &&
+                File(projectRoot, "schema-v22.sql").readText().contains("tcpay_checkins") &&
+                File(projectRoot, "schema-v23.sql").readText().contains("group_join_requests") &&
+                File(projectRoot, "schema-v24.sql").readText()
+                    .contains("group_transfer_ownership")
+        )
+        val v25 = File(projectRoot, "schema-v25.sql")
+        assertTrue(
+            "schema-v25.sql is in place with create_group_with_members and the pinned md5 (§112.3)",
+            v25.exists() &&
+                v25.readText().contains("create_group_with_members") &&
+                md5Hex(v25) == "15077a456f851c47f2fc4e5ef038f4b9"
+        )
+
+        // §112.3: the About log tops at v2.3.49, v2.3.48 is history.
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.49 with v2.3.48 as history (§112.3)",
+            meScreens.contains("Triple(\"v2.3.49\", true, R.string.about_log_2349)") &&
+                meScreens.contains("Triple(\"v2.3.48\", false, R.string.about_log_2348)")
+        )
+
+        // §112.3: the new strings exist in both locales, same keys.
+        val zh49 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2349.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en49 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2349.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2349 must exist in both locales with the same keys (§112.3)",
+            zh49.isNotEmpty() && zh49 == en49
+        )
+        assertTrue(
+            "strings_v2349 must carry the merged-forward keys (§112.3)",
+            zh49.containsAll(
+                listOf(
+                    "chat_merge_forward", "merge_forward_title",
+                    "merge_forward_skipped_some",
+                    "merge_forward_all_blocked",
+                    "main_summary_mergefwd", "merge_record_title",
+                    "merge_record_subtitle",
+                    "merge_record_subtitle_no_source",
+                    "merge_record_media_failed", "about_log_2349"
+                )
+            )
+        )
+
+        // §112.1: the envelope carries the mergefwd kind, the
+        // record item shape, the source-name field and the encoder;
+        // an empty item list never counts as a record.
+        val envelope = File(root, "data/TextEnvelope.kt").readText()
+        assertTrue(
+            "the envelope registers mergefwd and its item shape (§112.1)",
+            envelope.contains("KIND_MERGE_FORWARD = \"mergefwd\"") &&
+                envelope.contains("MERGE_SUMMARY = \"[聊天记录]\"") &&
+                envelope.contains("data class MergeItem(") &&
+                envelope.contains("fun encodeMergeForward(") &&
+                envelope.contains("val mergeItems: List<MergeItem> = emptyList()") &&
+                envelope.contains("val mergeSourceName: String? = null") &&
+                envelope.contains("val isMergeForward: Boolean")
+        )
+
+        // §112.1: the pure classifier carries all seven block
+        // reasons, the classify entry and the item-kind mapping.
+        val mergeLogic = File(root, "data/MergeForwardLogic.kt").readText()
+        assertTrue(
+            "MergeForwardLogic carries the seven block reasons and classify (§112.1)",
+            mergeLogic.contains("enum class BlockReason") &&
+                mergeLogic.contains("TRANSFER") &&
+                mergeLogic.contains("PACKET") &&
+                mergeLogic.contains("BURN") &&
+                mergeLogic.contains("TEMP_ROOM") &&
+                mergeLogic.contains("SPOILER") &&
+                mergeLogic.contains("OTHER_KIND") &&
+                mergeLogic.contains("UNDECRYPTABLE") &&
+                mergeLogic.contains("fun classify(") &&
+                mergeLogic.contains("fun itemKind(")
+        )
+        assertTrue(
+            "the record data and the media loader live with the classifier (§112.1)",
+            mergeLogic.contains("data class MergedRecord(") &&
+                mergeLogic.contains("interface MergedMediaLoader")
+        )
+
+        // §112.1: the bus carries the merged draft and the skip
+        // count, next to the transfer/packet counts.
+        val intents = File(root, "data/ChatIntents.kt").readText()
+        assertTrue(
+            "ForwardBus carries mergedDraft and skippedMergeCount (§112.1)",
+            intents.contains("var mergedDraft: MergedDraft? = null") &&
+                intents.contains("var skippedMergeCount: Int = 0") &&
+                intents.contains("data class MergedDraft(") &&
+                intents.contains("data class MergedDraftItem(")
+        )
+
+        // §112.1: the forwarder sends a merged record per target
+        // and fails the whole send on any failed item.
+        val forwarder = File(root, "data/Forwarder.kt").readText()
+        assertTrue(
+            "Forwarder carries forwardMerged (§112.1)",
+            forwarder.contains("fun forwardMerged(") &&
+                forwarder.contains("encodeMergeForward") &&
+                forwarder.contains("sendMergeRecord")
+        )
+
+        // §112.1: both repositories send merge records, upload
+        // pointers for the target conversation and load pointers
+        // back for the detail screen.
+        val chatRepo = File(root, "data/ChatRepository.kt").readText()
+        assertTrue(
+            "ChatRepository carries the 1:1 merge-forward surface (§112.1)",
+            chatRepo.contains("fun sendMergeRecord(") &&
+                chatRepo.contains("fun uploadImagePointer(") &&
+                chatRepo.contains("fun uploadVoicePointer(") &&
+                chatRepo.contains("fun uploadVideoPointer(") &&
+                chatRepo.contains("fun imageBytesFromPointer(") &&
+                chatRepo.contains("fun voiceBytesFromPointer(") &&
+                chatRepo.contains("fun videoBytesFromPointer(") &&
+                chatRepo.contains("fun videoThumbBytesFromPointer(")
+        )
+        val groupRepo = File(root, "data/GroupRepository.kt").readText()
+        assertTrue(
+            "GroupRepository carries the group merge-forward surface (§112.1)",
+            groupRepo.contains("fun sendMergeRecord(") &&
+                groupRepo.contains("fun uploadGroupImagePointer(") &&
+                groupRepo.contains("fun uploadGroupVoicePointer(") &&
+                groupRepo.contains("fun uploadGroupVideoPointer(") &&
+                groupRepo.contains("fun groupImageBytesFromPointer(") &&
+                groupRepo.contains("fun groupVoiceBytesFromPointer(") &&
+                groupRepo.contains("fun groupVideoBytesFromPointer(") &&
+                groupRepo.contains("fun groupVideoThumbBytesFromPointer(")
+        )
+        assertTrue(
+            "the client still does not call create_group_with_members (§110.3)",
+            !groupRepo.contains("create_group_with_members")
+        )
+
+        // §112.1: the multi-select bar gains the merged entry, and
+        // both screens build a merged draft from the selection.
+        val bubbles = File(root, "ui/chats/ChatBubbles.kt").readText()
+        assertTrue(
+            "MultiSelectBar carries the merged-forward slot (§112.1)",
+            bubbles.contains("onMergeForward") &&
+                bubbles.contains("R.string.chat_merge_forward") &&
+                bubbles.contains("fun MergeForwardCard(")
+        )
+        val chatScreen = File(root, "ui/chats/ChatScreen.kt").readText()
+        assertTrue(
+            "ChatScreen builds merged drafts and opens records (§112.1)",
+            chatScreen.contains("fun multiMergeForward()") &&
+                chatScreen.contains("onMergeForward = { multiMergeForward() }") &&
+                chatScreen.contains("fun openMergedRecord(") &&
+                chatScreen.contains("MergedRecordState.open(")
+        )
+        val groupScreen = File(root, "ui/groups/GroupChatScreen.kt").readText()
+        assertTrue(
+            "GroupChatScreen builds merged drafts and opens records (§112.1)",
+            groupScreen.contains("fun multiMergeForward()") &&
+                groupScreen.contains("onMergeForward = { multiMergeForward() }") &&
+                groupScreen.contains("fun openMergedRecord(") &&
+                groupScreen.contains("MergedRecordState.open(")
+        )
+
+        // §112.1: a merged record is excluded from the long-press
+        // forward / favorite gates on both screens.
+        assertTrue(
+            "the 1:1 bubble gates exclude merged records (§112.1)",
+            bubbles.contains("decoded?.isMergeForward != true")
+        )
+        assertTrue(
+            "the group bubble gates exclude merged records (§112.1)",
+            groupScreen.contains("decoded?.isMergeForward != true")
+        )
+
+        // §112.1: the picker runs merged mode from the draft, sends
+        // one record per target and shows the skip line.
+        val picker = File(root, "ui/chats/ForwardPickerScreen.kt").readText()
+        assertTrue(
+            "ForwardPickerScreen carries merged mode (§112.1)",
+            picker.contains("ForwardBus.mergedDraft") &&
+                picker.contains("forwardMerged(") &&
+                picker.contains("R.string.merge_forward_title") &&
+                picker.contains("R.string.merge_forward_skipped_some")
+        )
+
+        // §112.1: the detail screen renders the record from the
+        // state bus in a LazyColumn — rows hold fixed content only,
+        // no nested scrolling.
+        val recordScreen = File(root, "ui/chats/MergedRecordScreen.kt").readText()
+        assertTrue(
+            "MergedRecordScreen renders the record in a LazyColumn (§112.1)",
+            recordScreen.contains("object MergedRecordState") &&
+                recordScreen.contains("fun MergedRecordScreen(") &&
+                recordScreen.contains("LazyColumn(") &&
+                recordScreen.contains("R.string.merge_record_media_failed")
+        )
+        assertTrue(
+            "the detail screen holds no nested scrolling (§106)",
+            !recordScreen.contains("verticalScroll")
+        )
+
+        // §112.1: the route exists, and both screens navigate to it.
+        val mainActivity = File(root, "MainActivity.kt").readText()
+        assertTrue(
+            "MainActivity carries the merged_record route (§112.1)",
+            mainActivity.contains("composable(\"merged_record\")") &&
+                mainActivity.contains("MergedRecordScreen(")
+        )
+
+        // §112.1: the conversation list previews a record as
+        // [聊天记录].
+        val mainScreen = File(root, "ui/main/MainScreen.kt").readText()
+        assertTrue(
+            "a merged record previews as [聊天记录] (§112.1)",
+            mainScreen.contains("decoded?.isMergeForward == true") &&
+                mainScreen.contains("R.string.main_summary_mergefwd")
+        )
+
+        // §112.3: the new unit tests exist.
+        assertTrue(
+            "MergeForwardLogicTest carries the §112 classify matrix (§112.3)",
+            File(
+                projectRoot,
+                "app/src/test/java/com/tuxunchat/android/data/MergeForwardLogicTest.kt"
+            ).readText().contains("mergedRecordItself_isOtherKind")
+        )
+        assertTrue(
+            "TextEnvelopeTest carries the §112 mergefwd tests (§112.3)",
+            File(
+                projectRoot,
+                "app/src/test/java/com/tuxunchat/android/data/TextEnvelopeTest.kt"
+            ).readText().contains("mergeForward_roundtrip")
+        )
+
+        // §112.3: the §106 no-nested-scroll guard is retained.
+        val guardSelf = File(
+            projectRoot,
+            "app/src/test/java/com/tuxunchat/android/ui/StructureGuardTest.kt"
+        ).readText()
+        assertTrue(
+            "the §106 no-nested-scroll guard is retained (§112.3)",
             guardSelf.contains("fun v2343_crashHotfix_noNestedScroll()")
         )
     }

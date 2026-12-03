@@ -301,6 +301,82 @@ class TextEnvelopeTest {
     }
 
     @Test
+    fun mergeForward_roundtrip() {
+        // §112.1: a four-item record (text + image + voice +
+        // video) plus the source name survives the wire.
+        val items = listOf(
+            MergeItem(
+                type = MergeForwardLogic.ITEM_TEXT,
+                senderName = "小明",
+                sentMs = 1000L,
+                body = "你好"
+            ),
+            MergeItem(
+                type = MergeForwardLogic.ITEM_IMAGE,
+                senderName = "阿华",
+                sentMs = 2000L,
+                pointer = "img2:nonce:key:path"
+            ),
+            MergeItem(
+                type = MergeForwardLogic.ITEM_VOICE,
+                senderName = "小明",
+                sentMs = 3000L,
+                pointer = "aud2:nonce:key:path",
+                durationSec = 12
+            ),
+            MergeItem(
+                type = MergeForwardLogic.ITEM_VIDEO,
+                senderName = "阿华",
+                sentMs = 4000L,
+                pointer = "vid2:nonce:key:path",
+                durationSec = 45
+            )
+        )
+        val decoded = TextEnvelope.decode(
+            TextEnvelope.encodeMergeForward(items, "阿华")
+        )
+        assertTrue(decoded.isMergeForward)
+        assertEquals(TextEnvelope.MERGE_SUMMARY, decoded.body)
+        assertEquals("阿华", decoded.mergeSourceName)
+        assertEquals(items, decoded.mergeItems)
+    }
+
+    @Test
+    fun mergeForward_emptyItemsNotRecognised() {
+        // §112.1: a kind with no items is a damaged envelope, not
+        // a record — it renders as plain text, never as a card.
+        val decoded = TextEnvelope.decode(
+            TextEnvelope.encodeMergeForward(emptyList(), "阿华")
+        )
+        assertEquals(TextEnvelope.MERGE_SUMMARY, decoded.body)
+        assertFalse(decoded.isMergeForward)
+    }
+
+    @Test
+    fun mergeForward_previewSummaryReturnsTitle() {
+        // §112.1: the list / search preview of a record is its
+        // title only — the inner items never leak into a summary.
+        val decoded = TextEnvelope.decode(
+            TextEnvelope.encodeMergeForward(
+                listOf(
+                    MergeItem(
+                        type = MergeForwardLogic.ITEM_TEXT,
+                        senderName = "小明",
+                        sentMs = 1000L,
+                        body = "秘密正文"
+                    )
+                ),
+                null
+            )
+        )
+        assertEquals(
+            TextEnvelope.MERGE_SUMMARY,
+            decoded.previewSummary("")
+        )
+        assertFalse(decoded.previewSummary("").contains("秘密正文"))
+    }
+
+    @Test
     fun pollPayload_decodesOnOldShapeUnknownKeysIgnored() {
         // An envelope carrying keys this build does not know must
         // still decode (env2 ignores unknown keys) — the property

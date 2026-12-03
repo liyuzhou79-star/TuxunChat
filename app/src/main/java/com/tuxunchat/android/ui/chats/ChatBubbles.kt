@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.DynamicFeed
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Mic
@@ -627,6 +628,8 @@ fun MessageBubble(
     packetStates: Map<String, com.tuxunchat.android.data.TcpayRepository.PacketState> = emptyMap(),
     /** §86.4: tapping a packet card opens its claim sheet. */
     onOpenPacket: (String) -> Unit = {},
+    /** §112.1: tapping a merged-forward card opens its record detail. */
+    onOpenMergedRecord: (LocalMessage) -> Unit = {},
     /**
      * §74.7: the user's own-bubble colour paint, resolved by the
      * host screen from the setting + the theme in force. Null =
@@ -686,12 +689,20 @@ fun MessageBubble(
         // leaves this conversation (the receiver check would refuse
         // a stranger anyway, but the sender side must not offer it).
         // §86.1: a packet card is the same kind of credential.
+        // §112.1: a merged record is not re-forwarded — re-sealing
+        // every item for a new conversation is a later version's
+        // job, and a single forward would drop the whole record.
         decoded?.isTransfer != true &&
-        decoded?.isPacket != true
+        decoded?.isPacket != true &&
+        decoded?.isMergeForward != true
     val canFavorite = actionable &&
         (message.isImage() || message.isVoice() || decoded != null) &&
         decoded?.isTransfer != true &&
-        decoded?.isPacket != true
+        decoded?.isPacket != true &&
+        // §112.1: a merged record's media pointers are sealed under
+        // this conversation's keys — the favorites page could not
+        // open them, so the record is not a keepsake.
+        decoded?.isMergeForward != true
 
     val peerFallback = androidx.compose.ui.res.stringResource(
         com.tuxunchat.android.R.string.chat_peer_fallback
@@ -953,6 +964,16 @@ fun MessageBubble(
             blessing = decoded.packetBlessing,
             state = packetId?.let { packetStates[it] },
             onOpen = { packetId?.let { onOpenPacket(it) } }
+        )
+        return
+    }
+    if (decoded?.isMergeForward == true) {
+        // §112.1: the merged-forward record card. Tapping opens
+        // the record detail — the card itself never forwards or
+        // favorites (see canForward / canFavorite above).
+        MergeForwardCard(
+            decoded = decoded,
+            onOpenRecord = { onOpenMergedRecord(message) }
         )
         return
     }
@@ -2145,9 +2166,96 @@ fun SelectableRow(
  * empty selection.
  */
 @Composable
+/**
+ * The merged-forward record card in a chat (§112.1): a centred
+ * card with the record title, the source conversation and the
+ * item count, plus the first item's one-line preview. Tapping
+ * opens the record detail; the card itself never forwards or
+ * favorites (see MessageBubble's gates).
+ */
+@Composable
+fun MergeForwardCard(
+    decoded: com.tuxunchat.android.data.TextEnvelope.Decoded,
+    onOpenRecord: () -> Unit
+) {
+    val items = decoded.mergeItems
+    val first = items.firstOrNull()
+    val firstSummary = when (first?.type) {
+        com.tuxunchat.android.data.MergeForwardLogic.ITEM_IMAGE ->
+            com.tuxunchat.android.data.TextEnvelope.IMAGE_SUMMARY
+        com.tuxunchat.android.data.MergeForwardLogic.ITEM_VOICE ->
+            com.tuxunchat.android.data.TextEnvelope.VOICE_SUMMARY
+        com.tuxunchat.android.data.MergeForwardLogic.ITEM_VIDEO ->
+            com.tuxunchat.android.data.TextEnvelope.VIDEO_SUMMARY
+        else -> first?.body?.let {
+            com.tuxunchat.android.data.TextEnvelope.summarizeText(it)
+        } ?: ""
+    }
+    val subtitle = decoded.mergeSourceName
+        ?.takeIf { it.isNotBlank() }
+        ?.let {
+            androidx.compose.ui.res.stringResource(
+                com.tuxunchat.android.R.string.merge_record_subtitle,
+                it, items.size
+            )
+        } ?: androidx.compose.ui.res.stringResource(
+            com.tuxunchat.android.R.string.merge_record_subtitle_no_source,
+            items.size
+        )
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth(0.86f)
+                .clickable(onClick = onOpenRecord)
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Filled.DynamicFeed,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        androidx.compose.ui.res.stringResource(
+                            com.tuxunchat.android.R.string.merge_record_title
+                        ),
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(start = 8.dp)
+                    )
+                }
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (first != null) {
+                    Text(
+                        "${first.senderName}：$firstSummary",
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
 fun MultiSelectBar(
     count: Int,
     onForward: () -> Unit,
+    // §112.1: merged forwarding sits beside single forwarding —
+    // the new value parameter goes before the lambda parameters,
+    // and both call sites pass named arguments.
+    onMergeForward: () -> Unit,
     onFavorite: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -2181,6 +2289,16 @@ fun MultiSelectBar(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null)
                         Text(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_forward))
+                    }
+                }
+                androidx.compose.material3.TextButton(
+                    onClick = onMergeForward,
+                    enabled = enabled,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Filled.DynamicFeed, contentDescription = null)
+                        Text(androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_merge_forward))
                     }
                 }
                 androidx.compose.material3.TextButton(

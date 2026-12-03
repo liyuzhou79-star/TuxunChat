@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.49 (§112): merged forwarding — pick several messages,
+     tap Merge forward, and the other side gets one chat-history
+     card; tap it to read each message, open pictures, listen to
+     voice clips and play videos. Red packets, transfers and
+     burn-after-reading messages are never merged in. -->
+<resources>
+    <string name="chat_merge_forward">Merge forward</string>
+    <string name="merge_forward_title">Merge forward</string>
+    <string name="merge_forward_skipped_some">%1$d messages couldn\'t be forwarded and were skipped</string>
+    <string name="merge_forward_all_blocked">None of the selected messages can be merged</string>
+    <string name="main_summary_mergefwd">[Chat history]</string>
+    <string name="merge_record_title">Chat history</string>
+    <string name="merge_record_subtitle">%1$s · %2$d in total</string>
+    <string name="merge_record_subtitle_no_source">%1$d in total</string>
+    <string name="merge_record_media_failed">This media couldn\'t be opened</string>
+    <string name="about_log_2349">You can now merge-forward selected messages: pick a few, tap Merge forward, and the other side gets one chat-history card — tap it to read each message, open pictures, listen to voice clips and play videos. Red packets, transfers and burn-after-reading messages are never merged in.</string>
+</resources>

@@ -1285,6 +1285,11 @@ private fun summaryTextFor(
     decoded?.isChain == true || decoded?.isChainJoin == true ||
         decoded?.isChainClose == true || decoded?.isChainLeave == true ->
         stringResource(R.string.main_summary_chain)
+    // §112.1: a merged record previews as "[聊天记录]" — the body
+    // already is that title; the branch pins the string like the
+    // poll/chain branches above.
+    decoded?.isMergeForward == true ->
+        stringResource(R.string.main_summary_mergefwd)
     // §79: share rows preview as their kind label too.
     decoded?.isShareRow == true -> stringResource(R.string.main_summary_share)
     // §85.3: a transfer previews as its kind label, never as the

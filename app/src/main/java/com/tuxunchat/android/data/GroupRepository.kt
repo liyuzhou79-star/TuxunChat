@@ -2372,6 +2372,105 @@ class GroupRepository(
         return sent
     }
 
+    /** Sends a merged-forward record (§112.1): a pre-encoded envelope plaintext. */
+    suspend fun sendMergeRecord(groupId: String, plaintext: String): Boolean =
+        sendGroupEnvelope(groupId, plaintext)
+
+    /**
+     * Merged forwarding (§112.1): seals [jpegBytes] under the group
+     * key and uploads it, returning the `gimg2:` pointer payload to
+     * embed in the record — no message row is built. Null when the
+     * group key is missing, the seal fails or the upload fails.
+     */
+    suspend fun uploadGroupImagePointer(groupId: String, jpegBytes: ByteArray): String? {
+        val client = Backend.client ?: return null
+        val me = myId() ?: return null
+        val held = ensureMyKeys(groupId)
+        val version = GroupLogic.pickEncryptVersion(held) ?: return null
+        val key = keyVault.keyFor(groupId, version) ?: return null
+        val fileName = UUID.randomUUID().toString() + ".bin"
+        val path = "$me/group-$groupId/$fileName"
+        val sealed = try {
+            crypto.encryptGroupImage(jpegBytes, path, key, version, forwarded = true)
+        } catch (e: Exception) {
+            return null
+        }
+        runCatching { File(imageCacheDir, fileName).writeBytes(sealed.fileBytes) }
+        val uploaded = runCatching {
+            client.storage.from(ChatRepository.BUCKET).upload(path, sealed.fileBytes)
+            true
+        }.getOrDefault(false)
+        return if (uploaded) sealed.payload else null
+    }
+
+    /** Merged forwarding (§112.1): the voice twin of [uploadGroupImagePointer]. */
+    suspend fun uploadGroupVoicePointer(
+        groupId: String,
+        audioBytes: ByteArray,
+        durationSec: Int
+    ): String? {
+        val client = Backend.client ?: return null
+        val me = myId() ?: return null
+        val held = ensureMyKeys(groupId)
+        val version = GroupLogic.pickEncryptVersion(held) ?: return null
+        val key = keyVault.keyFor(groupId, version) ?: return null
+        val fileName = UUID.randomUUID().toString() + ".bin"
+        val path = "$me/group-$groupId/$fileName"
+        val sealed = try {
+            crypto.encryptGroupVoice(
+                audioBytes, path, durationSec, key, version, forwarded = true
+            )
+        } catch (e: Exception) {
+            return null
+        }
+        runCatching { File(imageCacheDir, fileName).writeBytes(sealed.fileBytes) }
+        val uploaded = runCatching {
+            client.storage.from(ChatRepository.BUCKET).upload(path, sealed.fileBytes)
+            true
+        }.getOrDefault(false)
+        return if (uploaded) sealed.payload else null
+    }
+
+    /**
+     * Merged forwarding (§112.1): the video twin of
+     * [uploadGroupImagePointer]. Returns the `gvid2:` payload — it
+     * already carries the thumbnail path, so the record embeds
+     * this one pointer for both the video and its thumbnail.
+     */
+    suspend fun uploadGroupVideoPointer(
+        groupId: String,
+        videoBytes: ByteArray,
+        thumbBytes: ByteArray,
+        durationSec: Int
+    ): String? {
+        val client = Backend.client ?: return null
+        val me = myId() ?: return null
+        val held = ensureMyKeys(groupId)
+        val version = GroupLogic.pickEncryptVersion(held) ?: return null
+        val key = keyVault.keyFor(groupId, version) ?: return null
+        val stem = UUID.randomUUID().toString()
+        val videoFileName = "$stem.mp4.bin"
+        val thumbFileName = "$stem.thumb.bin"
+        val videoPath = "$me/group-$groupId/$videoFileName"
+        val thumbPath = "$me/group-$groupId/$thumbFileName"
+        val sealed = try {
+            crypto.encryptGroupVideo(
+                videoBytes, thumbBytes, videoPath, thumbPath, durationSec,
+                key, version, forwarded = true
+            )
+        } catch (e: Exception) {
+            return null
+        }
+        runCatching { File(imageCacheDir, videoFileName).writeBytes(sealed.fileBytes) }
+        runCatching { File(imageCacheDir, thumbFileName).writeBytes(sealed.thumbFileBytes) }
+        val uploaded = runCatching {
+            client.storage.from(ChatRepository.BUCKET).upload(videoPath, sealed.fileBytes)
+            client.storage.from(ChatRepository.BUCKET).upload(thumbPath, sealed.thumbFileBytes)
+            true
+        }.getOrDefault(false)
+        return if (uploaded) sealed.payload else null
+    }
+
     /**
      * Retries a failed bubble; the client-generated id makes a
      * duplicate insert detectable. Attachments first make sure the
@@ -2491,66 +2590,72 @@ class GroupRepository(
 
     suspend fun imagePlainBytes(message: LocalGroupMessage): ByteArray? = withContext(Dispatchers.Default) plainBytes@{
         pendingImageBytes[message.id]?.let { return@plainBytes it }
-        val pointer = crypto.parseGroupImagePayload(message.ciphertext) ?: return@plainBytes null
-        val key = keyVault.keyFor(message.groupId, pointer.keyVersion) ?: return@plainBytes null
-        val fileName = pointer.path.substringAfterLast('/')
-        val cacheFile = File(imageCacheDir, fileName)
-        val fileBytes: ByteArray = if (cacheFile.exists()) {
-            runCatching { cacheFile.readBytes() }.getOrNull()
-        } else {
-            null
-        } ?: run {
-            val client = Backend.client ?: return@plainBytes null
-            val downloaded = runCatching {
-                client.storage.from(ChatRepository.BUCKET)
-                    .downloadAuthenticated(pointer.path)
-            }.getOrNull() ?: return@plainBytes null
-            runCatching { cacheFile.writeBytes(downloaded) }
-            downloaded
-        }
-        return@plainBytes crypto.decryptGroupImage(fileBytes, key)
+        return@plainBytes groupImageBytesFromPointer(message.ciphertext, message.groupId)
     }
+
+    /**
+     * Plaintext bytes of a group image sealed under a pointer
+     * payload (§112.1): cipher cache first, then the bucket
+     * (cached on the way), opened under the group key version the
+     * pointer names. The merged-record detail screen loads through
+     * here — a record item carries only its pointer, not a row.
+     */
+    suspend fun groupImageBytesFromPointer(payload: String, groupId: String): ByteArray? =
+        withContext(Dispatchers.Default) {
+            val pointer = crypto.parseGroupImagePayload(payload) ?: return@withContext null
+            val key = keyVault.keyFor(groupId, pointer.keyVersion) ?: return@withContext null
+            val fileBytes = loadGroupSealedFile(pointer.path) ?: return@withContext null
+            crypto.decryptGroupImage(fileBytes, key)
+        }
 
     /** Plaintext bytes of a group voice message: same pipeline as group images. */
     suspend fun voicePlainBytes(message: LocalGroupMessage): ByteArray? = withContext(Dispatchers.Default) plainBytes@{
         pendingVoiceBytes[message.id]?.let { return@plainBytes it }
-        val pointer = crypto.parseGroupVoicePayload(message.ciphertext) ?: return@plainBytes null
-        val key = keyVault.keyFor(message.groupId, pointer.keyVersion) ?: return@plainBytes null
-        val fileName = pointer.path.substringAfterLast('/')
-        val cacheFile = File(imageCacheDir, fileName)
-        val fileBytes: ByteArray = if (cacheFile.exists()) {
-            runCatching { cacheFile.readBytes() }.getOrNull()
-        } else {
-            null
-        } ?: run {
-            val client = Backend.client ?: return@plainBytes null
-            val downloaded = runCatching {
-                client.storage.from(ChatRepository.BUCKET)
-                    .downloadAuthenticated(pointer.path)
-            }.getOrNull() ?: return@plainBytes null
-            runCatching { cacheFile.writeBytes(downloaded) }
-            downloaded
-        }
-        return@plainBytes crypto.decryptGroupVoice(fileBytes, key)
+        return@plainBytes groupVoiceBytesFromPointer(message.ciphertext, message.groupId)
     }
+
+    /** The voice twin of [groupImageBytesFromPointer] (§112.1). */
+    suspend fun groupVoiceBytesFromPointer(payload: String, groupId: String): ByteArray? =
+        withContext(Dispatchers.Default) {
+            val pointer = crypto.parseGroupVoicePayload(payload) ?: return@withContext null
+            val key = keyVault.keyFor(groupId, pointer.keyVersion) ?: return@withContext null
+            val fileBytes = loadGroupSealedFile(pointer.path) ?: return@withContext null
+            crypto.decryptGroupVoice(fileBytes, key)
+        }
 
     /** Plaintext bytes of a group video message: same pipeline as group images. */
     suspend fun videoPlainBytes(message: LocalGroupMessage): ByteArray? = withContext(Dispatchers.Default) plainBytes@{
         pendingVideoBytes[message.id]?.let { return@plainBytes it }
-        val pointer = crypto.parseGroupVideoPayload(message.ciphertext) ?: return@plainBytes null
-        val key = keyVault.keyFor(message.groupId, pointer.keyVersion) ?: return@plainBytes null
-        val sealedBytes = loadGroupSealedFile(pointer.videoPath) ?: return@plainBytes null
-        return@plainBytes crypto.decryptGroupVideo(sealedBytes, key)
+        return@plainBytes groupVideoBytesFromPointer(message.ciphertext, message.groupId)
     }
+
+    /** The video twin of [groupImageBytesFromPointer] (§112.1). */
+    suspend fun groupVideoBytesFromPointer(payload: String, groupId: String): ByteArray? =
+        withContext(Dispatchers.Default) {
+            val pointer = crypto.parseGroupVideoPayload(payload) ?: return@withContext null
+            val key = keyVault.keyFor(groupId, pointer.keyVersion) ?: return@withContext null
+            val sealedBytes = loadGroupSealedFile(pointer.videoPath) ?: return@withContext null
+            crypto.decryptGroupVideo(sealedBytes, key)
+        }
 
     /** Plaintext bytes of a group video's first-frame thumbnail: same pipeline. */
     suspend fun videoThumbBytes(message: LocalGroupMessage): ByteArray? = withContext(Dispatchers.Default) plainBytes@{
         pendingVideoThumbBytes[message.id]?.let { return@plainBytes it }
-        val pointer = crypto.parseGroupVideoPayload(message.ciphertext) ?: return@plainBytes null
-        val key = keyVault.keyFor(message.groupId, pointer.keyVersion) ?: return@plainBytes null
-        val sealedBytes = loadGroupSealedFile(pointer.thumbPath) ?: return@plainBytes null
-        return@plainBytes crypto.decryptGroupVideo(sealedBytes, key)
+        return@plainBytes groupVideoThumbBytesFromPointer(message.ciphertext, message.groupId)
     }
+
+    /**
+     * The thumbnail twin of [groupVideoBytesFromPointer] (§112.1):
+     * the thumbnail is a separate file sealed under the same group
+     * key, so the video payload alone opens it.
+     */
+    suspend fun groupVideoThumbBytesFromPointer(payload: String, groupId: String): ByteArray? =
+        withContext(Dispatchers.Default) {
+            val pointer = crypto.parseGroupVideoPayload(payload) ?: return@withContext null
+            val key = keyVault.keyFor(groupId, pointer.keyVersion) ?: return@withContext null
+            val sealedBytes = loadGroupSealedFile(pointer.thumbPath) ?: return@withContext null
+            crypto.decryptGroupVideo(sealedBytes, key)
+        }
 
     /** A sealed group attachment file: cipher cache first, then the bucket (cached on the way). */
     private suspend fun loadGroupSealedFile(path: String): ByteArray? {

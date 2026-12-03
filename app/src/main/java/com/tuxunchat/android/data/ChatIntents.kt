@@ -50,6 +50,14 @@ object ForwardBus {
     var sources: List<ForwardSource> = emptyList()
 
     /**
+     * Merged forwarding (§112.1): one draft (the selected messages
+     * in send order, with sender-name snapshots) sent as a single
+     * record to every picked target. Mutually exclusive with
+     * [sources] — whichever path opened the picker wins.
+     */
+    var mergedDraft: MergedDraft? = null
+
+    /**
      * §85.3: how many transfer cards the multi-select forward
      * filtered out on the way here (they are claim credentials and
      * never leave the conversation). The picker reads this once
@@ -62,7 +70,35 @@ object ForwardBus {
      * multi-select forward.
      */
     var skippedPacketCount: Int = 0
+
+    /**
+     * §112.1: the same, for messages a merged forward (or a
+     * plain multi-select forward that met a merged record)
+     * filtered out. One shared count, one shared line on the
+     * picker — the per-reason split is a draft-time concern and
+     * is already summarised by the screen that opened it.
+     */
+    var skippedMergeCount: Int = 0
 }
+
+/** One message inside a merged-forward draft (§112.1). */
+data class MergedDraftItem(
+    val source: ForwardSource,
+    /** The sender's display name, snapshotted when the draft was built. */
+    val senderName: String
+)
+
+/**
+ * A merged-forward draft (§112.1): the selected messages in send
+ * order plus the source conversation's display name. The [id] is
+ * minted by the sender so the picker can de-duplicate retries per
+ * target without re-sending records that already landed.
+ */
+data class MergedDraft(
+    val id: String,
+    val items: List<MergedDraftItem>,
+    val sourceName: String
+)
 
 /**
  * In-memory hand-off from the moments interaction list back to the
