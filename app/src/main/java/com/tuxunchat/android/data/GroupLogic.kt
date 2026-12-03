@@ -317,7 +317,17 @@ object GroupLogic {
         .map { it.groupId }
         .distinct()
         .filter { convStates[it]?.muted != true }
-        .sumOf { groupUnread(messages, it, myId, lastReadMs[it] ?: 0L) }
+        .sumOf { groupUnread(messages, it, myId, lastReadMs[it] ?: 0L) } +
+        convStates.entries.count { (groupId, state) ->
+            // §99.1: a group marked unread badges 1 even with no
+            // genuinely unread rows — but only when it has a visible
+            // message and no real unread (those are counted above).
+            state.markedUnread && state.muted != true &&
+                groupUnread(messages, groupId, myId, lastReadMs[groupId] ?: 0L) == 0 &&
+                messages.any {
+                    it.groupId == groupId && it.createdMs > state.hiddenUntilMs
+                }
+        }
 
     // ---- chat timeline (same separator rules as the one-to-one timeline) ----
 
@@ -395,7 +405,11 @@ object GroupLogic {
             GroupConversationSummary(
                 groupId = groupId,
                 lastMessage = last,
-                unread = groupUnread(visible, groupId, myId, lastReadMs[groupId] ?: 0L),
+                // §99.1: marked-unread badges 1 on top of real unread.
+                unread = maxOf(
+                    groupUnread(visible, groupId, myId, lastReadMs[groupId] ?: 0L),
+                    if (state.markedUnread) 1 else 0
+                ),
                 pinned = state.pinned
             )
         }

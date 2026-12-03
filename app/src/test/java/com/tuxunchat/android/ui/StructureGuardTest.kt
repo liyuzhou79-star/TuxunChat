@@ -6897,14 +6897,13 @@ class StructureGuardTest {
                 chatRaw.contains("members = members,")
         )
 
-        // §98.5/98.6: version bump, the bilingual string file, and
-        // the untouched schemas (this version adds no schema file).
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.36 / versionCode 88 (§98.6)",
-            gradle.contains("versionCode = 88") &&
-                gradle.contains("versionName = \"2.3.36\"")
-        )
+        // §98.5/98.6, retired in §99: the version pin lives only
+        // in the newest guard test — v2.3.37 / versionCode 89 is
+        // pinned by v2337_convQuickActionsStayWired below, and this
+        // §98 test no longer gets to claim the tree is 2.3.36.
+        // (The strings_v2336 bilingual check stays: the file is
+        // still there and still has to match across locales, and
+        // the schema-untouched check stays too.)
         val resDir = File(root, "../../../../res").canonicalFile
         val zhKeys = Regex("name=\"([^\"]+)\"")
             .findAll(File(resDir, "values/strings_v2336.xml").readText())
@@ -6923,6 +6922,133 @@ class StructureGuardTest {
         )
         assertTrue(
             "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§98.6)",
+            File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
+                File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
+                File(projectRoot, "schema-v21.sql").readText()
+                    .contains("case when p_kind = 'gift' then 'gift_out'") &&
+                File(projectRoot, "schema-v22.sql").readText().contains("tcpay_checkins") &&
+                File(projectRoot, "schema-v23.sql").readText().contains("group_join_requests") &&
+                File(projectRoot, "schema-v24.sql").readText()
+                    .contains("group_transfer_ownership")
+        )
+    }
+
+    @Test
+    fun v2337_convQuickActionsStayWired() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+
+        // §99.1: the flag lives on the shared ConvState, and both
+        // conversation builders and both nav badges honour it.
+        val logicRaw = File(root, "data/ChatLogic.kt").readText()
+        assertTrue(
+            "ConvState must carry markedUnread (§99.1)",
+            logicRaw.contains("val markedUnread: Boolean = false")
+        )
+        assertTrue(
+            "buildConversations must badge a marked-unread row 1 (§99.1)",
+            logicRaw.contains("maxOf(") &&
+                logicRaw.contains("if (state.markedUnread) 1 else 0")
+        )
+        assertTrue(
+            "totalUnreadBadge must count marked-unread rows once (§99.1)",
+            logicRaw.substringAfter("fun totalUnreadBadge")
+                .substringBefore("fun unreadFor")
+                .contains("markedUnread")
+        )
+        val groupLogicRaw = File(root, "data/GroupLogic.kt").readText()
+        assertTrue(
+            "buildGroupConversations and the group badge must honour markedUnread (§99.1)",
+            groupLogicRaw.contains("if (state.markedUnread) 1 else 0") &&
+                groupLogicRaw.substringAfter("fun totalGroupUnreadBadge")
+                    .substringBefore("// ---- chat timeline")
+                    .contains("markedUnread")
+        )
+
+        // §99.1: every mark-read path clears the flag — the group
+        // store clears it inside its own lock, never by calling
+        // updateConvState (same mutex, would deadlock).
+        val chatRepo = File(root, "data/ChatRepository.kt").readText()
+        assertTrue(
+            "ChatRepository.markRead must clear markedUnread first (§99.1)",
+            chatRepo.substringAfter("suspend fun markRead(peerId: String)")
+                .substringBefore("val client = Backend.client")
+                .contains("markedUnread = false")
+        )
+        val groupStore = File(root, "data/GroupStore.kt").readText()
+        val groupMarkRead = groupStore.substringAfter("suspend fun markRead(groupId: String")
+            .substringBefore("suspend fun updateConvState")
+        assertTrue(
+            "GroupStore.markRead must clear markedUnread inline (§99.1)",
+            groupMarkRead.contains("markedUnread = false") &&
+                !groupMarkRead.contains("updateConvState(")
+        )
+
+        // §99.1: opening a 1:1 chat clears a marked-unread flag
+        // even with no genuinely unread rows.
+        val chatScreen = File(root, "ui/chats/ChatScreen.kt").readText()
+        assertTrue(
+            "ChatScreen must mark read when the flag is set (§99.1)",
+            chatScreen.contains("convStates[peerId]?.markedUnread == true")
+        )
+
+        // §99.2/99.3: the list asks before deleting, the menu
+        // toggles mark-read / mark-unread, and the swipe only marks
+        // read when there is unread.
+        val mainRaw = File(root, "ui/main/MainScreen.kt").readText()
+        assertTrue(
+            "the list must hold a pending-delete and confirm it in a dialog (§99.2)",
+            mainRaw.contains("var pendingDelete by remember") &&
+                mainRaw.contains("main_delete_conv_title") &&
+                mainRaw.contains("main_delete_conv_body") &&
+                mainRaw.contains("main_delete_confirm") &&
+                mainRaw.contains("fun deleteConversation(conv: MergedConv)")
+        )
+        assertTrue(
+            "both rows must ask the list before deleting (§99.2)",
+            mainRaw.contains("onRequestDelete: () -> Unit") &&
+                mainRaw.contains("pendingDelete = MergedConv.Peer(row.summary)") &&
+                mainRaw.contains("pendingDelete = MergedConv.Group(row.summary)")
+        )
+        assertTrue(
+            "the menu must toggle mark-read / mark-unread by unread (§99.1)",
+            mainRaw.contains("main_mark_unread") &&
+                mainRaw.contains("markedUnread = true")
+        )
+        assertTrue(
+            "the swipe must only mark read when there is unread (§99.3)",
+            mainRaw.contains("main_already_read") &&
+                mainRaw.contains("if (summary.unread > 0) {")
+        )
+
+        // §99.5/99.6: version bump, the bilingual string file, and
+        // the untouched schemas (this version adds no schema file).
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.37 / versionCode 89 (§99.6)",
+            gradle.contains("versionCode = 89") &&
+                gradle.contains("versionName = \"2.3.37\"")
+        )
+        val resDir = File(root, "../../../../res").canonicalFile
+        val zhKeys = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2337.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val enKeys = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2337.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2337 must exist in both locales with the same keys (§99.5)",
+            zhKeys.isNotEmpty() && zhKeys == enKeys &&
+                zhKeys.contains("main_mark_unread") &&
+                zhKeys.contains("main_already_read") &&
+                zhKeys.contains("main_delete_conv_title") &&
+                zhKeys.contains("main_delete_conv_body") &&
+                zhKeys.contains("main_delete_confirm")
+        )
+        assertTrue(
+            "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§99.6)",
             File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
                 File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
                 File(projectRoot, "schema-v21.sql").readText()

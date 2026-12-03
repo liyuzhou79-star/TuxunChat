@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- §99 (v2.3.37): conversation-list quick actions — mark unread, already-read, delete confirm. -->
+<resources>
+    <string name="main_mark_unread">Mark as unread</string>
+    <string name="main_already_read">Already read</string>
+    <string name="main_delete_conv_title">Delete conversation</string>
+    <string name="main_delete_conv_body">Only deletes the chat history on this phone. The other side is not affected.</string>
+    <string name="main_delete_confirm">Delete</string>
+</resources>

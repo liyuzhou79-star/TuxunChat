@@ -1099,6 +1099,14 @@ class ChatRepository(
 
     /** Stamps every unread incoming message from [peerId] as read, locally first. */
     suspend fun markRead(peerId: String) {
+        // §99.1: a mark-read clears the marked-unread flag first,
+        // ahead of the client guard — opening the chat offline
+        // still counts as read on this device. The gate keeps the
+        // store write out of the common path (updateConvState
+        // persists the whole file on every call).
+        if (store.convStates.value[peerId]?.markedUnread == true) {
+            store.updateConvState(peerId) { it.copy(markedUnread = false) }
+        }
         val client = Backend.client ?: return
         val me = myId() ?: return
         val stamp = ChatLogic.nowIso()

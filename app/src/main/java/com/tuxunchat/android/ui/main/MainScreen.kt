@@ -683,6 +683,38 @@ private fun ChatsTab(
 ) {
     val scope = rememberCoroutineScope()
     var menuOpen by remember { mutableStateOf(false) }
+    // §99.2: delete asks first — the long-press item and the swipe
+    // only record which conversation is pending; the dialog's
+    // confirm runs the same three local-only steps the old
+    // immediate delete ran (hide + drop notification + clear draft).
+    var pendingDelete by remember { mutableStateOf<MergedConv?>(null) }
+    fun deleteConversation(conv: MergedConv) {
+        scope.launch {
+            when (conv) {
+                is MergedConv.Peer -> {
+                    app.chatStore.updateConvState(conv.summary.peerId) {
+                        it.copy(hiddenUntilMs = System.currentTimeMillis())
+                    }
+                    // §53 F2: a deleted conversation's notification goes too.
+                    app.notifier.cancelFor(conv.summary.peerId)
+                    // §55.3 F1: and its draft — it must not resurrect
+                    // when the conversation reappears.
+                    app.drafts.setDraft(
+                        com.tuxunchat.android.data.DraftLogic.peerKey(conv.summary.peerId), ""
+                    )
+                }
+                is MergedConv.Group -> {
+                    app.groupStore.updateConvState(conv.summary.groupId) {
+                        it.copy(hiddenUntilMs = System.currentTimeMillis())
+                    }
+                    app.notifier.cancelForGroup(conv.summary.groupId)
+                    app.drafts.setDraft(
+                        com.tuxunchat.android.data.DraftLogic.groupKey(conv.summary.groupId), ""
+                    )
+                }
+            }
+        }
+    }
     val messages by app.chatStore.messages.collectAsState()
     val convStates by app.chatStore.convStates.collectAsState()
     val storeLoaded by app.chatStore.loaded.collectAsState()
@@ -815,6 +847,33 @@ private fun ChatsTab(
         }
     }
     val zone = remember { ZoneId.systemDefault() }
+
+    // §99.2: delete asks first, and says plainly that it only
+    // removes this phone's copy — the other side is not affected.
+    if (pendingDelete != null) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text(stringResource(R.string.main_delete_conv_title)) },
+            text = { Text(stringResource(R.string.main_delete_conv_body)) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        val conv = pendingDelete
+                        pendingDelete = null
+                        if (conv != null) {
+                            app.haptics.perform(HapticLevel.L1)
+                            deleteConversation(conv)
+                        }
+                    }
+                ) { Text(stringResource(R.string.main_delete_confirm)) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { pendingDelete = null }
+                ) { Text(stringResource(R.string.common_cancel)) }
+            }
+        )
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
@@ -1049,6 +1108,9 @@ private fun ChatsTab(
                                     ),
                                     muted = convStates[row.summary.peerId]?.muted == true,
                                     zone = zone,
+                                    onRequestDelete = {
+                                        pendingDelete = MergedConv.Peer(row.summary)
+                                    },
                                     onOpenChat = onOpenChat
                                         )
                                     }
@@ -1069,6 +1131,9 @@ private fun ChatsTab(
                                             .groupKey(row.summary.groupId)
                                     ],
                                     zone = zone,
+                                    onRequestDelete = {
+                                        pendingDelete = MergedConv.Group(row.summary)
+                                    },
                                     onOpenGroupChat = onOpenGroupChat
                                 )
                             }
@@ -1312,6 +1377,10 @@ private fun ConversationRow(
     peerState: Relations.PeerConvState,
     muted: Boolean,
     zone: ZoneId,
+    // §99.2: the row never deletes by itself — it asks the list,
+    // which shows the confirm dialog. (Before onOpenChat: a new
+    // parameter goes before the lambda parameters, §2.3.32.)
+    onRequestDelete: () -> Unit,
     onOpenChat: (String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -1375,20 +1444,16 @@ private fun ConversationRow(
     LaunchedEffect(dismissState.currentValue) {
         when (dismissState.currentValue) {
             SwipeToDismissBoxValue.StartToEnd -> {
-                app.chat.markRead(summary.peerId)
+                // §99.3: only when there is unread to mark — with
+                // nothing unread the row just bounces back.
+                if (summary.unread > 0) {
+                    app.chat.markRead(summary.peerId)
+                }
                 dismissState.reset()
             }
             SwipeToDismissBoxValue.EndToStart -> {
-                app.chatStore.updateConvState(summary.peerId) {
-                    it.copy(hiddenUntilMs = System.currentTimeMillis())
-                }
-                // §53 F2: a deleted conversation's notification goes too.
-                app.notifier.cancelFor(summary.peerId)
-                // §55.3 F1: and its draft — it must not resurrect
-                // when the conversation reappears.
-                app.drafts.setDraft(
-                    com.tuxunchat.android.data.DraftLogic.peerKey(summary.peerId), ""
-                )
+                // §99.2: the swipe only asks — the dialog confirms.
+                onRequestDelete()
                 dismissState.reset()
             }
             SwipeToDismissBoxValue.Settled -> Unit
@@ -1414,7 +1479,9 @@ private fun ConversationRow(
                 contentAlignment = if (isDelete) Alignment.CenterEnd else Alignment.CenterStart
             ) {
                 Text(
-                    if (isDelete) stringResource(R.string.main_delete) else stringResource(R.string.main_mark_read),
+                    if (isDelete) stringResource(R.string.main_delete)
+                    else if (summary.unread > 0) stringResource(R.string.main_mark_read)
+                    else stringResource(R.string.main_already_read),
                     style = MaterialTheme.typography.labelLarge,
                     color = if (isDelete) {
                         MaterialTheme.colorScheme.onErrorContainer
@@ -1559,11 +1626,26 @@ private fun ConversationRow(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text(stringResource(R.string.main_mark_read)) },
+                        text = {
+                            Text(
+                                if (summary.unread > 0) stringResource(R.string.main_mark_read)
+                                else stringResource(R.string.main_mark_unread)
+                            )
+                        },
                         onClick = {
                             menuOpen = false
                             app.haptics.perform(HapticLevel.L1)
-                            scope.launch { app.chat.markRead(summary.peerId) }
+                            scope.launch {
+                                if (summary.unread > 0) {
+                                    app.chat.markRead(summary.peerId)
+                                } else {
+                                    // §99.1: a local-only reminder —
+                                    // the row badges 1 until read.
+                                    app.chatStore.updateConvState(summary.peerId) {
+                                        it.copy(markedUnread = true)
+                                    }
+                                }
+                            }
                         }
                     )
                     DropdownMenuItem(
@@ -1571,17 +1653,8 @@ private fun ConversationRow(
                         onClick = {
                             menuOpen = false
                             app.haptics.perform(HapticLevel.L1)
-                            scope.launch {
-                                app.chatStore.updateConvState(summary.peerId) {
-                                    it.copy(hiddenUntilMs = System.currentTimeMillis())
-                                }
-                                // §53 F2: a deleted conversation's notification goes too.
-                                app.notifier.cancelFor(summary.peerId)
-                                // §55.3 F1: and its draft, same as the swipe path.
-                                app.drafts.setDraft(
-                                    com.tuxunchat.android.data.DraftLogic.peerKey(summary.peerId), ""
-                                )
-                            }
+                            // §99.2: ask first — the dialog confirms.
+                            onRequestDelete()
                         }
                     )
                 }
@@ -1604,6 +1677,10 @@ private fun GroupConversationRow(
     remarksMap: Map<String, String>,
     draft: String?,
     zone: ZoneId,
+    // §99.2: the row never deletes by itself — it asks the list,
+    // which shows the confirm dialog. (Before onOpenGroupChat: a
+    // new parameter goes before the lambda parameters, §2.3.32.)
+    onRequestDelete: () -> Unit,
     onOpenGroupChat: (String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -1657,21 +1734,17 @@ private fun GroupConversationRow(
     LaunchedEffect(dismissState.currentValue) {
         when (dismissState.currentValue) {
             SwipeToDismissBoxValue.StartToEnd -> {
-                // §53 F1: via the repository so the notification drops too.
-                app.groups.markRead(groupId)
+                // §99.3: only when there is unread to mark — with
+                // nothing unread the row just bounces back.
+                if (summary.unread > 0) {
+                    // §53 F1: via the repository so the notification drops too.
+                    app.groups.markRead(groupId)
+                }
                 dismissState.reset()
             }
             SwipeToDismissBoxValue.EndToStart -> {
-                app.groupStore.updateConvState(groupId) {
-                    it.copy(hiddenUntilMs = System.currentTimeMillis())
-                }
-                // §53 F2: a deleted conversation's notification goes too.
-                app.notifier.cancelForGroup(groupId)
-                // §55.3 F1: and its draft — it must not resurrect
-                // when the conversation reappears.
-                app.drafts.setDraft(
-                    com.tuxunchat.android.data.DraftLogic.groupKey(groupId), ""
-                )
+                // §99.2: the swipe only asks — the dialog confirms.
+                onRequestDelete()
                 dismissState.reset()
             }
             SwipeToDismissBoxValue.Settled -> Unit
@@ -1697,7 +1770,9 @@ private fun GroupConversationRow(
                 contentAlignment = if (isDelete) Alignment.CenterEnd else Alignment.CenterStart
             ) {
                 Text(
-                    if (isDelete) stringResource(R.string.main_delete) else stringResource(R.string.main_mark_read),
+                    if (isDelete) stringResource(R.string.main_delete)
+                    else if (summary.unread > 0) stringResource(R.string.main_mark_read)
+                    else stringResource(R.string.main_already_read),
                     style = MaterialTheme.typography.labelLarge,
                     color = if (isDelete) {
                         MaterialTheme.colorScheme.onErrorContainer
@@ -1828,11 +1903,26 @@ private fun GroupConversationRow(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text(stringResource(R.string.main_mark_read)) },
+                        text = {
+                            Text(
+                                if (summary.unread > 0) stringResource(R.string.main_mark_read)
+                                else stringResource(R.string.main_mark_unread)
+                            )
+                        },
                         onClick = {
                             menuOpen = false
                             app.haptics.perform(HapticLevel.L1)
-                            scope.launch { app.groups.markRead(groupId) }
+                            scope.launch {
+                                if (summary.unread > 0) {
+                                    app.groups.markRead(groupId)
+                                } else {
+                                    // §99.1: a local-only reminder —
+                                    // the row badges 1 until read.
+                                    app.groupStore.updateConvState(groupId) {
+                                        it.copy(markedUnread = true)
+                                    }
+                                }
+                            }
                         }
                     )
                     DropdownMenuItem(
@@ -1840,17 +1930,8 @@ private fun GroupConversationRow(
                         onClick = {
                             menuOpen = false
                             app.haptics.perform(HapticLevel.L1)
-                            scope.launch {
-                                app.groupStore.updateConvState(groupId) {
-                                    it.copy(hiddenUntilMs = System.currentTimeMillis())
-                                }
-                                // §53 F2: a deleted conversation's notification goes too.
-                                app.notifier.cancelForGroup(groupId)
-                                // §55.3 F1: and its draft, same as the swipe path.
-                                app.drafts.setDraft(
-                                    com.tuxunchat.android.data.DraftLogic.groupKey(groupId), ""
-                                )
-                            }
+                            // §99.2: ask first — the dialog confirms.
+                            onRequestDelete()
                         }
                     )
                 }

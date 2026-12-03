@@ -201,6 +201,15 @@ class GroupStore(context: Context) {
             if (atMs > current) {
                 next = next.copy(lastReadMs = next.lastReadMs + (groupId to atMs))
             }
+            // §99.1: a mark-read clears the marked-unread flag in
+            // the same pass — updateConvState takes this same mutex
+            // and must never be called from inside this lock.
+            val conv = next.convStates[groupId]
+            if (conv?.markedUnread == true) {
+                next = next.copy(
+                    convStates = next.convStates + (groupId to conv.copy(markedUnread = false))
+                )
+            }
             if (next != data) {
                 data = next
                 persist()

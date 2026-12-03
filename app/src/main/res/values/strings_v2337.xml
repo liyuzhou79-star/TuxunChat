@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- §99 (v2.3.37): conversation-list quick actions — mark unread, already-read, delete confirm. -->
+<resources>
+    <string name="main_mark_unread">标为未读</string>
+    <string name="main_already_read">已是已读</string>
+    <string name="main_delete_conv_title">删除会话</string>
+    <string name="main_delete_conv_body">只删除这台手机上的聊天记录，对方那边不受影响。</string>
+    <string name="main_delete_confirm">删除</string>
+</resources>

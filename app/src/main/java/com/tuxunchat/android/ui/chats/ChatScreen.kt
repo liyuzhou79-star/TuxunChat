@@ -352,10 +352,13 @@ fun ChatScreen(
     }
 
     // Anything arriving while this page is open counts as read.
-    LaunchedEffect(messages) {
+    // §99.1: a marked-unread flag counts too — with no genuinely
+    // unread rows the first condition is false, and the badge
+    // would otherwise stay up after the chat was opened and read.
+    LaunchedEffect(messages, convStates[peerId]?.markedUnread) {
         if (messages.any {
                 it.senderId == peerId && ChatLogic.isUnreadIncoming(it, myProfile.id)
-            }
+            } || convStates[peerId]?.markedUnread == true
         ) {
             app.chat.markRead(peerId)
         }

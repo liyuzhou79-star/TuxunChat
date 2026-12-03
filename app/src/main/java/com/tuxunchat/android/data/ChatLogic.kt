@@ -109,6 +109,13 @@ data class ConvState(
     /** An unread group message @-mentions me (design card §17.6): the conversation row shows the red "[有人@我]" tag until the group is opened. */
     val mentionAlert: Boolean = false,
     /**
+     * Marked unread from the conversation list (§99.1): a local-only
+     * reminder — the row badges 1 until any mark-read path clears
+     * it. Never touches message rows or the server, so an already
+     * sent read receipt is not taken back.
+     */
+    val markedUnread: Boolean = false,
+    /**
      * Two-way-delete barrier (schema-v15, §59.14): server rows of
      * this pair created at or before this moment were wiped on
      * both sides and must never be merged back in, however late
@@ -346,6 +353,20 @@ object ChatLogic {
         // with anything on screen.
         it.tempId == null && it.peerId(myId) != myId &&
             isUnreadIncoming(it, myId) && convStates[it.peerId(myId)]?.muted != true
+    } + convStates.entries.count { (peerId, state) ->
+        // §99.1: a conversation marked unread badges 1 even with
+        // no genuinely unread rows — but only when it has a visible
+        // message (a rowless state must never inflate the badge),
+        // and never on top of real unread (those are counted above).
+        state.markedUnread && peerId != myId && state.muted != true &&
+            messages.any {
+                it.tempId == null && it.peerId(myId) == peerId &&
+                    it.createdMs > state.hiddenUntilMs
+            } &&
+            messages.none {
+                it.tempId == null && it.peerId(myId) == peerId &&
+                    isUnreadIncoming(it, myId)
+            }
     }
 
     fun unreadFor(messages: List<LocalMessage>, myId: String, peerId: String): Int =
@@ -397,7 +418,11 @@ object ChatLogic {
                 lastMessage = last,
                 // The self-chat (§17.6) never badges: notes to myself
                 // are read by definition once they land in the list.
-                unread = if (peerId == myId) 0 else unreadFor(visible, myId, peerId),
+                // §99.1: marked-unread badges 1 on top of real unread.
+                unread = if (peerId == myId) 0 else maxOf(
+                    unreadFor(visible, myId, peerId),
+                    if (state.markedUnread) 1 else 0
+                ),
                 pinned = state.pinned
             )
         }
@@ -416,7 +441,8 @@ object ChatLogic {
             ConversationSummary(
                 peerId = peerId,
                 lastMessage = friendNoticeMessage(peerId, myId, state.friendNoticeMs),
-                unread = 0,
+                // §99.1: a notice-only row can be marked unread too.
+                unread = if (state.markedUnread) 1 else 0,
                 pinned = state.pinned
             )
         }

@@ -152,6 +152,51 @@ class ChatLogicTest {
         assertEquals(0, ChatLogic.totalUnreadBadge(listOf(temp), me, emptyMap()))
     }
 
+    // ---- mark as unread (§99.1) ----
+
+    @Test
+    fun markedUnread_badgesOneOnTopOfRealUnread() {
+        // All read: the flag alone badges 1.
+        val read = listOf(msg("1", peer, me, 100, readAt = "t"))
+        val states = mapOf(peer to ConvState(markedUnread = true))
+        val convs = ChatLogic.buildConversations(read, me, states)
+        assertEquals(1, convs.size)
+        assertEquals(1, convs[0].unread)
+        // The raw unread count itself is untouched by the flag.
+        assertEquals(0, ChatLogic.totalUnread(read, me))
+        // Real unread wins: 3 unread stays 3, not 4.
+        val three = listOf(
+            msg("1", peer, me, 100),
+            msg("2", peer, me, 200),
+            msg("3", peer, me, 300)
+        )
+        assertEquals(3, ChatLogic.buildConversations(three, me, states)[0].unread)
+        // Self-chat never badges, flag or not.
+        val self = listOf(msg("s1", me, me, 100))
+        val selfStates = mapOf(me to ConvState(markedUnread = true))
+        assertEquals(0, ChatLogic.buildConversations(self, me, selfStates)[0].unread)
+        // A notice-only conversation can be marked unread too.
+        val notice = mapOf(peer to ConvState(friendNoticeMs = 500, markedUnread = true))
+        assertEquals(1, ChatLogic.buildConversations(emptyList(), me, notice)[0].unread)
+    }
+
+    @Test
+    fun markedUnread_badgeCountsOnceAndRespectsMuteAndVisibility() {
+        val read = listOf(msg("1", peer, me, 100, readAt = "t"))
+        val states = mapOf(peer to ConvState(markedUnread = true))
+        // No real unread: the badge gains exactly 1.
+        assertEquals(1, ChatLogic.totalUnreadBadge(read, me, states))
+        // Real unread present: counted once, not once more for the flag.
+        val unread = listOf(msg("1", peer, me, 100))
+        assertEquals(1, ChatLogic.totalUnreadBadge(unread, me, states))
+        // Muted: left out of the badge, like real unread.
+        val muted = mapOf(peer to ConvState(markedUnread = true, muted = true))
+        assertEquals(0, ChatLogic.totalUnreadBadge(read, me, muted))
+        // No visible message (deleted conversation): no badge share.
+        val hidden = mapOf(peer to ConvState(markedUnread = true, hiddenUntilMs = 500))
+        assertEquals(0, ChatLogic.totalUnreadBadge(read, me, hidden))
+    }
+
     @Test
     fun voiceDetection_byCiphertextPrefix() {
         val voice = msg("v", peer, me, 1, type = MessageRow.TYPE_IMAGE)

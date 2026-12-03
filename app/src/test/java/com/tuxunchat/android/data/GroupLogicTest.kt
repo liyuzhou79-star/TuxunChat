@@ -297,6 +297,49 @@ class GroupLogicTest {
         )
     }
 
+    // ---- mark as unread (§99.1) ----
+
+    @Test
+    fun markedUnread_badgesOneOnTopOfRealUnread() {
+        // Watermark past everything: the flag alone badges 1.
+        val messages = listOf(
+            msg("1", sender = "alice", ms = 100),
+            msg("2", sender = "bob", ms = 300)
+        )
+        val states = mapOf("g1" to ConvState(markedUnread = true))
+        val convs = GroupLogic.buildGroupConversations(
+            messages, "me", mapOf("g1" to 300L), states
+        )
+        assertEquals(1, convs.size)
+        assertEquals(1, convs[0].unread)
+        // Real unread wins: 2 unread stays 2, not 3.
+        val fresh = GroupLogic.buildGroupConversations(
+            messages, "me", mapOf("g1" to 0L), states
+        )
+        assertEquals(2, fresh[0].unread)
+    }
+
+    @Test
+    fun markedUnread_badgeCountsOnceAndRespectsMuteAndVisibility() {
+        val messages = listOf(
+            msg("1", sender = "alice", ms = 100),
+            msg("2", sender = "bob", ms = 300)
+        )
+        val read = mapOf("g1" to 300L)
+        val states = mapOf("g1" to ConvState(markedUnread = true))
+        // No real unread: the badge gains exactly 1.
+        assertEquals(1, GroupLogic.totalGroupUnreadBadge(messages, "me", read, states))
+        // Real unread present: counted once, not once more for the flag.
+        val unread = mapOf("g1" to 0L)
+        assertEquals(2, GroupLogic.totalGroupUnreadBadge(messages, "me", unread, states))
+        // Muted: left out of the badge, like real unread.
+        val muted = mapOf("g1" to ConvState(markedUnread = true, muted = true))
+        assertEquals(0, GroupLogic.totalGroupUnreadBadge(messages, "me", read, muted))
+        // No visible message (deleted conversation): no badge share.
+        val hidden = mapOf("g1" to ConvState(markedUnread = true, hiddenUntilMs = 500))
+        assertEquals(0, GroupLogic.totalGroupUnreadBadge(messages, "me", read, hidden))
+    }
+
     @Test
     fun groupVoiceDetection_byCiphertextPrefix() {
         val voice = msg("v", sender = "alice", ms = 100).copy(
