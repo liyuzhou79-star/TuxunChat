@@ -2161,12 +2161,6 @@ fun SelectableRow(
 }
 
 /**
- * The multi-select bottom action bar (design card §13.5): replaces
- * the input bar while selecting; all three actions grey out on an
- * empty selection.
- */
-@Composable
-/**
  * The merged-forward record card in a chat (§112.1): a centred
  * card with the record title, the source conversation and the
  * item count, plus the first item's one-line preview. Tapping
@@ -2249,6 +2243,12 @@ fun MergeForwardCard(
     }
 }
 
+/**
+ * The multi-select bottom action bar (design card §13.5): replaces
+ * the input bar while selecting; all three actions grey out on an
+ * empty selection.
+ */
+@Composable
 fun MultiSelectBar(
     count: Int,
     onForward: () -> Unit,

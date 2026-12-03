@@ -1222,7 +1222,10 @@ fun GroupChatScreen(
                 isSticker = message.isSticker(),
                 decoded = decoded,
                 burnSeconds = message.burnSeconds,
-                tempId = message.tempId
+                // §112.1: group rows never live in a temp room
+                // (LocalGroupMessage carries no tempId — temp rooms
+                // are one-to-one only), so this is always null here.
+                tempId = null
             )
         }
         val mergeable = classified.filter { it.second == null }.map { it.first }

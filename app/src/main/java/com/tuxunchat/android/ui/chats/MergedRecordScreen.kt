@@ -39,6 +39,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -105,7 +106,7 @@ fun MergedRecordScreen(
                     IconButton(onClick = onBack) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.action_back)
+                            contentDescription = stringResource(R.string.common_back)
                         )
                     }
                 }
@@ -134,7 +135,7 @@ fun MergedRecordScreen(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 item {
-                    val subtitle = if (record.sourceName.isBlank()) {
+                    val subtitle = if (record.sourceName.isNullOrBlank()) {
                         stringResource(
                             R.string.merge_record_subtitle_no_source,
                             record.items.size

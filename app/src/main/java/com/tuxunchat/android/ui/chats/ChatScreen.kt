@@ -1861,7 +1861,8 @@ fun ChatScreen(
                     },
                     onForward = { message -> forwardMessage(message) },
                     onFavorite = { message -> favoriteMessage(message) },
-                    onRecall = { message ->
+                    onOpenMergedRecord = { message -> openMergedRecord(message) },
+                    onRecall = { message ->,
                         scope.launch {
                             if (!app.chat.recall(message)) {
                                 app.haptics.perform(HapticLevel.L4)
@@ -2617,6 +2618,9 @@ private fun MessageList(
     // §86.4: packet-card states by packet id + tap opens the sheet.
     packetStates: Map<String, com.tuxunchat.android.data.TcpayRepository.PacketState> = emptyMap(),
     onOpenPacket: (String) -> Unit = {},
+    // §112.1: tapping a merged-forward card opens its record
+    // detail (the host screen owns the decrypt + loader).
+    onOpenMergedRecord: (LocalMessage) -> Unit = {},
     // §110: message pinning — the conversation key (from the host
     // screen, never re-derived here), the pins for this conversation,
     // and the store actions. All call sites use named arguments, so
@@ -2843,7 +2847,7 @@ private fun MessageList(
                         onForward = onForward,
                         onFavorite = onFavorite,
                         onOpenVideo = onOpenVideo,
-                        onOpenMergedRecord = { message -> openMergedRecord(message) },
+                        onOpenMergedRecord = onOpenMergedRecord,
                         onMultiSelect = onMultiSelect,
                         onRecall = onRecall,
                         // §110: message pinning.
