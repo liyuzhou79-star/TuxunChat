@@ -1,6 +1,7 @@
 package com.tuxunchat.android.data
 
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -273,7 +274,7 @@ object TcpayRpc {
         buildJsonObject {
             put("p_copy", copy)
             put("p_amounts", buildJsonArray {
-                amounts.forEach { add(it) }
+                amounts.forEach { add(JsonPrimitive(it)) }
             })
         }
 

@@ -61,6 +61,7 @@ import com.tuxunchat.android.data.MomentJumpBus
 import com.tuxunchat.android.data.Profile
 import com.tuxunchat.android.data.ProfileLookup
 import com.tuxunchat.android.data.RepoOutcome
+import com.tuxunchat.android.data.displayName
 import com.tuxunchat.android.ui.auth.ActivationScreen
 import com.tuxunchat.android.ui.auth.AuthScreen
 import com.tuxunchat.android.ui.auth.KeyRecoveryScreen

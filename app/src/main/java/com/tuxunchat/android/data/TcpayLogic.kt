@@ -675,9 +675,9 @@ object TcpayLogic {
     }
 
     fun filterLedgerRows(
-        rows: List<TcpayRepository.LedgerRow>,
+        rows: List<TcpayLedgerRow>,
         filter: LedgerFilter
-    ): List<TcpayRepository.LedgerRow> {
+    ): List<TcpayLedgerRow> {
         if (filter == LedgerFilter.ALL) return rows
         return rows.filter { row ->
             when (filter) {
@@ -720,7 +720,7 @@ object TcpayLogic {
     )
 
     fun monthChartBars(
-        rows: List<TcpayRepository.LedgerRow>,
+        rows: List<TcpayLedgerRow>,
         monthCount: Int = 6,
         nowMs: Long = System.currentTimeMillis()
     ): Pair<List<MonthChartBar>, Long> {

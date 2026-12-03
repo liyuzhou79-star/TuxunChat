@@ -139,11 +139,11 @@ private data class EnvelopeJson(
     /** TCPay password packet (§121.10): true when claiming needs the spoken password. */
     @SerialName("ppw") val packetPassword: Boolean? = null,
     /** TCPay group collection (§121.9): the server collection id. */
-    @SerialName("ci") val collectionId: String? = null,
+    @SerialName("co") val collectionId: String? = null,
     /** TCPay group collection (§121.9): title snapshot. */
     @SerialName("ct") val collectionTitle: String? = null,
     /** TCPay group collection (§121.9): amount per person snapshot. */
-    @SerialName("ca") val collectionAmount: Long? = null,
+    @SerialName("cm") val collectionAmount: Long? = null,
     /** Merged forward (§112.1): the record's items, in send order. */
     @SerialName("mf") val mergeItems: List<MergeItem> = emptyList(),
     /** Merged forward (§112.1): the source conversation's display-name snapshot. */
@@ -245,6 +245,14 @@ object TextEnvelope {
         val packetSkin: String? = null,
         /** TCPay packet (§86.1): blessing snapshot. */
         val packetBlessing: String? = null,
+        /** TCPay password packet (§121.10): true when claiming needs the spoken password. */
+        val packetPassword: Boolean? = null,
+        /** TCPay group collection (§121.9): the server collection id. */
+        val collectionId: String? = null,
+        /** TCPay group collection (§121.9): title snapshot. */
+        val collectionTitle: String? = null,
+        /** TCPay group collection (§121.9): amount per person snapshot. */
+        val collectionAmount: Long? = null,
         /** Merged forward (§112.1): the record's items, in send order. */
         val mergeItems: List<MergeItem> = emptyList(),
         /** Merged forward (§112.1): the source conversation's display-name snapshot. */
@@ -855,6 +863,10 @@ object TextEnvelope {
                 packetKind = parsed.packetKind,
                 packetSkin = parsed.packetSkin,
                 packetBlessing = parsed.packetBlessing,
+                packetPassword = parsed.packetPassword,
+                collectionId = parsed.collectionId,
+                collectionTitle = parsed.collectionTitle,
+                collectionAmount = parsed.collectionAmount,
                 mergeItems = parsed.mergeItems,
                 mergeSourceName = parsed.mergeSourceName,
                 editTargetId = parsed.editTargetId

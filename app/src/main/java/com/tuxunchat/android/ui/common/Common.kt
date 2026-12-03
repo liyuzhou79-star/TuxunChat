@@ -197,8 +197,12 @@ fun AvatarBlock(
             val stroke = 3.dp.toPx()
             val corner = 16.dp.toPx()
             val inset = stroke / 2f
+            // `size` here is the avatar's Int size in dp (the outer
+            // parameter), not the DrawScope size — the ring canvas
+            // is (size + 8)dp square, so compute its side in px.
+            val side = (size + 8).dp.toPx()
             val rect = androidx.compose.ui.geometry.Rect(
-                inset, inset, size.width - inset, size.height - inset
+                inset, inset, side - inset, side - inset
             )
             when (frameKey) {
                 "gold" -> drawRoundRect(

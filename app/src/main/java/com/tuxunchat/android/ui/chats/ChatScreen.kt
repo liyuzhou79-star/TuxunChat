@@ -2377,7 +2377,7 @@ fun ChatScreen(
                 }
             },
             confirmButton = {
-                TextButton(
+                androidx.compose.material3.TextButton(
                     onClick = { recallTransfer(transferId) },
                     enabled = !recalling
                 ) {
@@ -2389,7 +2389,7 @@ fun ChatScreen(
                 }
             },
             dismissButton = {
-                TextButton(
+                androidx.compose.material3.TextButton(
                     onClick = { recallTransferId = null },
                     enabled = !recalling
                 ) {
@@ -2409,8 +2409,9 @@ fun ChatScreen(
     // (envelope `ppw`) — the server detail does not carry it.
     val openPacketHasPassword = remember(openPacketId) {
         val id = openPacketId ?: return@remember false
+        val key = peerKey ?: return@remember false
         messages.firstNotNullOfOrNull { message ->
-            val decoded = app.chat.decryptEnvelope(message, peerKey)
+            val decoded = app.chat.decryptEnvelope(message, key)
             if (decoded?.isPacket == true && decoded.packetId == id) {
                 decoded.packetPassword == true
             } else {

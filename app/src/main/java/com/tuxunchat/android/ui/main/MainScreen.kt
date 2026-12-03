@@ -355,7 +355,9 @@ fun MainScreen(
     // code says so out loud.
     // §121.8: the shared resolution — the plain and the
     // fixed-amount links both land here; the fixed one carries its
-    // amount onto the transfer page.
+    // amount onto the transfer page. Declared before the local
+    // function: a local val used inside it must be declared first.
+    val tcpaySelfCodeText = stringResource(R.string.tcpay_self_code)
     suspend fun resolveTcpayCode(identifier: String, fixedAmount: Long?) {
         var target = app.friends.profileByUsername(identifier)
         if (target == null) {
@@ -400,7 +402,6 @@ fun MainScreen(
         }
     }
     val tcpayCodeId by com.tuxunchat.android.util.OpenTcpayCodeBus.pending.collectAsState()
-    val tcpaySelfCodeText = stringResource(R.string.tcpay_self_code)
     LaunchedEffect(tcpayCodeId) {
         val identifier = tcpayCodeId ?: return@LaunchedEffect
         com.tuxunchat.android.util.OpenTcpayCodeBus.pending.value = null

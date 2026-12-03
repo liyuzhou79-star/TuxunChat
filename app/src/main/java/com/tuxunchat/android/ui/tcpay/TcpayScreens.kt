@@ -1504,7 +1504,7 @@ private fun TcpayMonthChartCard(rows: List<com.tuxunchat.android.data.TcpayLedge
                 ) {
                     for (bar in bars) {
                         Text(
-                            TcpayLogic.formatMonthTitle(bar.monthKey),
+                            TcpayLogic.monthLabel(bar.monthKey),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f),
