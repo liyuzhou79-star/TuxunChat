@@ -5484,10 +5484,20 @@ class StructureGuardTest {
                 tcpayLogic.contains("42P01") &&
                 tcpayLogic.contains("schema cache")
         )
+        // §117.7: classify's body moved from the repository to
+        // TcpayLogic (pure, testable through TcpayFailureFacts);
+        // the repository only delegates now. The mapping is
+        // unchanged — the code is read from
+        // PostgrestRestException.code, not RestException.error.
+        assertTrue(
+            "TcpayLogic.classifyTcpayFailureFacts maps a missing schema to RPC_MISSING (§88 F-T1, §117.7)",
+            tcpayLogic.contains("isSchemaMissing(code, raw)") &&
+                tcpayLogic.contains("TcpayRepository.Failure.RPC_MISSING")
+        )
         val repo = File(root, "data/TcpayRepository.kt").readText()
         assertTrue(
-            "TcpayRepository.classify maps a missing schema to RPC_MISSING (§88 F-T1)",
-            repo.contains("isSchemaMissing(rest?.error") &&
+            "TcpayRepository.classify still delegates to TcpayLogic (§88 F-T1, §117.7)",
+            repo.contains("TcpayLogic.classifyTcpayFailure(e)") &&
                 repo.contains("Failure.RPC_MISSING")
         )
 
@@ -5745,9 +5755,13 @@ class StructureGuardTest {
             "TcpayRepository.Failure carries NOT_ADMIN (§90.4)",
             repo.contains("NOT_ADMIN")
         )
+        // §117.7: the classify body (including the "not admin"
+        // guard message) moved to TcpayLogic; the Failure enum
+        // still lives in the repository.
         assertTrue(
-            "the admin refusal classifies from the server message (§90.4)",
-            repo.contains("tcpay: not admin") &&
+            "the admin refusal classifies from the server message (§90.4, §117.7)",
+            logic.contains("raw.contains(\"tcpay: not admin\")") &&
+                logic.contains("TcpayRepository.Failure.NOT_ADMIN") &&
                 repo.contains("Failure.NOT_ADMIN")
         )
         assertTrue(
@@ -7925,11 +7939,13 @@ class StructureGuardTest {
         // §107.7: a decode failure naming a tcpay type is a
         // missing schema, and both wallet ledger branches map
         // RPC_MISSING to the ServerPending card.
-        val tcpayRepo = File(root, "data/TcpayRepository.kt").readText()
+        // §117.7: classify's body moved to TcpayLogic; the decode
+        // branch now reads the Facts flag, not the exception type.
+        val tcpayLogic = File(root, "data/TcpayLogic.kt").readText()
         assertTrue(
-            "classify must map a tcpay decode failure to RPC_MISSING (§107.7)",
-            tcpayRepo.contains("SerializationException") &&
-                tcpayRepo.contains("raw.contains(\"tcpay\")")
+            "classify must map a tcpay decode failure to RPC_MISSING (§107.7, §117.7)",
+            tcpayLogic.contains("f.isSerialization") &&
+                tcpayLogic.contains("raw.contains(\"tcpay\")")
         )
         val tcpayScreens = File(root, "ui/tcpay/TcpayScreens.kt").readText()
         assertTrue(
