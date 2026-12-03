@@ -35,6 +35,51 @@ object MomentsLogic {
     }
 
     /**
+     * One moment's full visibility to me (§128.2): the permission
+     * gate above, plus the author's own time range (§59.7) — the
+     * exact two layers the feed applies (buildFeed + the
+     * repository's range filter). Own moments always pass. An
+     * unreadable author range (null) degrades to "all", the feed's
+     * fail-soft shape.
+     */
+    fun isVisibleToMe(
+        myId: String,
+        authorId: String,
+        createdMs: Long,
+        friendships: List<Friendship>,
+        authorRange: String?,
+        nowMs: Long
+    ): Boolean {
+        if (!canSeeMoment(myId, authorId, friendships)) return false
+        if (authorId == myId) return true
+        return MomentsRangeLogic.visible(createdMs, authorRange, nowMs)
+    }
+
+    /**
+     * The newest moment I may actually see (§128.2): [moments]
+     * arrives newest-first (the repository orders it that way), so
+     * the first row passing both gates is the answer — the one the
+     * Discover dot and the entry-row avatar must describe, instead
+     * of the raw newest row the feed itself would hide.
+     */
+    fun newestVisible(
+        myId: String,
+        friendships: List<Friendship>,
+        moments: List<Moment>,
+        profiles: Map<String, Profile>,
+        nowMs: Long
+    ): Moment? = moments.firstOrNull {
+        isVisibleToMe(
+            myId,
+            it.authorId,
+            ChatLogic.parseIsoMs(it.createdAt),
+            friendships,
+            profiles[it.authorId]?.momentsRange,
+            nowMs
+        )
+    }
+
+    /**
      * Every profile id the feed needs names for (§28.7): moment
      * authors AND everyone who liked or commented. The feed used to
      * fetch authors only, so a liker who had never posted rendered

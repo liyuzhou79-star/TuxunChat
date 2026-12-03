@@ -534,6 +534,77 @@ class MomentsRepository {
         }
     }
 
+    /**
+     * The newest moment I may actually see (§128.2): same question
+     * as [latestMoment], but through the two gates the feed applies
+     * — the §29.4 permission gate and the author's time range
+     * (§59.7). The raw newest row used to decide the Discover dot
+     * and the entry-row avatar even when the feed hid it (a friend
+     * who blocked me still lit my dot and showed their avatar).
+     * Twenty rows are fetched so a blocked author's fresh post
+     * cannot hide a visible older one beneath it (§70 F4, same
+     * shape as the old fix). Fail-soft, the feed's shape: when the
+     * friendships read fails, the unfiltered newest is returned
+     * instead of an empty answer.
+     */
+    suspend fun latestVisibleMoment(): MomentsOutcome<Moment?> {
+        val client = Backend.client ?: return MomentsOutcome.NotConfigured
+        val me = myId()
+        return try {
+            val rows = client.from("moments").select {
+                if (me != null) {
+                    filter { neq("author_id", me) }
+                }
+                order("created_at", Order.DESCENDING)
+                limit(20)
+            }.decodeList<Moment>()
+            if (me == null || rows.isEmpty()) {
+                return MomentsOutcome.Ok(rows.firstOrNull())
+            }
+            val friendships = runCatching {
+                client.from("friendships").select().decodeList<Friendship>()
+            }.getOrNull() ?: return MomentsOutcome.Ok(rows.firstOrNull())
+            val profiles = actorProfiles(rows.map { it.authorId })
+            MomentsOutcome.Ok(
+                MomentsLogic.newestVisible(
+                    me, friendships, rows, profiles, System.currentTimeMillis()
+                )
+            )
+        } catch (e: Exception) {
+            classify(e, Str.get(R.string.moments_load_failed))
+        }
+    }
+
+    /**
+     * Whether one incoming moment may light the Discover dot
+     * (§128.2): the realtime trigger used to light it for ANY
+     * author's post, while the feed hides blocked/hidden/out-of-
+     * range authors. Same two gates as [latestVisibleMoment],
+     * same fail-soft: unreadable friendships or profile → visible.
+     */
+    suspend fun mayShowMoment(moment: Moment): Boolean {
+        val me = myId() ?: return true
+        if (moment.authorId == me) return true
+        val client = Backend.client ?: return true
+        return try {
+            val friendships = runCatching {
+                client.from("friendships").select().decodeList<Friendship>()
+            }.getOrNull() ?: return true
+            val range =
+                actorProfiles(listOf(moment.authorId))[moment.authorId]?.momentsRange
+            MomentsLogic.isVisibleToMe(
+                me,
+                moment.authorId,
+                ChatLogic.parseIsoMs(moment.createdAt),
+                friendships,
+                range,
+                System.currentTimeMillis()
+            )
+        } catch (e: Exception) {
+            true
+        }
+    }
+
     /** Uploads one (already compressed) JPEG; returns its bucket path. */
     suspend fun uploadImage(jpeg: ByteArray): MomentsOutcome<String> {
         val client = Backend.client ?: return MomentsOutcome.NotConfigured
@@ -657,7 +728,12 @@ class MomentsRepository {
         }
     }
 
-    /** Deletes my moment; its bucket images are removed best-effort. */
+    /**
+     * Deletes my moment; its bucket images AND its video are
+     * removed best-effort. §128.1: the video used to be left
+     * behind — an orphaned MP4 counting against my server quota
+     * forever after the moment was gone.
+     */
     suspend fun deleteMoment(moment: Moment): MomentsOutcome<Unit> {
         val client = Backend.client ?: return MomentsOutcome.NotConfigured
         return try {
@@ -666,6 +742,9 @@ class MomentsRepository {
             }
             if (moment.imagePaths.isNotEmpty()) {
                 runCatching { client.storage.from(BUCKET).delete(moment.imagePaths) }
+            }
+            if (moment.videoPath != null) {
+                runCatching { client.storage.from(BUCKET).delete(listOf(moment.videoPath)) }
             }
             MomentsOutcome.Ok(Unit)
         } catch (e: Exception) {

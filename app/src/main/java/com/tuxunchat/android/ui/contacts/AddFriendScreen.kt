@@ -267,11 +267,15 @@ private fun SearchResultRow(
     onOpenNewFriends: () -> Unit,
     onOpen: () -> Unit
 ) {
+    // §128.4: search hits show under my remark when I set one
+    // (§13.2) — the main search page already does this; the
+    // add-friend search used to show the plain nickname.
+    val shown = app.displayProfile(profile)
     ListItem(
-        headlineContent = { Text(profile.shownName) },
+        headlineContent = { Text(shown.shownName) },
         supportingContent = { Text(stringResource(R.string.me_username_line, profile.shownTChatId)) },
         leadingContent = {
-            AvatarBlock(displayName = profile.shownName, username = profile.username, size = 48)
+            AvatarBlock(displayName = shown.shownName, username = profile.username, size = 48)
         },
         trailingContent = {
             when (relation) {

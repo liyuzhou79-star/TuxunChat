@@ -237,7 +237,18 @@ class FriendsRepository {
         }
     }
 
-    /** Accepts the pending request [requesterId] sent me. */
+    /**
+     * Accepts the pending request [requesterId] sent me.
+     *
+     * §128.3: the update alone cannot prove anything — PostgREST
+     * answers success for a 0-row UPDATE, so a request withdrawn
+     * just before this tap used to come back Ok with no friendship
+     * behind it. The pair is re-read after the update and success
+     * is only reported when an ACCEPTED row is really there. The
+     * failure direction is safe: a failed re-read only costs a
+     * retryable toast, and retrying an already-accepted request is
+     * idempotent.
+     */
     suspend fun acceptRequest(requesterId: String): RepoOutcome<Unit> {
         val client = Backend.client ?: return RepoOutcome.NotConfigured
         val me = myId() ?: return RepoOutcome.Failed(Str.get(R.string.friends_session_lost))
@@ -250,7 +261,16 @@ class FriendsRepository {
                     eq("addressee_id", me)
                 }
             }
-            RepoOutcome.Ok(Unit)
+            val verified = when (val loaded = loadFriendships()) {
+                is RepoOutcome.Ok ->
+                    FriendAcceptLogic.verifyAccepted(me, requesterId, loaded.value)
+                else -> false
+            }
+            if (verified) {
+                RepoOutcome.Ok(Unit)
+            } else {
+                RepoOutcome.Failed(Str.get(R.string.friends_accept_failed))
+            }
         } catch (e: Exception) {
             RepoOutcome.Failed(errorMessage(e, Str.get(R.string.friends_accept_failed)))
         }

@@ -10527,20 +10527,20 @@ class StructureGuardTest {
      * tops at v2.3.64.
      */
     @Test
-    fun v2364_session() {
+    fun v2365_session() {
         val root = mainSourceRoot()
         var projectRoot = root
         repeat(7) { projectRoot = projectRoot.parentFile!! }
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §127: the nail moves to 2.3.64 / vc116 — the version
+        // §128: the nail moves to 2.3.65 / vc117 — the version
         // pin lives only in the newest guard test.
         val gradle = File(projectRoot, "app/build.gradle.kts").readText()
         assertTrue(
-            "version is 2.3.64 / versionCode 116 (§127)",
-            gradle.contains("versionCode = 116") &&
-                gradle.contains("versionName = \"2.3.64\"")
+            "version is 2.3.65 / versionCode 117 (§128)",
+            gradle.contains("versionCode = 117") &&
+                gradle.contains("versionName = \"2.3.65\"")
         )
         val pinnedMd5 = mapOf(
             "schema-v19.sql" to "621d7c6783062518aeba0f17b6c67038",
@@ -10558,34 +10558,153 @@ class StructureGuardTest {
         for ((name, md5) in pinnedMd5) {
             val file = File(projectRoot, name)
             assertTrue(
-                "$name is untouched by v2.3.64 (§127)",
+                "$name is untouched by v2.3.65 (§128)",
                 file.exists() && md5Hex(file) == md5
             )
         }
 
-        // §127: the About log tops at v2.3.64, v2.3.63 is history.
+        // §128: the About log tops at v2.3.65, v2.3.64 is history.
         val meScreens = File(root, "ui/me/MeScreens.kt").readText()
         assertTrue(
-            "the About log must top at v2.3.64 with v2.3.63 as history (§127)",
-            meScreens.contains("Triple(\"v2.3.64\", true, R.string.about_log_2364)") &&
-                meScreens.contains("Triple(\"v2.3.63\", false, R.string.about_log_2363)")
+            "the About log must top at v2.3.65 with v2.3.64 as history (§128)",
+            meScreens.contains("Triple(\"v2.3.65\", true, R.string.about_log_2365)") &&
+                meScreens.contains("Triple(\"v2.3.64\", false, R.string.about_log_2364)")
         )
 
-        // §127: the new strings exist in both locales, same keys.
-        val zh64 = Regex("name=\"([^\"]+)\"")
-            .findAll(File(resDir, "values/strings_v2364.xml").readText())
+        // §128: the new strings exist in both locales, same keys.
+        val zh65 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2365.xml").readText())
             .map { it.groupValues[1] }.toSet()
-        val en64 = Regex("name=\"([^\"]+)\"")
-            .findAll(File(resDir, "values-en/strings_v2364.xml").readText())
+        val en65 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2365.xml").readText())
             .map { it.groupValues[1] }.toSet()
         assertTrue(
-            "strings_v2364 must exist in both locales with the same keys (§127)",
-            zh64.isNotEmpty() && zh64 == en64 &&
-                zh64.containsAll(
+            "strings_v2365 must exist in both locales with the same keys (§128)",
+            zh65.isNotEmpty() && zh65 == en65 &&
+                zh65.containsAll(
                     listOf(
-                        "about_log_2364"
+                        "about_log_2365"
                     )
                 )
+        )
+    }
+
+    /**
+     * §128.1: deleting a video moment deletes its video file too —
+     * the orphaned MP4 used to stay in the bucket forever, still
+     * counting against the author's server quota.
+     */
+    @Test
+    fun v2365_delete_moment_removes_video() {
+        val root = mainSourceRoot()
+        val repo = File(root, "data/MomentsRepository.kt").readText()
+        assertTrue(
+            "deleteMoment removes the video file best-effort, next to the images (§128.1)",
+            repo.contains("if (moment.videoPath != null)") &&
+                repo.contains("client.storage.from(BUCKET).delete(listOf(moment.videoPath))")
+        )
+    }
+
+    /**
+     * §128.2: the Discover dot and the entry-row avatar describe
+     * the newest moment I may actually see — through the §29.4
+     * permission gate and the §59.7 time range, the same two gates
+     * the feed applies — not the raw newest row.
+     */
+    @Test
+    fun v2365_latest_visible_moment() {
+        val root = mainSourceRoot()
+        val repo = File(root, "data/MomentsRepository.kt").readText()
+        assertTrue(
+            "latestVisibleMoment exists and picks through newestVisible (§128.2)",
+            repo.contains("suspend fun latestVisibleMoment()") &&
+                repo.contains("MomentsLogic.newestVisible(") &&
+                repo.contains("limit(20)")
+        )
+        val logic = File(root, "data/MomentsLogic.kt").readText()
+        assertTrue(
+            "newestVisible gates on canSeeMoment and the author range (§128.2)",
+            logic.contains("fun newestVisible(") &&
+                logic.contains("fun isVisibleToMe(") &&
+                logic.contains("MomentsRangeLogic.visible(")
+        )
+    }
+
+    /**
+     * §128.2: both MainScreen dot call sites use the gated
+     * latestVisibleMoment — the raw latestMoment must not decide
+     * the dot or the preview avatar anymore.
+     */
+    @Test
+    fun v2365_discover_dot_gated() {
+        val root = mainSourceRoot()
+        val main = File(root, "ui/main/MainScreen.kt").readText()
+        assertTrue(
+            "the dot effect and the preview avatar use latestVisibleMoment (§128.2)",
+            main.contains("val outcome = app.moments.latestVisibleMoment()")
+        )
+        assertFalse(
+            "no MainScreen call site still uses the raw latestMoment (§128.2)",
+            main.contains("app.moments.latestMoment()")
+        )
+    }
+
+    /**
+     * §128.2: the realtime moments trigger lights the dot only
+     * for moments I may see — mayShowMoment gates the collect
+     * before the watermark check.
+     */
+    @Test
+    fun v2365_realtime_dot_gated() {
+        val root = mainSourceRoot()
+        val main = File(root, "ui/main/MainScreen.kt").readText()
+        assertTrue(
+            "the realtime trigger gates on mayShowMoment (§128.2)",
+            main.contains("app.moments.mayShowMoment(moment)")
+        )
+        val repo = File(root, "data/MomentsRepository.kt").readText()
+        assertTrue(
+            "mayShowMoment exists and applies both feed gates (§128.2)",
+            repo.contains("suspend fun mayShowMoment(moment: Moment): Boolean") &&
+                repo.contains("MomentsLogic.isVisibleToMe(")
+        )
+    }
+
+    /**
+     * §128.3: accepting a friend request is verified by re-read —
+     * PostgREST answers success for a 0-row UPDATE, so a request
+     * withdrawn just before the tap used to come back Ok with no
+     * friendship behind it.
+     */
+    @Test
+    fun v2365_accept_request_verified() {
+        val root = mainSourceRoot()
+        val repo = File(root, "data/FriendsRepository.kt").readText()
+        assertTrue(
+            "acceptRequest re-reads the pair and only reports success on an ACCEPTED row (§128.3)",
+            repo.contains("FriendAcceptLogic.verifyAccepted(me, requesterId, loaded.value)") &&
+                repo.contains("when (val loaded = loadFriendships())")
+        )
+        val logic = File(root, "data/FriendAcceptLogic.kt").readText()
+        assertTrue(
+            "verifyAccepted requires an ACCEPTED row between the two accounts (§128.3)",
+            logic.contains("fun verifyAccepted(") &&
+                logic.contains("it.status == Friendship.STATUS_ACCEPTED")
+        )
+    }
+
+    /**
+     * §128.4: add-friend search results show my remark, like the
+     * main search page — the row used to render the plain nickname.
+     */
+    @Test
+    fun v2365_addfriend_search_remark() {
+        val root = mainSourceRoot()
+        val screen = File(root, "ui/contacts/AddFriendScreen.kt").readText()
+        assertTrue(
+            "the add-friend search row maps hits through displayProfile (§128.4)",
+            screen.contains("val shown = app.displayProfile(profile)") &&
+                screen.contains("headlineContent = { Text(shown.shownName) }")
         )
     }
 

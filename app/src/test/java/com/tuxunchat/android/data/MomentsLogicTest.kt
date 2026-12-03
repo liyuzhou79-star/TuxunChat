@@ -419,4 +419,82 @@ class MomentsLogicTest {
         assertFalse(MomentsLogic.isPermissionDenied("42P01", "relation x does not exist"))
         assertFalse(MomentsLogic.isPermissionDenied(null, "network timeout"))
     }
+
+    // ---- newest visible (§128.2) ----
+
+    private val blocked = "blocked"
+    private val hidden = "hidden"
+    private val ranged = "ranged"
+    private val nowMs = ChatLogic.parseIsoMs("2026-12-04T12:00:00Z")
+
+    private val gatedFriendships = listOf(
+        Friendship(requesterId = me, addresseeId = friend, status = Friendship.STATUS_ACCEPTED),
+        Friendship(
+            requesterId = blocked, addresseeId = me, status = Friendship.STATUS_ACCEPTED,
+            momentsBlockByRequester = true
+        ),
+        Friendship(
+            requesterId = me, addresseeId = hidden, status = Friendship.STATUS_ACCEPTED,
+            momentsHideByRequester = true
+        ),
+        Friendship(requesterId = me, addresseeId = ranged, status = Friendship.STATUS_ACCEPTED)
+    )
+
+    private val gatedProfiles = mapOf(
+        ranged to Profile(id = ranged, username = ranged, momentsRange = Profile.RANGE_3D)
+    )
+
+    @Test
+    fun newestVisible_skipsBlockedAuthor() {
+        val moments = listOf(
+            moment("new", blocked, "2026-12-04T11:00:00Z"),
+            moment("old", friend, "2026-12-04T10:00:00Z")
+        )
+        assertEquals("old", MomentsLogic.newestVisible(me, gatedFriendships, moments, gatedProfiles, nowMs)?.id)
+    }
+
+    @Test
+    fun newestVisible_skipsHiddenAuthor() {
+        val moments = listOf(
+            moment("new", hidden, "2026-12-04T11:00:00Z"),
+            moment("old", friend, "2026-12-04T10:00:00Z")
+        )
+        assertEquals("old", MomentsLogic.newestVisible(me, gatedFriendships, moments, gatedProfiles, nowMs)?.id)
+    }
+
+    @Test
+    fun newestVisible_skipsOutOfRangeAuthor() {
+        // Ranged author's 3-day window shut at 2026-12-01T12:00Z;
+        // a post from that morning is already out of range.
+        val moments = listOf(
+            moment("new", ranged, "2026-12-01T00:00:00Z"),
+            moment("old", friend, "2026-11-30T00:00:00Z")
+        )
+        assertEquals("old", MomentsLogic.newestVisible(me, gatedFriendships, moments, gatedProfiles, nowMs)?.id)
+    }
+
+    @Test
+    fun newestVisible_inRangeMomentPasses() {
+        val moments = listOf(
+            moment("new", ranged, "2026-12-03T12:00:00Z"),
+            moment("old", friend, "2026-12-03T10:00:00Z")
+        )
+        assertEquals("new", MomentsLogic.newestVisible(me, gatedFriendships, moments, gatedProfiles, nowMs)?.id)
+    }
+
+    @Test
+    fun newestVisible_returnsNullWhenAllBlocked() {
+        val moments = listOf(
+            moment("b", blocked, "2026-12-04T11:00:00Z"),
+            moment("h", hidden, "2026-12-04T10:00:00Z"),
+            moment("s", stranger, "2026-12-04T09:00:00Z")
+        )
+        assertEquals(null, MomentsLogic.newestVisible(me, gatedFriendships, moments, gatedProfiles, nowMs))
+    }
+
+    @Test
+    fun newestVisible_ownMomentAlwaysPasses() {
+        val moments = listOf(moment("mine", me, "2026-12-04T11:00:00Z"))
+        assertEquals("mine", MomentsLogic.newestVisible(me, gatedFriendships, moments, gatedProfiles, nowMs)?.id)
+    }
 }

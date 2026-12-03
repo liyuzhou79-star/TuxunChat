@@ -457,9 +457,12 @@ fun MainScreen(
     }
 
     // Moments unread dot: someone else's newest moment is newer than
-    // the last time the user opened the feed.
+    // the last time the user opened the feed. §128.2: the newest
+    // moment I may actually see — the raw newest row used to light
+    // the dot for authors the feed hides (blocked / hidden /
+    // out of range).
     LaunchedEffect(Unit) {
-        val outcome = app.moments.latestMoment()
+        val outcome = app.moments.latestVisibleMoment()
         if (outcome is MomentsOutcome.Ok) {
             val latest = outcome.value
             if (latest != null && latest.authorId != profile.id) {
@@ -470,11 +473,13 @@ fun MainScreen(
     }
 
     // Realtime trigger (§11.6): a moments INSERT re-runs the same
-    // watermark check, so the Discover dot lights up live.
+    // watermark check, so the Discover dot lights up live. §128.2:
+    // gated by the same two feed gates — a blocked / hidden /
+    // out-of-range author's post no longer lights it.
     LaunchedEffect(Unit) {
         app.moments.startWatching()
         app.moments.incomingMoments.collect { moment ->
-            if (moment.authorId != profile.id) {
+            if (moment.authorId != profile.id && app.moments.mayShowMoment(moment)) {
                 val seen = runCatching { app.settings.momentsLastSeenMs.first() }.getOrDefault(0L)
                 if (MomentsLogic.hasUnseen(moment.createdAt, seen)) {
                     momentsUnseen = true
@@ -2825,8 +2830,10 @@ private fun DiscoverTab(
     val siteConfig by app.siteConfig.state.collectAsState()
 
     // Preview on the moments row: avatar of whoever posted last.
+    // §128.2: the newest moment I may actually see — a blocked /
+    // hidden / out-of-range author's avatar no longer shows here.
     LaunchedEffect(Unit) {
-        val outcome = app.moments.latestMoment()
+        val outcome = app.moments.latestVisibleMoment()
         if (outcome is MomentsOutcome.Ok) {
             val latest = outcome.value
             if (latest != null && latest.authorId != profile.id) {

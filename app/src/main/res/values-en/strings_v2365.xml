@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.65 (§128): friends + groups + Moments bug sweep — deleting a video Moment removes the video file too; the Discover dot and avatar only light up for Moments you can see; accepting a just-withdrawn friend request no longer reports a false success; add-friend search results show remark names. -->
+<resources>
+    <string name="about_log_2365">Friends, groups and Moments bug sweep: deleting a video Moment now removes the video file too, so no orphaned files keep using your server space; the Discover dot and avatar only light up for Moments you can actually see — posts from people who blocked you, or that you hid, no longer pop up; tapping accept on a friend request that was just withdrawn no longer pretends it worked; add-friend search results now show the remark name you set.</string>
+</resources>
