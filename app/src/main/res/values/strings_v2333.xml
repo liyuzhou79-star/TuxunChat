@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- §95 (v2.3.33): monthly wallet statement — grouped ledger, load more, export. -->
+<resources>
+    <string name="tcpay_month_income">收入 %1$d</string>
+    <string name="tcpay_month_expense">支出 %1$d</string>
+    <string name="tcpay_month_balance">结余 %1$d</string>
+    <string name="tcpay_month_unknown">未知时间</string>
+    <string name="tcpay_ledger_load_more">加载更多</string>
+    <string name="tcpay_ledger_loaded_count">已加载 %1$d 笔</string>
+    <string name="tcpay_export_button">导出账单</string>
+    <string name="tcpay_export_scope">只导出本页已加载的流水</string>
+    <string name="tcpay_export_header">TuxunChat 账单 · 仅含已加载的 %1$d 笔流水</string>
+    <string name="tcpay_export_note_label">备注：</string>
+</resources>

@@ -243,4 +243,118 @@ class TcpayLogicTest {
         assertFalse(TcpayLogic.isInboundKind("transfer_out"))
         assertFalse(TcpayLogic.isInboundKind("packet_out"))
     }
+
+    // ---- Monthly statement (§95) ----
+
+    private fun ledgerRow(
+        id: String,
+        delta: Long,
+        createdAt: String?
+    ) = TcpayLedgerRow(
+        id = id,
+        userId = "me",
+        delta = delta,
+        balanceAfter = 0L,
+        kind = if (delta >= 0) "transfer_in" else "transfer_out",
+        createdAt = createdAt
+    )
+
+    @Test
+    fun `monthly summaries add income and expense per month, newest first`() {
+        val rows = listOf(
+            ledgerRow("a", 100, "2026-12-15T12:00:00Z"),
+            ledgerRow("b", -30, "2026-12-15T12:00:00Z"),
+            ledgerRow("c", 50, "2026-11-15T12:00:00Z"),
+            ledgerRow("d", -20, "2026-11-15T12:00:00Z"),
+            ledgerRow("e", 0, "2026-11-15T12:00:00Z")
+        )
+        val summaries = TcpayLogic.monthlySummaries(rows)
+        assertEquals(listOf("2026-12", "2026-11"), summaries.map { it.monthKey })
+        assertEquals(100L, summaries[0].income)
+        assertEquals(30L, summaries[0].expense)
+        assertEquals(70L, summaries[0].balance)
+        // A zero-delta row changes nothing.
+        assertEquals(50L, summaries[1].income)
+        assertEquals(20L, summaries[1].expense)
+        assertEquals(30L, summaries[1].balance)
+    }
+
+    @Test
+    fun `monthly summaries are empty for an empty ledger and park unreadable dates last`() {
+        assertTrue(TcpayLogic.monthlySummaries(emptyList()).isEmpty())
+        val rows = listOf(
+            ledgerRow("a", 10, "2026-12-15T12:00:00Z"),
+            ledgerRow("b", 5, "garbage"),
+            ledgerRow("c", -3, null)
+        )
+        val summaries = TcpayLogic.monthlySummaries(rows)
+        assertEquals(listOf("2026-12", ""), summaries.map { it.monthKey })
+        assertEquals(15L, summaries[1].income)
+        assertEquals(3L, summaries[1].expense)
+    }
+
+    @Test
+    fun `month labels read in Chinese and in English, blank for a bad key`() {
+        assertEquals(
+            "2026年12月",
+            TcpayLogic.monthLabel("2026-12", java.util.Locale.CHINESE)
+        )
+        assertEquals(
+            "Dec 2026",
+            TcpayLogic.monthLabel("2026-12", java.util.Locale.ENGLISH)
+        )
+        assertEquals("", TcpayLogic.monthLabel("garbage", java.util.Locale.ENGLISH))
+        assertEquals("", TcpayLogic.monthLabel("", java.util.Locale.ENGLISH))
+    }
+
+    @Test
+    fun `export dates format in the system zone and blank when unreadable`() {
+        val expected = java.time.Instant.parse("2026-12-15T12:00:00Z")
+            .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
+        val expectedText = "%04d-%02d-%02d %02d:%02d".format(
+            expected.year, expected.monthValue, expected.dayOfMonth,
+            expected.hour, expected.minute
+        )
+        assertEquals(expectedText, TcpayLogic.formatExportDate("2026-12-15T12:00:00Z"))
+        assertEquals("", TcpayLogic.formatExportDate("garbage"))
+        assertEquals("", TcpayLogic.formatExportDate(null))
+    }
+
+    @Test
+    fun `export lines drop blank segments and always sign the amount`() {
+        assertEquals(
+            "2026-12-03 14:20 · 收到转账 · 张三 · +100金币 · 备注：生日快乐",
+            TcpayLogic.exportLedgerLine(
+                "2026-12-03 14:20", "收到转账", "张三", 100L,
+                "生日快乐", "金币", "备注："
+            )
+        )
+        // No counterparty, no note, negative amount.
+        assertEquals(
+            "2026-12-03 14:20 · 发出红包 · -50金币",
+            TcpayLogic.exportLedgerLine(
+                "2026-12-03 14:20", "发出红包", null, -50L,
+                null, "金币", "备注："
+            )
+        )
+        // A Latin unit takes a space; a blank date leaves no slot.
+        assertEquals(
+            "Received transfer · +100 coins",
+            TcpayLogic.exportLedgerLine(
+                "", "Received transfer", "", 100L,
+                "", "coins", "Note: "
+            )
+        )
+    }
+
+    @Test
+    fun `export text is the header, one blank line, then one line per row`() {
+        assertEquals(
+            "TuxunChat 账单 · 仅含已加载的 2 笔流水\n\n第一行\n第二行",
+            TcpayLogic.buildLedgerExport(
+                "TuxunChat 账单 · 仅含已加载的 2 笔流水",
+                listOf("第一行", "第二行")
+            )
+        )
+    }
 }

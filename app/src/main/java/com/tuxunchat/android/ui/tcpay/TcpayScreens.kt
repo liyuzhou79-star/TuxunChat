@@ -1,5 +1,7 @@
 package com.tuxunchat.android.ui.tcpay
 
+import android.content.Intent
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.foundation.background
@@ -24,6 +26,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -68,6 +72,8 @@ import com.tuxunchat.android.ui.common.ScrollPage
 import com.tuxunchat.android.util.QrBitmap
 import com.tuxunchat.android.util.QrContent
 import com.tuxunchat.android.util.QrSave
+import com.tuxunchat.android.util.SafeLaunch
+import com.tuxunchat.android.util.Str
 import com.tuxunchat.android.util.TcpayQrContent
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -107,6 +113,115 @@ fun TcpayWalletScreen(
     var checkinError by remember {
         mutableStateOf<TcpayRepository.Failure?>(null)
     }
+    // §95.3: how many ledger rows the page holds — starts at the
+    // server's first page (100); "load more" grows it by 100 and
+    // the monthly summary is re-derived from the longer list.
+    var ledgerLimit by remember { mutableStateOf(100) }
+    // §95.2: which month groups are open — only the current month
+    // starts open; the set survives reloads and "load more".
+    var expandedMonths by remember {
+        mutableStateOf(
+            setOf(
+                TcpayLogic.monthKeyOf(
+                    java.time.Instant.ofEpochMilli(System.currentTimeMillis())
+                        .toString()
+                )
+            )
+        )
+    }
+    var loadingMore by remember { mutableStateOf(false) }
+    var loadMoreError by remember {
+        mutableStateOf<TcpayRepository.Failure?>(null)
+    }
+    // §95.4: the export is running (resolving counterparty names).
+    var exporting by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+
+    // §95.4: counterparty ids are user UUIDs — resolve them to
+    // shown names in one batch. Best effort: a name that cannot be
+    // resolved is left out of the export line, never invented.
+    suspend fun resolveCounterpartyNames(
+        rows: List<com.tuxunchat.android.data.TcpayLedgerRow>
+    ): Map<String, String> {
+        val ids = rows.mapNotNull { it.counterparty }.distinct()
+        if (ids.isEmpty()) return emptyMap()
+        return when (val profiles = app.friends.loadProfiles(ids)) {
+            is RepoOutcome.Ok ->
+                ids.mapNotNull { id ->
+                    profiles.value[id]?.let { id to it.shownName }
+                }.toMap()
+            else -> emptyMap()
+        }
+    }
+
+    // §95.4: exports exactly the rows already loaded on this page
+    // — the header says the count, so the text never claims to be
+    // the whole statement.
+    fun exportLedger() {
+        val current = ui as? TcpayWalletUi.Ready ?: return
+        if (exporting || current.ledger.isEmpty()) return
+        scope.launch {
+            exporting = true
+            val names = resolveCounterpartyNames(current.ledger)
+            val lines = current.ledger.map { row ->
+                TcpayLogic.exportLedgerLine(
+                    date = TcpayLogic.formatExportDate(row.createdAt),
+                    kind = context.getString(tcpayLedgerKindText(row.kind)),
+                    counterparty = names[row.counterparty],
+                    delta = row.delta,
+                    note = row.note,
+                    unit = context.getString(R.string.tcpay_coins_unit),
+                    noteLabel = context.getString(R.string.tcpay_export_note_label)
+                )
+            }
+            val text = TcpayLogic.buildLedgerExport(
+                header = context.getString(
+                    R.string.tcpay_export_header, current.ledger.size
+                ),
+                lines = lines
+            )
+            exporting = false
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, text)
+            }
+            SafeLaunch.startActivity(
+                context,
+                Intent.createChooser(
+                    intent, context.getString(R.string.tcpay_export_button)
+                )
+            ) {
+                Toast.makeText(
+                    context,
+                    Str.get(R.string.ext_open_failed),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
+    // §95.3: grows the loaded window by 100 and re-reads only the
+    // ledger — the summary re-derives from the longer list.
+    fun loadMore() {
+        val current = ui as? TcpayWalletUi.Ready ?: return
+        if (loadingMore) return
+        scope.launch {
+            loadingMore = true
+            loadMoreError = null
+            val nextLimit = ledgerLimit + 100
+            when (val rows = app.tcpay.loadLedger(nextLimit)) {
+                is TcpayRepository.Outcome.Ok -> {
+                    ledgerLimit = nextLimit
+                    ui = current.copy(ledger = rows.value)
+                }
+                is TcpayRepository.Outcome.Failed ->
+                    loadMoreError = rows.failure
+                TcpayRepository.Outcome.NotConfigured ->
+                    loadMoreError = TcpayRepository.Failure.UNKNOWN
+            }
+            loadingMore = false
+        }
+    }
 
     // §90.2: reads today's check-in state from the server (the
     // server date is the gate — the client never decides from the
@@ -135,9 +250,11 @@ fun TcpayWalletScreen(
     // The check-in read still runs when the ledger fails (its
     // card hides behind the wallet failure then), which costs
     // one wasted call on a rare failure path.
-    suspend fun loadLedgerAndCheckin(): TcpayRepository.Outcome<List<com.tuxunchat.android.data.TcpayLedgerRow>> {
+    suspend fun loadLedgerAndCheckin(
+        limit: Int
+    ): TcpayRepository.Outcome<List<com.tuxunchat.android.data.TcpayLedgerRow>> {
         return coroutineScope {
-            val ledgerDeferred = async { app.tcpay.loadLedger() }
+            val ledgerDeferred = async { app.tcpay.loadLedger(limit) }
             val checkinJob = launch { loadCheckin() }
             val ledger = ledgerDeferred.await()
             checkinJob.join()
@@ -158,7 +275,7 @@ fun TcpayWalletScreen(
                 } else {
                     // §91.4: ledger + check-in read together (§90.2's
                     // "rides along" now runs in parallel).
-                    when (val ledger = loadLedgerAndCheckin()) {
+                    when (val ledger = loadLedgerAndCheckin(ledgerLimit)) {
                         is TcpayRepository.Outcome.Ok -> {
                             ui = TcpayWalletUi.Ready(row, ledger.value)
                         }
@@ -231,7 +348,7 @@ fun TcpayWalletScreen(
                                     is TcpayRepository.Outcome.Ok -> {
                                         // §91.4: same parallel read as
                                         // the first load, after opening.
-                                        when (val ledger = loadLedgerAndCheckin()) {
+                                        when (val ledger = loadLedgerAndCheckin(ledgerLimit)) {
                                             is TcpayRepository.Outcome.Ok -> {
                                                 ui = TcpayWalletUi.Ready(
                                                     opened.value, ledger.value
@@ -337,14 +454,127 @@ fun TcpayWalletScreen(
                                 TcpayLedgerEmptyCard()
                             }
                         } else {
-                            items(
-                                current.ledger,
-                                key = { it.id }
-                            ) { row ->
-                                TcpayLedgerRowView(
-                                    row = row,
-                                    onClick = { detailRow = row }
-                                )
+                            // §95.4: export — only the rows already
+                            // loaded, with the scope said plainly
+                            // under the button.
+                            item(key = "export") {
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { exportLedger() },
+                                        enabled = !exporting,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        if (exporting) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(18.dp),
+                                                strokeWidth = 2.dp
+                                            )
+                                        } else {
+                                            Text(
+                                                stringResource(
+                                                    R.string.tcpay_export_button
+                                                )
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        stringResource(R.string.tcpay_export_scope),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            // §95.2: the ledger grouped by month —
+                            // one header per month (totals + arrow),
+                            // tap to open that month's rows. Only
+                            // the current month starts open; the
+                            // same row never appears twice.
+                            val summaries = remember(current.ledger) {
+                                TcpayLogic.monthlySummaries(current.ledger)
+                            }
+                            val rowsByMonth = remember(current.ledger) {
+                                current.ledger.groupBy {
+                                    TcpayLogic.monthKeyOf(it.createdAt)
+                                }
+                            }
+                            for (summary in summaries) {
+                                val key = summary.monthKey
+                                item(key = "month-$key") {
+                                    TcpayMonthHeader(
+                                        summary = summary,
+                                        expanded = expandedMonths.contains(key),
+                                        onToggle = {
+                                            expandedMonths =
+                                                if (expandedMonths.contains(key)) {
+                                                    expandedMonths - key
+                                                } else {
+                                                    expandedMonths + key
+                                                }
+                                        }
+                                    )
+                                }
+                                if (expandedMonths.contains(key)) {
+                                    items(
+                                        rowsByMonth[key].orEmpty(),
+                                        key = { it.id }
+                                    ) { row ->
+                                        TcpayLedgerRowView(
+                                            row = row,
+                                            onClick = { detailRow = row }
+                                        )
+                                    }
+                                }
+                            }
+                            // §95.3: load more — only while the
+                            // last read came back full, which is the
+                            // only sign there may be older rows.
+                            if (current.ledger.size >= ledgerLimit) {
+                                item(key = "load-more") {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            stringResource(
+                                                R.string.tcpay_ledger_loaded_count,
+                                                current.ledger.size
+                                            ),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        if (loadMoreError != null) {
+                                            Text(
+                                                stringResource(
+                                                    tcpayFailureText(loadMoreError!!)
+                                                ),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.error,
+                                                textAlign = TextAlign.Center
+                                            )
+                                        }
+                                        OutlinedButton(
+                                            onClick = { loadMore() },
+                                            enabled = !loadingMore,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            if (loadingMore) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(18.dp),
+                                                    strokeWidth = 2.dp
+                                                )
+                                            } else {
+                                                Text(
+                                                    stringResource(
+                                                        R.string.tcpay_ledger_load_more
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                         item(key = "boundary") {
@@ -740,6 +970,58 @@ internal fun TcpayLedgerRowView(
                 } else {
                     MaterialTheme.colorScheme.onSurface
                 }
+            )
+        }
+    }
+}
+
+/** One month's header (§95.2): month label, in/out/net totals, expand arrow. */
+@Composable
+private fun TcpayMonthHeader(
+    summary: TcpayLogic.MonthSummary,
+    expanded: Boolean,
+    onToggle: () -> Unit
+) {
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onToggle)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    if (summary.monthKey.isBlank()) {
+                        stringResource(R.string.tcpay_month_unknown)
+                    } else {
+                        TcpayLogic.monthLabel(summary.monthKey)
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    stringResource(
+                        R.string.tcpay_month_income, summary.income
+                    ) + " · " + stringResource(
+                        R.string.tcpay_month_expense, summary.expense
+                    ) + " · " + stringResource(
+                        R.string.tcpay_month_balance, summary.balance
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            androidx.compose.material3.Icon(
+                if (expanded) Icons.Filled.KeyboardArrowUp
+                else Icons.Filled.KeyboardArrowDown,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }

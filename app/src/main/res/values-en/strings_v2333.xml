@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- §95 (v2.3.33): monthly wallet statement — grouped ledger, load more, export. -->
+<resources>
+    <string name="tcpay_month_income">In %1$d</string>
+    <string name="tcpay_month_expense">Out %1$d</string>
+    <string name="tcpay_month_balance">Net %1$d</string>
+    <string name="tcpay_month_unknown">Unknown date</string>
+    <string name="tcpay_ledger_load_more">Load more</string>
+    <string name="tcpay_ledger_loaded_count">Loaded %1$d entries</string>
+    <string name="tcpay_export_button">Export statement</string>
+    <string name="tcpay_export_scope">Exports only the entries loaded on this page</string>
+    <string name="tcpay_export_header">TuxunChat statement · only the %1$d loaded entries</string>
+    <string name="tcpay_export_note_label">Note: </string>
+</resources>

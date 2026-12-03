@@ -284,4 +284,112 @@ object TcpayLogic {
                     ?: FLOWER
         }
     }
+
+    // ---- Monthly statement (§95) ----
+
+    /** One month's totals over the loaded ledger rows (delta sign is the truth: > 0 in, < 0 out). */
+    data class MonthSummary(
+        val monthKey: String,
+        val income: Long,
+        val expense: Long
+    ) {
+        /** Income minus expense, over the loaded rows only. */
+        val balance: Long get() = income - expense
+    }
+
+    /**
+     * Groups [rows] by month (newest month first, rows inside a
+     * group keep the server's newest-first order). Rows whose date
+     * cannot be read land in the "" group, which sorts last. Empty
+     * in, empty out. Only the rows given are counted — a later
+     * "load more" re-runs this over the longer list.
+     */
+    fun monthlySummaries(rows: List<TcpayLedgerRow>): List<MonthSummary> {
+        val grouped = linkedMapOf<String, MonthSummary>()
+        for (row in rows) {
+            val key = monthKeyOf(row.createdAt)
+            val current = grouped[key] ?: MonthSummary(key, 0L, 0L)
+            grouped[key] = when {
+                row.delta > 0 -> current.copy(income = current.income + row.delta)
+                row.delta < 0 -> current.copy(expense = current.expense + (-row.delta))
+                else -> current
+            }
+        }
+        return grouped.values.sortedWith(
+            compareByDescending<MonthSummary> { it.monthKey.isNotEmpty() }
+                .thenByDescending { it.monthKey }
+        )
+    }
+
+    /**
+     * Display label for a "yyyy-MM" month key: "2026年12月" in
+     * Chinese locales, "Dec 2026" elsewhere. "" for a bad key.
+     */
+    fun monthLabel(
+        key: String,
+        locale: java.util.Locale = java.util.Locale.getDefault()
+    ): String {
+        if (key.isBlank()) return ""
+        return runCatching {
+            val yearMonth = java.time.YearMonth.parse(key)
+            if (locale.language == "zh") {
+                "%d年%d月".format(yearMonth.year, yearMonth.monthValue)
+            } else {
+                yearMonth.format(
+                    java.time.format.DateTimeFormatter.ofPattern("MMM yyyy", locale)
+                )
+            }
+        }.getOrDefault("")
+    }
+
+    /** Export date for one ledger row: "2026-12-03 14:20" in the system zone; "" when unreadable. */
+    fun formatExportDate(isoCreatedAt: String?): String {
+        val ms = parseIsoMs(isoCreatedAt)
+        if (ms == 0L) return ""
+        return runCatching {
+            val dateTime = java.time.Instant.ofEpochMilli(ms)
+                .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
+            "%04d-%02d-%02d %02d:%02d".format(
+                dateTime.year, dateTime.monthValue, dateTime.dayOfMonth,
+                dateTime.hour, dateTime.minute
+            )
+        }.getOrDefault("")
+    }
+
+    /**
+     * One export line: date · kind · counterparty · signed amount ·
+     * note. Any blank segment is dropped (no empty slot left
+     * behind); the amount always carries its sign. [unit] is the
+     * localised coin word ("金币" / "coins" — a space goes before a
+     * Latin word, none before a CJK one); [noteLabel] carries its
+     * own colon ("备注：" / "Note: ").
+     */
+    fun exportLedgerLine(
+        date: String,
+        kind: String,
+        counterparty: String?,
+        delta: Long,
+        note: String?,
+        unit: String,
+        noteLabel: String
+    ): String {
+        val parts = mutableListOf<String>()
+        if (date.isNotBlank()) parts += date
+        if (kind.isNotBlank()) parts += kind
+        if (!counterparty.isNullOrBlank()) parts += counterparty
+        val signed = (if (delta >= 0) "+" else "") + delta.toString()
+        val spaced = unit.firstOrNull()?.let { it in 'A'..'Z' || it in 'a'..'z' } == true
+        parts += if (spaced) "$signed $unit" else "$signed$unit"
+        if (!note.isNullOrBlank()) parts += "$noteLabel$note"
+        return parts.joinToString(" · ")
+    }
+
+    /** The whole export text: header, one blank line, then one line per loaded row. */
+    fun buildLedgerExport(header: String, lines: List<String>): String {
+        val all = mutableListOf<String>()
+        if (header.isNotBlank()) all += header
+        all += ""
+        all += lines
+        return all.joinToString("\n")
+    }
 }

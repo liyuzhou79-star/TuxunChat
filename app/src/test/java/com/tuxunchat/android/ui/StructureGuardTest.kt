@@ -6401,14 +6401,12 @@ class StructureGuardTest {
                 groupRaw.contains("clipboard.setText(AnnotatedString(it))")
         )
 
-        // §94.5: version bump, the bilingual string file, and the
-        // untouched schemas (this version adds no schema file).
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.32 / versionCode 84 (§94.5)",
-            gradle.contains("versionCode = 84") &&
-                gradle.contains("versionName = \"2.3.32\"")
-        )
+        // §94.5, retired in §95: the version pin lives only in the
+        // newest guard test — v2.3.33 / versionCode 85 is pinned
+        // by v2333_monthlyStatementStaysWired below, and this
+        // §94 test no longer gets to claim the tree is 2.3.32.
+        // (The strings_v2332 bilingual check stays: the file is
+        // still there and still has to match across locales.)
         val resDir = File(root, "../../../../res").canonicalFile
         val zhKeys = Regex("name=\"([^\"]+)\"")
             .findAll(File(resDir, "values/strings_v2332.xml").readText())
@@ -6423,6 +6421,112 @@ class StructureGuardTest {
         )
         assertTrue(
             "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§94.5)",
+            File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
+                File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
+                File(projectRoot, "schema-v21.sql").readText()
+                    .contains("case when p_kind = 'gift' then 'gift_out'") &&
+                File(projectRoot, "schema-v22.sql").readText().contains("tcpay_checkins") &&
+                File(projectRoot, "schema-v23.sql").readText().contains("group_join_requests") &&
+                File(projectRoot, "schema-v24.sql").readText()
+                    .contains("group_transfer_ownership")
+        )
+    }
+
+    @Test
+    fun v2333_monthlyStatementStaysWired() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+
+        // §95.2: the monthly totals live in pure logic (TcpayLogic)
+        // — grouping, in/out/net, locale month labels.
+        val logic = File(root, "data/TcpayLogic.kt").readText()
+        assertTrue(
+            "TcpayLogic must group the ledger into month summaries (§95.2)",
+            logic.contains("data class MonthSummary(") &&
+                logic.contains("fun monthlySummaries(") &&
+                logic.contains("fun monthLabel(")
+        )
+        assertTrue(
+            "TcpayLogic must build the export text from pure functions (§95.4)",
+            logic.contains("fun formatExportDate(") &&
+                logic.contains("fun exportLedgerLine(") &&
+                logic.contains("fun buildLedgerExport(")
+        )
+
+        // §95.2/95.3/95.4: the wallet page groups the ledger by
+        // month (current month open by default), grows the loaded
+        // window on demand, and exports only the loaded rows.
+        val walletRaw =
+            File(root, "ui/tcpay/TcpayScreens.kt").readText()
+        assertTrue(
+            "the wallet must group the ledger by month and open the current month (§95.2)",
+            walletRaw.contains("TcpayLogic.monthlySummaries(current.ledger)") &&
+                walletRaw.contains("TcpayMonthHeader(") &&
+                walletRaw.contains("expandedMonths")
+        )
+        assertTrue(
+            "the wallet must load more rows on demand and re-derive the summary (§95.3)",
+            walletRaw.contains("var ledgerLimit by remember { mutableStateOf(100) }") &&
+                walletRaw.contains("loadLedgerAndCheckin(ledgerLimit)") &&
+                walletRaw.contains("ledgerLimit + 100") &&
+                walletRaw.contains("tcpay_ledger_load_more")
+        )
+        assertTrue(
+            "the wallet must export only the loaded rows and say so (§95.4)",
+            walletRaw.contains("tcpay_export_button") &&
+                walletRaw.contains("tcpay_export_scope") &&
+                walletRaw.contains("tcpay_export_header") &&
+                walletRaw.contains("Intent.ACTION_SEND") &&
+                walletRaw.contains("resolveCounterpartyNames(")
+        )
+
+        // §95.1: the server-pending branch shows only the pending
+        // card — the summary and the export never leak into the
+        // fail-soft state.
+        val pendingBranch = walletRaw.substringAfter(
+            "TcpayWalletUi.ServerPending ->"
+        ).substringBefore("TcpayWalletUi.NeedOpen ->")
+        assertTrue(
+            "the server-pending branch must not mention the summary or the export (§95.1)",
+            !pendingBranch.contains("MonthSummary") &&
+                !pendingBranch.contains("monthlySummaries") &&
+                !pendingBranch.contains("exportLedger") &&
+                pendingBranch.contains("TcpayServerPendingCard")
+        )
+
+        // §95.5: version bump, the bilingual string file, and the
+        // untouched schemas (this version adds no schema file).
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.33 / versionCode 85 (§95.6)",
+            gradle.contains("versionCode = 85") &&
+                gradle.contains("versionName = \"2.3.33\"")
+        )
+        val resDir = File(root, "../../../../res").canonicalFile
+        val zhKeys = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2333.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val enKeys = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2333.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2333 must exist in both locales with the same keys (§95.5)",
+            zhKeys.isNotEmpty() && zhKeys == enKeys &&
+                zhKeys.contains("tcpay_month_income") &&
+                zhKeys.contains("tcpay_month_expense") &&
+                zhKeys.contains("tcpay_month_balance") &&
+                zhKeys.contains("tcpay_month_unknown") &&
+                zhKeys.contains("tcpay_ledger_load_more") &&
+                zhKeys.contains("tcpay_ledger_loaded_count") &&
+                zhKeys.contains("tcpay_export_button") &&
+                zhKeys.contains("tcpay_export_scope") &&
+                zhKeys.contains("tcpay_export_header") &&
+                zhKeys.contains("tcpay_export_note_label")
+        )
+        assertTrue(
+            "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§95.6)",
             File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
                 File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
                 File(projectRoot, "schema-v21.sql").readText()
