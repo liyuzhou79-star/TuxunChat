@@ -6783,14 +6783,13 @@ class StructureGuardTest {
                 mainRaw.contains("group_mute_set_notice")
         )
 
-        // §97.6/97.7: version bump, the bilingual string file, and
-        // the untouched schemas (this version adds no schema file).
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.35 / versionCode 87 (§97.7)",
-            gradle.contains("versionCode = 87") &&
-                gradle.contains("versionName = \"2.3.35\"")
-        )
+        // §97.6/97.7, retired in §98: the version pin lives only
+        // in the newest guard test — v2.3.36 / versionCode 88 is
+        // pinned by v2336_groupMemberListStaysWired below, and this
+        // §97 test no longer gets to claim the tree is 2.3.35.
+        // (The strings_v2335 bilingual check stays: the file is
+        // still there and still has to match across locales, and
+        // the schema-untouched check stays too.)
         val resDir = File(root, "../../../../res").canonicalFile
         val zhKeys = Regex("name=\"([^\"]+)\"")
             .findAll(File(resDir, "values/strings_v2335.xml").readText())
@@ -6811,6 +6810,117 @@ class StructureGuardTest {
         )
         assertTrue(
             "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§97.7)",
+            File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
+                File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
+                File(projectRoot, "schema-v21.sql").readText()
+                    .contains("case when p_kind = 'gift' then 'gift_out'") &&
+                File(projectRoot, "schema-v22.sql").readText().contains("tcpay_checkins") &&
+                File(projectRoot, "schema-v23.sql").readText().contains("group_join_requests") &&
+                File(projectRoot, "schema-v24.sql").readText()
+                    .contains("group_transfer_ownership")
+        )
+    }
+
+    @Test
+    fun v2336_groupMemberListStaysWired() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+
+        // §98.1: the grouping and search live in pure logic.
+        val listRaw = File(root, "data/GroupMemberListLogic.kt").readText()
+        assertTrue(
+            "GroupMemberListLogic must group by role and search by name/handle (§98.1)",
+            listRaw.contains("fun groupSections(") &&
+                listRaw.contains("fun filterMembers(") &&
+                listRaw.contains("data class MemberSection") &&
+                listRaw.contains("ROLE_OWNER") &&
+                listRaw.contains("ROLE_ADMIN") &&
+                listRaw.contains("ROLE_MEMBER") &&
+                listRaw.contains("shownTChatId")
+        )
+
+        // §98.3: one badge component for all three surfaces.
+        val badgeRaw = File(root, "ui/groups/GroupMemberBadges.kt").readText()
+        assertTrue(
+            "GroupRoleBadge must render the owner and admin chips (§98.3)",
+            badgeRaw.contains("fun GroupRoleBadge(") &&
+                badgeRaw.contains("gmanage_owner_badge") &&
+                badgeRaw.contains("gmanage_admin_badge") &&
+                badgeRaw.contains("RoundedCornerShape(6.dp)") &&
+                badgeRaw.contains("primaryContainer") &&
+                badgeRaw.contains("onPrimaryContainer")
+        )
+
+        // §98.1/98.2/98.3: the manage page searches, sections,
+        // marks me, and renders the shared badge — the avatar
+        // corner chip is gone.
+        val manageRaw = File(root, "ui/groups/GroupManageScreens.kt").readText()
+        assertTrue(
+            "the manage page must search and section the member list (§98.1/98.2)",
+            manageRaw.contains("gmanage_member_search_hint") &&
+                manageRaw.contains("memberQuery") &&
+                manageRaw.contains("filteredCells") &&
+                manageRaw.contains("memberSections") &&
+                manageRaw.contains("MemberGridRow(") &&
+                manageRaw.contains("gmanage_members_section_admin") &&
+                manageRaw.contains("gmanage_members_section_member") &&
+                manageRaw.contains("gmanage_member_search_empty") &&
+                manageRaw.contains("gmanage_member_name_me")
+        )
+        assertTrue(
+            "the member tile must use the shared badge, not the avatar-corner chip (§98.3)",
+            manageRaw.contains("GroupRoleBadge(member.role)") &&
+                !manageRaw.contains("BottomEnd")
+        )
+
+        // §98.3: the join-preview page shows the owner with the
+        // same chip, and the old "Owner:" prefix string is gone.
+        val inviteRaw = File(root, "ui/groups/GroupInviteLinkScreens.kt").readText()
+        assertTrue(
+            "the join preview must badge the owner with the shared chip (§98.3)",
+            inviteRaw.contains("GroupRoleBadge(GroupMemberRow.ROLE_OWNER)") &&
+                !inviteRaw.contains("group_join_owner")
+        )
+
+        // §98.3: the chat bubble name row carries the sender's
+        // role chip and current mute line.
+        val chatRaw = File(root, "ui/groups/GroupChatScreen.kt").readText()
+        assertTrue(
+            "the chat bubble must render the sender's role and mute badges (§98.3)",
+            chatRaw.contains("senderMember") &&
+                chatRaw.contains("GroupRoleBadge(senderMember.role)") &&
+                chatRaw.contains("gmanage_muted_until") &&
+                chatRaw.contains("gmanage_muted_indefinite")
+        )
+
+        // §98.5/98.6: version bump, the bilingual string file, and
+        // the untouched schemas (this version adds no schema file).
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.36 / versionCode 88 (§98.6)",
+            gradle.contains("versionCode = 88") &&
+                gradle.contains("versionName = \"2.3.36\"")
+        )
+        val resDir = File(root, "../../../../res").canonicalFile
+        val zhKeys = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2336.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val enKeys = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2336.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2336 must exist in both locales with the same keys (§98.5)",
+            zhKeys.isNotEmpty() && zhKeys == enKeys &&
+                zhKeys.contains("gmanage_member_search_hint") &&
+                zhKeys.contains("gmanage_member_search_empty") &&
+                zhKeys.contains("gmanage_members_section_admin") &&
+                zhKeys.contains("gmanage_members_section_member") &&
+                zhKeys.contains("gmanage_member_name_me")
+        )
+        assertTrue(
+            "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§98.6)",
             File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
                 File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
                 File(projectRoot, "schema-v21.sql").readText()

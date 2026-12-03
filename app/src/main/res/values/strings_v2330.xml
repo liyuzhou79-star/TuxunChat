@@ -36,7 +36,6 @@
     <string name="group_join_invalid_title">这个邀请链接不对，或者已经失效了</string>
     <string name="group_join_invalid_sub">可以请群里的人重新发一个。</string>
     <string name="group_join_members_count">%1$d 人</string>
-    <string name="group_join_owner">群主：%1$s</string>
     <string name="group_join_apply">申请加入</string>
     <string name="group_join_applying">申请中…</string>
     <string name="group_join_applied">已申请，等群主或管理员同意。</string>

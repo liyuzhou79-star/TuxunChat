@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- §98 (v2.3.36): group member list — search, role sections, self marker. -->
+<resources>
+    <string name="gmanage_member_search_hint">搜索群成员</string>
+    <string name="gmanage_member_search_empty">没找到这个人</string>
+    <string name="gmanage_members_section_admin">管理员 · %1$d 人</string>
+    <string name="gmanage_members_section_member">成员 · %1$d 人</string>
+    <string name="gmanage_member_name_me">%1$s（我）</string>
+</resources>

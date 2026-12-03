@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.GroupAdd
@@ -47,6 +48,7 @@ import com.tuxunchat.android.TuxunChatApp
 import com.tuxunchat.android.data.GroupInvitePreview
 import com.tuxunchat.android.data.GroupJoinRequest
 import com.tuxunchat.android.data.GroupLogic
+import com.tuxunchat.android.data.GroupMemberRow
 import com.tuxunchat.android.data.GroupRepository
 import com.tuxunchat.android.data.GroupRow
 import com.tuxunchat.android.data.GroupsOutcome
@@ -659,16 +661,25 @@ fun GroupJoinScreen(
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
-                                        Text(
-                                            stringResource(
-                                                R.string.group_join_owner,
-                                                current.ownerName
-                                            ),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                        // §98.3: the owner wears the
+                                        // same chip here as in the
+                                        // member list and the chat
+                                        // bubble — no "Owner:" prefix
+                                        // text alongside it.
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                current.ownerName,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            GroupRoleBadge(GroupMemberRow.ROLE_OWNER)
+                                        }
                                     }
                                 }
                             }

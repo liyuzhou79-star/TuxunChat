@@ -36,7 +36,6 @@
     <string name="group_join_invalid_title">This invite link is wrong or has expired</string>
     <string name="group_join_invalid_sub">Ask someone in the group to share a new one.</string>
     <string name="group_join_members_count">%1$d members</string>
-    <string name="group_join_owner">Owner: %1$s</string>
     <string name="group_join_apply">Apply to join</string>
     <string name="group_join_applying">Applying…</string>
     <string name="group_join_applied">Application sent — waiting for the owner or an admin.</string>

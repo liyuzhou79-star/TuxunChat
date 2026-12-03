@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -43,7 +44,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.ui.res.stringResource
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -63,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tuxunchat.android.TuxunChatApp
 import com.tuxunchat.android.data.GroupLogic
+import com.tuxunchat.android.data.GroupMemberListLogic
 import com.tuxunchat.android.data.GroupMemberRow
 import com.tuxunchat.android.data.GroupRow
 import com.tuxunchat.android.data.displayName
@@ -779,6 +780,20 @@ private fun GroupManageBody(
     val orderedProfiles = members.mapNotNull { member ->
         profiles[member.userId]?.let { member to it }
     }.sortedByDescending { it.first.isOwner }
+    // §98.2: the member search box state — hoisted above the
+    // LazyColumn, never remembered inside its LazyListScope.
+    var memberQuery by remember { mutableStateOf("") }
+    // §98.1: the loaded roster, filtered by the query and grouped
+    // by role; the display name is the one the tile shows.
+    val memberCells = members.mapNotNull { member ->
+        profiles[member.userId]?.let { member to it }
+    }
+    val filteredCells = GroupMemberListLogic.filterMembers(
+        memberCells, memberQuery
+    ) { it.second.shownName }
+    val memberSections = GroupMemberListLogic.groupSections(
+        filteredCells, myId
+    ) { it.second.shownName }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -994,91 +1009,76 @@ private fun GroupManageBody(
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(stringResource(com.tuxunchat.android.R.string.gmanage_members_title), style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(12.dp))
-                    val cells: List<Pair<GroupMemberRow, Profile>?> =
-                        orderedProfiles.map { it.first to it.second } +
-                            if (canInvite) listOf(null) else emptyList()
-                    cells.chunked(4).forEach { rowCells ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            for (cell in rowCells) {
-                                if (cell == null) {
-                                    InviteTile(
-                                        modifier = Modifier.weight(1f),
-                                        onClick = onInviteClick
-                                    )
-                                } else {
-                                    MemberTile(
-                                        app = app,
-                                        member = cell.first,
-                                        profile = cell.second,
-                                        kickable = GroupLogic.canKick(
-                                            group, members, myId, cell.first.userId
-                                        ),
-                                        onKick = { onKickTarget(cell.second) },
-                                        // §72 F5: two separate gates.
-                                        // Setting roles is owner-only
-                                        // server-side (§18.7), so only
-                                        // the owner sees that item;
-                                        // muting follows the server
-                                        // table (§97.5: owner mutes
-                                        // anyone but themselves,
-                                        // admin mutes plain members).
-                                        canSetRole = iAmOwner &&
-                                            cell.first.userId != myId,
-                                        canMuteMember = com.tuxunchat.android.data.GroupLogic.canMute(
-                                            group, members, myId, cell.first.userId
-                                        ),
-                                        isAdminMember = cell.first.role ==
-                                            GroupMemberRow.ROLE_ADMIN,
-                                        memberMuted = cell.first.isMuted(
-                                            System.currentTimeMillis()
-                                        ),
-                                        // §97.3: a muted tile says
-                                        // until when (or "until
-                                        // lifted") under the name —
-                                        // the same wording the muted
-                                        // person reads in the chat.
-                                        mutedUntilText = run {
-                                            val row = cell.first
-                                            val nowMs = System.currentTimeMillis()
-                                            if (!row.isMuted(nowMs)) null
-                                            else when (val label = com.tuxunchat.android.data.GroupMuteLogic
-                                                .formatMutedUntil(row.mutedUntil, nowMs)
-                                            ) {
-                                                com.tuxunchat.android.data.GroupMuteLogic.MutedUntilLabel.Indefinite ->
-                                                    stringResource(com.tuxunchat.android.R.string.gmanage_muted_indefinite)
-                                                is com.tuxunchat.android.data.GroupMuteLogic.MutedUntilLabel.Until ->
-                                                    stringResource(
-                                                        com.tuxunchat.android.R.string.gmanage_muted_until,
-                                                        label.text
-                                                    )
-                                                com.tuxunchat.android.data.GroupMuteLogic.MutedUntilLabel.Expired -> null
-                                            }
-                                        },
-                                        // §72 F6: transfer needs only
-                                        // membership server-side — the
-                                        // old admins-only gate was an
-                                        // extra UI invention.
-                                        canTransfer = iAmOwner &&
-                                            cell.first.userId != myId,
-                                        onToggleAdmin = { onToggleAdmin(cell.first) },
-                                        onToggleMuteMember = { until ->
-                                            onToggleMuteMember(cell.first, until)
-                                        },
-                                        onTransfer = {
-                                            onTransferTarget(cell.first to cell.second)
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            }
-                            repeat(4 - rowCells.size) {
-                                Spacer(Modifier.weight(1f))
+                    OutlinedTextField(
+                        value = memberQuery,
+                        onValueChange = { memberQuery = it },
+                        placeholder = { Text(stringResource(com.tuxunchat.android.R.string.gmanage_member_search_hint)) },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Filled.Search,
+                                contentDescription = null
+                            )
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    if (memberQuery.isNotBlank() && filteredCells.isEmpty()) {
+                        Text(
+                            stringResource(com.tuxunchat.android.R.string.gmanage_member_search_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
+                        )
+                    } else if (memberSections.isEmpty() && canInvite) {
+                        // Defensive: the roster loaded but no profile
+                        // resolved for anyone — the invite tile still
+                        // shows on its own row, as before.
+                        MemberGridRow(
+                            app = app,
+                            group = group,
+                            members = members,
+                            myId = myId,
+                            iAmOwner = iAmOwner,
+                            rowCells = listOf(null),
+                            onInviteClick = onInviteClick,
+                            onKickTarget = onKickTarget,
+                            onToggleAdmin = onToggleAdmin,
+                            onToggleMuteMember = onToggleMuteMember,
+                            onTransferTarget = onTransferTarget
+                        )
+                    } else {
+                        memberSections.forEachIndexed { sectionIndex, section ->
+                            Text(
+                                when (section.role) {
+                                    GroupMemberRow.ROLE_OWNER -> stringResource(com.tuxunchat.android.R.string.gmanage_owner_badge)
+                                    GroupMemberRow.ROLE_ADMIN -> stringResource(com.tuxunchat.android.R.string.gmanage_members_section_admin, section.cells.size)
+                                    else -> stringResource(com.tuxunchat.android.R.string.gmanage_members_section_member, section.cells.size)
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            val cells: List<Pair<GroupMemberRow, Profile>?> =
+                                section.cells.map { it.first to it.second } +
+                                    if (canInvite && memberQuery.isBlank() && sectionIndex == memberSections.lastIndex) listOf(null) else emptyList()
+                            cells.chunked(4).forEach { rowCells ->
+                                MemberGridRow(
+                                    app = app,
+                                    group = group,
+                                    members = members,
+                                    myId = myId,
+                                    iAmOwner = iAmOwner,
+                                    rowCells = rowCells,
+                                    onInviteClick = onInviteClick,
+                                    onKickTarget = onKickTarget,
+                                    onToggleAdmin = onToggleAdmin,
+                                    onToggleMuteMember = onToggleMuteMember,
+                                    onTransferTarget = onTransferTarget
+                                )
                             }
                         }
-                        Spacer(Modifier.height(12.dp))
                     }
                     Text(
                         stringResource(com.tuxunchat.android.R.string.gmanage_history_note),
@@ -1117,6 +1117,110 @@ private fun GroupManageBody(
     }
 }
 
+/**
+ * One row of the member grid (§98.2): up to four member tiles
+ * (or the invite tile), padded with spacers when short. The
+ * per-cell menu gates are unchanged — only the grouping around
+ * the rows is new, so the row body moved here verbatim.
+ */
+@Composable
+private fun MemberGridRow(
+    app: TuxunChatApp,
+    group: GroupRow,
+    members: List<GroupMemberRow>,
+    myId: String,
+    iAmOwner: Boolean,
+    rowCells: List<Pair<GroupMemberRow, Profile>?>,
+    onInviteClick: () -> Unit,
+    onKickTarget: (Profile) -> Unit,
+    onToggleAdmin: (GroupMemberRow) -> Unit,
+    onToggleMuteMember: (GroupMemberRow, Long?) -> Unit,
+    onTransferTarget: (Pair<GroupMemberRow, Profile>) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        for (cell in rowCells) {
+            if (cell == null) {
+                InviteTile(
+                    modifier = Modifier.weight(1f),
+                    onClick = onInviteClick
+                )
+            } else {
+                MemberTile(
+                    app = app,
+                    member = cell.first,
+                    profile = cell.second,
+                    kickable = GroupLogic.canKick(
+                        group, members, myId, cell.first.userId
+                    ),
+                    onKick = { onKickTarget(cell.second) },
+                    // §72 F5: two separate gates.
+                    // Setting roles is owner-only
+                    // server-side (§18.7), so only
+                    // the owner sees that item;
+                    // muting follows the server
+                    // table (§97.5: owner mutes
+                    // anyone but themselves,
+                    // admin mutes plain members).
+                    canSetRole = iAmOwner &&
+                        cell.first.userId != myId,
+                    canMuteMember = com.tuxunchat.android.data.GroupLogic.canMute(
+                        group, members, myId, cell.first.userId
+                    ),
+                    isAdminMember = cell.first.role ==
+                        GroupMemberRow.ROLE_ADMIN,
+                    isMe = cell.first.userId == myId,
+                    memberMuted = cell.first.isMuted(
+                        System.currentTimeMillis()
+                    ),
+                    // §97.3: a muted tile says
+                    // until when (or "until
+                    // lifted") under the name —
+                    // the same wording the muted
+                    // person reads in the chat.
+                    mutedUntilText = run {
+                        val row = cell.first
+                        val nowMs = System.currentTimeMillis()
+                        if (!row.isMuted(nowMs)) null
+                        else when (val label = com.tuxunchat.android.data.GroupMuteLogic
+                            .formatMutedUntil(row.mutedUntil, nowMs)
+                        ) {
+                            com.tuxunchat.android.data.GroupMuteLogic.MutedUntilLabel.Indefinite ->
+                                stringResource(com.tuxunchat.android.R.string.gmanage_muted_indefinite)
+                            is com.tuxunchat.android.data.GroupMuteLogic.MutedUntilLabel.Until ->
+                                stringResource(
+                                    com.tuxunchat.android.R.string.gmanage_muted_until,
+                                    label.text
+                                )
+                            com.tuxunchat.android.data.GroupMuteLogic.MutedUntilLabel.Expired -> null
+                        }
+                    },
+                    // §72 F6: transfer needs only
+                    // membership server-side — the
+                    // old admins-only gate was an
+                    // extra UI invention.
+                    canTransfer = iAmOwner &&
+                        cell.first.userId != myId,
+                    onToggleAdmin = { onToggleAdmin(cell.first) },
+                    onToggleMuteMember = { until ->
+                        onToggleMuteMember(cell.first, until)
+                    },
+                    onTransfer = {
+                        onTransferTarget(cell.first to cell.second)
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+        repeat(4 - rowCells.size) {
+            Spacer(Modifier.weight(1f))
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MemberTile(
@@ -1129,6 +1233,7 @@ private fun MemberTile(
     canSetRole: Boolean = false,
     canMuteMember: Boolean = false,
     isAdminMember: Boolean = false,
+    isMe: Boolean = false,
     memberMuted: Boolean = false,
     mutedUntilText: String? = null,
     canTransfer: Boolean = false,
@@ -1157,20 +1262,6 @@ private fun MemberTile(
                     Modifier
                 }
             )
-            if (member.isOwner) {
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.align(Alignment.BottomEnd)
-                ) {
-                    Text(
-                        stringResource(com.tuxunchat.android.R.string.gmanage_owner_badge),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                    )
-                }
-            }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 if (canSetRole) {
                     DropdownMenuItem(
@@ -1272,12 +1363,24 @@ private fun MemberTile(
             }
         }
         Text(
-            profile.shownName,
+            if (isMe) {
+                stringResource(
+                    com.tuxunchat.android.R.string.gmanage_member_name_me,
+                    profile.shownName
+                )
+            } else {
+                profile.shownName
+            },
             style = MaterialTheme.typography.labelMedium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center
         )
+        // §98.3: the role chip lives here now, under the name —
+        // the avatar-corner owner chip is gone, so the member list,
+        // the group profile page and the chat bubble all render
+        // the same badge in the same place.
+        GroupRoleBadge(member.role)
         if (mutedUntilText != null) {
             Text(
                 mutedUntilText,
@@ -1285,14 +1388,6 @@ private fun MemberTile(
                 color = MaterialTheme.colorScheme.error,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
-            )
-        }
-        if (isAdminMember) {
-            Text(
-                stringResource(com.tuxunchat.android.R.string.gmanage_admin_badge),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
                 textAlign = TextAlign.Center
             )
         }

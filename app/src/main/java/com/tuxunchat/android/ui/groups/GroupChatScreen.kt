@@ -2449,6 +2449,9 @@ private fun GroupMessageList(
                             packetStates = packetStates,
                             onOpenPacket = onOpenPacket,
                             sender = senderProfiles[item.message.senderId],
+                            senderMember = members.firstOrNull {
+                                it.userId == item.message.senderId
+                            },
                             myName = myName,
                             hasKey = hasKey,
                             fresh = seen != null && item.message.isMine(myId) &&
@@ -2544,7 +2547,12 @@ private fun GroupMessageBubble(
     /** §86.4: packet-card states by packet id (the TCPay cache — server reads). */
     packetStates: Map<String, com.tuxunchat.android.data.TcpayRepository.PacketState> = emptyMap(),
     /** §86.4: tapping a packet card opens its claim sheet. */
-    onOpenPacket: (String) -> Unit = {}
+    onOpenPacket: (String) -> Unit = {},
+    /** §98.3: the sender's member row — the name row renders the
+     * same role chip and current mute line as the member list.
+     * Null when the sender is no longer a member: the name then
+     * renders bare, no badge invented. */
+    senderMember: com.tuxunchat.android.data.GroupMemberRow? = null
 ) {
     val clipboard = LocalClipboardManager.current
     val bubbleContext = LocalContext.current
@@ -2837,12 +2845,52 @@ private fun GroupMessageBubble(
                 horizontalAlignment = if (mine) Alignment.End else Alignment.Start
             ) {
                 if (!mine && sender != null) {
-                    Text(
-                        groupNicknames[message.senderId] ?: sender.shownName,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    // §98.3: the sender's role chip (and current
+                    // mute line) — the same badges as the member
+                    // list. Own bubbles have no name row, so no
+                    // badges there; my own mute state lives in
+                    // the input bar instead.
+                    val senderMutedText: String? = run {
+                        val row = senderMember ?: return@run null
+                        val nowMs = System.currentTimeMillis()
+                        if (!row.isMuted(nowMs)) null
+                        else when (val label = com.tuxunchat.android.data.GroupMuteLogic
+                            .formatMutedUntil(row.mutedUntil, nowMs)
+                        ) {
+                            com.tuxunchat.android.data.GroupMuteLogic.MutedUntilLabel.Indefinite ->
+                                stringResource(com.tuxunchat.android.R.string.gmanage_muted_indefinite)
+                            is com.tuxunchat.android.data.GroupMuteLogic.MutedUntilLabel.Until ->
+                                stringResource(
+                                    com.tuxunchat.android.R.string.gmanage_muted_until,
+                                    label.text
+                                )
+                            com.tuxunchat.android.data.GroupMuteLogic.MutedUntilLabel.Expired -> null
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.padding(start = 4.dp, bottom = 2.dp)
-                    )
+                    ) {
+                        Text(
+                            groupNicknames[message.senderId] ?: sender.shownName,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (senderMember != null &&
+                            (senderMember.isOwner || senderMember.role == com.tuxunchat.android.data.GroupMemberRow.ROLE_ADMIN)
+                        ) {
+                            Spacer(Modifier.width(4.dp))
+                            GroupRoleBadge(senderMember.role)
+                        }
+                        if (senderMutedText != null) {
+                            Text(
+                                senderMutedText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(start = 4.dp)
+                            )
+                        }
+                    }
                 }
                 Box {
                     Surface(
