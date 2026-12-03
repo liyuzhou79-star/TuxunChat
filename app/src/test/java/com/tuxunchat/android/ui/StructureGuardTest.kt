@@ -9008,14 +9008,10 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §113.3: version bump; v19–v24 untouched; schema-v25 in
-        // place with the pinned md5.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.50 / versionCode 102 (§113.3)",
-            gradle.contains("versionCode = 102") &&
-                gradle.contains("versionName = \"2.3.50\"")
-        )
+        // §113.3, retired in §114: the version pin lives only in
+        // the newest guard test — 2.3.51 / versionCode 103 is
+        // pinned by v2351_historyDateCalendar below, and this §113
+        // test no longer gets to claim the tree is 2.3.50.
         assertTrue(
             "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§113.3)",
             File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
@@ -9035,13 +9031,10 @@ class StructureGuardTest {
                 md5Hex(v25) == "15077a456f851c47f2fc4e5ef038f4b9"
         )
 
-        // §113.3: the About log tops at v2.3.50, v2.3.49 is history.
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.50 with v2.3.49 as history (§113.3)",
-            meScreens.contains("Triple(\"v2.3.50\", true, R.string.about_log_2350)") &&
-                meScreens.contains("Triple(\"v2.3.49\", false, R.string.about_log_2349)")
-        )
+        // §113.3, retired in §114: the About-top pin lives only
+        // in the newest guard test — the log now tops at v2.3.51
+        // (pinned by v2351_historyDateCalendar below), v2.3.50
+        // is history.
 
         // §113.3: the new strings exist in both locales, same keys.
         val zh50 = Regex("name=\"([^\"]+)\"")
@@ -9222,6 +9215,173 @@ class StructureGuardTest {
         ).readText()
         assertTrue(
             "the §106 no-nested-scroll guard is retained (§113.3)",
+            guardSelf.contains("fun v2343_crashHotfix_noNestedScroll()")
+        )
+    }
+
+    /**
+     * §114 v2.3.51: browse chat history by date — the Date
+     * category opens a calendar (a dot under every day with
+     * messages), tapping a day lists that day's rows oldest
+     * first, and tapping a row jumps back to the message in the
+     * chat. Burn rows never enter the date view; recalled rows
+     * show only a short recall note, never the original content.
+     * No new schema, no new permissions, no
+     * create_group_with_members call (the function is still
+     * unrunned server-side — see §110.3). Version nail is
+     * 2.3.51 / vc103. Payment surfaces are verified in place (§114.6).
+     */
+    @Test
+    fun v2351_historyDateCalendar() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §114.3: version bump; v19–v24 untouched; schema-v25 in
+        // place with the pinned md5.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.51 / versionCode 103 (§114.3)",
+            gradle.contains("versionCode = 103") &&
+                gradle.contains("versionName = \"2.3.51\"")
+        )
+        assertTrue(
+            "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§114.3)",
+            File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
+                File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
+                File(projectRoot, "schema-v21.sql").readText()
+                    .contains("case when p_kind = 'gift' then 'gift_out'") &&
+                File(projectRoot, "schema-v22.sql").readText().contains("tcpay_checkins") &&
+                File(projectRoot, "schema-v23.sql").readText().contains("group_join_requests") &&
+                File(projectRoot, "schema-v24.sql").readText()
+                    .contains("group_transfer_ownership")
+        )
+        val v25 = File(projectRoot, "schema-v25.sql")
+        assertTrue(
+            "schema-v25.sql is in place with create_group_with_members and the pinned md5 (§114.3)",
+            v25.exists() &&
+                v25.readText().contains("create_group_with_members") &&
+                md5Hex(v25) == "15077a456f851c47f2fc4e5ef038f4b9"
+        )
+
+        // §114.3: the About log tops at v2.3.51, v2.3.50 is history.
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.51 with v2.3.50 as history (§114.3)",
+            meScreens.contains("Triple(\"v2.3.51\", true, R.string.about_log_2351)") &&
+                meScreens.contains("Triple(\"v2.3.50\", false, R.string.about_log_2350)")
+        )
+
+        // §114.3: the new strings exist in both locales, same keys.
+        val zh51 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2351.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en51 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2351.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2351 must exist in both locales with the same keys (§114.3)",
+            zh51.isNotEmpty() && zh51 == en51
+        )
+        assertTrue(
+            "strings_v2351 must carry the date-calendar keys (§114.3)",
+            zh51.containsAll(
+                listOf(
+                    "history_calendar_today", "history_weekdays",
+                    "history_month_title", "history_day_title",
+                    "about_log_2351"
+                )
+            )
+        )
+
+        // §114.1: the pure date logic — calendar grid, day list,
+        // visible month range, burn / recall flags.
+        val logic = File(root, "data/HistoryLogic.kt").readText()
+        assertTrue(
+            "HistoryLogic carries the §114 date helpers (§114.1)",
+            logic.contains("fun monthGrid(month: YearMonth): List<LocalDate?>") &&
+                logic.contains("fun entriesOnDay(") &&
+                logic.contains("fun visibleMonthRange(") &&
+                logic.contains("val isBurn: Boolean = false") &&
+                logic.contains("val isRecalled: Boolean = false")
+        )
+        assertTrue(
+            "the date view takes every row except burn rows (§114.1)",
+            logic.contains("Category.DATE -> !entry.isBurn")
+        )
+        assertTrue(
+            "recalled rows never match keyword search (§114.1)",
+            logic.contains("!entry.isRecalled && entry.body != null")
+        )
+        assertTrue(
+            "day buckets form from non-burn rows only (§114.1)",
+            logic.contains("entries.filter { !it.isBurn }")
+        )
+
+        // §114.1: the history page renders the calendar and the
+        // day list, and its item builders carry the recall
+        // placeholder, the burn flag and the avatar path.
+        val history = File(root, "ui/chats/ChatHistoryScreen.kt").readText()
+        assertTrue(
+            "DateResults renders a calendar with a back-to-today button (§114.1)",
+            history.contains("HistoryLogic.monthGrid(month)") &&
+                history.contains("var selectedDay by remember") &&
+                history.contains("R.string.history_calendar_today") &&
+                history.contains("R.string.history_weekdays")
+        )
+        assertTrue(
+            "the old month-grouped day list is retired (§114.1)",
+            !history.contains("buckets.groupBy { monthLabel")
+        )
+        assertTrue(
+            "the day list shows avatar rows and jumps back (§114.1)",
+            history.contains("fun DayResults(") &&
+                history.contains("HistoryLogic.entriesOnDay(entries, day, zone)") &&
+                history.contains("AvatarBlock(") &&
+                history.contains("R.string.history_day_title")
+        )
+        assertTrue(
+            "recalled rows stay as a recall-note placeholder (§114.1)",
+            history.contains("R.string.main_summary_recalled") &&
+                history.contains("isRecalled = true")
+        )
+        assertTrue(
+            "burn rows are flagged and avatar paths are wired (§114.1)",
+            history.contains("isBurn = message.burnSeconds != null") &&
+                history.contains("avatarPath: String? = null") &&
+                history.contains("avatars: Map<String, String?> = emptyMap()") &&
+                history.contains("peerAvatarPath")
+        )
+        assertTrue(
+            "the client still does not call create_group_with_members (§110.3)",
+            !File(root, "data/GroupRepository.kt").readText()
+                .contains("create_group_with_members")
+        )
+
+        // §114.3: the new pure tests are in place.
+        val historyTest = File(
+            projectRoot,
+            "app/src/test/java/com/tuxunchat/android/data/HistoryLogicTest.kt"
+        ).readText()
+        assertTrue(
+            "HistoryLogicTest carries the §114 date tests (§114.3)",
+            historyTest.contains("fun monthGrid_december2026_sundayFirst()") &&
+                historyTest.contains("fun monthGrid_february2027_28DaysMondayFirst()") &&
+                historyTest.contains("fun entriesOnDay_oldestFirstAcrossDays()") &&
+                historyTest.contains("fun entriesOnDay_excludesBurnIncludesRecalled()") &&
+                historyTest.contains("fun visibleMonthRange_minEarliestMaxCurrent()") &&
+                historyTest.contains("fun dayBuckets_excludesBurnRows()")
+        )
+
+        // §114.3: the §106 no-nested-scroll guard is retained.
+        val guardSelf = File(
+            projectRoot,
+            "app/src/test/java/com/tuxunchat/android/ui/StructureGuardTest.kt"
+        ).readText()
+        assertTrue(
+            "the §106 no-nested-scroll guard is retained (§114.3)",
             guardSelf.contains("fun v2343_crashHotfix_noNestedScroll()")
         )
     }

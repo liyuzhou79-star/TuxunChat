@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.51 (§114): browse chat history by date — the Date category
+     opens a calendar (a dot under every day with messages), tapping
+     a day lists that day's rows oldest first, and tapping a row
+     jumps back to the message in the chat. Burn rows never enter
+     the date view; recalled rows show only a short recall note. -->
+<resources>
+    <string name="history_calendar_today">Back to today</string>
+    <string name="history_weekdays">Sun Mon Tue Wed Thu Fri Sat</string>
+    <string name="history_month_title">%3$s %1$d</string>
+    <string name="history_day_title">%3$s %4$d, %1$d</string>
+    <string name="about_log_2351">You can now browse chat history by date: tap Date to open a calendar — days with messages get a dot underneath. Tap a day to see everything from that day, and tap any message to jump back to it in the chat. Days without messages are greyed out and can\'t be tapped. Temporary chats and burn-after-reading messages never appear here, and recalled messages show only a short recall note.</string>
+</resources>

@@ -13,9 +13,17 @@ import java.time.ZoneId
  */
 class HistoryLogicTest {
 
-    private fun text(id: String, ms: Long, body: String, kind: String? = null) =
+    private fun text(
+        id: String,
+        ms: Long,
+        body: String,
+        kind: String? = null,
+        isBurn: Boolean = false,
+        isRecalled: Boolean = false
+    ) =
         HistoryLogic.Entry(
-            id = id, createdMs = ms, senderId = "u1", kind = kind, body = body
+            id = id, createdMs = ms, senderId = "u1", kind = kind, body = body,
+            isBurn = isBurn, isRecalled = isRecalled
         )
 
     @Test
@@ -120,5 +128,179 @@ class HistoryLogicTest {
             HistoryLogic.GRID_ORDER.toSet()
         )
         assertEquals(HistoryLogic.Category.entries.size, HistoryLogic.GRID_ORDER.size)
+    }
+
+    // ---- §114: calendar, day list, burn / recall rules ----
+
+    @Test
+    fun monthGrid_december2026_sundayFirst() {
+        // 2026-12-01 is a Tuesday, so the first row is Sun/Mon
+        // filler, then the 1st at index 2; 31 days, 42 cells.
+        val grid = HistoryLogic.monthGrid(java.time.YearMonth.of(2026, 12))
+        assertEquals(42, grid.size)
+        assertEquals(null, grid[0])
+        assertEquals(null, grid[1])
+        assertEquals(java.time.LocalDate.of(2026, 12, 1), grid[2])
+        assertEquals(java.time.LocalDate.of(2026, 12, 31), grid[32])
+        assertEquals(null, grid[33])
+        assertEquals(null, grid[41])
+    }
+
+    @Test
+    fun monthGrid_february2027_28DaysMondayFirst() {
+        // 2027-02-01 is a Monday: one filler, then 28 days.
+        val grid = HistoryLogic.monthGrid(java.time.YearMonth.of(2027, 2))
+        assertEquals(42, grid.size)
+        assertEquals(null, grid[0])
+        assertEquals(java.time.LocalDate.of(2027, 2, 1), grid[1])
+        assertEquals(java.time.LocalDate.of(2027, 2, 28), grid[28])
+        assertEquals(null, grid[29])
+    }
+
+    @Test
+    fun entriesOnDay_oldestFirstAcrossDays() {
+        val zone = ZoneId.of("UTC")
+        val day1Morning = 1796119200000L // 2026-12-01T10:00:00Z
+        val day1Noon = 1796126400000L // 2026-12-01T12:00:00Z
+        val day0 = 1796029200000L // 2026-11-30T09:00:00Z
+        val rows = listOf(
+            text("noon", day1Noon, "x"),
+            text("prev", day0, "x"),
+            text("morning", day1Morning, "x")
+        )
+        assertEquals(
+            listOf("morning", "noon"),
+            HistoryLogic.entriesOnDay(rows, java.time.LocalDate.of(2026, 12, 1), zone)
+                .map { it.id }
+        )
+        assertEquals(
+            listOf("prev"),
+            HistoryLogic.entriesOnDay(rows, java.time.LocalDate.of(2026, 11, 30), zone)
+                .map { it.id }
+        )
+    }
+
+    @Test
+    fun entriesOnDay_excludesBurnIncludesRecalled() {
+        val zone = ZoneId.of("UTC")
+        val morning = 1796119200000L // 2026-12-01T10:00:00Z
+        val noon = 1796126400000L // 2026-12-01T12:00:00Z
+        val rows = listOf(
+            text("burn", morning, "gone", isBurn = true),
+            text("recalled", noon, "", isRecalled = true),
+            text("plain", morning + 3600_000L, "hi")
+        )
+        assertEquals(
+            listOf("plain", "recalled"),
+            HistoryLogic.entriesOnDay(rows, java.time.LocalDate.of(2026, 12, 1), zone)
+                .map { it.id }
+        )
+    }
+
+    @Test
+    fun entriesOnDay_tiesBreakOnId() {
+        val zone = ZoneId.of("UTC")
+        val ms = 1796119200000L // 2026-12-01T10:00:00Z
+        val rows = listOf(text("b", ms, "x"), text("a", ms, "x"))
+        assertEquals(
+            listOf("a", "b"),
+            HistoryLogic.entriesOnDay(rows, java.time.LocalDate.of(2026, 12, 1), zone)
+                .map { it.id }
+        )
+    }
+
+    @Test
+    fun visibleMonthRange_minEarliestMaxCurrent() {
+        val zone = ZoneId.of("UTC")
+        val now = 1797336000000L // 2026-12-15T12:00:00Z
+        val rows = listOf(
+            text("nov", 1794736800000L, "x"), // 2026-11-15
+            text("dec", 1796119200000L, "x") // 2026-12-01
+        )
+        assertEquals(
+            java.time.YearMonth.of(2026, 11) to java.time.YearMonth.of(2026, 12),
+            HistoryLogic.visibleMonthRange(rows, zone, now)
+        )
+    }
+
+    @Test
+    fun visibleMonthRange_allBurnOrEmptyIsNull() {
+        val zone = ZoneId.of("UTC")
+        val now = 1797336000000L // 2026-12-15T12:00:00Z
+        assertEquals(
+            null,
+            HistoryLogic.visibleMonthRange(
+                listOf(text("burn", 1796119200000L, "x", isBurn = true)),
+                zone, now
+            )
+        )
+        assertEquals(null, HistoryLogic.visibleMonthRange(emptyList(), zone, now))
+    }
+
+    @Test
+    fun visibleMonthRange_futureEarliestClampsToCurrent() {
+        val zone = ZoneId.of("UTC")
+        val now = 1797336000000L // 2026-12-15T12:00:00Z
+        val rows = listOf(text("future", 1804240800000L, "x")) // 2027-03-05
+        assertEquals(
+            java.time.YearMonth.of(2026, 12) to java.time.YearMonth.of(2026, 12),
+            HistoryLogic.visibleMonthRange(rows, zone, now)
+        )
+    }
+
+    @Test
+    fun inCategory_dateExcludesBurnIncludesRecalled() {
+        val burn = text("b", 1, "x", isBurn = true)
+        val recalled = text("r", 2, "", isRecalled = true)
+        val plain = text("p", 3, "x")
+        assertFalse(HistoryLogic.inCategory(burn, HistoryLogic.Category.DATE))
+        assertTrue(HistoryLogic.inCategory(recalled, HistoryLogic.Category.DATE))
+        assertTrue(HistoryLogic.inCategory(plain, HistoryLogic.Category.DATE))
+    }
+
+    @Test
+    fun inCategory_recalledExcludedFromOtherCategories() {
+        // A recalled row must not surface anywhere but the date
+        // view, even if it hypothetically carried media flags.
+        val recalledImage = HistoryLogic.Entry(
+            "r", 1, "u1", isImage = true, body = "x",
+            kind = TextEnvelope.KIND_CARD, isRecalled = true
+        )
+        assertFalse(HistoryLogic.inCategory(recalledImage, HistoryLogic.Category.MEDIA))
+        assertFalse(HistoryLogic.inCategory(recalledImage, HistoryLogic.Category.FILES))
+        assertFalse(HistoryLogic.inCategory(recalledImage, HistoryLogic.Category.LINK))
+        assertFalse(HistoryLogic.inCategory(recalledImage, HistoryLogic.Category.CARD))
+        assertFalse(
+            HistoryLogic.inCategory(recalledImage, HistoryLogic.Category.STICKER)
+        )
+    }
+
+    @Test
+    fun search_excludesRecalled() {
+        val rows = listOf(
+            text("a", 100, "周末去爬山"),
+            text("r", 200, "周末去爬山", isRecalled = true)
+        )
+        assertEquals(listOf("a"), HistoryLogic.search(rows, "爬山").map { it.id })
+    }
+
+    @Test
+    fun dayBuckets_excludesBurnRows() {
+        val zone = ZoneId.of("UTC")
+        val morning = 1796119200000L // 2026-12-01T10:00:00Z
+        val rows = listOf(
+            text("burn", morning, "gone", isBurn = true),
+            text("plain", morning + 3600_000L, "hi")
+        )
+        val buckets = HistoryLogic.dayBuckets(rows, zone)
+        assertEquals(1, buckets.size)
+        assertEquals(1, buckets[0].count)
+        assertEquals("plain", buckets[0].firstMessageId)
+        // A day with only burn rows forms no bucket at all.
+        assertTrue(
+            HistoryLogic.dayBuckets(
+                listOf(text("only-burn", morning, "gone", isBurn = true)), zone
+            ).isEmpty()
+        )
     }
 }

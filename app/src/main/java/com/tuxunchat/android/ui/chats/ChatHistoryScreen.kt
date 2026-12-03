@@ -2,6 +2,7 @@ package com.tuxunchat.android.ui.chats
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,8 +16,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.ImageSearch
 import androidx.compose.material.icons.filled.Mic
@@ -24,11 +30,13 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -39,7 +47,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
@@ -52,6 +62,7 @@ import com.tuxunchat.android.data.LocalGroupMessage
 import com.tuxunchat.android.data.LocalMessage
 import com.tuxunchat.android.data.Profile
 import com.tuxunchat.android.data.TextEnvelope
+import com.tuxunchat.android.ui.common.AvatarBlock
 import com.tuxunchat.android.ui.common.CardRowColors
 import com.tuxunchat.android.ui.common.DetailScaffold
 import com.tuxunchat.android.ui.common.EmptyStateContent
@@ -60,8 +71,12 @@ import com.tuxunchat.android.ui.common.clickableRow
 import com.tuxunchat.android.util.HapticLevel
 import com.tuxunchat.android.util.Str
 import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -74,7 +89,9 @@ import kotlinx.coroutines.withContext
 private data class HItem(
     val entry: HistoryLogic.Entry,
     val senderName: String,
-    val summary: String
+    val summary: String,
+    /** §114: the sender's avatar path for the day-list rows (null = letter block). */
+    val avatarPath: String? = null
 ) {
     val id: String get() = entry.id
     val createdMs: Long get() = entry.createdMs
@@ -112,17 +129,23 @@ fun ChatHistoryScreen(
     val storeLoaded by app.chatStore.loaded.collectAsState()
     var peerKey by remember { mutableStateOf<ByteArray?>(null) }
     var peerName by remember { mutableStateOf(myProfile.shownName) }
+    // §114: the peer's avatar path for the date view's day list.
+    var peerAvatarPath by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(peerId) {
         if (peerId == myProfile.id) {
             peerKey = myProfile.publicKey.takeIf { it.isNotBlank() }?.let {
                 runCatching { java.util.Base64.getDecoder().decode(it) }.getOrNull()
             }
             peerName = myProfile.shownName
+            peerAvatarPath = myProfile.avatarPath
         } else {
             peerKey = app.chat.peerPublicKey(peerId)
             val outcome = app.friends.profileById(peerId)
             if (outcome is com.tuxunchat.android.data.RepoOutcome.Ok) {
-                outcome.value?.let { peerName = app.displayProfile(it).shownName }
+                outcome.value?.let {
+                    peerName = app.displayProfile(it).shownName
+                    peerAvatarPath = it.avatarPath
+                }
             }
         }
     }
@@ -176,7 +199,11 @@ fun ChatHistoryScreen(
             val editMap = com.tuxunchat.android.data.MessageEditLogic
                 .editsFor(targets, edits)
             filtered.mapNotNull { message ->
-                peerHistoryItem(app, message, key, myProfile.id, mine, peerName, editMap)
+                peerHistoryItem(
+                    app, message, key, myProfile.id, mine, peerName, editMap,
+                    myAvatarPath = myProfile.avatarPath,
+                    peerAvatarPath = peerAvatarPath
+                )
             }
         }
         built = true
@@ -225,6 +252,8 @@ fun GroupChatHistoryScreen(
 ) {
     val allMessages by app.groupStore.messages.collectAsState()
     var names by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    // §114: sender id -> avatar path for the date view's day list.
+    var avatars by remember { mutableStateOf<Map<String, String?>>(emptyMap()) }
     LaunchedEffect(groupId) {
         val membersOutcome = app.groups.loadMembers(groupId)
         if (membersOutcome is com.tuxunchat.android.data.GroupsOutcome.Ok) {
@@ -239,6 +268,11 @@ fun GroupChatHistoryScreen(
                         ?: com.tuxunchat.android.data.DisplayNames.UNKNOWN
                     )
             }
+            // §114: same profiles, avatar paths; my own local
+            // avatar wins for my id when the member list lags.
+            avatars = members.associate { member ->
+                member.userId to profileMap[member.userId]?.avatarPath
+            } + (myProfile.id to myProfile.avatarPath)
         }
     }
     var items by remember { mutableStateOf<List<HItem>>(emptyList()) }
@@ -279,7 +313,9 @@ fun GroupChatHistoryScreen(
             }
             val editMap = com.tuxunchat.android.data.MessageEditLogic
                 .editsFor(targets, edits)
-            filtered.mapNotNull { message -> groupHistoryItem(app, message, names, editMap) }
+            filtered.mapNotNull { message ->
+                groupHistoryItem(app, message, names, editMap, avatars = avatars)
+            }
         }
         built = true
     }
@@ -317,15 +353,38 @@ private fun peerHistoryItem(
     myName: String,
     peerName: String,
     /** §113: the conversation's folded edit map (target id -> new text). */
-    edits: Map<String, com.tuxunchat.android.data.MessageEditLogic.EditedBody> = emptyMap()
+    edits: Map<String, com.tuxunchat.android.data.MessageEditLogic.EditedBody> = emptyMap(),
+    /** §114: avatar paths for the day-list rows. */
+    myAvatarPath: String? = null,
+    peerAvatarPath: String? = null
 ): HItem? {
-    if (message.isRecalled || message.isFriendNotice() ||
+    if (message.isFriendNotice() ||
         message.pending || message.failed
     ) {
         return null
     }
+    // §114: a recalled row stays as a placeholder — the recall
+    // note only, never the original content (no decryption at
+    // all). It reaches the date view's day list; every other
+    // category and the keyword search filter it out by the
+    // empty body / kind / media flags (HistoryLogic pins it).
+    if (message.isRecalled) {
+        return HItem(
+            entry = HistoryLogic.Entry(
+                id = message.id,
+                createdMs = message.createdMs,
+                senderId = message.senderId,
+                isRecalled = true
+            ),
+            senderName = if (message.isMine(myId)) myName else peerName,
+            summary = message.recallNote?.takeIf { it.isNotBlank() }
+                ?: Str.get(R.string.main_summary_recalled),
+            avatarPath = if (message.isMine(myId)) myAvatarPath else peerAvatarPath
+        )
+    }
     // A one-to-one row is either mine or the peer's — nothing else exists.
     val name = if (message.isMine(myId)) myName else peerName
+    val avatarPath = if (message.isMine(myId)) myAvatarPath else peerAvatarPath
     return when {
         message.isImage() || message.isVideo() || message.isVoice() ||
             message.isSticker() -> HItem(
@@ -336,10 +395,13 @@ private fun peerHistoryItem(
                 isImage = message.isImage(),
                 isVideo = message.isVideo(),
                 isVoice = message.isVoice(),
-                isSticker = message.isSticker()
+                isSticker = message.isSticker(),
+                // §114: burn rows never enter the date view.
+                isBurn = message.burnSeconds != null
             ),
             senderName = name,
-            summary = ""
+            summary = "",
+            avatarPath = avatarPath
         )
         else -> {
             val decoded = app.chat.decryptEnvelope(message, peerKey) ?: return null
@@ -356,10 +418,13 @@ private fun peerHistoryItem(
                     createdMs = message.createdMs,
                     senderId = message.senderId,
                     kind = decoded.kind,
-                    body = body
+                    body = body,
+                    // §114: burn rows never enter the date view.
+                    isBurn = message.burnSeconds != null
                 ),
                 senderName = name,
-                summary = historySummary(decoded.copy(body = body))
+                summary = historySummary(decoded.copy(body = body)),
+                avatarPath = avatarPath
             )
         }
     }
@@ -371,11 +436,31 @@ private fun groupHistoryItem(
     message: LocalGroupMessage,
     names: Map<String, String>,
     /** §113: the conversation's folded edit map (target id -> new text). */
-    edits: Map<String, com.tuxunchat.android.data.MessageEditLogic.EditedBody> = emptyMap()
+    edits: Map<String, com.tuxunchat.android.data.MessageEditLogic.EditedBody> = emptyMap(),
+    /** §114: sender id -> avatar path, for the day-list rows. */
+    avatars: Map<String, String?> = emptyMap()
 ): HItem? {
-    if (message.isRecalled || message.pending || message.failed) return null
+    if (message.pending || message.failed) return null
     val name = names[message.senderId]
         ?: com.tuxunchat.android.data.DisplayNames.UNKNOWN
+    val avatarPath = avatars[message.senderId]
+    // §114: a recalled row stays as a placeholder — the recall
+    // note only, never the original content (no decryption at
+    // all). See peerHistoryItem for the full reasoning.
+    if (message.isRecalled) {
+        return HItem(
+            entry = HistoryLogic.Entry(
+                id = message.id,
+                createdMs = message.createdMs,
+                senderId = message.senderId,
+                isRecalled = true
+            ),
+            senderName = name,
+            summary = message.recallNote?.takeIf { it.isNotBlank() }
+                ?: Str.get(R.string.main_summary_recalled),
+            avatarPath = avatarPath
+        )
+    }
     return when {
         message.isImage() || message.isVideo() || message.isVoice() ||
             message.isSticker() -> HItem(
@@ -386,10 +471,13 @@ private fun groupHistoryItem(
                 isImage = message.isImage(),
                 isVideo = message.isVideo(),
                 isVoice = message.isVoice(),
-                isSticker = message.isSticker()
+                isSticker = message.isSticker(),
+                // §114: burn rows never enter the date view.
+                isBurn = message.burnSeconds != null
             ),
             senderName = name,
-            summary = ""
+            summary = "",
+            avatarPath = avatarPath
         )
         else -> {
             val decoded = app.groups.decryptEnvelope(message) ?: return null
@@ -408,10 +496,13 @@ private fun groupHistoryItem(
                     createdMs = message.createdMs,
                     senderId = message.senderId,
                     kind = decoded.kind,
-                    body = body
+                    body = body,
+                    // §114: burn rows never enter the date view.
+                    isBurn = message.burnSeconds != null
                 ),
                 senderName = name,
-                summary = historySummary(decoded.copy(body = body))
+                summary = historySummary(decoded.copy(body = body)),
+                avatarPath = avatarPath
             )
         }
     }
@@ -747,62 +838,250 @@ private fun CategoryResults(
     }
 }
 
-/** Date category: days with messages, grouped by month; a tap jumps to the day's first message. */
+/** §114: date category — a WeChat-style calendar, then one day's rows.
+ *
+ * The calendar opens on the current month; days with messages get
+ * a dot underneath, days without (and future days) are grey and
+ * untappable. Tapping a dotted day lists that day's rows oldest
+ * first; tapping a row jumps back to the message in the chat
+ * (the existing ChatJumpBus path — the recall placeholder lands
+ * on the timeline's recall notice, which is a real Entry there).
+ * Burn rows never reach this view (HistoryLogic filters them out
+ * of the buckets and the day list alike).
+ */
 @Composable
 private fun DateResults(
     items: List<HItem>,
     zone: ZoneId,
     onLocate: (HItem) -> Unit
 ) {
-    val byId = remember(items) { items.associateBy { it.id } }
-    val buckets = remember(items, zone) {
-        HistoryLogic.dayBuckets(items.map { it.entry }, zone)
+    val entries = remember(items) { items.map { it.entry } }
+    val buckets = remember(entries, zone) {
+        HistoryLogic.dayBuckets(entries, zone)
     }
-    val grouped = remember(buckets, zone) {
-        buckets.groupBy { monthLabel(it.dayStartMs, zone) }
+    val daysWith = remember(buckets, zone) {
+        buckets.map {
+            Instant.ofEpochMilli(it.dayStartMs).atZone(zone).toLocalDate()
+        }.toSet()
     }
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+    val range = remember(entries, zone) {
+        HistoryLogic.visibleMonthRange(entries, zone, System.currentTimeMillis())
+    }
+    val today = remember(zone) { LocalDate.now(zone) }
+    var month by remember { mutableStateOf(YearMonth.now(zone)) }
+    var selectedDay by remember { mutableStateOf<LocalDate?>(null) }
+    // The range is non-null whenever this view renders (an empty
+    // date category shows the empty state one level up); the
+    // fallbacks only keep the nav buttons honest if it ever is.
+    val minMonth = range?.first ?: month
+    val maxMonth = range?.second ?: month
+
+    val day = selectedDay
+    if (day != null) {
+        DayResults(
+            items = items,
+            day = day,
+            zone = zone,
+            onLocate = onLocate,
+            onBackToCalendar = { selectedDay = null }
+        )
+        return
+    }
+
+    val monthName = month.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
+    val weekdays = remember {
+        // Split once per language; both locales carry seven items.
+        Str.get(R.string.history_weekdays).split(" ").filter { it.isNotEmpty() }
+    }
+    val cells = remember(month) { HistoryLogic.monthGrid(month) }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
-        for ((month, monthBuckets) in grouped) {
-            item(key = "h-$month") {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(
+                onClick = { month = month.minusMonths(1) },
+                enabled = month > minMonth
+            ) {
+                Icon(Icons.Filled.ChevronLeft, contentDescription = null)
+            }
+            Text(
+                stringResource(
+                    R.string.history_month_title,
+                    month.year, month.monthValue, monthName
+                ),
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(
+                onClick = { month = YearMonth.now(zone) },
+                enabled = month != YearMonth.now(zone)
+            ) {
+                Text(stringResource(R.string.history_calendar_today))
+            }
+            IconButton(
+                onClick = { month = month.plusMonths(1) },
+                enabled = month < maxMonth
+            ) {
+                Icon(Icons.Filled.ChevronRight, contentDescription = null)
+            }
+        }
+        Row(modifier = Modifier.fillMaxWidth()) {
+            for (index in 0 until 7) {
                 Text(
-                    month,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(vertical = 4.dp)
+                    weekdays.getOrElse(index) { "" },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f)
                 )
             }
-            items(monthBuckets, key = { it.dayStartMs }) { bucket ->
-                val dayLabel = Instant.ofEpochMilli(bucket.dayStartMs).atZone(zone)
-                    .format(DateTimeFormatter.ofPattern("yyyy-MM-dd"))
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            byId[bucket.firstMessageId]?.let(onLocate)
+        }
+        for (row in cells.chunked(7)) {
+            Row(modifier = Modifier.fillMaxWidth()) {
+                for (cellDay in row) {
+                    if (cellDay == null) {
+                        Box(modifier = Modifier.weight(1f).height(48.dp))
+                    } else {
+                        val hasMessages = cellDay in daysWith
+                        val isToday = cellDay == today
+                        val tappable = hasMessages
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .then(
+                                        if (isToday) Modifier.border(
+                                            1.dp,
+                                            MaterialTheme.colorScheme.primary,
+                                            CircleShape
+                                        ) else Modifier
+                                    )
+                                    .then(
+                                        if (tappable) Modifier.clickable {
+                                            selectedDay = cellDay
+                                        } else Modifier
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        cellDay.dayOfMonth.toString(),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = when {
+                                            !hasMessages ->
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                                    .copy(alpha = 0.38f)
+                                            else -> MaterialTheme.colorScheme.onSurface
+                                        }
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(top = 2.dp)
+                                            .size(4.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (hasMessages) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else Color.Transparent
+                                            )
+                                    )
+                                }
+                            }
                         }
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(16.dp)
-                    ) {
-                        Text(
-                            dayLabel,
-                            style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            stringResource(R.string.history_day_count, bucket.count),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                 }
+            }
+        }
+    }
+}
+
+/** §114: one day's rows, oldest first; a tap jumps back to the message. */
+@Composable
+private fun DayResults(
+    items: List<HItem>,
+    day: LocalDate,
+    zone: ZoneId,
+    onLocate: (HItem) -> Unit,
+    onBackToCalendar: () -> Unit
+) {
+    val entries = remember(items) { items.map { it.entry } }
+    val dayItems = remember(entries, day, zone) {
+        val byId = items.associateBy { it.id }
+        HistoryLogic.entriesOnDay(entries, day, zone)
+            .mapNotNull { byId[it.id] }
+    }
+    val dayName = day.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
+    Column(modifier = Modifier.fillMaxSize()) {
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onBackToCalendar() }
+        ) {
+            Text(
+                "‹ " + stringResource(
+                    R.string.history_day_title,
+                    day.year, day.monthValue, day.dayOfMonth, dayName
+                ) + " · " + stringResource(
+                    R.string.history_day_count, dayItems.size
+                ),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+            )
+        }
+        LazyColumn(modifier = Modifier.fillMaxSize()) {
+            items(dayItems, key = { it.id }) { item ->
+                val headline = when {
+                    item.entry.isRecalled -> item.summary
+                    item.entry.isImage -> stringResource(R.string.main_summary_image)
+                    item.entry.isVideo -> stringResource(R.string.main_summary_video)
+                    item.entry.isVoice -> stringResource(R.string.main_summary_voice)
+                    item.entry.isSticker -> stringResource(R.string.main_summary_sticker)
+                    else -> item.summary.ifBlank {
+                        stringResource(R.string.history_no_text)
+                    }
+                }
+                val timeLabel = Instant.ofEpochMilli(item.createdMs).atZone(zone)
+                    .format(DateTimeFormatter.ofPattern("HH:mm"))
+                ListItem(
+                    colors = CardRowColors(),
+                    leadingContent = {
+                        AvatarBlock(
+                            displayName = item.senderName,
+                            username = item.entry.senderId,
+                            size = 36,
+                            avatarPath = item.avatarPath
+                        )
+                    },
+                    headlineContent = {
+                        Text(
+                            headline,
+                            maxLines = 2,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        )
+                    },
+                    supportingContent = {
+                        Text("${item.senderName} · $timeLabel")
+                    },
+                    modifier = Modifier.clickableRow { onLocate(item) }
+                )
+                GroupDivider(16.dp)
             }
         }
     }

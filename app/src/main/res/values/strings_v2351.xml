@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.51 (§114): browse chat history by date — the Date category
+     opens a calendar (a dot under every day with messages), tapping
+     a day lists that day's rows oldest first, and tapping a row
+     jumps back to the message in the chat. Burn rows never enter
+     the date view; recalled rows show only a short recall note. -->
+<resources>
+    <string name="history_calendar_today">回到今天</string>
+    <string name="history_weekdays">日 一 二 三 四 五 六</string>
+    <string name="history_month_title">%1$d年%2$d月</string>
+    <string name="history_day_title">%1$d年%2$d月%3$d日</string>
+    <string name="about_log_2351">聊天记录能按日期找了：点「日期」打开月历，有消息的日子下面有个小点，点一天就能看到那天全部消息，点任意一条跳回聊天里那条消息；没消息的日子是灰的，点不动。临时会话和阅后即焚的消息不会出现在里面，撤回的消息只显示一句撤回提示。</string>
+</resources>
