@@ -534,6 +534,22 @@ fun MessageBubble(
      * the host screen wired those callbacks.
      */
     tempRoom: Boolean = false,
+    /**
+     * §108: text selection (WeChat-style). [textSelection] is the
+     * range this message holds (null = not selecting);
+     * [selectionActive] is true while any message in the list is
+     * selecting; [multiSelect] disables selection while the list
+     * is in multi-select mode; [onTextSelectionChange] reports
+     * this message's new range; [onDismissTextSelection] clears
+     * the list's selection. New value params go before the lambda
+     * params (trailing-lambda rule — a defaulted param after a
+     * lambda silently rebinds trailing-lambda call sites).
+     */
+    textSelection: androidx.compose.ui.text.TextRange? = null,
+    selectionActive: Boolean = false,
+    multiSelect: Boolean = false,
+    onTextSelectionChange: (androidx.compose.ui.text.TextRange) -> Unit = {},
+    onDismissTextSelection: () -> Unit = {},
     /** Temp-session invite capsule (§59.17): opens the room by id. */
     onOpenTemp: (String) -> Unit = {},
     /** §75.6: the key-gate card's authorize button (1:1 chats only). */
@@ -1000,8 +1016,16 @@ fun MessageBubble(
                     modifier = Modifier
                         .widthIn(max = 280.dp)
                         .combinedClickable(
-                            onClick = {},
-                            onLongClick = { menuOpen = true }
+                            // §108: while a selection is open, any
+                            // tap or long-press on a bubble only
+                            // dismisses it (WeChat: tap outside the
+                            // box exits selection); otherwise
+                            // long-press opens the menu as before.
+                            onClick = { if (selectionActive) onDismissTextSelection() },
+                            onLongClick = {
+                                if (selectionActive) onDismissTextSelection()
+                                else menuOpen = true
+                            }
                         )
                 ) {
                     Column {
@@ -1010,15 +1034,20 @@ fun MessageBubble(
                                 app = app,
                                 message = message,
                                 peerKey = peerKey,
-                                onLongPress = { menuOpen = true }
+                                onLongPress = { if (selectionActive) onDismissTextSelection() else menuOpen = true }
                             )
                         } else if (message.isVideo()) {
                             VideoBubbleContent(
                                 app = app,
                                 message = message,
                                 peerKey = peerKey,
-                                onOpenVideo = onOpenVideo,
-                                onLongPress = { menuOpen = true }
+                                onOpenVideo = {
+                                    // §108: in selection mode a tap
+                                    // only dismisses, never opens.
+                                    if (selectionActive) onDismissTextSelection()
+                                    else onOpenVideo()
+                                },
+                                onLongPress = { if (selectionActive) onDismissTextSelection() else menuOpen = true }
                             )
                         } else if (message.isVoice()) {
                             VoiceBubbleContent(
@@ -1026,30 +1055,47 @@ fun MessageBubble(
                                 message = message,
                                 peerKey = peerKey,
                                 mine = mine,
-                                onLongPress = { menuOpen = true },
-                                paint = ownPaint
+                                onLongPress = { if (selectionActive) onDismissTextSelection() else menuOpen = true },
+                                paint = ownPaint,
+                                selectionActive = selectionActive,
+                                onDismissTextSelection = onDismissTextSelection
                             )
                         } else if (message.isImage()) {
                             ImageBubbleContent(
                                 app = app,
                                 message = message,
                                 peerKey = peerKey,
-                                onOpenImage = onOpenImage,
-                                onLongPress = { menuOpen = true },
+                                onOpenImage = {
+                                    // §108: in selection mode a tap
+                                    // only dismisses, never opens.
+                                    if (selectionActive) onDismissTextSelection()
+                                    else onOpenImage()
+                                },
+                                onLongPress = { if (selectionActive) onDismissTextSelection() else menuOpen = true },
                                 imageSaveAllowed = imageSaveAllowed,
                                 imageSecure = tempRoom
                             )
                         } else if (decoded?.isCard == true) {
                             ContactCardContent(
                                 card = decoded.card!!,
-                                onClick = { onOpenCard(decoded.card!!) },
-                                onLongPress = { menuOpen = true }
+                                onClick = {
+                                    // §108: in selection mode a tap
+                                    // only dismisses, never opens.
+                                    if (selectionActive) onDismissTextSelection()
+                                    else onOpenCard(decoded.card!!)
+                                },
+                                onLongPress = { if (selectionActive) onDismissTextSelection() else menuOpen = true }
                             )
                         } else if (decoded?.isLoc == true) {
                             LocationContent(
                                 location = decoded.location!!,
-                                onClick = { onOpenLocation(decoded.location!!) },
-                                onLongPress = { menuOpen = true }
+                                onClick = {
+                                    // §108: in selection mode a tap
+                                    // only dismisses, never opens.
+                                    if (selectionActive) onDismissTextSelection()
+                                    else onOpenLocation(decoded.location!!)
+                                },
+                                onLongPress = { if (selectionActive) onDismissTextSelection() else menuOpen = true }
                             )
                         } else {
                             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
@@ -1069,6 +1115,25 @@ fun MessageBubble(
                                         ranges = decoded.spoilerRanges,
                                         style = MaterialTheme.typography.bodyLarge,
                                         color = bodyColor
+                                    )
+                                } else if (plain != null && !tempRoom && !multiSelect) {
+                                    // §108: selectable body — long-press
+                                    // the words enters selection; the
+                                    // bubble padding around it still
+                                    // opens the menu. A non-empty
+                                    // selection first closes the menu
+                                    // (belt & braces on the gesture
+                                    // arbitration in §108.0).
+                                    SelectableMessageText(
+                                        text = androidx.compose.ui.text.AnnotatedString(plain),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = bodyColor,
+                                        selection = textSelection
+                                            ?: androidx.compose.ui.text.TextRange.Zero,
+                                        onSelectionChange = { range ->
+                                            if (!range.collapsed) menuOpen = false
+                                            onTextSelectionChange(range)
+                                        }
                                     )
                                 } else {
                                     // §74.9: the unopenable line is
@@ -1526,28 +1591,37 @@ fun LocationContent(
  * Message text with @-mention highlighting (§17.6, group bubbles):
  * mention runs render in the primary colour over the plain body.
  */
-@Composable
-fun MentionText(body: String, mentionNames: Collection<String>) {
-    val segments = remember(body, mentionNames) {
-        com.tuxunchat.android.data.MentionLogic.segments(body, mentionNames)
-    }
-    val baseColor = MaterialTheme.colorScheme.onSurface
-    val mentionColor = MaterialTheme.colorScheme.primary
-    val annotated = remember(segments, baseColor, mentionColor) {
-        androidx.compose.ui.text.buildAnnotatedString {
-            for (segment in segments) {
-                if (segment.mention) {
-                    withStyle(
-                        androidx.compose.ui.text.SpanStyle(
-                            color = mentionColor,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
-                        )
-                    ) { append(segment.text) }
-                } else {
-                    append(segment.text)
-                }
+/** §108: the annotated body MentionText renders — extracted so the
+ * selectable field shows the same mention styling as the plain text. */
+fun mentionAnnotatedString(
+    body: String,
+    mentionNames: Collection<String>,
+    baseColor: androidx.compose.ui.graphics.Color,
+    mentionColor: androidx.compose.ui.graphics.Color
+): androidx.compose.ui.text.AnnotatedString {
+    val segments = com.tuxunchat.android.data.MentionLogic.segments(body, mentionNames)
+    return androidx.compose.ui.text.buildAnnotatedString {
+        for (segment in segments) {
+            if (segment.mention) {
+                withStyle(
+                    androidx.compose.ui.text.SpanStyle(
+                        color = mentionColor,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                    )
+                ) { append(segment.text) }
+            } else {
+                append(segment.text)
             }
         }
+    }
+}
+
+@Composable
+fun MentionText(body: String, mentionNames: Collection<String>) {
+    val baseColor = MaterialTheme.colorScheme.onSurface
+    val mentionColor = MaterialTheme.colorScheme.primary
+    val annotated = remember(body, mentionNames, baseColor, mentionColor) {
+        mentionAnnotatedString(body, mentionNames, baseColor, mentionColor)
     }
     Text(
         text = annotated,
@@ -2059,7 +2133,10 @@ fun VoiceBubbleContent(
     mine: Boolean,
     onLongPress: () -> Unit = {},
     /** §74.7: the own-bubble paint when a custom colour is in force. */
-    paint: com.tuxunchat.android.util.OwnBubbleColors.Paint? = null
+    paint: com.tuxunchat.android.util.OwnBubbleColors.Paint? = null,
+    /** §108: while a text selection is open, a tap only dismisses it, never plays. */
+    selectionActive: Boolean = false,
+    onDismissTextSelection: () -> Unit = {}
 ) {
     // §74.7: on a custom deep-colour bubble the scheme's primary /
     // onSurfaceVariant would muddy or vanish; the paint's white
@@ -2126,7 +2203,11 @@ fun VoiceBubbleContent(
     Box(
         modifier = Modifier
             .width(com.tuxunchat.android.util.VoiceLogic.bubbleWidthDp(durationSec).dp)
-            .combinedClickable(onClick = { onTap() }, onLongClick = onLongPress)
+            // §108: in selection mode a tap only dismisses, never plays.
+            .combinedClickable(
+                onClick = { if (selectionActive) onDismissTextSelection() else onTap() },
+                onLongClick = onLongPress
+            )
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,

@@ -2307,6 +2307,21 @@ private fun GroupMessageList(
     onJumpHandled: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
+    // §108: text selection state — at most one message selecting
+    // at a time; null means no selection anywhere. Driven by the
+    // bubbles' onTextSelectionChange; a collapsed range clears it.
+    var textSelection by remember {
+        mutableStateOf<com.tuxunchat.android.ui.chats.MessageTextSelection?>(null)
+    }
+    fun dismissTextSelection() {
+        textSelection = null
+    }
+    // §108: the Back key exits selection (multi-select has its own
+    // BackHandler in the host screen; the two modes are mutually
+    // exclusive, so they never fight over the key).
+    androidx.activity.compose.BackHandler(enabled = textSelection != null) {
+        textSelection = null
+    }
     val memberFallbackName = stringResource(
         com.tuxunchat.android.R.string.group_member_fallback
     )
@@ -2390,9 +2405,18 @@ private fun GroupMessageList(
     LazyColumn(
         state = listState,
         reverseLayout = true,
+        // §108: selection locks the scroll (WeChat), and a tap on
+        // the list's empty area dismisses the selection — bubbles
+        // eat their own taps first, so only empty space reaches here.
+        userScrollEnabled = textSelection == null,
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 12.dp)
+            .clickable(
+                enabled = textSelection != null,
+                indication = null,
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+            ) { textSelection = null },
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         items(timeline.asReversed(), key = { it.key }) { item ->
@@ -2461,6 +2485,23 @@ private fun GroupMessageList(
                             fresh = seen != null && item.message.isMine(myId) &&
                                 item.message.id !in seen,
                             highlighted = item.message.id == highlightId,
+                            // §108: text selection wiring (one active
+                            // selection per list, keyed by message id).
+                            textSelection = textSelection?.takeIf {
+                                it.messageId == item.message.id
+                            }?.selection,
+                            selectionActive = textSelection != null,
+                            multiSelect = multiSelect,
+                            onTextSelectionChange = { range ->
+                                textSelection = if (range.collapsed) {
+                                    null
+                                } else {
+                                    com.tuxunchat.android.ui.chats.MessageTextSelection(
+                                        item.message.id, range
+                                    )
+                                }
+                            },
+                            onDismissTextSelection = { dismissTextSelection() },
                             onRetry = { onRetry(item.message) },
                             onDelete = { onDelete(item.message) },
                             onOpenImage = onOpenImage,
@@ -2556,7 +2597,22 @@ private fun GroupMessageBubble(
      * same role chip and current mute line as the member list.
      * Null when the sender is no longer a member: the name then
      * renders bare, no badge invented. */
-    senderMember: com.tuxunchat.android.data.GroupMemberRow? = null
+    senderMember: com.tuxunchat.android.data.GroupMemberRow? = null,
+    /**
+     * §108: text selection (WeChat-style). [textSelection] is the
+     * range this message holds (null = not selecting);
+     * [selectionActive] is true while any message in the list is
+     * selecting; [multiSelect] disables selection while the list
+     * is in multi-select mode; [onTextSelectionChange] reports
+     * this message's new range; [onDismissTextSelection] clears
+     * the list's selection. New value params go before the lambda
+     * params (trailing-lambda rule).
+     */
+    textSelection: androidx.compose.ui.text.TextRange? = null,
+    selectionActive: Boolean = false,
+    multiSelect: Boolean = false,
+    onTextSelectionChange: (androidx.compose.ui.text.TextRange) -> Unit = {},
+    onDismissTextSelection: () -> Unit = {}
 ) {
     val clipboard = LocalClipboardManager.current
     val bubbleContext = LocalContext.current
@@ -2904,8 +2960,16 @@ private fun GroupMessageBubble(
                         modifier = Modifier
                             .widthIn(max = 280.dp)
                             .combinedClickable(
-                                onClick = {},
-                                onLongClick = { menuOpen = true }
+                                // §108: while a selection is open, any
+                                // tap or long-press on a bubble only
+                                // dismisses it (WeChat: tap outside the
+                                // box exits selection); otherwise
+                                // long-press opens the menu as before.
+                                onClick = { if (selectionActive) onDismissTextSelection() },
+                                onLongClick = {
+                                    if (selectionActive) onDismissTextSelection()
+                                    else menuOpen = true
+                                }
                             )
                     ) {
                         Column {
@@ -2913,42 +2977,64 @@ private fun GroupMessageBubble(
                                 GroupVideoBubbleContent(
                                     app = app,
                                     message = message,
-                                    onOpenVideo = onOpenVideo,
-                                    onLongPress = { menuOpen = true }
+                                    onOpenVideo = {
+                                        // §108: in selection mode a tap
+                                        // only dismisses, never opens.
+                                        if (selectionActive) onDismissTextSelection()
+                                        else onOpenVideo()
+                                    },
+                                    onLongPress = { if (selectionActive) onDismissTextSelection() else menuOpen = true }
                                 )
                             } else if (message.isVoice()) {
                                 GroupVoiceBubbleContent(
                                     app = app,
                                     message = message,
                                     mine = mine,
-                                    onLongPress = { menuOpen = true },
-                                    paint = ownPaint
+                                    onLongPress = { if (selectionActive) onDismissTextSelection() else menuOpen = true },
+                                    paint = ownPaint,
+                                    selectionActive = selectionActive,
+                                    onDismissTextSelection = onDismissTextSelection
                                 )
                             } else if (message.isSticker()) {
                                 GroupStickerBubbleContent(
                                     app = app,
                                     message = message,
-                                    onLongPress = { menuOpen = true }
+                                    onLongPress = { if (selectionActive) onDismissTextSelection() else menuOpen = true }
                                 )
                             } else if (message.isImage()) {
                                 GroupImageBubbleContent(
                                     app = app,
                                     message = message,
-                                    onOpenImage = onOpenImage,
-                                    onLongPress = { menuOpen = true }
+                                    onOpenImage = {
+                                        // §108: in selection mode a tap
+                                        // only dismisses, never opens.
+                                        if (selectionActive) onDismissTextSelection()
+                                        else onOpenImage()
+                                    },
+                                    onLongPress = { if (selectionActive) onDismissTextSelection() else menuOpen = true }
                                 )
                             } else if (decoded?.card != null) {
                                 val card = decoded.card!!
                                 com.tuxunchat.android.ui.chats.ContactCardContent(
                                     card = card,
-                                    onClick = { onOpenCardProfile(card.userId) },
-                                    onLongPress = { menuOpen = true }
+                                    onClick = {
+                                        // §108: in selection mode a tap
+                                        // only dismisses, never opens.
+                                        if (selectionActive) onDismissTextSelection()
+                                        else onOpenCardProfile(card.userId)
+                                    },
+                                    onLongPress = { if (selectionActive) onDismissTextSelection() else menuOpen = true }
                                 )
                             } else if (decoded?.location != null) {
                                 val loc = decoded.location!!
                                 com.tuxunchat.android.ui.chats.LocationContent(
                                     location = loc,
-                                    onClick = { onOpenLocation(loc) }
+                                    onClick = {
+                                        // §108: in selection mode a tap
+                                        // only dismisses, never opens.
+                                        if (selectionActive) onDismissTextSelection()
+                                        else onOpenLocation(loc)
+                                    }
                                 )
                             } else {
                                 Column(
@@ -2973,6 +3059,31 @@ private fun GroupMessageBubble(
                                                 text = plain,
                                                 ranges = decoded.spoilerRanges,
                                                 style = MaterialTheme.typography.bodyLarge
+                                            )
+                                        } else if (!multiSelect) {
+                                            // §108: selectable body, same
+                                            // mention styling as
+                                            // MentionText. A non-empty
+                                            // selection first closes the
+                                            // menu (belt & braces on the
+                                            // gesture arbitration).
+                                            com.tuxunchat.android.ui.chats.SelectableMessageText(
+                                                text = com.tuxunchat.android.ui.chats
+                                                    .mentionAnnotatedString(
+                                                        plain,
+                                                        (decoded?.mentions ?: emptyList())
+                                                            .mapNotNull { mentionNames[it] },
+                                                        MaterialTheme.colorScheme.onSurface,
+                                                        MaterialTheme.colorScheme.primary
+                                                    ),
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                selection = textSelection
+                                                    ?: androidx.compose.ui.text.TextRange.Zero,
+                                                onSelectionChange = { range ->
+                                                    if (!range.collapsed) menuOpen = false
+                                                    onTextSelectionChange(range)
+                                                }
                                             )
                                         } else {
                                             com.tuxunchat.android.ui.chats.MentionText(
@@ -3243,7 +3354,10 @@ private fun GroupVoiceBubbleContent(
     mine: Boolean,
     onLongPress: () -> Unit = {},
     /** §74.7: the own-bubble paint when a custom colour is in force. */
-    paint: com.tuxunchat.android.util.OwnBubbleColors.Paint? = null
+    paint: com.tuxunchat.android.util.OwnBubbleColors.Paint? = null,
+    /** §108: while a text selection is open, a tap only dismisses it, never plays. */
+    selectionActive: Boolean = false,
+    onDismissTextSelection: () -> Unit = {}
 ) {
     // §74.7: same treatment as the 1:1 voice content — on a
     // custom deep-colour bubble the paint's white takes the
@@ -3305,7 +3419,11 @@ private fun GroupVoiceBubbleContent(
     Box(
         modifier = Modifier
             .width(com.tuxunchat.android.util.VoiceLogic.bubbleWidthDp(durationSec).dp)
-            .combinedClickable(onClick = { onTap() }, onLongClick = onLongPress)
+            // §108: in selection mode a tap only dismisses, never plays.
+            .combinedClickable(
+                onClick = { if (selectionActive) onDismissTextSelection() else onTap() },
+                onLongClick = onLongPress
+            )
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,

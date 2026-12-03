@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.45 (§108): message text selection, WeChat-style — long-press
+     the bubble padding still opens the menu; long-press the words
+     enters selection with handles; a link long-press selects the
+     whole link; tap outside the bubble exits selection. -->
+<resources>
+    <string name="about_log_2345">消息里的文字现在可以选中了：长按气泡空白处还是原来的菜单，长按正文的文字就进入选择，出现选区手柄，可以自由拖动、复制选中的字。长按一条链接，会直接选中整条链接，不用一个字一个字拖。选中一部分停住后，上方有全选入口，点一下选中整条消息。点一下气泡外面，就退出选择、恢复正常。图片、视频、语音这些不是文字的消息，长按还是原来的菜单。</string>
+</resources>

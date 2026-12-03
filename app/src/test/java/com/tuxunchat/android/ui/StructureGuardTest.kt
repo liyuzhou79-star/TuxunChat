@@ -7761,13 +7761,12 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §107.3: version bump; no new permissions, no new schema.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.44 / versionCode 96 (§107.3)",
-            gradle.contains("versionCode = 96") &&
-                gradle.contains("versionName = \"2.3.44\"")
-        )
+        // §107.3, retired in §108: the version pin lives only
+        // in the newest guard test — 2.3.45 / versionCode 97 is
+        // pinned by v2345_textSelection below, and this §107
+        // test no longer gets to claim the tree is 2.3.44.
+        // (The no-new-permissions / no-new-schema nail stays
+        // implicit: no schema file is added in this version.)
 
         // Speed is gone from pure logic and from the player;
         // toggle takes only a message id and a bytes provider.
@@ -7875,13 +7874,10 @@ class StructureGuardTest {
                 meTab.split("height(58.dp)").size - 1 == 3
         )
 
-        // The About log tops at v2.3.44, v2.3.43 is history now.
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.44 with v2.3.43 as history (§107.3)",
-            meScreens.contains("Triple(\"v2.3.44\", true, R.string.about_log_2344)") &&
-                meScreens.contains("Triple(\"v2.3.43\", false, R.string.about_log_2343)")
-        )
+        // §107.3, retired in §108: the About-entries top nail
+        // lives only in the newest guard test — v2345_textSelection
+        // pins the top at v2.3.45 with v2.3.44 as history.
+        // (The strings_v2344 bilingual key nail below stays.)
         val zh44 = Regex("name=\"([^\"]+)\"")
             .findAll(File(resDir, "values/strings_v2344.xml").readText())
             .map { it.groupValues[1] }.toSet()
@@ -7919,6 +7915,206 @@ class StructureGuardTest {
                 File(projectRoot, "schema-v23.sql").readText().contains("group_join_requests") &&
                 File(projectRoot, "schema-v24.sql").readText()
                     .contains("group_transfer_ownership")
+        )
+    }
+
+    /**
+     * §108 guards (v2.3.45): message text selection, WeChat-style.
+     * Long-press the bubble padding opens the old menu; long-press
+     * the text enters selection (a read-only BasicTextField with a
+     * controlled TextFieldValue); a long-press on a link selects
+     * the whole link via the pure normalizeSelection; a tap on
+     * empty space, another bubble, or the Back key dismisses.
+     * Only plain decoded text selects — spoiler text (§74.6),
+     * temp rooms and multi-select never do. Version nail is
+     * 2.3.45 / vc97; no new schema, no new permissions.
+     */
+    @Test
+    fun v2345_textSelection() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §108.3: version bump; no new schema file, no new
+        // permissions; v19–v24 untouched.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.45 / versionCode 97 (§108.3)",
+            gradle.contains("versionCode = 97") &&
+                gradle.contains("versionName = \"2.3.45\"")
+        )
+        assertTrue(
+            "no schema-v25 was added by this version (§108.3)",
+            !File(projectRoot, "schema-v25.sql").exists()
+        )
+        assertTrue(
+            "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§108.3)",
+            File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
+                File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
+                File(projectRoot, "schema-v21.sql").readText()
+                    .contains("case when p_kind = 'gift' then 'gift_out'") &&
+                File(projectRoot, "schema-v22.sql").readText().contains("tcpay_checkins") &&
+                File(projectRoot, "schema-v23.sql").readText().contains("group_join_requests") &&
+                File(projectRoot, "schema-v24.sql").readText()
+                    .contains("group_transfer_ownership")
+        )
+
+        // §108.3: the About log tops at v2.3.45, v2.3.44 is history.
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.45 with v2.3.44 as history (§108.3)",
+            meScreens.contains("Triple(\"v2.3.45\", true, R.string.about_log_2345)") &&
+                meScreens.contains("Triple(\"v2.3.44\", false, R.string.about_log_2344)")
+        )
+        val zh45 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2345.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en45 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2345.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2345 must exist in both locales with the same keys (§108.3)",
+            zh45.isNotEmpty() && zh45 == en45 &&
+                zh45.contains("about_log_2345")
+        )
+
+        // §108.0: the pure link logic lives in its own file and
+        // reuses the search regex, never a second copy of it.
+        val logic = File(root, "util/TextSelectionLogic.kt").readText()
+        assertTrue(
+            "TextSelectionLogic holds urlRanges and normalizeSelection on the search regex (§108.0)",
+            logic.contains("fun urlRanges(") &&
+                logic.contains("fun normalizeSelection(") &&
+                logic.contains("SearchLogic.URL_REGEX")
+        )
+
+        // §108.1: the selectable body is a read-only BasicTextField
+        // with a controlled TextFieldValue; the selection state is
+        // one MessageTextSelection per list, keyed by message id.
+        val selection = File(root, "ui/chats/TextSelection.kt").readText()
+        assertTrue(
+            "SelectableMessageText is a read-only BasicTextField with a controlled value (§108.1)",
+            selection.contains("data class MessageTextSelection(") &&
+                selection.contains("fun SelectableMessageText(") &&
+                selection.contains("BasicTextField(") &&
+                selection.contains("readOnly = true") &&
+                selection.contains("TextFieldValue(")
+        )
+
+        // §108.1: both bubbles take the five selection params, and
+        // the surface tap/long-press dismisses while a selection
+        // is open instead of opening the menu.
+        val bubblesRaw = File(root, "ui/chats/ChatBubbles.kt").readText()
+        val groupRaw = File(root, "ui/groups/GroupChatScreen.kt").readText()
+        assertTrue(
+            "mentionAnnotatedString is extracted next to MentionText (§108.1)",
+            bubblesRaw.contains("fun mentionAnnotatedString(")
+        )
+        for ((name, text) in listOf(
+            "MessageBubble" to bubblesRaw,
+            "GroupMessageBubble" to groupRaw
+        )) {
+            assertTrue(
+                "$name takes the five selection params (§108.1)",
+                text.contains("textSelection: androidx.compose.ui.text.TextRange? = null") &&
+                    text.contains("selectionActive: Boolean = false") &&
+                    text.contains("multiSelect: Boolean = false") &&
+                    text.contains("onTextSelectionChange:") &&
+                    text.contains("onDismissTextSelection:")
+            )
+            assertTrue(
+                "$name dismisses on tap/long-press while a selection is open (§108.1)",
+                text.contains("onClick = { if (selectionActive) onDismissTextSelection() }") &&
+                    text.contains("if (selectionActive) onDismissTextSelection()")
+            )
+        }
+
+        // §108.1: the 1:1 text branch selects only plain text —
+        // never spoiler text, never a temp room, never in
+        // multi-select; the spoiler branch holds no selectable.
+        assertTrue(
+            "the 1:1 text branch selects only plain, non-temp, non-multi-select text (§108.1)",
+            bubblesRaw.contains("else if (plain != null && !tempRoom && !multiSelect)")
+        )
+        val spoilerScope = bubblesRaw
+            .substringAfter("if (plain != null && decoded?.hasSpoiler == true) {")
+            .substringBefore("else if (plain != null && !tempRoom && !multiSelect)")
+        assertTrue(
+            "the spoiler branch must hold no SelectableMessageText (§108.1)",
+            !spoilerScope.contains("SelectableMessageText")
+        )
+        // The group side has no temp-room concept, so its gate is
+        // multi-select only — but it must still have the gate.
+        assertTrue(
+            "the group text branch selects only outside multi-select (§108.1)",
+            groupRaw.contains("else if (!multiSelect)")
+        )
+
+        // §108.1: both lists hold one selection, lock the scroll
+        // while selecting, dismiss on empty-area tap and on Back.
+        for ((name, text) in listOf(
+            "MessageList" to File(root, "ui/chats/ChatScreen.kt").readText(),
+            "GroupMessageList" to groupRaw
+        )) {
+            assertTrue(
+                "$name holds one selection and locks the scroll while selecting (§108.1)",
+                text.contains("var textSelection by remember") &&
+                    text.contains("userScrollEnabled = textSelection == null")
+            )
+            assertTrue(
+                "$name dismisses on empty-area tap and on Back (§108.1)",
+                text.contains("enabled = textSelection != null,") &&
+                    text.contains("BackHandler(enabled = textSelection != null)")
+            )
+            assertTrue(
+                "$name wires the four selection params into its bubble (§108.1)",
+                text.contains("textSelection = textSelection?.takeIf {") &&
+                    text.contains("selectionActive = textSelection != null") &&
+                    text.contains("multiSelect = multiSelect") &&
+                    text.contains("onTextSelectionChange = { range ->") &&
+                    text.contains("onDismissTextSelection = { dismissTextSelection() }")
+            )
+        }
+
+        // §108.1: a voice bubble tap only dismisses in selection
+        // mode, never plays — on both sides.
+        assertTrue(
+            "both voice bubbles dismiss instead of playing while selecting (§108.1)",
+            bubblesRaw.contains("if (selectionActive) onDismissTextSelection() else onTap()") &&
+                groupRaw.contains("if (selectionActive) onDismissTextSelection() else onTap()")
+        )
+
+        // §108.3: the unit tests for the link rules exist and
+        // cover the nine cases.
+        val unit = File(
+            projectRoot,
+            "app/src/test/java/com/tuxunchat/android/util/TextSelectionLogicTest.kt"
+        )
+        assertTrue("TextSelectionLogicTest exists (§108.3)", unit.exists())
+        val unitText = unit.readText()
+        assertTrue(
+            "the link tests cover both links, the period, disjoint, covered, drag, edge, plain and collapsed cases (§108.3)",
+            unitText.contains("fun `long-press inside the first link selects the whole first link`()") &&
+                unitText.contains("fun `long-press inside the second link selects the whole second link`()") &&
+                unitText.contains("fun `trailing period stays inside the link by the search regex`()") &&
+                unitText.contains("fun `a disjoint previous selection still expands a fresh link press`()") &&
+                unitText.contains("fun `a long-press on an already selected link keeps the whole link`()") &&
+                unitText.contains("fun `a handle drag overlapping the previous range is left alone`()") &&
+                unitText.contains("fun `a selection crossing a link edge is left alone`()") &&
+                unitText.contains("fun `a selection nowhere near a link is left alone`()") &&
+                unitText.contains("fun `a collapsed selection is returned as-is`()")
+        )
+
+        // §108.3: the §106 no-nested-scroll guard is retained.
+        val guardSelf = File(
+            projectRoot,
+            "app/src/test/java/com/tuxunchat/android/ui/StructureGuardTest.kt"
+        ).readText()
+        assertTrue(
+            "the §106 no-nested-scroll guard is retained (§108.3)",
+            guardSelf.contains("fun v2343_crashHotfix_noNestedScroll()")
         )
     }
 }

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.45 (§108): message text selection, WeChat-style — long-press
+     the bubble padding still opens the menu; long-press the words
+     enters selection with handles; a link long-press selects the
+     whole link; tap outside the bubble exits selection. -->
+<resources>
+    <string name="about_log_2345">You can now select the text inside a message: long-press the empty padding of a bubble and you still get the usual menu, but long-press the words themselves and you enter text selection, with handles you can drag freely to adjust and copy what you selected. Long-press a link and the whole link is selected at once, no need to drag word by word. Once you have part of a message selected, a Select All entry appears above it — one tap selects the whole message. Tap outside the bubble to exit selection and go back to normal. Photos, videos, voice messages and other non-text messages keep the usual long-press menu.</string>
+</resources>

@@ -11,6 +11,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -2478,6 +2479,21 @@ private fun MessageList(
     onOpenPacket: (String) -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
+    // §108: text selection state — at most one message selecting
+    // at a time; null means no selection anywhere. Driven by the
+    // bubbles' onTextSelectionChange; a collapsed range clears it.
+    var textSelection by remember {
+        mutableStateOf<com.tuxunchat.android.ui.chats.MessageTextSelection?>(null)
+    }
+    fun dismissTextSelection() {
+        textSelection = null
+    }
+    // §108: the Back key exits selection (multi-select has its own
+    // BackHandler in the host screen; the two modes are mutually
+    // exclusive, so they never fight over the key).
+    androidx.activity.compose.BackHandler(enabled = textSelection != null) {
+        textSelection = null
+    }
     // §74.7: the host collects the own-bubble colour once and
     // hands the resolved paint down — bubbles never subscribe
     // individually.
@@ -2569,9 +2585,18 @@ private fun MessageList(
     LazyColumn(
         state = listState,
         reverseLayout = true,
+        // §108: selection locks the scroll (WeChat), and a tap on
+        // the list's empty area dismisses the selection — bubbles
+        // eat their own taps first, so only empty space reaches here.
+        userScrollEnabled = textSelection == null,
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 12.dp)
+            .clickable(
+                enabled = textSelection != null,
+                indication = null,
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+            ) { textSelection = null },
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         items(timeline.asReversed(), key = { it.key }) { item ->
@@ -2617,6 +2642,23 @@ private fun MessageList(
                         myId = myId,
                         self = selfProfile,
                         highlighted = item.message.id == highlightId,
+                        // §108: text selection wiring (one active
+                        // selection per list, keyed by message id).
+                        textSelection = textSelection?.takeIf {
+                            it.messageId == item.message.id
+                        }?.selection,
+                        selectionActive = textSelection != null,
+                        multiSelect = multiSelect,
+                        onTextSelectionChange = { range ->
+                            textSelection = if (range.collapsed) {
+                                null
+                            } else {
+                                com.tuxunchat.android.ui.chats.MessageTextSelection(
+                                    item.message.id, range
+                                )
+                            }
+                        },
+                        onDismissTextSelection = { dismissTextSelection() },
                         onRetry = { onRetry(item.message) },
                         onDelete = { onDelete(item.message) },
                         onOpenImage = onOpenImage,
