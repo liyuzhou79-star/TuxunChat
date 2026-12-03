@@ -100,7 +100,6 @@
     <string name="chat_multi_select">Select</string>
     <string name="chat_delete_local">Delete (this phone only)</string>
     <string name="chat_add_sticker">Add to stickers</string>
-    <string name="chat_transcribe">Transcribe</string>
     <string name="chat_recalled_self">You recalled a message</string>
     <string name="chat_recalled_other">%1$s recalled a message</string>
     <string name="chat_pat_self">You patted %1$s</string>
@@ -128,8 +127,6 @@
     <string name="chat_voice_failed">The voice message didn\'t load — tap to retry</string>
     <string name="chat_pause">Pause</string>
     <string name="chat_play_voice">Play voice</string>
-    <string name="chat_transcribing">Transcribing…</string>
-    <string name="chat_transcribe_unavailable">This phone can\'t transcribe this voice message</string>
     <string name="chat_cancel_quote">Cancel quote</string>
     <string name="chat_rec_cancel">Release to cancel</string>
     <string name="chat_rec_hint">Release to send · slide up to cancel</string>

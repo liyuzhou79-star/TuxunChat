@@ -101,7 +101,6 @@
     <string name="chat_multi_select">多选</string>
     <string name="chat_delete_local">删除（仅这台手机）</string>
     <string name="chat_add_sticker">添加到表情</string>
-    <string name="chat_transcribe">转文字</string>
     <string name="chat_recalled_self">你撤回了一条消息</string>
     <string name="chat_recalled_other">%1$s 撤回了一条消息</string>
     <string name="chat_pat_self">你拍了拍 %1$s</string>
@@ -129,8 +128,6 @@
     <string name="chat_voice_failed">语音没加载出来，点一下重试</string>
     <string name="chat_pause">暂停</string>
     <string name="chat_play_voice">播放语音</string>
-    <string name="chat_transcribing">正在转文字…</string>
-    <string name="chat_transcribe_unavailable">这台手机暂时转不了这条语音</string>
     <string name="chat_cancel_quote">取消引用</string>
     <string name="chat_rec_cancel">松开手指，取消发送</string>
     <string name="chat_rec_hint">松开结束，上滑取消</string>

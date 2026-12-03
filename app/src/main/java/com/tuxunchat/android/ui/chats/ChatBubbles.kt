@@ -503,8 +503,6 @@ fun MessageBubble(
     mine: Boolean,
     peer: Profile?,
     peerKey: ByteArray?,
-    /** §94.2: the voice-speed memory key for this conversation ("dm:<peerId>"). */
-    conversationKey: String = "",
     fresh: Boolean,
     myName: String,
     myId: String = "",
@@ -571,24 +569,10 @@ fun MessageBubble(
     val context = LocalContext.current
     val bubbleScope = rememberCoroutineScope()
     var menuOpen by remember { mutableStateOf(false) }
-    // Voice transcription (§18.3): the result lives only in memory.
-    var transcript by remember(message.id) { mutableStateOf<String?>(null) }
-    var transcribing by remember(message.id) { mutableStateOf(false) }
-    // §94.4: only a real transcription result is copyable — the
-    // "this phone can't transcribe" line is not.
-    var transcriptCopyable by remember(message.id) { mutableStateOf(false) }
     // Translation (§59.6): same in-memory-only pattern.
     var translation by remember(message.id) { mutableStateOf<String?>(null) }
     var translating by remember(message.id) { mutableStateOf(false) }
     var translationShown by remember(message.id) { mutableStateOf(true) }
-    val transcribeUnavailableText =
-        androidx.compose.ui.res.stringResource(
-            com.tuxunchat.android.R.string.chat_transcribe_unavailable
-        )
-    val transcribingText =
-        androidx.compose.ui.res.stringResource(
-            com.tuxunchat.android.R.string.chat_transcribing
-        )
     val decoded: com.tuxunchat.android.data.TextEnvelope.Decoded? =
         if (!message.isImage() && !message.isVoice() && !message.isVideo() && peerKey != null) {
             remember(message.id, message.ciphertext, peerKey) {
@@ -1043,8 +1027,7 @@ fun MessageBubble(
                                 peerKey = peerKey,
                                 mine = mine,
                                 onLongPress = { menuOpen = true },
-                                paint = ownPaint,
-                                conversationKey = conversationKey
+                                paint = ownPaint
                             )
                         } else if (message.isImage()) {
                             ImageBubbleContent(
@@ -1129,54 +1112,6 @@ fun MessageBubble(
                                 }
                             }
                         }
-                        if (message.isVoice() && (transcribing || transcript != null)) {
-                            if (transcribing) {
-                                Text(
-                                    text = transcribingText,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = bodyVariantColor,
-                                    modifier = Modifier.padding(
-                                        start = 14.dp, end = 14.dp, bottom = 8.dp
-                                    )
-                                )
-                            } else {
-                                // §94.4: the transcription result
-                                // copies on long-press (a real result
-                                // only — the "can't transcribe" line
-                                // has nothing worth copying). The
-                                // inner long-press consumes the
-                                // gesture, so the bubble menu stays
-                                // shut; a tap does nothing.
-                                Box(
-                                    modifier = Modifier
-                                        .padding(
-                                            start = 14.dp, end = 14.dp, bottom = 8.dp
-                                        )
-                                        .combinedClickable(
-                                            onClick = {},
-                                            onLongClick = {
-                                                if (transcriptCopyable) {
-                                                    transcript?.let {
-                                                        clipboard.setText(AnnotatedString(it))
-                                                        android.widget.Toast.makeText(
-                                                            context,
-                                                            com.tuxunchat.android.R.string
-                                                                .chat_transcript_copied,
-                                                            android.widget.Toast.LENGTH_SHORT
-                                                        ).show()
-                                                    }
-                                                }
-                                            }
-                                        )
-                                ) {
-                                    Text(
-                                        text = transcript!!,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = bodyVariantColor
-                                    )
-                                }
-                            }
-                        }
                         if (translating || (translation != null && translationShown)) {
                             Column(
                                 modifier = Modifier.padding(
@@ -1215,7 +1150,7 @@ fun MessageBubble(
                 }
                 // Long-press menu in WeChat's order (§17.6):
                 // copy / forward / favorite / quote / recall /
-                // (sticker, transcribe) / multi-select / delete.
+                // (sticker) / multi-select / delete.
                 // Items that cannot apply simply do not appear.
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     if (!tempRoom && !message.isImage() && !message.isVoice() && !message.isVideo() && plain != null && decoded?.isTransfer != true && decoded?.isPacket != true) {
@@ -1309,40 +1244,6 @@ fun MessageBubble(
                             onClick = {
                                 menuOpen = false
                                 onAddSticker(message)
-                            }
-                        )
-                    }
-                    if (actionable && message.isVoice()) {
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    androidx.compose.ui.res.stringResource(
-                                        com.tuxunchat.android.R.string.chat_transcribe
-                                    )
-                                )
-                            },
-                            onClick = {
-                                menuOpen = false
-                                if (!transcribing && peerKey != null) {
-                                    transcribing = true
-                                    bubbleScope.launch {
-                                        val bytes = app.chat
-                                            .voicePlainBytes(message, peerKey)
-                                        val outcome = if (bytes != null) {
-                                            com.tuxunchat.android.util
-                                                .VoiceTranscriber
-                                                .transcribe(context, bytes)
-                                        } else {
-                                            null
-                                        }
-                                        val okText =
-                                            (outcome as? com.tuxunchat.android.util
-                                                .VoiceTranscriber.Outcome.Ok)?.text
-                                        transcript = okText ?: transcribeUnavailableText
-                                        transcriptCopyable = okText != null
-                                        transcribing = false
-                                    }
-                                }
                             }
                         )
                     }
@@ -2158,9 +2059,7 @@ fun VoiceBubbleContent(
     mine: Boolean,
     onLongPress: () -> Unit = {},
     /** §74.7: the own-bubble paint when a custom colour is in force. */
-    paint: com.tuxunchat.android.util.OwnBubbleColors.Paint? = null,
-    /** §94.2: the voice-speed memory key for this conversation. */
-    conversationKey: String = ""
+    paint: com.tuxunchat.android.util.OwnBubbleColors.Paint? = null
 ) {
     // §74.7: on a custom deep-colour bubble the scheme's primary /
     // onSurfaceVariant would muddy or vanish; the paint's white
@@ -2173,9 +2072,6 @@ fun VoiceBubbleContent(
     val scope = rememberCoroutineScope()
     val playback by app.voicePlayer.state.collectAsState()
     val playedIds by app.chatStore.playedVoiceIds.collectAsState()
-    // §94.2: the speed pill shows this clip's speed while it plays,
-    // otherwise the remembered speed for this conversation.
-    val speeds by app.voicePlayer.speeds.collectAsState()
     val durationSec = remember(message.ciphertext) {
         app.messageCrypto.parseVoicePayload(message.ciphertext)?.durationSec ?: 1
     }
@@ -2193,19 +2089,15 @@ fun VoiceBubbleContent(
         0
     }
     val showDot = !mine && message.id !in playedIds
-    // §94.2: the pill shows the live speed while this clip plays,
-    // otherwise this conversation's remembered speed.
-    val shownSpeed =
-        if (isCurrent) playback.speed else (speeds[conversationKey] ?: 1f)
 
     fun onTap() {
         if (isCurrent) {
-            app.voicePlayer.toggle(message.id, bytesProvider = { bytes }, conversationKey = conversationKey)
+            app.voicePlayer.toggle(message.id, bytesProvider = { bytes })
             return
         }
         val ready = bytes
         if (ready != null) {
-            app.voicePlayer.toggle(message.id, bytesProvider = { ready }, conversationKey = conversationKey)
+            app.voicePlayer.toggle(message.id, bytesProvider = { ready })
             return
         }
         if (loading) return
@@ -2223,7 +2115,7 @@ fun VoiceBubbleContent(
                 failed = true
             } else {
                 bytes = loaded
-                app.voicePlayer.toggle(message.id, bytesProvider = { loaded }, conversationKey = conversationKey)
+                app.voicePlayer.toggle(message.id, bytesProvider = { loaded })
                 // §94.3: tapping no longer marks the clip listened
                 // — only playing it to the end does (the completion
                 // callback wired in TuxunChatApp).
@@ -2281,7 +2173,7 @@ fun VoiceBubbleContent(
                     bars.forEachIndexed { index, heightFrac ->
                         Box(
                             modifier = Modifier
-                                .width(3.dp)
+                                .weight(1f)
                                 .height((5f + 15f * heightFrac).dp)
                                 .clip(RoundedCornerShape(2.dp))
                                 .background(
@@ -2300,30 +2192,12 @@ fun VoiceBubbleContent(
                     style = MaterialTheme.typography.bodyMedium,
                     color = dimColor
                 )
-                Spacer(Modifier.width(8.dp))
-                // §94.2: speed pill — tap cycles 1× / 1.5× / 2×
-                // for this conversation. Its own clickable eats
-                // the tap, so the bubble does not start playing.
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier.clickable {
-                        app.voicePlayer.cycleSpeed(conversationKey)
-                    }
-                ) {
-                    Text(
-                        com.tuxunchat.android.util.VoiceLogic.formatSpeed(shownSpeed),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = dimColor,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
             }
         }
         if (showDot) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
+                    .align(Alignment.BottomStart)
                     .padding(4.dp)
                     .size(8.dp)
                     .clip(RoundedCornerShape(4.dp))
@@ -2479,19 +2353,13 @@ fun ChatInputBar(
     val recorder = remember { com.tuxunchat.android.util.VoiceRecorder(context, scope) }
     val recording by recorder.state.collectAsState()
     val cancelArmedState = remember { mutableStateOf(false) }
-    // §84.5: the armed release zone (cancel / send / turn into
-    // text) — cancelArmedState stays as the cancel projection the
-    // panel colours read.
+    // §107: the armed release zone (cancel / send only) —
+    // cancelArmedState stays as the cancel projection the panel
+    // colours read.
     val zoneState = remember {
         mutableStateOf(com.tuxunchat.android.util.VoiceLogic.Zone.SEND)
     }
     val pressingState = remember { mutableStateOf(false) }
-    val transcribeUnavailableText = androidx.compose.ui.res.stringResource(
-        com.tuxunchat.android.R.string.chat_transcribe_unavailable
-    )
-    val transcribeReadyText = androidx.compose.ui.res.stringResource(
-        com.tuxunchat.android.R.string.chat_rec_text_ready
-    )
 
     fun completeSend() {
         val result = recorder.finish()
@@ -2602,56 +2470,6 @@ fun ChatInputBar(
                     )
                 }
             }
-            com.tuxunchat.android.util.VoiceLogic.ReleaseAction.TRANSCRIBE -> {
-                // §84.5: slide-to-text release — transcribe the
-                // clip locally; the text lands in the input box
-                // for a last look before sending. When the phone
-                // cannot transcribe, the voice still goes out (the
-                // recording is never dropped) and a toast says why
-                // it stayed a voice message.
-                val result = recorder.finish()
-                if (result != null) {
-                    val bytes = result.first
-                    val durationSec =
-                        com.tuxunchat.android.util.VoiceLogic
-                            .durationSecFor(result.second)
-                    scope.launch {
-                        when (val outcome =
-                            com.tuxunchat.android.util.VoiceTranscriber
-                                .transcribe(context, bytes)) {
-                            is com.tuxunchat.android.util.VoiceTranscriber
-                                .Outcome.Ok -> {
-                                val base = input.text
-                                val joined = if (base.isBlank()) {
-                                    outcome.text
-                                } else {
-                                    base + outcome.text
-                                }
-                                onInputChange(
-                                    TextFieldValue(
-                                        joined,
-                                        androidx.compose.ui.text.TextRange(
-                                            joined.length
-                                        )
-                                    )
-                                )
-                                voiceMode = false
-                                android.widget.Toast.makeText(
-                                    context, transcribeReadyText,
-                                    android.widget.Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                            else -> {
-                                onSendVoice(bytes, durationSec)
-                                android.widget.Toast.makeText(
-                                    context, transcribeUnavailableText,
-                                    android.widget.Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        }
-                    }
-                }
-            }
             com.tuxunchat.android.util.VoiceLogic.ReleaseAction.CANCEL -> {
                 recorder.cancel()
                 haptics?.perform(com.tuxunchat.android.util.HapticLevel.L4)
@@ -2734,24 +2552,20 @@ fun ChatInputBar(
                 // §84.5: the recording overlay follows the WeChat
                 // reference's分区 — a centred bubble with the live
                 // waveform and clock (with the little tail), over a
-                // three-zone row: cancel / release-to-send /
-                // slide-to-text. The armed zone highlights; the
-                // centre zone's wording follows the armed action.
+                // §107: two-zone row: cancel / release-to-send.
+                // The armed zone highlights; the centre zone's
+                // wording follows the armed action.
                 val zone = zoneState.value
                 val cancelArmedNow = zone ==
                     com.tuxunchat.android.util.VoiceLogic.Zone.CANCEL
                 val bubbleColor = when (zone) {
                     com.tuxunchat.android.util.VoiceLogic.Zone.CANCEL ->
                         MaterialTheme.colorScheme.errorContainer
-                    com.tuxunchat.android.util.VoiceLogic.Zone.TRANSCRIBE ->
-                        MaterialTheme.colorScheme.secondaryContainer
                     else -> MaterialTheme.colorScheme.primaryContainer
                 }
                 val bubbleContent = when (zone) {
                     com.tuxunchat.android.util.VoiceLogic.Zone.CANCEL ->
                         MaterialTheme.colorScheme.onErrorContainer
-                    com.tuxunchat.android.util.VoiceLogic.Zone.TRANSCRIBE ->
-                        MaterialTheme.colorScheme.onSecondaryContainer
                     else -> MaterialTheme.colorScheme.onPrimaryContainer
                 }
                 Column(
@@ -2814,10 +2628,6 @@ fun ChatInputBar(
                                         .Zone.CANCEL ->
                                         com.tuxunchat.android.R.string
                                             .chat_rec_release_cancel
-                                    com.tuxunchat.android.util.VoiceLogic
-                                        .Zone.TRANSCRIBE ->
-                                        com.tuxunchat.android.R.string
-                                            .chat_rec_release_text
                                     else ->
                                         com.tuxunchat.android.R.string
                                             .chat_rec_zone_send
@@ -2827,19 +2637,6 @@ fun ChatInputBar(
                             highlightedColor = MaterialTheme.colorScheme.primary,
                             highlightedContent = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier.weight(1.4f)
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        RecZonePill(
-                            label = androidx.compose.ui.res.stringResource(
-                                com.tuxunchat.android.R.string.chat_rec_zone_text
-                            ),
-                            highlighted = zone ==
-                                com.tuxunchat.android.util.VoiceLogic
-                                    .Zone.TRANSCRIBE,
-                            highlightedColor = MaterialTheme.colorScheme.secondary,
-                            highlightedContent =
-                                MaterialTheme.colorScheme.onSecondary,
-                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
@@ -2911,7 +2708,6 @@ fun ChatInputBar(
                                         down.consume()
                                         pressStart()
                                         val startY = down.position.y
-                                        val startX = down.position.x
                                         var released = false
                                         while (!released) {
                                             val event = awaitPointerEvent()
@@ -2922,16 +2718,14 @@ fun ChatInputBar(
                                                         event.changes.firstOrNull() ?: continue
                                                     val dragUpDp =
                                                         (startY - change.position.y) / density
-                                                    // §84.5: the zone
-                                                    // follows both axes
-                                                    // (up = cancel,
-                                                    // right-up = text).
+                                                    // §107: the zone
+                                                    // follows the
+                                                    // vertical drag
+                                                    // only (up =
+                                                    // cancel).
                                                     val zone =
                                                         com.tuxunchat.android.util.VoiceLogic
-                                                            .armedZone(
-                                                                (change.position.x - startX) / density,
-                                                                dragUpDp
-                                                            )
+                                                            .armedZone(dragUpDp)
                                                     zoneState.value = zone
                                                     cancelArmedState.value =
                                                         zone == com.tuxunchat.android.util

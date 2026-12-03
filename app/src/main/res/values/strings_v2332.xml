@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- §94 (v2.3.32): voice-message polish — speed, listened dot, transcript copy. -->
 <resources>
-    <string name="chat_transcript_copied">已复制</string>
     <!-- §101: About-page changelog catch-up. -->
     <string name="about_log_2332">语音消息打磨了三处：气泡上多了一个速度小按钮，点一下换一档，1×／1.5×／2× 循环切，当前速度直接写在气泡上，每个会话各记各的速度，换个会话不会串，只变快、不变调；别人发来的语音没听过之前气泡上有个小红点，只有从头听到尾红点才会消失；语音长按「转文字」之后，气泡下面那行转出来的文字可以长按复制了。</string>
 </resources>

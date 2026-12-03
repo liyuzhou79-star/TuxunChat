@@ -2562,11 +2562,6 @@ private fun GroupMessageBubble(
     val bubbleContext = LocalContext.current
     val bubbleScope = rememberCoroutineScope()
     var menuOpen by remember { mutableStateOf(false) }
-    var transcribing by remember(message.id) { mutableStateOf(false) }
-    var transcript by remember(message.id) { mutableStateOf<String?>(null) }
-    // §94.4: only a real transcription result is copyable — the
-    // "this phone can't transcribe" line is not.
-    var transcriptCopyable by remember(message.id) { mutableStateOf(false) }
     // Translation (§59.6): in-memory only, same as the 1:1 bubble.
     var translation by remember(message.id) { mutableStateOf<String?>(null) }
     var translating by remember(message.id) { mutableStateOf(false) }
@@ -2927,9 +2922,7 @@ private fun GroupMessageBubble(
                                     message = message,
                                     mine = mine,
                                     onLongPress = { menuOpen = true },
-                                    paint = ownPaint,
-                                    // §94.2: the voice-speed memory key for this group.
-                                    conversationKey = "group:${message.groupId}"
+                                    paint = ownPaint
                                 )
                             } else if (message.isSticker()) {
                                 GroupStickerBubbleContent(
@@ -3003,61 +2996,6 @@ private fun GroupMessageBubble(
                                             style = MaterialTheme.typography.bodyLarge,
                                             color = bodyVariantColor
                                         )
-                                    }
-                                }
-                            }
-                            if (transcribing || transcript != null) {
-                                Column(
-                                    modifier = Modifier.padding(
-                                        start = 14.dp, end = 14.dp, bottom = 8.dp
-                                    )
-                                ) {
-                                    if (transcribing) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(12.dp),
-                                                strokeWidth = 2.dp
-                                            )
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(
-                                                stringResource(
-                                                    com.tuxunchat.android.R.string.chat_transcribing
-                                                ),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    } else {
-                                        // §94.4: the transcription
-                                        // result copies on long-press
-                                        // (a real result only). The
-                                        // inner long-press consumes
-                                        // the gesture, so the bubble
-                                        // menu stays shut; a tap does
-                                        // nothing.
-                                        Box(
-                                            modifier = Modifier.combinedClickable(
-                                                onClick = {},
-                                                onLongClick = {
-                                                    if (transcriptCopyable) {
-                                                        transcript?.let {
-                                                            clipboard.setText(AnnotatedString(it))
-                                                            android.widget.Toast.makeText(
-                                                                bubbleContext,
-                                                                com.tuxunchat.android.R.string
-                                                                    .chat_transcript_copied,
-                                                                android.widget.Toast.LENGTH_SHORT
-                                                            ).show()
-                                                        }
-                                                    }
-                                                }
-                                            )
-                                        ) {
-                                            Text(
-                                                transcript ?: "",
-                                                style = MaterialTheme.typography.bodyMedium
-                                            )
-                                        }
                                     }
                                 }
                             }
@@ -3152,32 +3090,6 @@ private fun GroupMessageBubble(
                                 onClick = {
                                     menuOpen = false
                                     onAddSticker()
-                                }
-                            )
-                        }
-                        if (message.isVoice() && actionable) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(com.tuxunchat.android.R.string.chat_transcribe)) },
-                                onClick = {
-                                    menuOpen = false
-                                    bubbleScope.launch {
-                                        transcribing = true
-                                        val voiceBytes = app.groups.voicePlainBytes(message)
-                                        val outcome = if (voiceBytes != null) {
-                                            com.tuxunchat.android.util.VoiceTranscriber
-                                                .transcribe(bubbleContext, voiceBytes)
-                                        } else {
-                                            com.tuxunchat.android.util.VoiceTranscriber.Outcome.Failed
-                                        }
-                                        transcribing = false
-                                        val okText =
-                                            (outcome as? com.tuxunchat.android.util
-                                                .VoiceTranscriber.Outcome.Ok)?.text
-                                        transcript = okText ?: bubbleContext.getString(
-                                            com.tuxunchat.android.R.string.chat_transcribe_unavailable
-                                        )
-                                        transcriptCopyable = okText != null
-                                    }
                                 }
                             )
                         }
@@ -3331,9 +3243,7 @@ private fun GroupVoiceBubbleContent(
     mine: Boolean,
     onLongPress: () -> Unit = {},
     /** §74.7: the own-bubble paint when a custom colour is in force. */
-    paint: com.tuxunchat.android.util.OwnBubbleColors.Paint? = null,
-    /** §94.2: the voice-speed memory key for this conversation. */
-    conversationKey: String = ""
+    paint: com.tuxunchat.android.util.OwnBubbleColors.Paint? = null
 ) {
     // §74.7: same treatment as the 1:1 voice content — on a
     // custom deep-colour bubble the paint's white takes the
@@ -3346,9 +3256,6 @@ private fun GroupVoiceBubbleContent(
     val scope = rememberCoroutineScope()
     val playback by app.voicePlayer.state.collectAsState()
     val playedIds by app.groupStore.playedVoiceIds.collectAsState()
-    // §94.2: the speed pill shows this clip's speed while it plays,
-    // otherwise the remembered speed for this conversation.
-    val speeds by app.voicePlayer.speeds.collectAsState()
     val durationSec = remember(message.ciphertext) {
         app.messageCrypto.parseGroupVoicePayload(message.ciphertext)?.durationSec ?: 1
     }
@@ -3366,19 +3273,15 @@ private fun GroupVoiceBubbleContent(
         0
     }
     val showDot = !mine && message.id !in playedIds
-    // §94.2: the pill shows the live speed while this clip plays,
-    // otherwise this conversation's remembered speed.
-    val shownSpeed =
-        if (isCurrent) playback.speed else (speeds[conversationKey] ?: 1f)
 
     fun onTap() {
         if (isCurrent) {
-            app.voicePlayer.toggle(message.id, bytesProvider = { bytes }, conversationKey = conversationKey)
+            app.voicePlayer.toggle(message.id, bytesProvider = { bytes })
             return
         }
         val ready = bytes
         if (ready != null) {
-            app.voicePlayer.toggle(message.id, bytesProvider = { ready }, conversationKey = conversationKey)
+            app.voicePlayer.toggle(message.id, bytesProvider = { ready })
             return
         }
         if (loading) return
@@ -3391,7 +3294,7 @@ private fun GroupVoiceBubbleContent(
                 failed = true
             } else {
                 bytes = loaded
-                app.voicePlayer.toggle(message.id, bytesProvider = { loaded }, conversationKey = conversationKey)
+                app.voicePlayer.toggle(message.id, bytesProvider = { loaded })
                 // §94.3: tapping no longer marks the clip listened
                 // — only playing it to the end does (the completion
                 // callback wired in TuxunChatApp).
@@ -3449,7 +3352,7 @@ private fun GroupVoiceBubbleContent(
                     bars.forEachIndexed { index, heightFrac ->
                         Box(
                             modifier = Modifier
-                                .width(3.dp)
+                                .weight(1f)
                                 .height((5f + 15f * heightFrac).dp)
                                 .clip(RoundedCornerShape(2.dp))
                                 .background(
@@ -3468,30 +3371,12 @@ private fun GroupVoiceBubbleContent(
                     style = MaterialTheme.typography.bodyMedium,
                     color = dimColor
                 )
-                Spacer(Modifier.width(8.dp))
-                // §94.2: speed pill — tap cycles 1× / 1.5× / 2×
-                // for this conversation. Its own clickable eats
-                // the tap, so the bubble does not start playing.
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier.clickable {
-                        app.voicePlayer.cycleSpeed(conversationKey)
-                    }
-                ) {
-                    Text(
-                        com.tuxunchat.android.util.VoiceLogic.formatSpeed(shownSpeed),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = dimColor,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
             }
         }
         if (showDot) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
+                    .align(Alignment.BottomStart)
                     .padding(4.dp)
                     .size(8.dp)
                     .clip(RoundedCornerShape(4.dp))

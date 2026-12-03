@@ -1726,8 +1726,6 @@ fun ChatScreen(
                     myName = myProfile.shownName,
                     peer = peerDisplay,
                     peerKey = peerKey,
-                    // §94.2: the voice-speed memory key for this conversation.
-                    conversationKey = "dm:$peerId",
                     messages = messages,
                     multiSelect = multiSelect,
                     selectedIds = selectedIds,
@@ -2438,8 +2436,6 @@ private fun MessageList(
     myName: String,
     peer: Profile?,
     peerKey: ByteArray?,
-    // §94.2: the voice-speed memory key for this conversation.
-    conversationKey: String = "",
     messages: List<LocalMessage>,
     multiSelect: Boolean,
     selectedIds: Set<String>,
@@ -2615,8 +2611,6 @@ private fun MessageList(
                         ownBubblePaint = ownBubblePaint,
                         peer = peer,
                         peerKey = peerKey,
-                        // §94.2: the voice-speed memory key for this conversation.
-                        conversationKey = conversationKey,
                         fresh = seen != null && item.message.isMine(myId) &&
                             item.message.id !in seen,
                         myName = myName,

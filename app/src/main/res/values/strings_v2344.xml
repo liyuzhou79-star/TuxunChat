@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.44 (§107): voice speed + transcription removed, bubble
+     width by duration, unheard-voice dot to the bottom-left, Me
+     tab height + top safe distance, wallet failure copy wired. -->
+<resources>
+    <string name="about_log_2344">语音变速和转文字拿掉了：气泡上的速度按钮没了，语音回到固定速度播；长按菜单里的「转文字」也没了——这台手机上转文字一次都转不出来，留着只是摆设，拿掉比假装能转老实。语音框现在长短分明了：时间越长框越宽，短的窄、长的宽。没听过的语音，气泡左下角有个小红点，从头听到尾红点才消失；「我」页也按微信的节奏收紧了高度，顶上留出了空，不再贴着状态栏。钱包打不开时，服务器还差一步会明说，不再只含糊说「出了点问题」。</string>
+</resources>

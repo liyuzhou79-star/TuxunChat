@@ -45,10 +45,7 @@
     <!-- Recording overlay zones -->
     <string name="chat_rec_zone_cancel">取消</string>
     <string name="chat_rec_zone_send">松开 传送</string>
-    <string name="chat_rec_zone_text">滑到这里 转成文字</string>
     <string name="chat_rec_release_cancel">松开 取消</string>
-    <string name="chat_rec_release_text">松开 转成文字</string>
-    <string name="chat_rec_text_ready">已转成文字，检查一下再发送</string>
 
     <!-- Group write failures (§84.6, same shape as §83 create) -->
     <string name="group_invite_refused">邀请没成功：%1$s这一步被服务器拒绝了（%2$s）。重试一般没用，把这条提示告诉站长，让他看一下服务器。</string>

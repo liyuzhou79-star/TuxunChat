@@ -19,60 +19,35 @@ object VoiceLogic {
     const val MAX_DURATION_SEC = 60
     const val MIN_DURATION_SEC = 1
 
-    /** Playback speeds a voice bubble cycles through (§94.2): 1x / 1.5x / 2x. */
-    val SPEED_STEPS = listOf(1f, 1.5f, 2f)
-
-    /** Next speed in the cycle (1 -> 1.5 -> 2 -> 1); anything off-list falls back to 1x. */
-    fun nextSpeed(current: Float): Float {
-        val index = SPEED_STEPS.indexOf(current)
-        return if (index < 0) SPEED_STEPS[0] else SPEED_STEPS[(index + 1) % SPEED_STEPS.size]
-    }
-
-    /** Speed pill label: "1×" / "1.5×" / "2×" (×, not x). */
-    fun formatSpeed(speed: Float): String = when (speed) {
-        1.5f -> "1.5×"
-        2f -> "2×"
-        else -> "1×"
-    }
+    /** §107: speed removed by station order (v2.3.44) — voice
+     * plays at a fixed speed; the 1x / 1.5x / 2x ladder, its
+     * per-conversation memory and its bubble pill are gone. */
 
     /** Dragging the finger up past this many dp arms "release to cancel". */
     const val CANCEL_ARM_DP = 80f
 
-    /** Sliding right past this many dp (with some lift) arms "turn into text" (§84.5). */
-    const val TRANSCRIBE_ARM_DX_DP = 60f
-
-    /** The lift that must accompany the right slide to arm "turn into text". */
-    const val TRANSCRIBE_ARM_DY_DP = 40f
-
     // ---- recording gesture / state machine ----
 
     /** What letting go of the "hold to talk" bar should do. */
-    enum class ReleaseAction { SEND, CANCEL, TOO_SHORT, TRANSCRIBE }
+    enum class ReleaseAction { SEND, CANCEL, TOO_SHORT }
 
     /**
-     * Which release zone the dragging finger is in (§84.5, the
-     * recording overlay's three zones — cancel / send / turn into
-     * text — follow the WeChat reference's分区）.
+     * Which release zone the dragging finger is in (§107: two
+     * zones only — up is cancel, anything else is send. The
+     * slide-to-text zone is gone with transcription).
      */
-    enum class Zone { SEND, CANCEL, TRANSCRIBE }
+    enum class Zone { SEND, CANCEL }
 
     /** True once the finger has dragged far enough up to arm cancel. */
     fun cancelArmed(dragUpDp: Float): Boolean = dragUpDp >= CANCEL_ARM_DP
 
     /**
-     * The armed zone for a finger dragged [dxDp] right (negative =
-     * left) and [dragUpDp] up from the press point. Straight up (or
-     * up-left) past the cancel line is CANCEL; right-and-up is
-     * TRANSCRIBE; anything else stays SEND. A far-right drag never
-     * falls into CANCEL: the cancel branch requires the finger to
-     * be left of the transcribe line.
+     * The armed zone for a finger dragged [dragUpDp] up from the
+     * press point. Straight up (or up-left) past the cancel line
+     * is CANCEL; anything else stays SEND.
      */
-    fun armedZone(dxDp: Float, dragUpDp: Float): Zone = when {
-        dragUpDp >= CANCEL_ARM_DP && dxDp < TRANSCRIBE_ARM_DX_DP -> Zone.CANCEL
-        dxDp >= TRANSCRIBE_ARM_DX_DP && dragUpDp >= TRANSCRIBE_ARM_DY_DP ->
-            Zone.TRANSCRIBE
-        else -> Zone.SEND
-    }
+    fun armedZone(dragUpDp: Float): Zone =
+        if (dragUpDp >= CANCEL_ARM_DP) Zone.CANCEL else Zone.SEND
 
     /**
      * Decides the outcome of releasing the bar after [elapsedMs] of
@@ -83,14 +58,12 @@ object VoiceLogic {
         onRelease(elapsedMs, if (cancelArmed) Zone.CANCEL else Zone.SEND)
 
     /**
-     * Zone form (§84.5): CANCEL beats everything; a too-short clip
-     * is discarded next (a half-second blip must not be transcribed
-     * either); then the armed TRANSCRIBE; otherwise SEND.
+     * Zone form (§107: two zones only): CANCEL beats everything; a
+     * too-short clip is discarded next; otherwise SEND.
      */
     fun onRelease(elapsedMs: Long, zone: Zone): ReleaseAction {
         if (zone == Zone.CANCEL) return ReleaseAction.CANCEL
         if (elapsedMs < MIN_DURATION_SEC * 1000L) return ReleaseAction.TOO_SHORT
-        if (zone == Zone.TRANSCRIBE) return ReleaseAction.TRANSCRIBE
         return ReleaseAction.SEND
     }
 
@@ -114,10 +87,17 @@ object VoiceLogic {
 
     // ---- bubble geometry & waveform ----
 
-    /** Bubble width grows with duration (design card §11.3): 90dp + 4dp/s, capped. */
+    /**
+     * Bubble width grows with duration (§107: fitted to the
+     * WeChat reference 5436_3_10e0.png — 3s→80dp, 4s→88dp,
+     * 12s→137dp, ~6.3dp/s. Our bubble also carries a waveform,
+     * so the floor sits higher, but the spread matches: 3s→12s
+     * is 54dp here against 57dp there): 122dp + 6dp/s, capped
+     * at 240dp (reached at ~20s).
+     */
     fun bubbleWidthDp(durationSec: Int): Int {
         val sec = durationSec.coerceIn(MIN_DURATION_SEC, MAX_DURATION_SEC)
-        return min(90 + sec * 4, 210)
+        return min(122 + sec * 6, 240)
     }
 
     /** Number of waveform bars for a clip: roughly two per second, bounded. */

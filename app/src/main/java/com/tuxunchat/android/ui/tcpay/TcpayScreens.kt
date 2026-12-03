@@ -279,8 +279,17 @@ fun TcpayWalletScreen(
                         is TcpayRepository.Outcome.Ok -> {
                             ui = TcpayWalletUi.Ready(row, ledger.value)
                         }
+                        // §107.7: same RPC_MISSING → ServerPending
+                        // mapping as the wallet branch above — a
+                        // half-run v19 (wallets table in, ledger
+                        // table out) must not fall back to the
+                        // generic card.
                         is TcpayRepository.Outcome.Failed ->
-                            ui = TcpayWalletUi.Failed(ledger.failure)
+                            ui = if (ledger.failure == TcpayRepository.Failure.RPC_MISSING) {
+                                TcpayWalletUi.ServerPending
+                            } else {
+                                TcpayWalletUi.Failed(ledger.failure)
+                            }
                         TcpayRepository.Outcome.NotConfigured ->
                             ui = TcpayWalletUi.Failed(
                                 TcpayRepository.Failure.UNKNOWN
@@ -358,10 +367,18 @@ fun TcpayWalletScreen(
                                             // fails after a successful
                                             // open is a load failure,
                                             // not an empty ledger.
+                                            // §107.7: RPC_MISSING maps to
+                                            // ServerPending here too, same
+                                            // as the first load's ledger
+                                            // branch.
                                             is TcpayRepository.Outcome.Failed ->
-                                                ui = TcpayWalletUi.Failed(
-                                                    ledger.failure
-                                                )
+                                                ui = if (ledger.failure == TcpayRepository.Failure.RPC_MISSING) {
+                                                    TcpayWalletUi.ServerPending
+                                                } else {
+                                                    TcpayWalletUi.Failed(
+                                                        ledger.failure
+                                                    )
+                                                }
                                             TcpayRepository.Outcome.NotConfigured ->
                                                 ui = TcpayWalletUi.Failed(
                                                     TcpayRepository.Failure.UNKNOWN

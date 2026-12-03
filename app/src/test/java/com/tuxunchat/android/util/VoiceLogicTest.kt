@@ -86,28 +86,27 @@ class VoiceLogicTest {
 
     @Test
     fun bubbleWidth_growsWithDuration_andCaps() {
-        assertEquals(94, VoiceLogic.bubbleWidthDp(1))
-        assertEquals(130, VoiceLogic.bubbleWidthDp(10))
-        assertEquals(210, VoiceLogic.bubbleWidthDp(30))
-        assertEquals(210, VoiceLogic.bubbleWidthDp(60))
+        // §107: 122 + 6dp/s, capped at 240dp (~20s).
+        assertEquals(128, VoiceLogic.bubbleWidthDp(1))
+        assertEquals(158, VoiceLogic.bubbleWidthDp(6))
+        assertEquals(194, VoiceLogic.bubbleWidthDp(12))
+        assertEquals(240, VoiceLogic.bubbleWidthDp(30))
+        assertEquals(240, VoiceLogic.bubbleWidthDp(60))
     }
 
-    // ---- §84.5 recording zones ----
+    // ---- §107: recording zones (two only — cancel / send) ----
 
     @Test
     fun armedZone_boundaries() {
-        // Straight up past the cancel line cancels; up-left too.
-        assertEquals(VoiceLogic.Zone.CANCEL, VoiceLogic.armedZone(0f, 80f))
-        assertEquals(VoiceLogic.Zone.CANCEL, VoiceLogic.armedZone(59f, 120f))
-        // Right-and-up past both lines turns into text — even
-        // when the finger is also high enough to cancel, the
-        // right slide wins (cancel needs the finger left of it).
-        assertEquals(VoiceLogic.Zone.TRANSCRIBE, VoiceLogic.armedZone(60f, 40f))
-        assertEquals(VoiceLogic.Zone.TRANSCRIBE, VoiceLogic.armedZone(120f, 90f))
-        // Short of either line, it stays send.
-        assertEquals(VoiceLogic.Zone.SEND, VoiceLogic.armedZone(60f, 39f))
-        assertEquals(VoiceLogic.Zone.SEND, VoiceLogic.armedZone(0f, 79f))
-        assertEquals(VoiceLogic.Zone.SEND, VoiceLogic.armedZone(-30f, 0f))
+        // Up past the cancel line cancels, however far sideways.
+        assertEquals(VoiceLogic.Zone.CANCEL, VoiceLogic.armedZone(80f))
+        assertEquals(VoiceLogic.Zone.CANCEL, VoiceLogic.armedZone(120f))
+        // Short of the line, it stays send — including the old
+        // slide-to-text direction, which no longer exists.
+        assertEquals(VoiceLogic.Zone.SEND, VoiceLogic.armedZone(40f))
+        assertEquals(VoiceLogic.Zone.SEND, VoiceLogic.armedZone(79f))
+        assertEquals(VoiceLogic.Zone.SEND, VoiceLogic.armedZone(0f))
+        assertEquals(VoiceLogic.Zone.SEND, VoiceLogic.armedZone(-30f))
     }
 
     @Test
@@ -117,20 +116,12 @@ class VoiceLogicTest {
             VoiceLogic.ReleaseAction.CANCEL,
             VoiceLogic.onRelease(500, VoiceLogic.Zone.CANCEL)
         )
-        // A too-short clip is discarded, never transcribed.
-        assertEquals(
-            VoiceLogic.ReleaseAction.TOO_SHORT,
-            VoiceLogic.onRelease(500, VoiceLogic.Zone.TRANSCRIBE)
-        )
+        // A too-short clip is discarded.
         assertEquals(
             VoiceLogic.ReleaseAction.TOO_SHORT,
             VoiceLogic.onRelease(999, VoiceLogic.Zone.SEND)
         )
-        // A long enough clip in the right zone transcribes.
-        assertEquals(
-            VoiceLogic.ReleaseAction.TRANSCRIBE,
-            VoiceLogic.onRelease(2_000, VoiceLogic.Zone.TRANSCRIBE)
-        )
+        // A long enough clip sends.
         assertEquals(
             VoiceLogic.ReleaseAction.SEND,
             VoiceLogic.onRelease(2_000, VoiceLogic.Zone.SEND)
@@ -175,45 +166,7 @@ class VoiceLogicTest {
         assertEquals(0, VoiceLogic.playedBars(emptyList(), 0.5f))
     }
 
-    // ---- §94.2: playback speeds ----
-
-    @Test
-    fun speedSteps_areOneOneHalfTwo() {
-        assertEquals(listOf(1f, 1.5f, 2f), VoiceLogic.SPEED_STEPS)
-    }
-
-    @Test
-    fun nextSpeed_cyclesThroughAllThree() {
-        assertEquals(1.5f, VoiceLogic.nextSpeed(1f))
-        assertEquals(2f, VoiceLogic.nextSpeed(1.5f))
-        assertEquals(1f, VoiceLogic.nextSpeed(2f))
-    }
-
-    @Test
-    fun nextSpeed_offListFallsBackToOne() {
-        assertEquals(1f, VoiceLogic.nextSpeed(1.25f))
-        assertEquals(1f, VoiceLogic.nextSpeed(0f))
-        assertEquals(1f, VoiceLogic.nextSpeed(-2f))
-        assertEquals(1f, VoiceLogic.nextSpeed(Float.NaN))
-    }
-
-    @Test
-    fun formatSpeed_usesMultiplicationSign() {
-        assertEquals("1×", VoiceLogic.formatSpeed(1f))
-        assertEquals("1.5×", VoiceLogic.formatSpeed(1.5f))
-        assertEquals("2×", VoiceLogic.formatSpeed(2f))
-    }
-
-    @Test
-    fun formatSpeed_offListFallsBackToOne() {
-        assertEquals("1×", VoiceLogic.formatSpeed(1.25f))
-        assertEquals("1×", VoiceLogic.formatSpeed(0f))
-    }
-
-    @Test
-    fun nextSpeed_threeCyclesReturnToStart() {
-        var speed = 1f
-        repeat(3) { speed = VoiceLogic.nextSpeed(speed) }
-        assertEquals(1f, speed)
-    }
+    // ---- §107: playback speed removed (v2.3.44) — the six
+    // speed tests are deleted with the feature, not kept as
+    // dead assertions. Voice plays at a fixed speed now.
 }

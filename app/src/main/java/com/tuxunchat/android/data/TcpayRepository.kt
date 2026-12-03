@@ -190,6 +190,17 @@ class TcpayRepository {
                 raw.contains("admin_tcpay_grant") ||
                 raw.contains("admin_tcpay_overview") ||
                 raw.contains("admin_tcpay_ledger") -> Failure.RPC_MISSING
+            // §107.7: a decode failure that names a tcpay row
+            // type is a missing-schema answer in disguise — the
+            // PGRST205 error body is a JSON object, and decoding
+            // it as TcpayWalletRow throws MissingFieldException
+            // instead of arriving as a RestException carrying
+            // PGRST205 (the §88 pure-function fix never saw this
+            // shape; the wallet / packet pages proved it on device
+            // in v2.3.43). Narrowed on purpose: only decode
+            // failures that name tcpay types take this branch.
+            e is kotlinx.serialization.SerializationException &&
+                raw.contains("tcpay") -> Failure.RPC_MISSING
             else -> Failure.UNKNOWN
         }
     }

@@ -112,6 +112,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Surface
@@ -2595,9 +2596,14 @@ private fun MeTab(
     // TChatID line, QR glyph top-right, chevron at the edge), the
     // status capsules under the text column, then full-width
     // groups on the gray page ground. Functions are unchanged.
+    // §107.6: the Me tab has no top bar — the page is edge to
+    // edge, so the outer (non-scrolling) column takes the status
+    // bar inset itself; the inset never scrolls away and the
+    // identity block can never slide under the status bar.
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .statusBarsPadding()
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
         Column(
@@ -2615,7 +2621,7 @@ private fun MeTab(
                             app.haptics.perform(HapticLevel.L1)
                             onOpenProfile()
                         }
-                        .padding(start = 20.dp, end = 8.dp, top = 30.dp, bottom = 18.dp)
+                        .padding(start = 20.dp, end = 8.dp, top = 20.dp, bottom = 16.dp)
                 ) {
                     Row(verticalAlignment = Alignment.Top) {
                         AvatarBlock(
@@ -2668,7 +2674,7 @@ private fun MeTab(
                     // Status capsules, aligned with the text column
                     // (avatar 72 + gap 16 = 88dp in).
                     Row(
-                        modifier = Modifier.padding(start = 88.dp, top = 12.dp),
+                        modifier = Modifier.padding(start = 88.dp, top = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         MeStatusCapsule(
@@ -2767,7 +2773,7 @@ private fun MeTab(
                         )
                     },
                     colors = CardRowColors(),
-                    modifier = Modifier.clickableRow {
+                    modifier = Modifier.height(58.dp).clickableRow {
                         app.haptics.perform(HapticLevel.L1)
                         onOpenWallet()
                     }
@@ -2800,7 +2806,7 @@ private fun MeTab(
                         )
                     },
                     colors = CardRowColors(),
-                    modifier = Modifier.clickableRow {
+                    modifier = Modifier.height(58.dp).clickableRow {
                         app.haptics.perform(HapticLevel.L1)
                         onOpenFavorites()
                     }
@@ -2833,7 +2839,7 @@ private fun MeTab(
                         )
                     },
                     colors = CardRowColors(),
-                    modifier = Modifier.clickableRow {
+                    modifier = Modifier.height(58.dp).clickableRow {
                         app.haptics.perform(HapticLevel.L1)
                         onOpenSettings()
                     }

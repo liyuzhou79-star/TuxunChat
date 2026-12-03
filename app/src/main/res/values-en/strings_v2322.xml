@@ -42,10 +42,7 @@
     <!-- Recording overlay zones -->
     <string name="chat_rec_zone_cancel">Cancel</string>
     <string name="chat_rec_zone_send">Release to send</string>
-    <string name="chat_rec_zone_text">Slide here to turn into text</string>
     <string name="chat_rec_release_cancel">Release to cancel</string>
-    <string name="chat_rec_release_text">Release to convert</string>
-    <string name="chat_rec_text_ready">Turned into text — check it before sending</string>
 
     <!-- Group write failures (§84.6, same shape as §83 create) -->
     <string name="group_invite_refused">The invite did not go through: the server refused while %1$s (%2$s). Retrying usually does not help — show this message to the admin so they can check the server.</string>

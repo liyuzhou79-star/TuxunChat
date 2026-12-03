@@ -4930,12 +4930,17 @@ class StructureGuardTest {
                 switchBody.contains("account_current_use")
         )
 
-        // The recording overlay's three zones.
+        // §107: the recording overlay's two zones (cancel /
+        // send) — the slide-to-text zone is gone with
+        // transcription, and its strings with it.
         val bubbles = File(root, "ui/chats/ChatBubbles.kt").readText()
         assertTrue(
-            "the recording panel tracks zones and labels them (§84.5)",
+            "the recording panel tracks two zones and labels them (§84.5)",
             bubbles.contains("armedZone(") &&
-                bubbles.contains("chat_rec_zone_text")
+                bubbles.contains("chat_rec_zone_cancel") &&
+                bubbles.contains("chat_rec_zone_send") &&
+                !bubbles.contains("chat_rec_zone_text") &&
+                !bubbles.contains("Zone.TRANSCRIBE")
         )
 
         // The group-write failure unification (§84.6).
@@ -6322,34 +6327,33 @@ class StructureGuardTest {
         repeat(7) { projectRoot = projectRoot.parentFile!! }
         projectRoot = projectRoot.canonicalFile
 
-        // §94.2: the speed ladder lives in pure logic (VoiceLogic),
-        // the player remembers it per conversation and applies it
-        // with the pitch pinned flat.
+        // §94.2, retired in §107: the speed ladder is gone by
+        // station order (v2.3.44) — VoiceLogic holds no ladder,
+        // the player remembers nothing per conversation, the
+        // pill is gone from both bubbles, and no page passes a
+        // conversation key any more. These assertions pin the
+        // removal, not the feature.
         val logic = File(root, "util/VoiceLogic.kt").readText()
         assertTrue(
-            "VoiceLogic must define the 1 / 1.5 / 2 ladder (§94.2)",
-            logic.contains("SPEED_STEPS") &&
-                logic.contains("fun nextSpeed(") &&
-                logic.contains("fun formatSpeed(")
+            "VoiceLogic must hold no speed ladder (§94.2, retired §107)",
+            !logic.contains("SPEED_STEPS") &&
+                !logic.contains("fun nextSpeed(") &&
+                !logic.contains("fun formatSpeed(")
         )
         val playerRaw = File(root, "util/VoicePlayer.kt").readText()
         assertTrue(
-            "VoicePlayer must remember speeds per conversation (§94.2)",
-            playerRaw.contains("val speeds: StateFlow<Map<String, Float>>") &&
-                playerRaw.contains("fun speedFor(") &&
-                playerRaw.contains("fun cycleSpeed(") &&
-                playerRaw.contains("conversationKey")
+            "VoicePlayer must remember no speeds per conversation (§94.2, retired §107)",
+            !playerRaw.contains("speeds") &&
+                !playerRaw.contains("fun speedFor(") &&
+                !playerRaw.contains("fun cycleSpeed(") &&
+                !playerRaw.contains("conversationKey") &&
+                !playerRaw.contains("PlaybackParams") &&
+                !playerRaw.contains("applySpeed")
         )
         assertTrue(
-            "VoicePlayer must set speed with the pitch pinned to 1x (§94.2)",
-            playerRaw.contains("PlaybackParams") &&
-                playerRaw.contains("setSpeed(") &&
-                playerRaw.contains("setPitch(1f)")
-        )
-        assertTrue(
-            "VoicePlayback must carry its speed and conversation (§94.2)",
-            playerRaw.contains("val speed: Float = 1f") &&
-                playerRaw.contains("val conversationKey: String = \"\"")
+            "VoicePlayback must carry no speed and no conversation (§94.2, retired §107)",
+            !playerRaw.contains("val speed: Float") &&
+                !playerRaw.contains("val conversationKey: String")
         )
 
         // §94.3: completion is the only thing that marks a clip
@@ -6375,44 +6379,37 @@ class StructureGuardTest {
                 !groupRaw.contains("markVoicePlayed")
         )
 
-        // §94.2: both bubbles show the speed pill and pass their
-        // conversation key; the chat page keys by peer, the group
-        // page by group id.
+        // §94.2, retired in §107: neither bubble shows a speed
+        // pill any more, and no page keys anything by
+        // conversation.
         assertTrue(
-            "the 1:1 voice bubble must show the speed pill (§94.2)",
-            bubblesRaw.contains("cycleSpeed(conversationKey)") &&
-                bubblesRaw.contains("formatSpeed(shownSpeed)") &&
-                bubblesRaw.contains("speeds.collectAsState()")
-        )
-        assertTrue(
-            "the group voice bubble must show the speed pill (§94.2)",
-            groupRaw.contains("cycleSpeed(conversationKey)") &&
-                groupRaw.contains("formatSpeed(shownSpeed)") &&
-                groupRaw.contains("speeds.collectAsState()")
+            "neither voice bubble may show a speed pill (§94.2, retired §107)",
+            !bubblesRaw.contains("cycleSpeed(") &&
+                !bubblesRaw.contains("formatSpeed(") &&
+                !bubblesRaw.contains("speeds.collectAsState()") &&
+                !groupRaw.contains("cycleSpeed(") &&
+                !groupRaw.contains("formatSpeed(") &&
+                !groupRaw.contains("speeds.collectAsState()")
         )
         val chatScreen = File(root, "ui/chats/ChatScreen.kt").readText()
         assertTrue(
-            "the 1:1 page must key speeds by peer (§94.2)",
-            chatScreen.contains("conversationKey = \"dm:")
-        )
-        assertTrue(
-            "the group page must key speeds by group (§94.2)",
-            groupRaw.contains("conversationKey = \"group:")
+            "no page may pass a conversation key for speeds (§94.2, retired §107)",
+            !chatScreen.contains("conversationKey") &&
+                !groupRaw.contains("conversationKey")
         )
 
-        // §94.4: the transcription result copies on long-press —
-        // a real result only — in both the 1:1 and group bubbles.
+        // §94.4, retired in §107: transcription is gone by
+        // station order — no transcript state, no transcript
+        // copy, no VoiceTranscriber file at all.
         assertTrue(
-            "the 1:1 transcript must copy on long-press, real results only (§94.4)",
-            bubblesRaw.contains("transcriptCopyable") &&
-                bubblesRaw.contains("chat_transcript_copied") &&
-                bubblesRaw.contains("clipboard.setText(AnnotatedString(it))")
-        )
-        assertTrue(
-            "the group transcript must copy on long-press, real results only (§94.4)",
-            groupRaw.contains("transcriptCopyable") &&
-                groupRaw.contains("chat_transcript_copied") &&
-                groupRaw.contains("clipboard.setText(AnnotatedString(it))")
+            "neither bubble may hold transcription state (§94.4, retired §107)",
+            !bubblesRaw.contains("transcriptCopyable") &&
+                !bubblesRaw.contains("chat_transcript_copied") &&
+                !bubblesRaw.contains("VoiceTranscriber") &&
+                !groupRaw.contains("transcriptCopyable") &&
+                !groupRaw.contains("chat_transcript_copied") &&
+                !groupRaw.contains("VoiceTranscriber") &&
+                !File(root, "util/VoiceTranscriber.kt").exists()
         )
 
         // §94.5, retired in §95: the version pin lives only in the
@@ -6431,7 +6428,8 @@ class StructureGuardTest {
         assertTrue(
             "strings_v2332 must exist in both locales with the same keys (§94.5)",
             zhKeys.isNotEmpty() && zhKeys == enKeys &&
-                zhKeys.contains("chat_transcript_copied")
+                zhKeys.contains("about_log_2332") &&
+                !zhKeys.contains("chat_transcript_copied")
         )
         assertTrue(
             "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§94.5)",
@@ -7071,32 +7069,17 @@ class StructureGuardTest {
         repeat(7) { projectRoot = projectRoot.parentFile!! }
         projectRoot = projectRoot.canonicalFile
 
-        // §100.1: the ticker and the completion listener must read
-        // the speed live — a mid-playback cycleSpeed must survive
-        // to the end of the clip, not be overwritten by the speed
-        // captured when playback started.
+        // §100.1, retired in §107: the live-speed rule died
+        // with the speed feature (v2.3.44) — the ticker and the
+        // completion listener write a plain VoicePlayback now,
+        // and speedFor / cycleSpeed / applySpeed are gone.
         val player = File(root, "util/VoicePlayer.kt").readText()
         assertTrue(
-            "completion must write the live speed, not the start speed (§100.1)",
-            player.substringAfter("setOnCompletionListener")
-                .substringBefore("p.prepare()")
-                .contains("speed = speedFor(conversationKey)")
-        )
-        assertTrue(
-            "the ticker must write the live speed, not the start speed (§100.1)",
-            player.substringAfter("private fun startTicker(")
-                .substringBefore("private fun stopTicker()")
-                .contains("speed = speedFor(conversationKey)")
-        )
-        assertTrue(
-            "startTicker must not take a start-time speed parameter (§100.1)",
-            !player.substringAfter("private fun startTicker(")
-                .substringBefore(") {")
-                .contains("speed: Float")
-        )
-        assertTrue(
-            "cycleSpeed must still retune the live player at once (§100.1)",
-            player.contains("applySpeed(it, next)")
+            "VoicePlayer must hold no live-speed wiring (§100.1, retired §107)",
+            !player.contains("speedFor(") &&
+                !player.contains("cycleSpeed") &&
+                !player.contains("applySpeed") &&
+                !player.contains("speed = ")
         )
 
         // §100.2: the version nail (2.3.38 / vc90) retired to
@@ -7622,13 +7605,11 @@ class StructureGuardTest {
                 triples.take(24).drop(1).all { it.second == "false" }
         )
 
-        // §105.4: version bump; no new permissions, no new schema.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.43 / versionCode 95 (§105.4)",
-            gradle.contains("versionCode = 95") &&
-                gradle.contains("versionName = \"2.3.43\"")
-        )
+        // §105.4, retired in §107: the version pin lives only
+        // in the newest guard test — 2.3.44 / versionCode 96 is
+        // pinned by v2344_voiceAndMeStaysWired below, and this
+        // §105 test no longer gets to claim the tree is 2.3.43.
+        // (The schema-untouched nail stays.)
         assertTrue(
             "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§105.4)",
             File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
@@ -7758,16 +7739,189 @@ class StructureGuardTest {
             )
         }
 
-        // §106.3: version is still 2.3.43 / versionCode 95; no new
-        // permissions, no new schema.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.43 / versionCode 95 (§106.3)",
-            gradle.contains("versionCode = 95") &&
-                gradle.contains("versionName = \"2.3.43\"")
-        )
+        // §106.3, retired in §107: the version pin lives only
+        // in the newest guard test — 2.3.44 / versionCode 96 is
+        // pinned by v2344_voiceAndMeStaysWired below.
+        // (The schema-untouched nail stays, and the §106.1 /
+        // §106.2 no-nested-scroll nails stay in force.)
         assertTrue(
             "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§106.3)",
+            File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
+                File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
+                File(projectRoot, "schema-v21.sql").readText()
+                    .contains("case when p_kind = 'gift' then 'gift_out'") &&
+                File(projectRoot, "schema-v22.sql").readText().contains("tcpay_checkins") &&
+                File(projectRoot, "schema-v23.sql").readText().contains("group_join_requests") &&
+                File(projectRoot, "schema-v24.sql").readText()
+                    .contains("group_transfer_ownership")
+        )
+    }
+
+    /**
+     * §107 guards (v2.3.44): voice speed + transcription removed
+     * by station order, bubble width by duration, the unheard dot
+     * to the bottom-left, the Me tab height + top safe distance,
+     * and the wallet failure copy wired to "server still needs
+     * one step" (§107.7).
+     */
+    @Test
+    fun v2344_voiceAndMeStaysWired() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §107.3: version bump; no new permissions, no new schema.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.44 / versionCode 96 (§107.3)",
+            gradle.contains("versionCode = 96") &&
+                gradle.contains("versionName = \"2.3.44\"")
+        )
+
+        // Speed is gone from pure logic and from the player;
+        // toggle takes only a message id and a bytes provider.
+        val logic = File(root, "util/VoiceLogic.kt").readText()
+        assertTrue(
+            "VoiceLogic must hold no speed ladder and no TRANSCRIBE zone (§107.3)",
+            !logic.contains("SPEED_STEPS") &&
+                !logic.contains("nextSpeed") &&
+                !logic.contains("formatSpeed") &&
+                !logic.contains("TRANSCRIBE") &&
+                logic.contains("min(122 + sec * 6, 240)")
+        )
+        val playerRaw = File(root, "util/VoicePlayer.kt").readText()
+        assertTrue(
+            "VoicePlayer must hold no speed or conversation state (§107.3)",
+            !playerRaw.contains("speeds") &&
+                !playerRaw.contains("cycleSpeed") &&
+                !playerRaw.contains("applySpeed") &&
+                !playerRaw.contains("PlaybackParams") &&
+                !playerRaw.contains("conversationKey") &&
+                playerRaw.contains("fun toggle(messageId: String, bytesProvider: () -> ByteArray?)")
+        )
+        assertTrue(
+            "VoiceTranscriber.kt must not exist (§107.3)",
+            !File(root, "util/VoiceTranscriber.kt").exists()
+        )
+
+        // Both bubbles: no speed pill, no transcript, the dot
+        // at the bottom-left, weight-distributed bars.
+        val bubblesRaw = File(root, "ui/chats/ChatBubbles.kt").readText()
+        val groupRaw = File(root, "ui/groups/GroupChatScreen.kt").readText()
+        val bubbleScope = bubblesRaw.substringAfter("fun VoiceBubbleContent(")
+            .substringBefore("// ---- input bar ----")
+        val groupBubbleScope = groupRaw.substringAfter("private fun GroupVoiceBubbleContent(")
+            .substringBefore("private fun GroupImageBubbleContent(")
+        assertTrue(
+            "neither voice bubble may reference speed or transcription (§107.3)",
+            !bubblesRaw.contains("cycleSpeed") &&
+                !bubblesRaw.contains("formatSpeed") &&
+                !bubblesRaw.contains("transcriptCopyable") &&
+                !bubblesRaw.contains("VoiceTranscriber") &&
+                !bubblesRaw.contains("chat_transcribe") &&
+                !groupRaw.contains("cycleSpeed") &&
+                !groupRaw.contains("formatSpeed") &&
+                !groupRaw.contains("transcriptCopyable") &&
+                !groupRaw.contains("VoiceTranscriber") &&
+                !groupRaw.contains("chat_transcribe")
+        )
+        assertTrue(
+            "the unheard dot sits at the bottom-left in both bubbles (§107.3)",
+            bubbleScope.contains("Alignment.BottomStart") &&
+                !bubbleScope.contains("Alignment.TopEnd") &&
+                groupBubbleScope.contains("Alignment.BottomStart") &&
+                !groupBubbleScope.contains("Alignment.TopEnd")
+        )
+        assertTrue(
+            "waveform bars are weight-distributed, never fixed-width (§107.3)",
+            bubbleScope.contains(".weight(1f)") &&
+                !bubbleScope.contains("width(3.dp)") &&
+                groupBubbleScope.contains(".weight(1f)") &&
+                !groupBubbleScope.contains("width(3.dp)")
+        )
+
+        // The recording panel has two zones only.
+        assertTrue(
+            "the recording panel must hold no transcribe zone or strings (§107.3)",
+            !bubblesRaw.contains("chat_rec_zone_text") &&
+                !bubblesRaw.contains("chat_rec_release_text") &&
+                !bubblesRaw.contains("Zone.TRANSCRIBE")
+        )
+
+        // The transcribe strings are gone from both locales of
+        // all three files; the versioned about-log is bilingual.
+        val goneKeys = listOf(
+            "chat_transcribe", "chat_transcribing",
+            "chat_transcribe_unavailable", "chat_transcript_copied",
+            "chat_rec_zone_text", "chat_rec_release_text",
+            "chat_rec_text_ready"
+        )
+        for ((dir, file) in listOf(
+            "values" to "strings_core.xml",
+            "values" to "strings_v2332.xml",
+            "values" to "strings_v2322.xml",
+            "values-en" to "strings_core.xml",
+            "values-en" to "strings_v2332.xml",
+            "values-en" to "strings_v2322.xml"
+        )) {
+            val text = File(resDir, "$dir/$file").readText()
+            for (key in goneKeys) {
+                assertTrue("$key must be gone from $dir/$file (§107.3)", !text.contains(key))
+            }
+        }
+
+        // The Me tab: status-bar inset on the outer column, the
+        // tightened identity padding, the 8dp capsule gap, three
+        // 58dp rows.
+        val mainScreen = File(root, "ui/main/MainScreen.kt").readText()
+        val meTab = mainScreen.substringAfter("private fun MeTab(")
+            .substringBefore("private fun MeStatusCapsule(")
+        assertTrue(
+            "the Me tab must take the status-bar inset and the tightened heights (§107.6)",
+            meTab.contains("statusBarsPadding()") &&
+                meTab.contains("top = 20.dp, bottom = 16.dp") &&
+                meTab.contains("start = 88.dp, top = 8.dp") &&
+                meTab.split("height(58.dp)").size - 1 == 3
+        )
+
+        // The About log tops at v2.3.44, v2.3.43 is history now.
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.44 with v2.3.43 as history (§107.3)",
+            meScreens.contains("Triple(\"v2.3.44\", true, R.string.about_log_2344)") &&
+                meScreens.contains("Triple(\"v2.3.43\", false, R.string.about_log_2343)")
+        )
+        val zh44 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2344.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en44 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2344.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2344 must exist in both locales with the same keys (§107.3)",
+            zh44.isNotEmpty() && zh44 == en44 &&
+                zh44.contains("about_log_2344")
+        )
+
+        // §107.7: a decode failure naming a tcpay type is a
+        // missing schema, and both wallet ledger branches map
+        // RPC_MISSING to the ServerPending card.
+        val tcpayRepo = File(root, "data/TcpayRepository.kt").readText()
+        assertTrue(
+            "classify must map a tcpay decode failure to RPC_MISSING (§107.7)",
+            tcpayRepo.contains("SerializationException") &&
+                tcpayRepo.contains("raw.contains(\"tcpay\")")
+        )
+        val tcpayScreens = File(root, "ui/tcpay/TcpayScreens.kt").readText()
+        assertTrue(
+            "both wallet ledger branches must map RPC_MISSING to ServerPending (§107.7)",
+            tcpayScreens.split("ledger.failure == TcpayRepository.Failure.RPC_MISSING").size - 1 == 2
+        )
+
+        assertTrue(
+            "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§107.3)",
             File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
                 File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
                 File(projectRoot, "schema-v21.sql").readText()

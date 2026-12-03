@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.44 (§107): voice speed + transcription removed, bubble
+     width by duration, unheard-voice dot to the bottom-left, Me
+     tab height + top safe distance, wallet failure copy wired. -->
+<resources>
+    <string name="about_log_2344">Voice speed and transcription are gone: the speed button on voice bubbles is removed and clips play at a fixed speed; the "Transcribe" item in the long-press menu is gone too — transcription never worked once on this phone, so removing it is more honest than pretending it works. Voice bubbles now show their length clearly: longer clips get wider bubbles, short ones stay narrow. Unheard voice messages carry a small red dot at the bubble\'s bottom-left corner, and it only disappears once the clip has been heard all the way through. The Me tab now follows WeChat\'s rhythm with tighter heights and breathing room at the top, no longer pressed against the status bar. And when the wallet can\'t open, it will plainly say the server still needs one step instead of a vague "something went wrong".</string>
+</resources>
