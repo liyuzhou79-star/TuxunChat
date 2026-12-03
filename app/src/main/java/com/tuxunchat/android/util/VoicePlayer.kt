@@ -1,11 +1,15 @@
 package com.tuxunchat.android.util
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaDataSource
 import android.media.MediaPlayer
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -44,8 +48,9 @@ data class VoicePlayback(
  */
 class VoicePlayer(context: Context) {
 
+    private val appContext = context.applicationContext
     private val audioManager =
-        context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val speechAttributes = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_MEDIA)
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
@@ -96,6 +101,47 @@ class VoicePlayer(context: Context) {
     private fun abandonFocus() {
         focusRequest?.let { runCatching { audioManager.abandonAudioFocusRequest(it) } }
         focusRequest = null
+    }
+
+    /**
+     * §137.1: headphones unplugged mid-clip. Unplugging only
+     * broadcasts ACTION_AUDIO_BECOMING_NOISY — it never produces
+     * an audio-focus loss, so the focus listener above cannot
+     * catch it, and the clip used to keep playing out of the
+     * speaker for everyone nearby to hear. MusicPlayer has had
+     * this receiver all along; the voice player gets the same
+     * one. The pause deliberately does NOT arm
+     * pausedByFocusLoss: plugging back in must not auto-resume —
+     * the user taps the bubble to pick up where it stopped (the
+     * resume path re-requests focus), and a pause never marks
+     * the clip listened.
+     */
+    private val noisyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                pauseForNoisy()
+            }
+        }
+    }
+
+    init {
+        runCatching {
+            ContextCompat.registerReceiver(
+                appContext,
+                noisyReceiver,
+                IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+        }
+    }
+
+    private fun pauseForNoisy() {
+        val p = player ?: return
+        if (_state.value.playing) {
+            runCatching { p.pause() }
+            abandonFocus()
+            _state.value = _state.value.copy(playing = false)
+        }
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)

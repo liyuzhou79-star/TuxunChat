@@ -71,6 +71,19 @@ object VoiceLogic {
     fun shouldAutoStop(elapsedMs: Long): Boolean =
         elapsedMs >= MAX_DURATION_SEC * 1000L
 
+    /**
+     * §137.2: whether a take survives a [VoiceRecorder.finish]
+     * whose `stop()` threw. At the cap the recorder stops itself
+     * (setMaxDuration → MEDIA_RECORDER_INFO_MAX_DURATION_REACHED,
+     * and the stop is asynchronous), so a `stop()` after it throws
+     * IllegalStateException even though the file is already
+     * finalised — that take must be kept. Before the cap a failed
+     * `stop()` means the take is genuinely unusable, so it is
+     * still dropped exactly as before.
+     */
+    fun keepTakeAfterStopFailure(elapsedMs: Long): Boolean =
+        elapsedMs >= MAX_DURATION_SEC * 1000L
+
     /** Whole seconds to store in the payload: clamped to 1..60. */
     fun durationSecFor(elapsedMs: Long): Int {
         val sec = (elapsedMs / 1000L).toInt()

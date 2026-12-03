@@ -104,13 +104,20 @@ class VoiceRecorder(context: Context, private val scope: CoroutineScope) {
         _state.value = RecordingState()
         val stopped = runCatching { r.stop(); true }.getOrDefault(false)
         runCatching { r.release() }
-        if (!stopped || out == null) {
-            runCatching { out?.delete() }
+        if (out == null) return null
+        // §137.2: a stop() that throws before the cap means the
+        // take is unusable — drop it as before. At (or past) the
+        // cap the recorder stopped itself on
+        // MEDIA_RECORDER_INFO_MAX_DURATION_REACHED and stop()
+        // throws even though the file is already finalised — keep
+        // that take instead of silently losing a full minute.
+        if (!stopped && !VoiceLogic.keepTakeAfterStopFailure(elapsed)) {
+            runCatching { out.delete() }
             return null
         }
         val bytes = runCatching { out.readBytes() }.getOrNull()
         runCatching { out.delete() }
-        return bytes?.let { it to elapsed }
+        return bytes?.takeIf { it.isNotEmpty() }?.let { it to elapsed }
     }
 
     /** Stops and throws the take away. */

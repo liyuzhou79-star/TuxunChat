@@ -166,6 +166,16 @@ class VoiceLogicTest {
         assertEquals(0, VoiceLogic.playedBars(emptyList(), 0.5f))
     }
 
+    // ---- §137.2: a capped take survives a throwing stop() ----
+
+    @Test
+    fun keepTakeAfterStopFailure_onlyAtOrPastTheCap() {
+        assertFalse(VoiceLogic.keepTakeAfterStopFailure(0))
+        assertFalse(VoiceLogic.keepTakeAfterStopFailure(59_999))
+        assertTrue(VoiceLogic.keepTakeAfterStopFailure(60_000))
+        assertTrue(VoiceLogic.keepTakeAfterStopFailure(61_000))
+    }
+
     // ---- §107: playback speed removed (v2.3.44) — the six
     // speed tests are deleted with the feature, not kept as
     // dead assertions. Voice plays at a fixed speed now.

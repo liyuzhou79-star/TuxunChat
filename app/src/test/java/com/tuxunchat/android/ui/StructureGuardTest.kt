@@ -10708,8 +10708,8 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §136: the nail moves to 2.3.73 / vc125 — the version
-        // pin lives only in the newest guard test (v2373_session).
+        // §137: the nail moves to 2.3.74 / vc126 — the version
+        // pin lives only in the newest guard test (v2374_session).
         // (The version assertion that used to live here moved
         // with it; this guard keeps only the schema pins below.)
         // §135: no new schema this version — the v19–v29 pins
@@ -10735,8 +10735,8 @@ class StructureGuardTest {
             )
         }
 
-        // §136: the About log tops at v2.3.73 now — the top-entry
-        // assertion moved to v2373_session with the version pin.
+        // §137: the About log tops at v2.3.74 now — the top-entry
+        // assertion moved to v2374_session with the version pin.
 
         // §135: the new strings exist in both locales, same keys.
         val zh72 = Regex("name=\"([^\"]+)\"")
@@ -10764,14 +10764,11 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §136: the nail moves to 2.3.73 / vc125 — the version
-        // pin lives only in the newest guard test.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.73 / versionCode 125 (§136)",
-            gradle.contains("versionCode = 125") &&
-                gradle.contains("versionName = \"2.3.73\"")
-        )
+        // §137: the nail moves to 2.3.74 / vc126 — the version
+        // pin lives only in the newest guard test (v2374_session).
+        // (The version and About-top assertions that used to live
+        // here moved with it; this guard keeps only the schema
+        // pins and the strings check below.)
         // §136: no new schema this version — the v19–v29 pins
         // carry over unchanged from §133.
         val pinnedMd5 = mapOf(
@@ -10795,13 +10792,8 @@ class StructureGuardTest {
             )
         }
 
-        // §136: the About log tops at v2.3.73, v2.3.72 is history.
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.73 with v2.3.72 as history (§136)",
-            meScreens.contains("Triple(\"v2.3.73\", true, R.string.about_log_2373)") &&
-                meScreens.contains("Triple(\"v2.3.72\", false, R.string.about_log_2372)")
-        )
+        // §137: the About-top assertion moved to v2374_session
+        // with the version pin.
 
         // §136: the new strings exist in both locales, same keys.
         val zh73 = Regex("name=\"([^\"]+)\"")
@@ -10818,6 +10810,151 @@ class StructureGuardTest {
                         "about_log_2373"
                     )
                 )
+        )
+    }
+
+    @Test
+    fun v2374_session() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §137: the nail moves to 2.3.74 / vc126 — the version
+        // pin lives only in the newest guard test.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.74 / versionCode 126 (§137)",
+            gradle.contains("versionCode = 126") &&
+                gradle.contains("versionName = \"2.3.74\"")
+        )
+        // §137: no new schema this version — the v19–v29 pins
+        // carry over unchanged from §133.
+        val pinnedMd5 = mapOf(
+            "schema-v19.sql" to "621d7c6783062518aeba0f17b6c67038",
+            "schema-v20.sql" to "77f686eabb2257c1e33888cea2c6d6a2",
+            "schema-v21.sql" to "58d2f78bb53913e3a1ab05d2ae53c0de",
+            "schema-v22.sql" to "e6a7325a2e833fb5f02b0e2e78e4851c",
+            "schema-v23.sql" to "fb85e00e4a82a3c96979533769deb747",
+            "schema-v24.sql" to "adaec838a6516c4680ebafe0e3e1a962",
+            "schema-v25.sql" to "15077a456f851c47f2fc4e5ef038f4b9",
+            "schema-v26.sql" to "f20c943325248cf1ffb78c2c33c49fe2",
+            "schema-v27.sql" to "6c5c6041c6f647195161e5cbe0e3721b",
+            "schema-v28.sql" to "bc372ecae760a63fefcd199f9fbe6d9c",
+            "schema-v29.sql" to "1ec006fe96a742e3019b04273fb94924"
+        )
+        for ((name, md5) in pinnedMd5) {
+            val file = File(projectRoot, name)
+            assertTrue(
+                "$name md5 is pinned (§133)",
+                file.exists() && md5Hex(file) == md5
+            )
+        }
+
+        // §137: the About log tops at v2.3.74, v2.3.73 is history.
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.74 with v2.3.73 as history (§137)",
+            meScreens.contains("Triple(\"v2.3.74\", true, R.string.about_log_2374)") &&
+                meScreens.contains("Triple(\"v2.3.73\", false, R.string.about_log_2373)")
+        )
+
+        // §137: the new strings exist in both locales, same keys.
+        val zh74 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2374.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en74 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2374.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2374 must exist in both locales with the same keys (§137)",
+            zh74.isNotEmpty() && zh74 == en74 &&
+                zh74.containsAll(
+                    listOf(
+                        "about_log_2374"
+                    )
+                )
+        )
+    }
+
+    /**
+     * §137.1 F1: unplugging the headphones mid-clip used to keep
+     * the voice message playing out of the speaker — VoicePlayer
+     * never registered an ACTION_AUDIO_BECOMING_NOISY receiver,
+     * and unplugging never produces an audio-focus loss, so the
+     * focus listener could not catch it either (MusicPlayer has
+     * had the receiver all along). The voice player now mirrors
+     * music: the receiver pauses on becoming-noisy, and the pause
+     * deliberately does not arm pausedByFocusLoss, so plugging
+     * back in never auto-resumes — the user taps the bubble.
+     */
+    @Test
+    fun v2374_voice_pauses_on_unplug() {
+        val root = mainSourceRoot()
+        val player = File(root, "util/VoicePlayer.kt").readText()
+        assertTrue(
+            "VoicePlayer must register the becoming-noisy receiver (§137.1 F1)",
+            player.contains(
+                "IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)"
+            ) &&
+                player.contains("ContextCompat.registerReceiver(") &&
+                player.contains("ContextCompat.RECEIVER_NOT_EXPORTED")
+        )
+        assertTrue(
+            "the receiver must pause on becoming-noisy (§137.1 F1)",
+            player.contains("if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY)") &&
+                player.contains("pauseForNoisy()")
+        )
+        val pauseStart = player.indexOf("private fun pauseForNoisy()")
+        assertTrue(
+            "VoicePlayer must have a pauseForNoisy (§137.1 F1)",
+            pauseStart >= 0
+        )
+        val pauseBody = player.substring(pauseStart, player.indexOf("\n    }", pauseStart))
+        assertTrue(
+            "pauseForNoisy must pause, abandon focus and clear playing (§137.1 F1)",
+            pauseBody.contains("runCatching { p.pause() }") &&
+                pauseBody.contains("abandonFocus()") &&
+                pauseBody.contains("_state.value = _state.value.copy(playing = false)")
+        )
+        assertTrue(
+            "pauseForNoisy must not arm auto-resume (§137.1 F1)",
+            !pauseBody.contains("pausedByFocusLoss")
+        )
+    }
+
+    /**
+     * §137.2 F2: a voice recorded to the full 60-second cap used
+     * to vanish silently — the recorder stops itself on
+     * MEDIA_RECORDER_INFO_MAX_DURATION_REACHED (asynchronously),
+     * so finish()'s stop() throws and the old code treated any
+     * throwing stop() as a failed take, deleted the file and
+     * returned null. finish() now keeps the take when the stop
+     * failed at or past the cap (the pure decision lives in
+     * VoiceLogic.keepTakeAfterStopFailure), still drops a take
+     * whose stop failed before the cap, and never returns an
+     * empty file.
+     */
+    @Test
+    fun v2374_recorder_keeps_capped_take() {
+        val root = mainSourceRoot()
+        val logic = File(root, "util/VoiceLogic.kt").readText()
+        assertTrue(
+            "VoiceLogic must decide capped-take survival (§137.2 F2)",
+            logic.contains("fun keepTakeAfterStopFailure(elapsedMs: Long): Boolean") &&
+                logic.contains("elapsedMs >= MAX_DURATION_SEC * 1000L")
+        )
+        val recorder = File(root, "util/VoiceRecorder.kt").readText()
+        assertTrue(
+            "finish() must keep a capped take whose stop() threw (§137.2 F2)",
+            recorder.contains(
+                "if (!stopped && !VoiceLogic.keepTakeAfterStopFailure(elapsed)) {"
+            )
+        )
+        assertTrue(
+            "finish() must not return an empty file (§137.2 F2)",
+            recorder.contains("bytes?.takeIf { it.isNotEmpty() }?.let { it to elapsed }")
         )
     }
 
