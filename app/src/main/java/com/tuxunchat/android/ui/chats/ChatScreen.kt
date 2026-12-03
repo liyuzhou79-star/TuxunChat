@@ -1862,7 +1862,7 @@ fun ChatScreen(
                     onForward = { message -> forwardMessage(message) },
                     onFavorite = { message -> favoriteMessage(message) },
                     onOpenMergedRecord = { message -> openMergedRecord(message) },
-                    onRecall = { message ->,
+                    onRecall = { message ->
                         scope.launch {
                             if (!app.chat.recall(message)) {
                                 app.haptics.perform(HapticLevel.L4)
