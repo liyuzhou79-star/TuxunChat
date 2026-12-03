@@ -26,7 +26,9 @@ class MessageEditLogicTest {
         createdMs: Long = now - 60_000,
         isText: Boolean = true,
         burnSeconds: Int? = null,
-        recalledAt: Long? = null
+        // The real Target carries the recall stamp as an ISO
+        // string (same as the message rows), not millis.
+        recalledAt: String? = null
     ) = MessageEditLogic.Target(
         messageId = id,
         senderId = senderId,
@@ -53,18 +55,18 @@ class MessageEditLogicTest {
     )
 
     private fun canEdit(
-        mine: Boolean = true,
+        isMine: Boolean = true,
         isText: Boolean = true,
         decoded: TextEnvelope.Decoded? = plainText(),
         createdMs: Long = now - 60_000,
-        recalledAt: Long? = null,
+        recalledAt: String? = null,
         burnSeconds: Int? = null,
         tempRoom: Boolean = false,
         pending: Boolean = false,
         failed: Boolean = false,
         nowMs: Long = now
     ) = MessageEditLogic.canEdit(
-        mine = mine,
+        isMine = isMine,
         isText = isText,
         decoded = decoded,
         createdMs = createdMs,
@@ -85,7 +87,7 @@ class MessageEditLogicTest {
 
     @Test
     fun othersMessage_cannotEdit() {
-        assertFalse(canEdit(mine = false))
+        assertFalse(canEdit(isMine = false))
     }
 
     @Test
@@ -130,7 +132,7 @@ class MessageEditLogicTest {
 
     @Test
     fun recalled_cannotEdit() {
-        assertFalse(canEdit(recalledAt = now - 10_000))
+        assertFalse(canEdit(recalledAt = "2026-12-03T08:00:00Z"))
     }
 
     @Test
@@ -293,7 +295,7 @@ class MessageEditLogicTest {
     @Test
     fun editForRecalledTarget_isDropped() {
         val folded = MessageEditLogic.editsFor(
-            mapOf("t-1" to target(recalledAt = now - 5_000)),
+            mapOf("t-1" to target(recalledAt = "2026-12-03T08:00:00Z")),
             listOf(edit())
         )
         assertNull(folded["t-1"])

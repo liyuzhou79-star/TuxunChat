@@ -9086,8 +9086,8 @@ class StructureGuardTest {
         val editLogic = File(root, "data/MessageEditLogic.kt").readText()
         assertTrue(
             "MessageEditLogic carries the window, the gate and the fold (§113.1)",
-            editLogic.contains("EDIT_WINDOW_MS = 300000") &&
-                editLogic.contains("SKEW_TOLERANCE_MS = 60000") &&
+            editLogic.contains("EDIT_WINDOW_MS = 5 * 60 * 1000L") &&
+                editLogic.contains("SKEW_TOLERANCE_MS = 60_000L") &&
                 editLogic.contains("fun canEdit(") &&
                 editLogic.contains("fun editsFor(") &&
                 editLogic.contains("data class EditedBody(") &&
