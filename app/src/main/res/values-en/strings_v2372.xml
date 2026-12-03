@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.72 (§135): Moments publishing, status and Discover bug sweep — the publish, browse, status and Discover-entry chains were checked end to end. Three orphaned-file issues were fixed: a failed post no longer leaves its uploaded images or video on the server, clearing a status now removes its image too, and publishing a new status clears the replaced old status rows and their images. The payment side was re-checked as usual: payment PIN, transfers and packets, and the failure classifier all behave as they should. -->
+<resources>
+    <string name="about_log_2372">Moments publishing, status and Discover bug sweep: posting, browsing, statuses and the Discover entries were all checked end to end. Three orphaned-file issues were fixed — a failed post no longer leaves its uploaded images or video on the server, clearing a status now removes its image too, and publishing a new status clears the replaced old status rows and their images. The payment side was re-checked as usual: payment PIN, transfers and packets, and the failure classifier all behave as they should.</string>
+</resources>

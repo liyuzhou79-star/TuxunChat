@@ -10652,14 +10652,10 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §134: the nail moves to 2.3.71 / vc123 — the version
-        // pin lives only in the newest guard test.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.71 / versionCode 123 (§134)",
-            gradle.contains("versionCode = 123") &&
-                gradle.contains("versionName = \"2.3.71\"")
-        )
+        // §135: the nail moves to 2.3.72 / vc124 — the version
+        // pin lives only in the newest guard test (v2372_session).
+        // (The version assertion that used to live here moved
+        // with it; this guard keeps only the schema pins below.)
         // §134: no new schema this version — the v19–v29 pins
         // carry over unchanged from §133.
         val pinnedMd5 = mapOf(
@@ -10683,13 +10679,8 @@ class StructureGuardTest {
             )
         }
 
-        // §134: the About log tops at v2.3.71, v2.3.70 is history.
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.71 with v2.3.70 as history (§134)",
-            meScreens.contains("Triple(\"v2.3.71\", true, R.string.about_log_2371)") &&
-                meScreens.contains("Triple(\"v2.3.70\", false, R.string.about_log_2370)")
-        )
+        // §134: the About log tops at v2.3.71 now — the top-entry
+        // assertion moved to v2372_session with the version pin.
 
         // §134: the new strings exist in both locales, same keys.
         val zh71 = Regex("name=\"([^\"]+)\"")
@@ -10706,6 +10697,155 @@ class StructureGuardTest {
                         "about_log_2371"
                     )
                 )
+        )
+    }
+
+    @Test
+    fun v2372_session() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §135: the nail moves to 2.3.72 / vc124 — the version
+        // pin lives only in the newest guard test.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.72 / versionCode 124 (§135)",
+            gradle.contains("versionCode = 124") &&
+                gradle.contains("versionName = \"2.3.72\"")
+        )
+        // §135: no new schema this version — the v19–v29 pins
+        // carry over unchanged from §133.
+        val pinnedMd5 = mapOf(
+            "schema-v19.sql" to "621d7c6783062518aeba0f17b6c67038",
+            "schema-v20.sql" to "77f686eabb2257c1e33888cea2c6d6a2",
+            "schema-v21.sql" to "58d2f78bb53913e3a1ab05d2ae53c0de",
+            "schema-v22.sql" to "e6a7325a2e833fb5f02b0e2e78e4851c",
+            "schema-v23.sql" to "fb85e00e4a82a3c96979533769deb747",
+            "schema-v24.sql" to "adaec838a6516c4680ebafe0e3e1a962",
+            "schema-v25.sql" to "15077a456f851c47f2fc4e5ef038f4b9",
+            "schema-v26.sql" to "f20c943325248cf1ffb78c2c33c49fe2",
+            "schema-v27.sql" to "6c5c6041c6f647195161e5cbe0e3721b",
+            "schema-v28.sql" to "bc372ecae760a63fefcd199f9fbe6d9c",
+            "schema-v29.sql" to "1ec006fe96a742e3019b04273fb94924"
+        )
+        for ((name, md5) in pinnedMd5) {
+            val file = File(projectRoot, name)
+            assertTrue(
+                "$name md5 is pinned (§133)",
+                file.exists() && md5Hex(file) == md5
+            )
+        }
+
+        // §135: the About log tops at v2.3.72, v2.3.71 is history.
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.72 with v2.3.71 as history (§135)",
+            meScreens.contains("Triple(\"v2.3.72\", true, R.string.about_log_2372)") &&
+                meScreens.contains("Triple(\"v2.3.71\", false, R.string.about_log_2371)")
+        )
+
+        // §135: the new strings exist in both locales, same keys.
+        val zh72 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2372.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en72 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2372.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2372 must exist in both locales with the same keys (§135)",
+            zh72.isNotEmpty() && zh72 == en72 &&
+                zh72.containsAll(
+                    listOf(
+                        "about_log_2372"
+                    )
+                )
+        )
+    }
+
+    /**
+     * §135.1 F1: a failed moments publish used to leave its
+     * uploaded images / video behind as orphans — publishNow()
+     * uploaded first and inserted last, with no cleanup on the
+     * failure path. The repository now has a best-effort
+     * deleteFiles, and the failure branch (the success path
+     * already returned above it) calls it with every path that
+     * went up.
+     */
+    @Test
+    fun v2372_publish_failure_cleans_uploads() {
+        val root = mainSourceRoot()
+        val repo = File(root, "data/MomentsRepository.kt").readText()
+        assertTrue(
+            "MomentsRepository must have a best-effort deleteFiles (§135.1 F1)",
+            repo.contains("suspend fun deleteFiles(paths: List<String>)") &&
+                repo.contains("client.storage.from(BUCKET).delete(paths)")
+        )
+        val screen = File(root, "ui/discover/MomentsComposeScreen.kt").readText()
+        assertTrue(
+            "a failed publish must clean the uploaded paths and video (§135.1 F1)",
+            screen.contains("app.moments.deleteFiles(paths + listOfNotNull(videoPath))")
+        )
+    }
+
+    /**
+     * §135.3 F2: clearing my status used to delete only the row
+     * — the image then had no owner left to sweep it (the server
+     * cron and the launch sweep both key off live rows, and the
+     * 7-day media sweep excludes the status/ subdir), so it sat
+     * in the bucket forever. clearMine now deletes the bucket
+     * image and the local copies once the row delete succeeds.
+     */
+    @Test
+    fun v2372_clear_status_cleans_image() {
+        val root = mainSourceRoot()
+        val repo = File(root, "data/StatusRepository.kt").readText()
+        assertTrue(
+            "clearMine must delete the bucket image once the row is gone (§135.3 F2)",
+            repo.contains("client.storage.from(MomentsRepository.BUCKET).delete(listOf(imagePath))")
+        )
+        assertTrue(
+            "clearMine must also drop the local copies (§135.3 F2)",
+            repo.contains("deleteLocalCopy(me, imagePath)")
+        )
+        assertTrue(
+            "the image cleanup must only run when the row delete succeeded (§135.3 F2)",
+            repo.contains("if (!deleted) return false")
+        )
+    }
+
+    /**
+     * §135.3 F3: publishing a status used to insert a new row
+     * every time and leave the old ones standing — they still
+     * fired the 3-day image-deletion warning and interaction
+     * ticks for a status nobody could see. publish() now prunes
+     * the superseded rows (strictly older than the confirmed
+     * live row, decided by the pure StatusPruneLogic) with their
+     * bucket images and local copies, and skips the prune when
+     * the new row could not be read back.
+     */
+    @Test
+    fun v2372_publish_prunes_older_statuses() {
+        val root = mainSourceRoot()
+        val repo = File(root, "data/StatusRepository.kt").readText()
+        assertTrue(
+            "publish() must prune older rows once the new row is confirmed (§135.3 F3)",
+            repo.contains("pruneOlderStatuses(confirmed)")
+        )
+        assertTrue(
+            "the prune must delete rows by exact id and their bucket images (§135.3 F3)",
+            repo.contains("filter { isIn(\"id\", stale.map { it.id }) }") &&
+                repo.contains("client.storage.from(MomentsRepository.BUCKET).delete(paths)")
+        )
+        assertTrue(
+            "the prune decision must be the pure staleRows, not inline date math (§135.3 F3)",
+            repo.contains("StatusPruneLogic.staleRows(keep, rows)")
+        )
+        assertTrue(
+            "the prune must be skipped when the new row could not be read back (§135.3 F3)",
+            repo.contains("if (confirmed != null) {")
         )
     }
 

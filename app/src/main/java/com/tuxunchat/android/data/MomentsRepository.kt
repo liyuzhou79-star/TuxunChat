@@ -647,6 +647,19 @@ class MomentsRepository {
         }.getOrNull()
     }
 
+    /**
+     * Best-effort delete of uploaded files (§135 F1): a publish
+     * that failed after uploading must not leave its images /
+     * video behind as orphans — the server cron only sweeps
+     * moments media after 7 days, and the status page already
+     * cleans its own upload on the same failure shape.
+     */
+    suspend fun deleteFiles(paths: List<String>) {
+        val client = Backend.client ?: return
+        if (paths.isEmpty()) return
+        runCatching { client.storage.from(BUCKET).delete(paths) }
+    }
+
     suspend fun publish(
         body: String,
         imagePaths: List<String>,

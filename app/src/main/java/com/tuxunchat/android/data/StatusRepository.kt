@@ -144,18 +144,27 @@ class StatusRepository(context: Context) {
             )
             capable = true
             val confirmed = statusOf(me)
-            StatusOutcome.Ok(
-                confirmed ?: StatusRow(
-                    id = java.util.UUID.randomUUID().toString(),
-                    authorId = me,
-                    emoji = emoji,
-                    body = body,
-                    imagePath = imagePath,
-                    createdAt = ChatLogic.nowIso(),
-                    expiresAt = expiresAt,
-                    spoiler = spoiler
+            if (confirmed != null) {
+                // §135 F3: one live status per author — prune the
+                // rows this publish superseded, with their images.
+                // Best-effort only: a prune failure must never
+                // flip a landed publish into a reported failure.
+                runCatching { pruneOlderStatuses(confirmed) }
+                StatusOutcome.Ok(confirmed)
+            } else {
+                StatusOutcome.Ok(
+                    StatusRow(
+                        id = java.util.UUID.randomUUID().toString(),
+                        authorId = me,
+                        emoji = emoji,
+                        body = body,
+                        imagePath = imagePath,
+                        createdAt = ChatLogic.nowIso(),
+                        expiresAt = expiresAt,
+                        spoiler = spoiler
+                    )
                 )
-            )
+            }
         } catch (e: Exception) {
             if (imagePath != null) {
                 runCatching {
@@ -210,12 +219,64 @@ class StatusRepository(context: Context) {
         val client = Backend.client ?: return false
         val me = myId() ?: return false
         val current = myStatus() ?: return true
-        return runCatching {
+        val imagePath = current.imagePath
+        val deleted = runCatching {
             client.from("statuses").delete {
                 filter { eq("id", current.id) }
             }
             true
         }.getOrDefault(false)
+        if (!deleted) return false
+        // §135 F2: the row is gone, so neither the server cron
+        // (cleanup_status_images keys off live rows) nor the
+        // launch sweep will ever delete this image — remove it
+        // here, bucket copy and local copies alike.
+        if (imagePath != null) {
+            runCatching {
+                client.storage.from(MomentsRepository.BUCKET).delete(listOf(imagePath))
+            }
+            deleteLocalCopy(me, imagePath)
+        }
+        return true
+    }
+
+    /**
+     * Best-effort: delete my status rows older than [keep], with
+     * their bucket images and local copies (§135 F3). Runs only
+     * after the new row is confirmed live, so the kept row is
+     * always the newest one this device just published.
+     */
+    private suspend fun pruneOlderStatuses(keep: StatusRow) {
+        val client = Backend.client ?: return
+        val me = myId() ?: return
+        val rows = runCatching {
+            client.from("statuses").select {
+                filter { eq("author_id", me) }
+                order("created_at", Order.DESCENDING)
+                limit(50)
+            }.decodeList<StatusRow>()
+        }.getOrNull() ?: return
+        val stale = StatusPruneLogic.staleRows(keep, rows)
+        if (stale.isEmpty()) return
+        val paths = stale.mapNotNull { it.imagePath }
+        runCatching {
+            client.from("statuses").delete {
+                filter { isIn("id", stale.map { it.id }) }
+            }
+        }
+        if (paths.isNotEmpty()) {
+            runCatching {
+                client.storage.from(MomentsRepository.BUCKET).delete(paths)
+            }
+            for (path in paths) deleteLocalCopy(me, path)
+        }
+    }
+
+    /** Best-effort delete of one status image's local copies. */
+    private fun deleteLocalCopy(uid: String, imagePath: String) {
+        val name = imagePath.substringAfterLast('/')
+        runCatching { File(localDirFor(uid), name).delete() }
+        runCatching { File(legacyLocalDir, name).delete() }
     }
 
     suspend fun likesOf(statusId: String): List<StatusLike> {
@@ -353,5 +414,25 @@ class StatusRepository(context: Context) {
 
         /** The five preset durations in hours (owner's spec). */
         val DURATION_HOURS = listOf(2, 12, 24, 48, 72)
+    }
+}
+
+/**
+ * Pure prune decision for §135 F3: which of my status rows are
+ * stale once [keep] is confirmed live. Only rows strictly older
+ * than the kept row (and not the kept row itself) go — a newer
+ * row from another device is never pruned — and when the kept
+ * row's timestamp cannot be parsed the answer is empty: prune
+ * nothing rather than risk the live row.
+ */
+object StatusPruneLogic {
+    fun staleRows(keep: StatusRow, rows: List<StatusRow>): List<StatusRow> {
+        val keepMs = ChatLogic.parseIsoMs(keep.createdAt)
+        if (keepMs <= 0L) return emptyList()
+        return rows.filter { row ->
+            if (row.id == keep.id || row.id.isBlank()) return@filter false
+            val ms = ChatLogic.parseIsoMs(row.createdAt)
+            ms > 0L && ms < keepMs
+        }
     }
 }

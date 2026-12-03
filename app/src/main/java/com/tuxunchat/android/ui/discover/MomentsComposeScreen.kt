@@ -289,6 +289,10 @@ fun MomentsComposeScreen(
             }
             publishing = false
             error = failure
+            // §135 F1: a failed publish must not leave its uploads
+            // behind as orphans (65 F1 class) — the success path
+            // already returned above, so everything here failed.
+            app.moments.deleteFiles(paths + listOfNotNull(videoPath))
             app.haptics.perform(HapticLevel.L4)
         }
     }
