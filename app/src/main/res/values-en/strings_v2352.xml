@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.52 (§115): full-app bug sweep — one real fix (a repeat
+     reminder jump to the same message in the 1:1 list); the rest
+     is verification of screen sharing, the seven payment surfaces,
+     the new-feature wiring, notification badges, scrolling and
+     empty states. -->
+<resources>
+    <string name="about_log_2352">A full-app bug sweep: fixed one reminder-jump glitch — when a reminder fires again while you are already in the chat, the second tap now jumps to the message as it should. The rest is verification: screen sharing, all seven payment surfaces, the wiring of pinned messages, group chains, merged forwarding, message editing and history-by-date, notification badges, scrolling and empty states were all checked and left unchanged.</string>
+</resources>

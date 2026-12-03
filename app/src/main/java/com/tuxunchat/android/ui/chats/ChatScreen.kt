@@ -2905,6 +2905,13 @@ private fun MessageList(
             onJumpHandled()
         }
     }
+    // §115: a settled jump must not block a repeat jump to the
+    // same message — a reminder fired while this chat is already
+    // open re-sends the same id through the bus (the group list
+    // got this reset in §110; the 1:1 list was missed).
+    LaunchedEffect(jumpMessageId) {
+        if (jumpMessageId == null) jumpSettled = null
+    }
     LaunchedEffect(jumpMessageId) {
         val target = jumpMessageId ?: return@LaunchedEffect
         kotlinx.coroutines.delay(2000)

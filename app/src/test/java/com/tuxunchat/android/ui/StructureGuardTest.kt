@@ -9239,14 +9239,12 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §114.3: version bump; v19–v24 untouched; schema-v25 in
-        // place with the pinned md5.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.51 / versionCode 103 (§114.3)",
-            gradle.contains("versionCode = 103") &&
-                gradle.contains("versionName = \"2.3.51\"")
-        )
+        // §114.3, retired in §115: the version pin lives only
+        // in the newest guard test — 2.3.52 / versionCode 104 is
+        // pinned by v2352_bugSweep below, and this §114 test no
+        // longer gets to claim the tree is 2.3.51.
+        // (The schema-untouched nail stays, and the schema-v25
+        // md5 nail stays.)
         assertTrue(
             "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§114.3)",
             File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
@@ -9266,13 +9264,9 @@ class StructureGuardTest {
                 md5Hex(v25) == "15077a456f851c47f2fc4e5ef038f4b9"
         )
 
-        // §114.3: the About log tops at v2.3.51, v2.3.50 is history.
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.51 with v2.3.50 as history (§114.3)",
-            meScreens.contains("Triple(\"v2.3.51\", true, R.string.about_log_2351)") &&
-                meScreens.contains("Triple(\"v2.3.50\", false, R.string.about_log_2350)")
-        )
+        // §114.3, retired in §115: the About-top pin lives only
+        // in the newest guard test — the log now tops at v2.3.52
+        // (pinned by v2352_bugSweep below), v2.3.51 is history.
 
         // §114.3: the new strings exist in both locales, same keys.
         val zh51 = Regex("name=\"([^\"]+)\"")
@@ -9382,6 +9376,102 @@ class StructureGuardTest {
         ).readText()
         assertTrue(
             "the §106 no-nested-scroll guard is retained (§114.3)",
+            guardSelf.contains("fun v2343_crashHotfix_noNestedScroll()")
+        )
+    }
+
+    /**
+     * §115 guards (v2.3.52): full-app bug sweep, no new feature.
+     * The one real fix is the 1:1 jumpSettled reset — the group
+     * list got it in §110, the 1:1 list was missed, so a reminder
+     * fired while already in the chat could not re-jump to the
+     * same message. Everything else in this version is verified
+     * in place, not changed: screen sharing (§109), the seven
+     * payment surfaces, the pin/chain/merge-forward/edit/history
+     * wiring, notification badges, scrolling and empty states.
+     * Version nail is 2.3.52 / vc104; no new schema, no new
+     * permissions. schema-v25.sql ships with the repo (written by
+     * the main session: create_group_with_members); the client
+     * does not call it until the schema has run.
+     */
+    @Test
+    fun v2352_bugSweep() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §115.3: version bump; v19–v24 untouched; schema-v25 in
+        // place with the pinned md5.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.52 / versionCode 104 (§115.3)",
+            gradle.contains("versionCode = 104") &&
+                gradle.contains("versionName = \"2.3.52\"")
+        )
+        assertTrue(
+            "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§115.3)",
+            File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
+                File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
+                File(projectRoot, "schema-v21.sql").readText()
+                    .contains("case when p_kind = 'gift' then 'gift_out'") &&
+                File(projectRoot, "schema-v22.sql").readText().contains("tcpay_checkins") &&
+                File(projectRoot, "schema-v23.sql").readText().contains("group_join_requests") &&
+                File(projectRoot, "schema-v24.sql").readText()
+                    .contains("group_transfer_ownership")
+        )
+        val v25 = File(projectRoot, "schema-v25.sql")
+        assertTrue(
+            "schema-v25.sql is in place with create_group_with_members and the pinned md5 (§115.3)",
+            v25.exists() &&
+                v25.readText().contains("create_group_with_members") &&
+                md5Hex(v25) == "15077a456f851c47f2fc4e5ef038f4b9"
+        )
+
+        // §115.3: the About log tops at v2.3.52, v2.3.51 is history.
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.52 with v2.3.51 as history (§115.3)",
+            meScreens.contains("Triple(\"v2.3.52\", true, R.string.about_log_2352)") &&
+                meScreens.contains("Triple(\"v2.3.51\", false, R.string.about_log_2351)")
+        )
+
+        // §115.3: the new strings exist in both locales, same keys.
+        val zh52 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2352.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en52 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2352.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2352 must exist in both locales with the same keys (§115.3)",
+            zh52.isNotEmpty() && zh52 == en52 &&
+                zh52.contains("about_log_2352")
+        )
+
+        // §115.1: both lists reset jumpSettled once no target is
+        // pending, so a repeat jump to the same message still
+        // jumps — the 1:1 list was missing the reset the group
+        // list got in §110.
+        val chatScreen = File(root, "ui/chats/ChatScreen.kt").readText()
+        val groupScreen = File(root, "ui/groups/GroupChatScreen.kt").readText()
+        assertTrue(
+            "the 1:1 jump channel resets jumpSettled so a repeat reminder jump to the same message still jumps (§115.1)",
+            chatScreen.contains("if (jumpMessageId == null) jumpSettled = null")
+        )
+        assertTrue(
+            "the group jump channel still resets jumpSettled (§110.1)",
+            groupScreen.contains("if (jumpMessageId == null) jumpSettled = null")
+        )
+
+        // §115.3: the §106 no-nested-scroll guard is retained.
+        val guardSelf = File(
+            projectRoot,
+            "app/src/test/java/com/tuxunchat/android/ui/StructureGuardTest.kt"
+        ).readText()
+        assertTrue(
+            "the §106 no-nested-scroll guard is retained (§115.3)",
             guardSelf.contains("fun v2343_crashHotfix_noNestedScroll()")
         )
     }

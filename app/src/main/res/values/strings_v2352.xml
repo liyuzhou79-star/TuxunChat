@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.52 (§115): full-app bug sweep — one real fix (a repeat
+     reminder jump to the same message in the 1:1 list); the rest
+     is verification of screen sharing, the seven payment surfaces,
+     the new-feature wiring, notification badges, scrolling and
+     empty states. -->
+<resources>
+    <string name="about_log_2352">全 App 扫查修 bug：修了提醒跳转的一处毛病——在聊天里时同一条提醒再来一次，第二次点开也能正常跳到那条消息；其余是复查：屏幕共享、支付七面、消息置顶／接龙／合并转发／编辑／按日期查记录的接线、通知角标、滚动与空态都核对过，没有改动。</string>
+</resources>
