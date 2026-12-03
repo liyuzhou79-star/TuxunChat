@@ -221,7 +221,14 @@ fun TcpayPacketSendScreen(
         }
         val targetReady = if (scopeIsGroup) group != null else peer != null
         if (!targetReady || balance == null) {
-            ScrollPage(padding) {
+            // §106: a bounded Box, not ScrollPage — EmptyState
+            // scrolls itself, and a scrollable measured with an
+            // infinite height throws on the first frame.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+            ) {
                 EmptyState(
                     icon = Icons.Filled.Redeem,
                     title = stringResource(R.string.tcpay_packet_load_failed),
@@ -1167,7 +1174,14 @@ fun TcpayPacketDetailScreen(
         }
         val packet = state
         if (packet == null) {
-            ScrollPage(padding) {
+            // §106: a bounded Box, not ScrollPage — EmptyState
+            // scrolls itself, and a scrollable measured with an
+            // infinite height throws on the first frame.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+            ) {
                 EmptyState(
                     icon = Icons.Filled.Redeem,
                     title = stringResource(R.string.tcpay_packet_detail_failed),

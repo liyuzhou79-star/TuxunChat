@@ -15,5 +15,5 @@
     <string name="storage_cleared_toast">Cleared %1$s. Your chat history is untouched</string>
 
     <!-- §105: About-page changelog catch-up. -->
-    <string name="about_log_2343">Storage now breaks down by conversation: each chat shows how much its photos, videos, voice messages and stickers take, and the total — so you can see at a glance which chat uses the most. Each conversation can also be cleared on its own: only the cached copies on this phone are removed, the chat history stays, and tapping a message downloads it again. Nothing else changed.</string>
+    <string name="about_log_2343">Fixed a crash that killed the app on opening payment pages: the wallet, transfer, red packet, gift detail, receive-code and admin-grant failure screens used to crash outright, and now show the failure reason with a retry instead. Storage now breaks down by conversation: each chat shows how much its photos, videos, voice messages and stickers take, and the total — so you can see at a glance which chat uses the most. Each conversation can also be cleared on its own: only the cached copies on this phone are removed, the chat history stays, and tapping a message downloads it again. Nothing else changed.</string>
 </resources>

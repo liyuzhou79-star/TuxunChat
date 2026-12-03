@@ -214,7 +214,14 @@ fun TcpayAdminScreen(
                         )
                     }
                 } else {
-                    ScrollPage(padding) {
+                    // §106: a bounded Box, not ScrollPage — EmptyState
+                    // scrolls itself, and a scrollable measured with an
+                    // infinite height throws on the first frame.
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(padding)
+                    ) {
                         EmptyState(
                             icon = Icons.Filled.AccountBalanceWallet,
                             title = stringResource(R.string.tcpay_admin_load_failed),

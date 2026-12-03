@@ -385,7 +385,14 @@ fun TcpayWalletScreen(
                 }
             }
             is TcpayWalletUi.Failed -> {
-                ScrollPage(padding) {
+                // §106: a bounded Box, not ScrollPage — EmptyState
+                // scrolls itself, and a scrollable measured with an
+                // infinite height throws on the first frame.
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding)
+                ) {
                     EmptyState(
                         icon = Icons.Filled.AccountBalanceWallet,
                         title = stringResource(R.string.tcpay_wallet_load_failed),
@@ -1184,7 +1191,14 @@ private fun TcpayFriendPickerScreen(
                 CircularProgressIndicator()
             }
         } else if (friends.isEmpty()) {
-            ScrollPage(padding) {
+            // §106: a bounded Box, not ScrollPage — EmptyState
+            // scrolls itself, and a scrollable measured with an
+            // infinite height throws on the first frame.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+            ) {
                 EmptyState(
                     icon = Icons.Filled.SwapHoriz,
                     title = stringResource(R.string.tcpay_pick_friend_empty),
@@ -1340,7 +1354,14 @@ fun TcpayTransferScreen(
         }
         val receiver = peer
         if (receiver == null || balance == null) {
-            ScrollPage(padding) {
+            // §106: a bounded Box, not ScrollPage — EmptyState
+            // scrolls itself, and a scrollable measured with an
+            // infinite height throws on the first frame.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+            ) {
                 EmptyState(
                     icon = Icons.Filled.SwapHoriz,
                     title = stringResource(R.string.tcpay_transfer_load_failed),

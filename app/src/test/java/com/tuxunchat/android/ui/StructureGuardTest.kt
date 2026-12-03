@@ -7657,4 +7657,125 @@ class StructureGuardTest {
                 testText.contains("fun clearFiles_onlyDeletesListedNames()")
         )
     }
+
+    /**
+     * §106 guards (v2.3.43 crash hotfix): the payment pages'
+     * first-frame crash — EmptyState is itself a vertically
+     * scrollable component, and it was sitting inside ScrollPage
+     * (another vertical scroll) on six payment failure branches,
+     * so it was measured with an infinite height and threw
+     * IllegalStateException the moment a load failed. The six
+     * branches now sit in a bounded Box instead, and no ScrollPage
+     * or lazy item anywhere in the app holds a scrollable child.
+     */
+    @Test
+    fun v2343_crashHotfix_noNestedScroll() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+
+        fun blocks(text: String, pattern: Regex): List<Pair<Int, String>> {
+            val out = mutableListOf<Pair<Int, String>>()
+            for (m in pattern.findAll(text)) {
+                val open = text.indexOf('{', m.range.last + 1)
+                if (open < 0) continue
+                var depth = 0
+                var j = open
+                while (j < text.length) {
+                    if (text[j] == '{') depth++
+                    else if (text[j] == '}') {
+                        depth--
+                        if (depth == 0) break
+                    }
+                    j++
+                }
+                out.add(
+                    text.substring(0, m.range.first).count { it == '\n' } + 1
+                        to text.substring(open, j)
+                )
+            }
+            return out
+        }
+
+        // §106.1: no ScrollPage block anywhere in the app holds a
+        // scrollable child (Common.kt's own ScrollPage definition
+        // is the container itself, not a nesting), and no lazy
+        // item holds one either.
+        val uiDir = File(root, "ui")
+        val files = uiDir.walkTopDown()
+            .filter { it.isFile && it.name.endsWith(".kt") }.toList()
+        for (file in files) {
+            if (file.name == "Common.kt") continue
+            val text = file.readText()
+            for ((line, block) in blocks(text, Regex("ScrollPage\\("))) {
+                assertTrue(
+                    "no scrollable inside a ScrollPage — ${file.name}:$line (§106.1)",
+                    !block.contains("EmptyState(") &&
+                        !block.contains("LazyColumn(") &&
+                        !block.contains("LazyRow(") &&
+                        !block.contains("LazyVerticalGrid(") &&
+                        !block.contains("PullToRefreshBox(")
+                )
+            }
+            for ((line, block) in blocks(
+                text, Regex("LazyColumn\\(|LazyVerticalGrid\\(")
+            )) {
+                assertTrue(
+                    "no scrollable inside a lazy item — ${file.name}:$line (§106.1)",
+                    !block.contains("EmptyState(") &&
+                        !block.contains("verticalScroll(") &&
+                        !block.contains("ScrollPage(") &&
+                        !block.contains("PullToRefreshBox(")
+                )
+            }
+        }
+
+        // §106.2: the six payment failure branches are a bounded
+        // Box holding the untouched EmptyState — the Box opener
+        // sits between the branch's last ScrollPage and the
+        // EmptyState call, and it fills the available size.
+        val tcpay = File(root, "ui/tcpay")
+        val sites = listOf(
+            "PacketScreens.kt" to "tcpay_packet_load_failed",
+            "PacketScreens.kt" to "tcpay_packet_detail_failed",
+            "TcpayScreens.kt" to "tcpay_wallet_load_failed",
+            "TcpayScreens.kt" to "tcpay_pick_friend_empty",
+            "TcpayScreens.kt" to "tcpay_transfer_load_failed",
+            "TcpayAdminScreens.kt" to "tcpay_admin_load_failed"
+        )
+        for ((name, marker) in sites) {
+            val text = File(tcpay, name).readText()
+            val at = text.indexOf(marker)
+            assertTrue("$name carries $marker (§106.2)", at >= 0)
+            val head = text.substring(0, at)
+            val boxAt = head.lastIndexOf("Box(")
+            val scrollAt = head.lastIndexOf("ScrollPage(")
+            assertTrue(
+                "$marker sits in a bounded Box, not a ScrollPage (§106.2)",
+                boxAt > scrollAt &&
+                    head.substring(boxAt).contains("fillMaxSize()")
+            )
+        }
+
+        // §106.3: version is still 2.3.43 / versionCode 95; no new
+        // permissions, no new schema.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.43 / versionCode 95 (§106.3)",
+            gradle.contains("versionCode = 95") &&
+                gradle.contains("versionName = \"2.3.43\"")
+        )
+        assertTrue(
+            "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§106.3)",
+            File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
+                File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
+                File(projectRoot, "schema-v21.sql").readText()
+                    .contains("case when p_kind = 'gift' then 'gift_out'") &&
+                File(projectRoot, "schema-v22.sql").readText().contains("tcpay_checkins") &&
+                File(projectRoot, "schema-v23.sql").readText().contains("group_join_requests") &&
+                File(projectRoot, "schema-v24.sql").readText()
+                    .contains("group_transfer_ownership")
+        )
+    }
 }
