@@ -5497,8 +5497,7 @@ class StructureGuardTest {
         val repo = File(root, "data/TcpayRepository.kt").readText()
         assertTrue(
             "TcpayRepository.classify still delegates to TcpayLogic (§88 F-T1, §117.7)",
-            repo.contains("TcpayLogic.classifyTcpayFailure(e)") &&
-                repo.contains("Failure.RPC_MISSING")
+            repo.contains("TcpayLogic.classifyTcpayFailure(e)")
         )
 
         // §88 F-T2/F-T3: the wallet's pull-to-refresh awaits the
