@@ -35,17 +35,23 @@ object LocationHelper {
         ).firstOrNull { runCatching { manager.isProviderEnabled(it) }.getOrDefault(false) }
             ?: return null
         val location: Location? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            suspendCancellableCoroutine { cont ->
-                try {
-                    manager.getCurrentLocation(
-                        provider,
-                        null,
-                        appContext.mainExecutor
-                    ) { loc ->
-                        if (cont.isActive) cont.resume(loc)
+            // §125.3: getCurrentLocation has no timeout of its own —
+            // without one a slow GPS leaves the picker hanging on the
+            // Beijing default with no word either way. 15 s, then the
+            // last-known fallback below.
+            kotlinx.coroutines.withTimeoutOrNull(15_000L) {
+                suspendCancellableCoroutine { cont ->
+                    try {
+                        manager.getCurrentLocation(
+                            provider,
+                            null,
+                            appContext.mainExecutor
+                        ) { loc ->
+                            if (cont.isActive) cont.resume(loc)
+                        }
+                    } catch (e: Exception) {
+                        if (cont.isActive) cont.resume(null)
                     }
-                } catch (e: Exception) {
-                    if (cont.isActive) cont.resume(null)
                 }
             } ?: runCatching { manager.getLastKnownLocation(provider) }.getOrNull()
         } else {

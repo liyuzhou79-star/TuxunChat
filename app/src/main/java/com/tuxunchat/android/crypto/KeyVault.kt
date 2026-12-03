@@ -246,7 +246,13 @@ class KeyVault(context: Context) {
     fun archivedPairs(): List<IdentityKeyPair> {
         if (boundUid == null || !ringFile.exists()) return emptyList()
         val currentPub = publicKeyBase64()
-        return ringFile.readText().split("\n").mapNotNull { line ->
+        // §125.5: a damaged ring file must not take down decryption —
+        // the current pair still opens its own history; the retired
+        // eras are simply invisible until the file is repaired, and
+        // the damaged file itself is preserved by the .corrupt rule.
+        val lines = runCatching { ringFile.readText() }.getOrNull()
+            ?: return emptyList()
+        return lines.split("\n").mapNotNull { line ->
             val parts = line.trim().split(":")
             if (parts.size != 3) return@mapNotNull null
             if (parts[0] == currentPub) return@mapNotNull null

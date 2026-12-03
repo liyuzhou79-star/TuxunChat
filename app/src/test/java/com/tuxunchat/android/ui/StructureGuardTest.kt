@@ -10524,20 +10524,20 @@ class StructureGuardTest {
      * tops at v2.3.61.
      */
     @Test
-    fun v2361_session() {
+    fun v2362_session() {
         val root = mainSourceRoot()
         var projectRoot = root
         repeat(7) { projectRoot = projectRoot.parentFile!! }
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §123: the nail moves to 2.3.61 / vc113 — the version
+        // §124: the nail moves to 2.3.62 / vc114 — the version
         // pin lives only in the newest guard test.
         val gradle = File(projectRoot, "app/build.gradle.kts").readText()
         assertTrue(
-            "version is 2.3.61 / versionCode 113 (§124)",
-            gradle.contains("versionCode = 113") &&
-                gradle.contains("versionName = \"2.3.61\"")
+            "version is 2.3.62 / versionCode 114 (§125)",
+            gradle.contains("versionCode = 114") &&
+                gradle.contains("versionName = \"2.3.62\"")
         )
         val pinnedMd5 = mapOf(
             "schema-v19.sql" to "621d7c6783062518aeba0f17b6c67038",
@@ -10555,34 +10555,134 @@ class StructureGuardTest {
         for ((name, md5) in pinnedMd5) {
             val file = File(projectRoot, name)
             assertTrue(
-                "$name is untouched by v2.3.61 (§124)",
+                "$name is untouched by v2.3.62 (§125)",
                 file.exists() && md5Hex(file) == md5
             )
         }
 
-        // §123: the About log tops at v2.3.61, v2.3.60 is history.
+        // §124: the About log tops at v2.3.62, v2.3.61 is history.
         val meScreens = File(root, "ui/me/MeScreens.kt").readText()
         assertTrue(
-            "the About log must top at v2.3.61 with v2.3.60 as history (§124)",
-            meScreens.contains("Triple(\"v2.3.61\", true, R.string.about_log_2361)") &&
-                meScreens.contains("Triple(\"v2.3.60\", false, R.string.about_log_2360)")
+            "the About log must top at v2.3.62 with v2.3.61 as history (§125)",
+            meScreens.contains("Triple(\"v2.3.62\", true, R.string.about_log_2362)") &&
+                meScreens.contains("Triple(\"v2.3.61\", false, R.string.about_log_2361)")
         )
 
-        // §124: the new strings exist in both locales, same keys.
-        val zh61 = Regex("name=\"([^\"]+)\"")
-            .findAll(File(resDir, "values/strings_v2361.xml").readText())
+        // §125: the new strings exist in both locales, same keys.
+        val zh62 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2362.xml").readText())
             .map { it.groupValues[1] }.toSet()
-        val en61 = Regex("name=\"([^\"]+)\"")
-            .findAll(File(resDir, "values-en/strings_v2361.xml").readText())
+        val en62 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2362.xml").readText())
             .map { it.groupValues[1] }.toSet()
         assertTrue(
-            "strings_v2361 must exist in both locales with the same keys (§123)",
-            zh61.isNotEmpty() && zh61 == en61 &&
-                zh61.containsAll(
+            "strings_v2362 must exist in both locales with the same keys (§125)",
+            zh62.isNotEmpty() && zh62 == en62 &&
+                zh62.containsAll(
                     listOf(
-                        "about_log_2361"
+                        "about_log_2362",
+                        "refresh_backup_not_uploaded",
+                        "loc_fix_failed"
                     )
                 )
+        )
+    }
+
+    /**
+     * §125.1: a failed key-backup upload is never swallowed
+     * silently — it is retried in the uploader, surfaced as a
+     * notice when a key refresh outruns it, and reconciled on the
+     * next ensureAccountCode call so a stranded era heals itself.
+     * The keyring read is guarded too (§125.5): a damaged ring file
+     * must not take down decryption of current-key messages.
+     */
+    @Test
+    fun v2362_backup_upload_honest() {
+        val root = mainSourceRoot()
+        val auth = File(root, "data/AuthRepository.kt").readText()
+        assertTrue(
+            "uploadKeyBackup retries transient failures (§125.1)",
+            auth.contains("repeat(3) { attempt ->") &&
+                auth.contains("delay(400L)")
+        )
+        assertTrue(
+            "refreshIdentity surfaces a notice when the backup upload fails (§125.1)",
+            auth.contains("val uploaded = uploadKeyBackup(serialized)") &&
+                auth.contains("refresh_backup_not_uploaded")
+        )
+        assertTrue(
+            "ensureAccountCode reconciles a stranded era instead of early-returning (§125.1)",
+            auth.contains("shouldReupload(tag, serverTags)") &&
+                auth.contains("vault.backupBlob()?.let { uploadKeyBackup(it) }")
+        )
+        val sync = File(root, "crypto/KeyBackupSyncLogic.kt").readText()
+        assertTrue(
+            "the re-upload decision is the pure shouldReupload (§125.1)",
+            sync.contains("fun shouldReupload(localTag: String?, serverTags: List<String?>)") &&
+                sync.contains("serverTags.none { it == localTag }")
+        )
+        val dialog = File(root, "ui/me/AccountSecurityScreens.kt").readText()
+        assertTrue(
+            "the refresh dialog shows the upload notice under the new code (§125.1)",
+            dialog.contains("refreshNotice = outcome.notice") &&
+                dialog.contains("refreshNotice?.let { notice ->")
+        )
+        val vault = File(root, "crypto/KeyVault.kt").readText()
+        assertTrue(
+            "archivedPairs guards its ring-file read (§125.5)",
+            vault.contains("runCatching { ringFile.readText() }.getOrNull()")
+        )
+    }
+
+    /**
+     * §125.2: opening a truncated TCEX1 export returns null — the
+     * cipher shorter than the secretbox MAC never reaches the
+     * plaintext array construction that used to throw.
+     */
+    @Test
+    fun v2362_export_truncated_safe() {
+        val root = mainSourceRoot()
+        val crypto = File(root, "crypto/ChatExportCrypto.kt").readText()
+        assertTrue(
+            "open() refuses a cipher shorter than the MAC before building the plaintext array (§125.2)",
+            crypto.contains("if (cipher.size < MAC_BYTES) return null")
+        )
+    }
+
+    /**
+     * §125.4: a key-generation failure inside ensureLocalIdentity
+     * is a failed login, not a keyless sail-on.
+     */
+    @Test
+    fun v2362_keygen_failure_honest() {
+        val root = mainSourceRoot()
+        val auth = File(root, "data/AuthRepository.kt").readText()
+        val branch = auth.substringAfter("GENERATE_AND_PUBLISH -> {")
+            .substringBefore("RecoveryLogic.IdentityDecision.NO_LOCAL_BUT_SERVER_HAS_KEY")
+        assertTrue(
+            "a generate() throw in the GENERATE_AND_PUBLISH branch fails the login (§125.4)",
+            branch.contains("return EnsureResult.PUBLISH_FAILED") &&
+                !branch.contains("return EnsureResult.OK")
+        )
+    }
+
+    /**
+     * §125.3: the location fix has a 15-second ceiling and both
+     * picker entry points say so when no fix arrives.
+     */
+    @Test
+    fun v2362_location_fix_timeout() {
+        val root = mainSourceRoot()
+        val helper = File(root, "util/LocationHelper.kt").readText()
+        assertTrue(
+            "getCurrentLocation is capped at 15 s (§125.3)",
+            helper.contains("withTimeoutOrNull(15_000L)")
+        )
+        val picker = File(root, "ui/chats/LocationScreens.kt").readText()
+        assertTrue(
+            "the picker shows the fix-failed line on both no-fix paths (§125.3)",
+            picker.contains("val fixFailedText = stringResource(R.string.loc_fix_failed)") &&
+                Regex("showSnackbar\\(fixFailedText\\)").findAll(picker).count() == 2
         )
     }
 

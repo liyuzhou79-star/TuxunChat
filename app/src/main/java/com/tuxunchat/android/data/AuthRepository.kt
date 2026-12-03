@@ -577,10 +577,41 @@ class AuthRepository(
      * entries preserved) and keep the code in the vault. Returns
      * the code (existing or new), null when there is no identity.
      * Best-effort by contract: callers never fail a login over it.
+     *
+     * §125.1: when a code already exists locally, reconcile it
+     * before returning — if the server list does not contain this
+     * code's tag (an earlier upload failed mid-flight), re-upload
+     * the local blob so the code works on other devices too. The
+     * re-upload is best-effort like everything else here: the code
+     * is returned either way, but a stranded era heals itself on
+     * the next login or key-page visit instead of staying stranded
+     * forever behind the old early return.
      */
     suspend fun ensureAccountCode(profile: Profile): String? {
         if (!vault.hasIdentity()) return null
-        vault.accountCode()?.let { return it }
+        vault.accountCode()?.let { existing ->
+            val tag = com.tuxunchat.android.crypto.AccountCodeLogic.tag(existing)
+            val serverTags =
+                com.tuxunchat.android.crypto.KeyBackupList.parse(profile.keyBackup)
+                    .map { it.tag }
+            val missing = com.tuxunchat.android.crypto.KeyBackupSyncLogic
+                .shouldReupload(tag, serverTags)
+            if (missing) {
+                // The passed profile may be stale; confirm against a
+                // fresh read before spending an upload.
+                val fresh = fetchProfile(profile.id, forceRefresh = true)
+                val freshTags = fresh?.let {
+                    com.tuxunchat.android.crypto.KeyBackupList.parse(it.keyBackup)
+                        .map { entry -> entry.tag }
+                } ?: serverTags
+                if (com.tuxunchat.android.crypto.KeyBackupSyncLogic
+                        .shouldReupload(tag, freshTags)
+                ) {
+                    vault.backupBlob()?.let { uploadKeyBackup(it) }
+                }
+            }
+            return existing
+        }
         val pair = vault.loadKeyPair() ?: return null
         val fresh = fetchProfile(profile.id, forceRefresh = true) ?: profile
         val code = com.tuxunchat.android.crypto.AccountCodeLogic.generate()
@@ -696,10 +727,21 @@ class AuthRepository(
         val serialized = com.tuxunchat.android.crypto.KeyBackupList.serialize(next)
         vault.saveAccountCode(code)
         vault.saveBackupBlob(serialized)
-        uploadKeyBackup(serialized)
+        // §125.1: the refresh itself is done — the key is published
+        // and stored — but when this upload fails the new code only
+        // works on this device. Say so in the outcome instead of
+        // reporting a clean success: the dialog shows the notice
+        // under the new code, and the next key-page visit re-uploads
+        // the stranded era (see ensureAccountCode).
+        val uploaded = uploadKeyBackup(serialized)
         if (vault.loginQrPayload() != null) vault.markLoginQrStale()
         return AuthOutcome.Success(
-            profile.copy(publicKey = newPair.publicKeyBase64, keyBackup = serialized)
+            profile.copy(publicKey = newPair.publicKeyBase64, keyBackup = serialized),
+            notice = if (!uploaded) {
+                Str.get(R.string.refresh_backup_not_uploaded)
+            } else {
+                null
+            }
         )
     }
 
@@ -842,17 +884,30 @@ class AuthRepository(
      * local copy in the vault still stands, so callers treat this as
      * best-effort and say so in the UI.
      */
+    /**
+     * Uploads the key-backup list to the server (owner-only column).
+     * §125.1: the list is the only copy another device can reach,
+     * so a transient failure is retried in here (3 attempts, 400 ms
+     * apart) instead of being silently swallowed by the caller — a
+     * single dropped packet used to strand a whole key era on this
+     * device with no signal anywhere.
+     */
     suspend fun uploadKeyBackup(blob: String): Boolean {
         val client = Backend.client ?: return false
         val uid = client.auth.currentUserOrNull()?.id ?: return false
-        return try {
-            client.from("profile_secrets").upsert(
-                ProfileSecret(userId = uid, keyBackup = blob)
-            )
-            true
-        } catch (e: Exception) {
-            false
+        repeat(3) { attempt ->
+            val ok = try {
+                client.from("profile_secrets").upsert(
+                    ProfileSecret(userId = uid, keyBackup = blob)
+                )
+                true
+            } catch (e: Exception) {
+                false
+            }
+            if (ok) return true
+            if (attempt < 2) kotlinx.coroutines.delay(400L)
         }
+        return false
     }
 
     /** Outcome of [ensureLocalIdentity] (§74.9). */
@@ -907,7 +962,10 @@ class AuthRepository(
                 val keyPair = try {
                     identityKeys.generate()
                 } catch (e: Exception) {
-                    return EnsureResult.OK
+                    // §125.4: a failed generation is a failed login,
+                    // not a keyless sail-on — the design (§74.9) says
+                    // failures surface as login failures.
+                    return EnsureResult.PUBLISH_FAILED
                 }
                 if (!publish(keyPair.publicKeyBase64)) {
                     return EnsureResult.PUBLISH_FAILED

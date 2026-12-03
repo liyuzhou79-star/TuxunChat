@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.62 (§125): key and data bug sweep — backup upload failures are no longer swallowed silently; truncated export files no longer crash; location failures say so; a failed key generation no longer lets a login through. -->
+<resources>
+    <string name="about_log_2362">Key and data bug sweep: backup upload failures now warn, and an interrupted upload resumes itself next time; truncated export files no longer crash; location failures say so; a failed key generation no longer lets a login through.</string>
+    <string name="refresh_backup_not_uploaded">The new code has not reached the server yet — it only works on this phone. Come back to the key page once you are online and it will upload itself; do not use it on another phone yet.</string>
+    <string name="loc_fix_failed">Could not get your location right now. Check the location switch and retry, or just drag the map to pick a point.</string>
+</resources>

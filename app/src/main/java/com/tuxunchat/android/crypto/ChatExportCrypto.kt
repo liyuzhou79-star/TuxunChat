@@ -41,6 +41,11 @@ class ChatExportCrypto(private val sodium: Sodium) {
             MAGIC.size + SALT_BYTES, MAGIC.size + SALT_BYTES + NONCE_BYTES
         )
         val cipher = raw.copyOfRange(MAGIC.size + SALT_BYTES + NONCE_BYTES, raw.size)
+        // §125.2: a truncated file (decoded just past the header) has
+        // a cipher shorter than the secretbox MAC — it can never open,
+        // and building the plaintext array would throw
+        // NegativeArraySizeException instead of returning null.
+        if (cipher.size < MAC_BYTES) return null
         val key = deriveKey(password, salt)
         val plain = ByteArray(cipher.size - MAC_BYTES)
         val rc = sodium.crypto_secretbox_open_easy(

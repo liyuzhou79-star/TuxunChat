@@ -199,6 +199,7 @@ fun LocationPickerScreen(app: TuxunChatApp, onBack: () -> Unit) {
     var sending by remember { mutableStateOf(false) }
     var geoJob by remember { mutableStateOf<Job?>(null) }
     val sendFailedText = stringResource(R.string.chat_send_failed)
+    val fixFailedText = stringResource(R.string.loc_fix_failed)
 
     fun refreshAddress(center: org.osmdroid.api.IGeoPoint) {
         geoJob?.cancel()
@@ -234,6 +235,10 @@ fun LocationPickerScreen(app: TuxunChatApp, onBack: () -> Unit) {
         if (fix != null) {
             mapView.controller.animateTo(GeoPoint(fix.lat, fix.lng))
             address = fix.address
+        } else {
+            // §125.3: say so instead of leaving the map on the
+            // Beijing default in silence — the pin is still draggable.
+            snackbar.showSnackbar(fixFailedText)
         }
     }
 
@@ -335,6 +340,10 @@ fun LocationPickerScreen(app: TuxunChatApp, onBack: () -> Unit) {
                                     GeoPoint(fix.lat, fix.lng)
                                 )
                                 address = fix.address
+                            } else {
+                                // §125.3: a tap that does nothing is a
+                                // bug — say the fix failed.
+                                snackbar.showSnackbar(fixFailedText)
                             }
                         }
                     },

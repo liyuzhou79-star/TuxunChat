@@ -702,6 +702,7 @@ private fun RefreshKeyDialog(
     var failed by remember { mutableStateOf(false) }
     var newCode by remember { mutableStateOf<String?>(null) }
     var refreshedProfile by remember { mutableStateOf<Profile?>(null) }
+    var refreshNotice by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     AlertDialog(
         onDismissRequest = { if (!working) onDismiss() },
@@ -738,6 +739,15 @@ private fun RefreshKeyDialog(
                         AccountCodeLogic.grouped(newCode!!),
                         style = MaterialTheme.typography.titleLarge
                     )
+                    // §125.1: the key is refreshed, but the new code
+                    // has not reached the server yet — say so plainly
+                    // instead of reporting a clean success.
+                    refreshNotice?.let { notice ->
+                        Text(
+                            notice,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                 }
             }
         },
@@ -754,6 +764,7 @@ private fun RefreshKeyDialog(
                                     working = false
                                     newCode = app.keyVault.accountCode()
                                     refreshedProfile = outcome.profile
+                                    refreshNotice = outcome.notice
                                     app.haptics.perform(HapticLevel.L3)
                                 }
                                 else -> {

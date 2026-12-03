@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.62 (§125): 密钥与数据扫查修 bug——备份上传失败不再悄悄吞掉；截断的导出文件不再闪退；定位失败有提示；生成钥匙失败不再放行登录。 -->
+<resources>
+    <string name="about_log_2362">密钥与数据扫查修 bug：备份上传失败会提醒、断网的补传下次自动续上；截断的导出文件不再闪退；定位失败有提示；生成钥匙失败不再放行登录。</string>
+    <string name="refresh_backup_not_uploaded">新秘码还没传到服务器，只在这台手机上能用；联网后进一次钥匙页就会自动补传，别急着在别的手机上用。</string>
+    <string name="loc_fix_failed">暂时定不到位置，检查定位开关后重试，也可以直接拖动地图选点。</string>
+</resources>

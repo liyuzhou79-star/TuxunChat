@@ -79,4 +79,40 @@ class ChatExportCryptoTest {
         assertArrayEquals(plain, crypto.open(sealed, "口令带中文 123"))
         assertNull(crypto.open(sealed, "口令带中文 124"))
     }
+
+    /**
+     * §125.2: a file truncated to just past the header (decoded
+     * 62–76 bytes) passes the isExportText gate but has a cipher
+     * shorter than the secretbox MAC — open must return null, never
+     * throw NegativeArraySizeException.
+     */
+    @Test
+    fun truncatedTo62Bytes_returnsNullInsteadOfThrowing() {
+        val sealed = crypto.seal(plain, "pw123456")
+        val raw = java.util.Base64.getDecoder().decode(sealed)
+        // 62 bytes: header (61) + 1 byte of cipher.
+        val cut62 = java.util.Base64.getEncoder().encodeToString(raw.copyOf(62))
+        assertTrue(ChatExportCrypto.isExportText(cut62))
+        assertNull(crypto.open(cut62, "pw123456"))
+    }
+
+    @Test
+    fun truncatedTo76Bytes_returnsNullInsteadOfThrowing() {
+        val sealed = crypto.seal(plain, "pw123456")
+        val raw = java.util.Base64.getDecoder().decode(sealed)
+        // 76 bytes: header + 15 bytes of cipher, still under the 16-byte MAC.
+        val cut76 = java.util.Base64.getEncoder().encodeToString(raw.copyOf(76))
+        assertTrue(ChatExportCrypto.isExportText(cut76))
+        assertNull(crypto.open(cut76, "pw123456"))
+    }
+
+    @Test
+    fun truncatedToMacOnly_returnsNullInsteadOfThrowing() {
+        val sealed = crypto.seal(plain, "pw123456")
+        val raw = java.util.Base64.getDecoder().decode(sealed)
+        // 77 bytes: header + exactly the 16-byte MAC, no message —
+        // the MAC check fails, open returns null, nothing throws.
+        val cut77 = java.util.Base64.getEncoder().encodeToString(raw.copyOf(77))
+        assertNull(crypto.open(cut77, "pw123456"))
+    }
 }
