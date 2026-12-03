@@ -171,6 +171,8 @@ class TcpayLogicTest {
         assertTrue(TcpayLogic.isSchemaMissing("PGRST205", null))
         assertTrue(TcpayLogic.isSchemaMissing("42P01", null))
         assertTrue(TcpayLogic.isSchemaMissing("pgrst205", null))
+        assertTrue(TcpayLogic.isSchemaMissing("42P02", null))
+        assertTrue(TcpayLogic.isSchemaMissing("42703", null))
         assertTrue(
             TcpayLogic.isSchemaMissing(
                 null,
@@ -189,6 +191,87 @@ class TcpayLogicTest {
         assertFalse(TcpayLogic.isSchemaMissing("PGRST202", "Could not find the function"))
         assertFalse(TcpayLogic.isSchemaMissing(null, "tcpay: insufficient balance"))
         assertFalse(TcpayLogic.isSchemaMissing(null, null))
+        // §128.11: a missing function INSIDE a live RPC (42883)
+        // is not a missing schema — pgcrypto's crypt() called
+        // from tcpay_set_pay_password, while pgcrypto lives in
+        // the extensions schema. The message names the missing
+        // function while the request URL names the tcpay RPC;
+        // neither half may read as "schema not run".
+        assertFalse(
+            TcpayLogic.isSchemaMissing(
+                "42883",
+                "function crypt(text, text) does not exist"
+            )
+        )
+        assertFalse(
+            TcpayLogic.isSchemaMissing(
+                null,
+                "function crypt(text, text) does not exist\n" +
+                    "URL: https://example.invalid/rest/v1/rpc/tcpay_set_pay_password"
+            )
+        )
+    }
+
+    @Test
+    fun `42883 crypt error inside a live PIN function is UNKNOWN, not RPC_MISSING`() {
+        // §128.11: the 2026-12-04 02:25 report. The old
+        // "(tcpay && does not exist)" branch read this as a
+        // missing schema, so the PIN page showed "the server
+        // still needs one step" while the real failure — a
+        // missing crypt() — stayed hidden. The failure must
+        // surface honestly (UNKNOWN), with the copyable detail
+        // carrying the true cause.
+        assertEquals(
+            TcpayRepository.Failure.UNKNOWN,
+            TcpayLogic.classifyTcpayFailureFacts(
+                facts(
+                    typeName = "PostgrestRestException",
+                    postgrestCode = "42883",
+                    restError = "function crypt(text, text) does not exist",
+                    restDescription = "Code: 42883\nHint: No function matches the given name and argument types.\nDetails: null",
+                    message = "function crypt(text, text) does not exist\nCode: 42883\nHint: No function matches the given name and argument types.\nURL: https://example.invalid/rest/v1/rpc/tcpay_set_pay_password",
+                )
+            )
+        )
+    }
+
+    @Test
+    fun `a bare tcpay function name in an error URL is not RPC_MISSING`() {
+        // §128.11: the old classifier matched bare tcpay_*
+        // function-name substrings, but every error carries the
+        // request URL — a plain failure mentioning tcpay_transfer
+        // used to read as a missing schema too.
+        assertEquals(
+            TcpayRepository.Failure.UNKNOWN,
+            TcpayLogic.classifyTcpayFailureFacts(
+                facts(
+                    typeName = "PostgrestRestException",
+                    postgrestCode = "500",
+                    restError = "Internal Server Error",
+                    restDescription = "Code: 500\nDetails: null",
+                    message = "Internal Server Error\nURL: https://example.invalid/rest/v1/rpc/tcpay_transfer",
+                )
+            )
+        )
+    }
+
+    @Test
+    fun `genuine PGRST202 missing function is still RPC_MISSING`() {
+        // §128.11: narrowing the classifier must not lose the
+        // real case — a schema that never ran still reads as
+        // "the server still needs one step".
+        assertEquals(
+            TcpayRepository.Failure.RPC_MISSING,
+            TcpayLogic.classifyTcpayFailureFacts(
+                facts(
+                    typeName = "PostgrestRestException",
+                    postgrestCode = "PGRST202",
+                    restError = "Could not find the function public.tcpay_set_pay_password in the schema cache",
+                    restDescription = "Code: PGRST202\nHint: null\nDetails: null",
+                    message = "Could not find the function public.tcpay_set_pay_password in the schema cache\nCode: PGRST202\nURL: https://example.invalid/rest/v1/rpc/tcpay_set_pay_password",
+                )
+            )
+        )
     }
 
     @Test

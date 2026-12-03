@@ -10709,6 +10709,44 @@ class StructureGuardTest {
     }
 
     /**
+     * §128.11 (P1): the TCPay failure classifier is narrow now —
+     * a 42883 "function ... does not exist" from inside a live
+     * RPC (pgcrypto's crypt() under tcpay_set_pay_password) must
+     * never read as a missing schema again, and no bare tcpay_*
+     * function-name substring may map an error to RPC_MISSING —
+     * every error carries the request URL, so a name alone proved
+     * nothing. A genuinely missing RPC still reads as RPC_MISSING
+     * through its PGRST202 / "could not find the function" wording.
+     */
+    @Test
+    fun v2365_tcpay_classifier_narrowed() {
+        val root = mainSourceRoot()
+        val logic = File(root, "data/TcpayLogic.kt").readText()
+        assertTrue(
+            "isSchemaMissing trusts codes + table/relation wording, and excludes function-does-not-exist (§128.11)",
+            logic.contains("errorCode == \"42P02\"") &&
+                logic.contains("errorCode == \"42703\"") &&
+                logic.contains("lower.contains(\"relation\") && lower.contains(\"does not exist\")") &&
+                logic.contains("if (lower.contains(\"function\") && lower.contains(\"does not exist\")) return false")
+        )
+        assertFalse(
+            "the old (tcpay && does not exist) branch is gone (§128.11)",
+            logic.contains("(lower.contains(\"tcpay\") && lower.contains(\"does not exist\"))")
+        )
+        assertTrue(
+            "a missing RPC is recognised by its not-found wording (§128.11)",
+            logic.contains("raw.contains(\"could not find the function\")")
+        )
+        assertFalse(
+            "no bare tcpay_* function-name substring maps to RPC_MISSING anymore (§128.11)",
+            logic.contains("raw.contains(\"tcpay_pay_password\")") ||
+                logic.contains("raw.contains(\"tcpay_appreciat\")") ||
+                logic.contains("raw.contains(\"tcpay_open_wallet\")") ||
+                logic.contains("raw.contains(\"tcpay_checkin\")")
+        )
+    }
+
+    /**
      * §126.1: a burn-after-reading session has no multi-select
      * entry (§112.5⑥) — the menu item, the selectable set and
      * the entry function all consult BurnGates, on both screens,

@@ -151,14 +151,35 @@ object TcpayLogic {
      * the code lives in the description's "Code: ..." line (§117.7
      * correction, read from the supabase-kt 3.9.0 sources). [text]
      * the error description or message, either may be null.
+     *
+     * §128.11: the rule is deliberately narrow now. "function ...
+     * does not exist" (42883) NEVER counts: a missing function
+     * INSIDE a live RPC — pgcrypto's crypt() called from
+     * tcpay_set_pay_password while pgcrypto lives in the
+     * extensions schema — used to match the old "(tcpay && does
+     * not exist)" branch, because the error message names the
+     * missing function while the request URL names the tcpay RPC.
+     * The pages then showed "the server still needs one step"
+     * for a failure the server had nothing to do with, and the
+     * real error stayed hidden. Only a missing TABLE / COLUMN is
+     * a missing schema here; a genuinely missing RPC is
+     * recognised by its PGRST202 wording further down in
+     * [classifyTcpayFailureFacts], never by a bare function name.
      */
     fun isSchemaMissing(code: String?, text: String?): Boolean {
         val errorCode = code.orEmpty().uppercase()
-        if (errorCode == "PGRST205" || errorCode == "42P01") return true
+        if (errorCode == "PGRST205" || errorCode == "42P01" ||
+            errorCode == "42P02" || errorCode == "42703"
+        ) return true
         val lower = text.orEmpty().lowercase()
+        // A "function ... does not exist" (42883) is never a
+        // missing schema, whatever else the text carries — the
+        // PGRST202 shape says "could not find the function",
+        // never "does not exist", so this cannot swallow it.
+        if (lower.contains("function") && lower.contains("does not exist")) return false
         return lower.contains("schema cache") ||
             lower.contains("could not find the table") ||
-            (lower.contains("tcpay") && lower.contains("does not exist"))
+            (lower.contains("relation") && lower.contains("does not exist"))
     }
 
     /**
@@ -283,36 +304,18 @@ object TcpayLogic {
             raw.contains("tcpay: already owned") ||
                 raw.contains("tcpay: already paid") -> TcpayRepository.Failure.ALREADY_DONE
             // A missing function is a missing schema: 404 / PGRST202,
-            // or the function's own name in a "not found" error.
+            // or PostgREST saying it could not find the function.
+            // §128.11: the old shape also matched bare tcpay_*
+            // function-name substrings — but every error carries
+            // the request URL, so a 42883 inside
+            // tcpay_set_pay_password (a missing crypt(), not a
+            // missing RPC) matched too and hid the real failure
+            // behind the "server still needs one step" card. A
+            // name alone never counts anymore; only the
+            // not-found wording does.
             raw.contains("404") || raw.contains("pgrst202") ||
-                raw.contains("tcpay_open_wallet") ||
-                raw.contains("tcpay_transfer") ||
-                raw.contains("tcpay_claim_transfer") ||
-                raw.contains("tcpay_transfer_status") ||
-                raw.contains("tcpay_send_packet") ||
-                raw.contains("tcpay_claim_packet") ||
-                raw.contains("tcpay_packet_detail") ||
-                // §90.4: the check-in / admin functions are missing
-                // when schema-v22 (check-in) or schema-v19 (admin)
-                // has not run yet — same honest "server still needs
-                // one step" answer as the older RPCs.
-                raw.contains("tcpay_checkin") ||
-                raw.contains("admin_tcpay_grant") ||
-                raw.contains("admin_tcpay_overview") ||
-                raw.contains("admin_tcpay_ledger") ||
-                // §121: the v27–v29 functions are missing when the
-                // new schemas have not run yet — same honest
-                // "server still needs one step" answer. The short
-                // substrings cover the families: pay-password,
-                // recall, pending, collections, packet stats,
-                // cosmetics, appreciation.
-                raw.contains("tcpay_pay_password") ||
-                raw.contains("tcpay_recall_transfer") ||
-                raw.contains("tcpay_pending_incoming") ||
-                raw.contains("tcpay_collection") ||
-                raw.contains("tcpay_packet_stats") ||
-                raw.contains("tcpay_cosmetic") ||
-                raw.contains("tcpay_appreciat") -> TcpayRepository.Failure.RPC_MISSING
+                raw.contains("could not find the function") ->
+                TcpayRepository.Failure.RPC_MISSING
             // §117.7, defence in depth: a row query that gets a
             // non-row body is a missing-schema answer in disguise.
             // `decodeSingleOrNull` decodes the body AS A LIST, so a
