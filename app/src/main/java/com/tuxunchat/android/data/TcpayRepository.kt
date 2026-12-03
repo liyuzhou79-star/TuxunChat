@@ -306,14 +306,19 @@ class TcpayRepository {
      * double-charging (§2.4: the token is the idempotency key).
      */
     /**
-     * Sends a transfer (§121.1/§121.17): from v2.3.58 the send goes
-     * through the PIN wrapper `tcpay_transfer_pin` — the server
-     * checks the payment PIN before it moves any coin. An empty
-     * [payPassword] means "no PIN set" and passes the server's
-     * no-PIN path; the confirm page always asks the user to set a
-     * PIN first, so a passwordless send never happens from the UI.
-     * The client token is minted here so a retry of the same send
-     * replays instead of double-charging.
+     * Sends a transfer (§121.1/§121.17, §123.1): from v2.3.58 the
+     * send goes through the PIN wrapper `tcpay_transfer_pin` — the
+     * server checks the payment PIN before it moves any coin. An
+     * empty [payPassword] means "no PIN set" and passes the
+     * server's no-PIN path; the confirm page always asks the user
+     * to set a PIN first, so a passwordless send never happens
+     * from the UI. §123.1: the wrapper only exists after
+     * schema-v27 runs — before that the call 404s, so a missing
+     * wrapper with a blank PIN falls back to the legacy v19
+     * `tcpay_transfer` with the same client token (a PIN cannot
+     * exist on such a server, so nothing is bypassed; a non-blank
+     * PIN never falls back). The client token is minted here so a
+     * retry of the same send replays instead of double-charging.
      */
     suspend fun sendTransfer(
         toUserId: String,
@@ -321,14 +326,35 @@ class TcpayRepository {
         note: String?,
         payPassword: String = ""
     ): Outcome<TransferCreated> {
-        val client = Backend.client ?: return Outcome.NotConfigured
         val token = java.util.UUID.randomUUID().toString()
+        val pinResult = sendTransferRpc(
+            "tcpay_transfer_pin",
+            TcpayRpc.transferPin(toUserId, amount, note, token, payPassword),
+            amount
+        )
+        if (pinResult is Outcome.Ok) return pinResult
+        val failure = (pinResult as? Outcome.Failed)?.failure
+            ?: return pinResult
+        if (!TcpayLogic.fallbackToLegacySend(failure, payPassword, null)) {
+            return pinResult
+        }
+        return sendTransferRpc(
+            "tcpay_transfer",
+            TcpayRpc.transfer(toUserId, amount, note, token),
+            amount
+        )
+    }
+
+    /** One transfer-send RPC attempt (§123.1): parses the created row and warms the card cache. */
+    private suspend fun sendTransferRpc(
+        name: String,
+        params: kotlinx.serialization.json.JsonObject,
+        amount: Long
+    ): Outcome<TransferCreated> {
+        val client = Backend.client ?: return Outcome.NotConfigured
         return try {
             val obj = parseObject(
-                client.postgrest.rpc(
-                    "tcpay_transfer_pin",
-                    TcpayRpc.transferPin(toUserId, amount, note, token, payPassword)
-                )
+                client.postgrest.rpc(name, params)
             ) ?: return Outcome.Failed(Failure.UNKNOWN)
             val id = obj.text("transfer_id")
                 ?: return Outcome.Failed(Failure.UNKNOWN)
@@ -464,15 +490,21 @@ class TcpayRepository {
     }
 
     /**
-     * Sends a packet (§86.2/§86.3, §121.1/§121.10): from v2.3.58 the
-     * send goes through the PIN wrappers — `tcpay_send_packet_pw`
-     * when a packet password is set (the password is stored as a
-     * salted hash server-side), else `tcpay_send_packet_pin`. The
-     * RPC deducts the coins and mints the packet row; the caller
-     * then sends the chat card carrying the returned id. The client
-     * token is minted here so a retry of the same send replays
-     * instead of double-charging. [scope] is "dm" (peer id) or
-     * "group" (group id).
+     * Sends a packet (§86.2/§86.3, §121.1/§121.10, §123.1): from
+     * v2.3.58 the send goes through the PIN wrappers —
+     * `tcpay_send_packet_pw` when a packet password is set (the
+     * password is stored as a salted hash server-side), else
+     * `tcpay_send_packet_pin`. §123.1: a password packet never
+     * falls back — a missing v28 is an honest RPC_MISSING, never
+     * a silently plain packet. Without a password, a missing
+     * wrapper with a blank PIN falls back to the legacy v19
+     * `tcpay_send_packet` with the same client token (same rule
+     * as [sendTransfer]: no PIN can exist before schema-v27).
+     * The RPC deducts the coins and mints the packet row; the
+     * caller then sends the chat card carrying the returned id.
+     * The client token is minted here so a retry of the same send
+     * replays instead of double-charging. [scope] is "dm" (peer
+     * id) or "group" (group id).
      */
     suspend fun sendPacket(
         scope: String,
@@ -485,33 +517,62 @@ class TcpayRepository {
         payPassword: String = "",
         packetPassword: String? = null
     ): Outcome<PacketCreated> {
-        val client = Backend.client ?: return Outcome.NotConfigured
         val token = java.util.UUID.randomUUID().toString()
         val kindWord = when (kind) {
             TcpayLogic.PacketKind.NORMAL -> "normal"
             TcpayLogic.PacketKind.LUCKY -> "lucky"
             TcpayLogic.PacketKind.GIFT -> "gift"
         }
+        if (!packetPassword.isNullOrBlank()) {
+            return sendPacketRpc(
+                "tcpay_send_packet_pw",
+                TcpayRpc.sendPacketPw(
+                    scope, peerOrGroupId, kindWord, total, count,
+                    blessing, skin?.key, token, payPassword,
+                    packetPassword
+                ),
+                scope, kind, total, count, blessing, skin
+            )
+        }
+        val pinResult = sendPacketRpc(
+            "tcpay_send_packet_pin",
+            TcpayRpc.sendPacketPin(
+                scope, peerOrGroupId, kindWord, total, count,
+                blessing, skin?.key, token, payPassword
+            ),
+            scope, kind, total, count, blessing, skin
+        )
+        if (pinResult is Outcome.Ok) return pinResult
+        val failure = (pinResult as? Outcome.Failed)?.failure
+            ?: return pinResult
+        if (!TcpayLogic.fallbackToLegacySend(failure, payPassword, null)) {
+            return pinResult
+        }
+        return sendPacketRpc(
+            "tcpay_send_packet",
+            TcpayRpc.sendPacket(
+                scope, peerOrGroupId, kindWord, total, count,
+                blessing, skin?.key, token
+            ),
+            scope, kind, total, count, blessing, skin
+        )
+    }
+
+    /** One packet-send RPC attempt (§123.1): parses the created row and warms the card cache. */
+    private suspend fun sendPacketRpc(
+        name: String,
+        params: kotlinx.serialization.json.JsonObject,
+        scope: String,
+        kind: TcpayLogic.PacketKind,
+        total: Long,
+        count: Int,
+        blessing: String?,
+        skin: TcpayLogic.GiftSkin?
+    ): Outcome<PacketCreated> {
+        val client = Backend.client ?: return Outcome.NotConfigured
         return try {
             val obj = parseObject(
-                if (!packetPassword.isNullOrBlank()) {
-                    client.postgrest.rpc(
-                        "tcpay_send_packet_pw",
-                        TcpayRpc.sendPacketPw(
-                            scope, peerOrGroupId, kindWord, total, count,
-                            blessing, skin?.key, token, payPassword,
-                            packetPassword
-                        )
-                    )
-                } else {
-                    client.postgrest.rpc(
-                        "tcpay_send_packet_pin",
-                        TcpayRpc.sendPacketPin(
-                            scope, peerOrGroupId, kindWord, total, count,
-                            blessing, skin?.key, token, payPassword
-                        )
-                    )
-                }
+                client.postgrest.rpc(name, params)
             ) ?: return Outcome.Failed(Failure.UNKNOWN)
             val id = obj.text("packet_id")
                 ?: return Outcome.Failed(Failure.UNKNOWN)

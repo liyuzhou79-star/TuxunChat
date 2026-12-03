@@ -851,4 +851,67 @@ class TcpayLogicTest {
             )
         )
     }
+
+    // ---- §123.1: legacy-send fallback decision ----
+    //
+    // The repository falls back to the v19 send RPC only when the
+    // `_pin` / `_pw` wrapper is missing AND no PIN or packet
+    // password was in play. A PIN cannot exist on a server that
+    // never ran schema-v27, so the fallback cannot bypass one;
+    // a set packet password must never silently degrade to a
+    // plain packet; any other failure stays put.
+
+    @Test
+    fun `fallback when wrapper missing and no pin or packet password`() {
+        assertTrue(
+            TcpayLogic.fallbackToLegacySend(
+                TcpayRepository.Failure.RPC_MISSING, "", null
+            )
+        )
+    }
+
+    @Test
+    fun `no fallback when a pin was entered`() {
+        assertFalse(
+            TcpayLogic.fallbackToLegacySend(
+                TcpayRepository.Failure.RPC_MISSING, "123456", null
+            )
+        )
+    }
+
+    @Test
+    fun `no fallback when a packet password was set`() {
+        assertFalse(
+            TcpayLogic.fallbackToLegacySend(
+                TcpayRepository.Failure.RPC_MISSING, "", "hello"
+            )
+        )
+    }
+
+    @Test
+    fun `no fallback on wrong pin`() {
+        assertFalse(
+            TcpayLogic.fallbackToLegacySend(
+                TcpayRepository.Failure.WRONG_PIN, "", null
+            )
+        )
+    }
+
+    @Test
+    fun `no fallback on network failure`() {
+        assertFalse(
+            TcpayLogic.fallbackToLegacySend(
+                TcpayRepository.Failure.NETWORK, "", null
+            )
+        )
+    }
+
+    @Test
+    fun `no fallback on unknown failure`() {
+        assertFalse(
+            TcpayLogic.fallbackToLegacySend(
+                TcpayRepository.Failure.UNKNOWN, "", null
+            )
+        )
+    }
 }

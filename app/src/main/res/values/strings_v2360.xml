@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.60 (§123): 全 App 扫查修 bug——转账／红包／礼物在服务器没跑 v27 时也能发（旧发送接口回退）。 -->
+<resources>
+    <string name="about_log_2360">全 App 扫查修 bug：服务器没跑新文件时，转账、红包、礼物照常能发。</string>
+</resources>

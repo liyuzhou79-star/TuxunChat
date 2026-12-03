@@ -10511,25 +10511,25 @@ class StructureGuardTest {
     }
 
     /**
-     * §122: main-interface WeChat detail alignment — version nail
-     * is 2.3.59 / vc111; schemas v19–v29 untouched; the About log
-     * tops at v2.3.59.
+     * §123: full-app bug sweep — version nail
+     * is 2.3.60 / vc112; schemas v19–v29 untouched; the About log
+     * tops at v2.3.60.
      */
     @Test
-    fun v2359_session() {
+    fun v2360_session() {
         val root = mainSourceRoot()
         var projectRoot = root
         repeat(7) { projectRoot = projectRoot.parentFile!! }
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §122: the nail moves to 2.3.59 / vc111 — the version
+        // §123: the nail moves to 2.3.60 / vc112 — the version
         // pin lives only in the newest guard test.
         val gradle = File(projectRoot, "app/build.gradle.kts").readText()
         assertTrue(
-            "version is 2.3.59 / versionCode 111 (§122)",
-            gradle.contains("versionCode = 111") &&
-                gradle.contains("versionName = \"2.3.59\"")
+            "version is 2.3.60 / versionCode 112 (§123)",
+            gradle.contains("versionCode = 112") &&
+                gradle.contains("versionName = \"2.3.60\"")
         )
         val pinnedMd5 = mapOf(
             "schema-v19.sql" to "621d7c6783062518aeba0f17b6c67038",
@@ -10547,34 +10547,73 @@ class StructureGuardTest {
         for ((name, md5) in pinnedMd5) {
             val file = File(projectRoot, name)
             assertTrue(
-                "$name is untouched by v2.3.59 (§122)",
+                "$name is untouched by v2.3.60 (§123)",
                 file.exists() && md5Hex(file) == md5
             )
         }
 
-        // §122: the About log tops at v2.3.59, v2.3.58 is history.
+        // §123: the About log tops at v2.3.60, v2.3.59 is history.
         val meScreens = File(root, "ui/me/MeScreens.kt").readText()
         assertTrue(
-            "the About log must top at v2.3.59 with v2.3.58 as history (§122)",
-            meScreens.contains("Triple(\"v2.3.59\", true, R.string.about_log_2359)") &&
-                meScreens.contains("Triple(\"v2.3.58\", false, R.string.about_log_2358)")
+            "the About log must top at v2.3.60 with v2.3.59 as history (§123)",
+            meScreens.contains("Triple(\"v2.3.60\", true, R.string.about_log_2360)") &&
+                meScreens.contains("Triple(\"v2.3.59\", false, R.string.about_log_2359)")
         )
 
-        // §122: the new strings exist in both locales, same keys.
-        val zh59 = Regex("name=\"([^\"]+)\"")
-            .findAll(File(resDir, "values/strings_v2359.xml").readText())
+        // §123: the new strings exist in both locales, same keys.
+        val zh60 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2360.xml").readText())
             .map { it.groupValues[1] }.toSet()
-        val en59 = Regex("name=\"([^\"]+)\"")
-            .findAll(File(resDir, "values-en/strings_v2359.xml").readText())
+        val en60 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2360.xml").readText())
             .map { it.groupValues[1] }.toSet()
         assertTrue(
-            "strings_v2359 must exist in both locales with the same keys (§122)",
-            zh59.isNotEmpty() && zh59 == en59 &&
-                zh59.containsAll(
+            "strings_v2360 must exist in both locales with the same keys (§123)",
+            zh60.isNotEmpty() && zh60 == en60 &&
+                zh60.containsAll(
                     listOf(
-                        "about_log_2359"
+                        "about_log_2360"
                     )
                 )
+        )
+    }
+
+    /**
+     * §123.1: the legacy-send fallback is wired — a missing
+     * `_pin` / `_pw` wrapper with a blank PIN falls back to the
+     * v19 send RPC with the same token, and the confirm page
+     * offers a plain pay button instead of the pending card when
+     * the server predates the PIN.
+     */
+    @Test
+    fun v2360_legacy_send_fallback() {
+        val root = mainSourceRoot()
+        val repo = File(root, "data/TcpayRepository.kt").readText()
+        assertTrue(
+            "sendTransfer falls back to the legacy tcpay_transfer (§123.1)",
+            repo.contains("TcpayLogic.fallbackToLegacySend(failure, payPassword, null)") &&
+                repo.contains("\"tcpay_transfer\",")
+        )
+        assertTrue(
+            "sendPacket falls back to the legacy tcpay_send_packet (§123.1)",
+            repo.contains("\"tcpay_send_packet\",") &&
+                repo.contains("sendPacketRpc(")
+        )
+        assertTrue(
+            "a password packet never falls back — it returns through the _pw wrapper only (§123.1)",
+            repo.contains("\"tcpay_send_packet_pw\",")
+        )
+        val logic = File(root, "data/TcpayLogic.kt").readText()
+        assertTrue(
+            "the fallback decision is the pure fallbackToLegacySend (§123.1)",
+            logic.contains("fun fallbackToLegacySend(") &&
+                logic.contains("failure == TcpayRepository.Failure.RPC_MISSING")
+        )
+        val confirm = File(root, "ui/tcpay/TcpayConfirmScreen.kt").readText()
+        assertTrue(
+            "the confirm page offers a plain pay button when the server predates the PIN (§123.1)",
+            confirm.contains("onSend(\"\")") &&
+                confirm.contains("R.string.tcpay_confirm_pay")
         )
     }
 

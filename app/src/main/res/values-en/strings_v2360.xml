@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.60 (§123): full-app bug sweep — transfers, packets and gifts still send when the server has not run v27 (legacy send fallback). -->
+<resources>
+    <string name="about_log_2360">Full-app bug sweep: transfers, red packets and gifts still send when the server has not run the new files.</string>
+</resources>

@@ -175,19 +175,32 @@ fun TcpayConfirmContent(
 
         when {
             statusFailure == TcpayRepository.Failure.RPC_MISSING -> {
-                TcpayServerPendingCard(onRetry = {
-                    statusFailure = null
-                    scope.launch {
-                        when (val status = app.tcpay.payPasswordStatus()) {
-                            is TcpayRepository.Outcome.Ok ->
-                                pinStatus = status.value
-                            is TcpayRepository.Outcome.Failed ->
-                                statusFailure = status.failure
-                            TcpayRepository.Outcome.NotConfigured ->
-                                statusFailure = TcpayRepository.Failure.UNKNOWN
-                        }
+                // §123.1: the server predates the payment PIN
+                // (schema-v27 not run yet) — there is no PIN to ask
+                // for, so the page offers a plain pay button instead
+                // of the pending card; the send itself falls back
+                // to the legacy RPC (§123.1). Newer send paths
+                // (collection / appreciate) still fail honestly
+                // with RPC_MISSING on the button — no money moves.
+                Button(
+                    onClick = { onSend("") },
+                    enabled = !sending,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (sending) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.size(8.dp))
                     }
-                })
+                    Text(stringResource(R.string.tcpay_confirm_pay))
+                }
+                if (sendError != null) {
+                    Text(
+                        stringResource(tcpayFailureText(sendError)),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
             statusFailure != null -> {
                 Text(

@@ -206,6 +206,24 @@ object TcpayLogic {
     }
 
     /**
+     * §123.1: whether a failed `_pin` / `_pw` send may fall back
+     * to the legacy v19 send RPC. Only true when the wrapper is
+     * missing (RPC_MISSING) and no PIN or packet password was in
+     * play — a PIN cannot exist on a server that never ran
+     * schema-v27, so the fallback cannot bypass one; a set packet
+     * password must never silently degrade to a plain packet.
+     * Any other failure (wrong PIN, network, unknown) stays put.
+     */
+    fun fallbackToLegacySend(
+        failure: TcpayRepository.Failure,
+        payPassword: String,
+        packetPassword: String?
+    ): Boolean =
+        failure == TcpayRepository.Failure.RPC_MISSING &&
+            payPassword.isBlank() &&
+            packetPassword.isNullOrBlank()
+
+    /**
      * Why a TCPay call failed, in user-presentable classes (§75.13:
      * typed, never a bare false). Moved here from
      * [TcpayRepository] in §117 so unit tests can pin every shape
