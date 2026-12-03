@@ -7984,10 +7984,11 @@ class StructureGuardTest {
         // reuses the search regex, never a second copy of it.
         val logic = File(root, "util/TextSelectionLogic.kt").readText()
         assertTrue(
-            "TextSelectionLogic holds urlRanges and normalizeSelection on the search regex (§108.0)",
+            "TextSelectionLogic holds urlRanges and normalizeSelection on the search regex, and no wordRangeAt (§108.0)",
             logic.contains("fun urlRanges(") &&
                 logic.contains("fun normalizeSelection(") &&
-                logic.contains("SearchLogic.URL_REGEX")
+                logic.contains("SearchLogic.URL_REGEX") &&
+                !logic.contains("wordRangeAt")
         )
 
         // §108.1: the selectable body is a read-only BasicTextField
