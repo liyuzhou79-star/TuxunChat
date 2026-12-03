@@ -5587,8 +5587,9 @@ class StructureGuardTest {
         )
         val playerScreen = File(root, "ui/music/MusicPlayerScreen.kt").readText()
         assertTrue(
-            "the fullscreen slider starts an unplayed song at the dragged position (§88 F-M6)",
-            playerScreen.contains("startPositionMs = shownPositionMs")
+            "the fullscreen slider starts an unplayed song at the dragged position (§88 F-M6; §132.2 F6 re-pinned: the slider now goes through seekOrPlayFrom, which carries the dragged position into toggle — the bare startPositionMs call left the screen)",
+            playerScreen.contains("app.musicPlayer.seekOrPlayFrom(") &&
+                playerScreen.contains("shownPositionMs")
         )
 
         // §88 F-M3: deleting a song clears the row before the
