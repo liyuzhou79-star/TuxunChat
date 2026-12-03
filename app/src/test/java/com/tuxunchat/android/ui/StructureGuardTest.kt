@@ -10596,7 +10596,7 @@ class StructureGuardTest {
         val resDir = File(root, "../../../../res").canonicalFile
 
         // §133: the nail moves to 2.3.70 / vc122 — the version
-        // pin lives only in the newest guard test (v2370_session).
+        // pin lives only in the newest guard test (v2371_session).
         // (The version assertion that used to live here moved
         // with it; this guard keeps only the schema pins below.)
         // §133: no new schema this version — the v19–v29 pins
@@ -10623,7 +10623,7 @@ class StructureGuardTest {
         }
 
         // §133: the About log tops at v2.3.70 now — the top-entry
-        // assertion moved to v2370_session with the version pin.
+        // assertion moved to v2371_session with the version pin.
 
         // §132: the new strings exist in both locales, same keys.
         val zh69 = Regex("name=\"([^\"]+)\"")
@@ -10645,23 +10645,23 @@ class StructureGuardTest {
     }
 
     @Test
-    fun v2370_session() {
+    fun v2371_session() {
         val root = mainSourceRoot()
         var projectRoot = root
         repeat(7) { projectRoot = projectRoot.parentFile!! }
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §133: the nail moves to 2.3.70 / vc122 — the version
+        // §134: the nail moves to 2.3.71 / vc123 — the version
         // pin lives only in the newest guard test.
         val gradle = File(projectRoot, "app/build.gradle.kts").readText()
         assertTrue(
-            "version is 2.3.70 / versionCode 122 (§133)",
-            gradle.contains("versionCode = 122") &&
-                gradle.contains("versionName = \"2.3.70\"")
+            "version is 2.3.71 / versionCode 123 (§134)",
+            gradle.contains("versionCode = 123") &&
+                gradle.contains("versionName = \"2.3.71\"")
         )
-        // §133: no new schema this version — the v19–v29 pins
-        // carry over unchanged from §132.
+        // §134: no new schema this version — the v19–v29 pins
+        // carry over unchanged from §133.
         val pinnedMd5 = mapOf(
             "schema-v19.sql" to "621d7c6783062518aeba0f17b6c67038",
             "schema-v20.sql" to "77f686eabb2257c1e33888cea2c6d6a2",
@@ -10683,29 +10683,69 @@ class StructureGuardTest {
             )
         }
 
-        // §133: the About log tops at v2.3.70, v2.3.69 is history.
+        // §134: the About log tops at v2.3.71, v2.3.70 is history.
         val meScreens = File(root, "ui/me/MeScreens.kt").readText()
         assertTrue(
-            "the About log must top at v2.3.70 with v2.3.69 as history (§133)",
-            meScreens.contains("Triple(\"v2.3.70\", true, R.string.about_log_2370)") &&
-                meScreens.contains("Triple(\"v2.3.69\", false, R.string.about_log_2369)")
+            "the About log must top at v2.3.71 with v2.3.70 as history (§134)",
+            meScreens.contains("Triple(\"v2.3.71\", true, R.string.about_log_2371)") &&
+                meScreens.contains("Triple(\"v2.3.70\", false, R.string.about_log_2370)")
         )
 
-        // §133: the new strings exist in both locales, same keys.
-        val zh70 = Regex("name=\"([^\"]+)\"")
-            .findAll(File(resDir, "values/strings_v2370.xml").readText())
+        // §134: the new strings exist in both locales, same keys.
+        val zh71 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2371.xml").readText())
             .map { it.groupValues[1] }.toSet()
-        val en70 = Regex("name=\"([^\"]+)\"")
-            .findAll(File(resDir, "values-en/strings_v2370.xml").readText())
+        val en71 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2371.xml").readText())
             .map { it.groupValues[1] }.toSet()
         assertTrue(
-            "strings_v2370 must exist in both locales with the same keys (§133)",
-            zh70.isNotEmpty() && zh70 == en70 &&
-                zh70.containsAll(
+            "strings_v2371 must exist in both locales with the same keys (§134)",
+            zh71.isNotEmpty() && zh71 == en71 &&
+                zh71.containsAll(
                     listOf(
-                        "about_log_2370"
+                        "about_log_2371"
                     )
                 )
+        )
+    }
+
+    /**
+     * §134.2 F1: a failed approve/reject tap on the invite-link
+     * page used to vanish — decide() collapsed every failure to
+     * null and both callers only handled the non-null case, so
+     * the request just sat there with no explanation. The
+     * outcome now rides through whole and each failure class
+     * says so: refused/unknown toasts its message, a missing
+     * backend toasts the not-configured line, a missing schema
+     * flips the page to the upgrade state.
+     */
+    @Test
+    fun v2371_invite_decide_reports_failure() {
+        val root = mainSourceRoot()
+        val screen = File(root, "ui/groups/GroupInviteLinkScreens.kt").readText()
+        assertTrue(
+            "decide() must pass the whole outcome through, not collapse failures to null (§134.2 F1)",
+            screen.contains("onDone: (GroupsOutcome<GroupRepository.JoinDecideResult>) -> Unit") &&
+                screen.contains("onDone(app.groups.decideJoinRequest(requestId, approve))")
+        )
+        assertFalse(
+            "the old null-collapse must be gone (§134.2 F1)",
+            screen.contains("onDone(null)")
+        )
+        assertTrue(
+            "both approve and reject must report through reportDecide (§134.2 F1)",
+            screen.split("reportDecide(outcome)").size - 1 == 2
+        )
+        assertTrue(
+            "reportDecide must toast a refused/unknown tap with its message (§134.2 F1)",
+            screen.contains("is GroupsOutcome.Failed ->") &&
+                screen.contains("Toast.makeText(context, outcome.message, Toast.LENGTH_SHORT)")
+        )
+        assertTrue(
+            "reportDecide must toast a missing backend and flip a missing schema (§134.2 F1)",
+            screen.contains("GroupsOutcome.NotConfigured ->") &&
+                screen.contains("Toast.makeText(context, notConfiguredText, Toast.LENGTH_SHORT)") &&
+                screen.contains("GroupsOutcome.NeedsUpgrade -> needsUpgrade = true")
         )
     }
 

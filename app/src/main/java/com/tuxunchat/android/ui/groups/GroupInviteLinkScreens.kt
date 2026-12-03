@@ -155,6 +155,30 @@ fun GroupInviteLinkScreen(
         }
     }
 
+    // §134.1: one approve/reject tap's outcome reporting — a
+    // failed tap used to vanish silently (decide() collapsed
+    // every failure to null), so the request just sat there
+    // with no explanation. Each failure class says so now:
+    // a refused/unknown tap toasts its message, a missing
+    // backend toasts the not-configured line, a missing schema
+    // flips the page to the upgrade state — the same shapes
+    // the rest of this page already uses.
+    fun reportDecide(outcome: GroupsOutcome<GroupRepository.JoinDecideResult>) {
+        when (outcome) {
+            is GroupsOutcome.Ok -> {
+                if (!outcome.value.keysReady) keysPendingNote = true
+            }
+            is GroupsOutcome.Failed -> {
+                app.haptics.perform(HapticLevel.L4)
+                Toast.makeText(context, outcome.message, Toast.LENGTH_SHORT).show()
+            }
+            GroupsOutcome.NotConfigured -> {
+                Toast.makeText(context, notConfiguredText, Toast.LENGTH_SHORT).show()
+            }
+            GroupsOutcome.NeedsUpgrade -> needsUpgrade = true
+        }
+    }
+
     LaunchedEffect(groupId) {
         try {
             load()
@@ -346,13 +370,9 @@ fun GroupInviteLinkScreen(
                                                 scope.launch {
                                                     decide(
                                                         app, request.id, true,
-                                                        onDone = { result ->
+                                                        onDone = { outcome ->
                                                             decidingId = null
-                                                            if (result != null &&
-                                                                !result.keysReady
-                                                            ) {
-                                                                keysPendingNote = true
-                                                            }
+                                                            reportDecide(outcome)
                                                             scope.launch { loadRequests() }
                                                         }
                                                     )
@@ -368,8 +388,9 @@ fun GroupInviteLinkScreen(
                                                 scope.launch {
                                                     decide(
                                                         app, request.id, false,
-                                                        onDone = {
+                                                        onDone = { outcome ->
                                                             decidingId = null
+                                                            reportDecide(outcome)
                                                             scope.launch { loadRequests() }
                                                         }
                                                     )
@@ -504,17 +525,19 @@ fun GroupInviteLinkScreen(
     }
 }
 
-/** One approve/reject tap: reports success as the decided row, null on failure. */
+/**
+ * One approve/reject tap (§134.1): the outcome rides through
+ * whole — it used to collapse every failure to null, so a
+ * failed tap showed nothing at all. The caller reports each
+ * failure class itself (see reportDecide).
+ */
 private suspend fun decide(
     app: TuxunChatApp,
     requestId: String,
     approve: Boolean,
-    onDone: (GroupRepository.JoinDecideResult?) -> Unit
+    onDone: (GroupsOutcome<GroupRepository.JoinDecideResult>) -> Unit
 ) {
-    when (val outcome = app.groups.decideJoinRequest(requestId, approve)) {
-        is GroupsOutcome.Ok -> onDone(outcome.value)
-        else -> onDone(null)
-    }
+    onDone(app.groups.decideJoinRequest(requestId, approve))
 }
 
 /**
