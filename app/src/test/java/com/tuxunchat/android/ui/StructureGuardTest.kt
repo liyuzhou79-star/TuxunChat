@@ -7160,9 +7160,16 @@ class StructureGuardTest {
             triples.map { it.first }.toSet().size == triples.size
         )
         fun vkey(v: String) = v.removePrefix("v").split(".").map { it.toInt() }
+        fun cmpVersion(a: String, b: String): Int {
+            val ka = vkey(a); val kb = vkey(b)
+            for (i in ka.indices) {
+                if (ka[i] != kb[i]) return ka[i] - kb[i]
+            }
+            return 0
+        }
         assertTrue(
             "entries run in strictly descending version order (§101.1)",
-            triples.zipWithNext().all { (a, b) -> vkey(a.first) > vkey(b.first) }
+            triples.zipWithNext().all { (a, b) -> cmpVersion(a.first, b.first) > 0 }
         )
         assertTrue(
             "each new entry points at its own about_log string (§101.1)",
