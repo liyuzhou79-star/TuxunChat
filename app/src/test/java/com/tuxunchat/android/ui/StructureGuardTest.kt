@@ -10013,8 +10013,11 @@ class StructureGuardTest {
         val auth = File(root, "data/AuthRepository.kt").readText()
         // Every internal profile read is live: register, redeem
         // re-read, login, backup reads, key rotation, email login
-        // and account switch (4 outcome reads + 3 uid reads + 3
+        // and account switch (5 outcome reads + 3 uid reads + 4
         // profile-id reads), plus the cold-start gate's own read.
+        // §125.1 added the fourth profile-id read: the key-backup
+        // reconcile in ensureAccountCode confirms a stale profile
+        // against a fresh one before re-uploading.
         assertTrue(
             "every internal AuthRepository profile read forces fresh (§120.1)",
             Regex("fetchProfileOutcome\\(uid, forceRefresh = true\\)")
@@ -10022,7 +10025,7 @@ class StructureGuardTest {
                 Regex("fetchProfile\\(uid, forceRefresh = true\\)")
                     .findAll(auth).count() == 3 &&
                 Regex("fetchProfile\\(profile\\.id, forceRefresh = true\\)")
-                    .findAll(auth).count() == 3 &&
+                    .findAll(auth).count() == 4 &&
                 !auth.contains("fetchProfileOutcome(uid)\n") &&
                 !auth.contains("fetchProfile(uid)\n") &&
                 !auth.contains("fetchProfile(profile.id)\n")
