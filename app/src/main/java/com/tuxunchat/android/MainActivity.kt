@@ -1399,8 +1399,11 @@ private fun AppRoot(app: TuxunChatApp) {
                 }
             }
             composable(
-                route = "friend_moments/{userId}",
-                arguments = listOf(navArgument("userId") { type = NavType.StringType })
+                route = "friend_moments/{userId}?highlight={highlight}",
+                arguments = listOf(
+                    navArgument("userId") { type = NavType.StringType },
+                    navArgument("highlight") { type = NavType.StringType; nullable = true }
+                )
             ) { entry ->
                 val current = profile
                 val userId = entry.arguments?.getString("userId")
@@ -1416,6 +1419,7 @@ private fun AppRoot(app: TuxunChatApp) {
                         app = app,
                         myProfile = current,
                         userId = userId,
+                        highlightMomentId = entry.arguments?.getString("highlight"),
                         onOpenImage = { navController.navigate("image_viewer") },
                         onOpenVideo = { navController.navigate("video_player") },
                         onBack = { navController.popBackStack() }
@@ -2081,6 +2085,9 @@ private fun AppRoot(app: TuxunChatApp) {
                         onOpenImage = { navController.navigate("image_viewer") },
                         onOpenVideo = { navController.navigate("video_player") },
                         onOpenInteractions = { navController.navigate("moments_interactions") },
+                        onOpenAuthorMoments = { authorId, momentId ->
+                            navController.navigate("friend_moments/$authorId?highlight=$momentId")
+                        },
                         onBack = { navController.popBackStack() }
                     )
                 }
@@ -2522,8 +2529,9 @@ private fun AppRoot(app: TuxunChatApp) {
                     MomentsInteractionsScreen(
                         app = app,
                         profile = current,
-                        onOpenMoment = { momentId ->
-                            MomentJumpBus.pending.value = momentId
+                        onOpenMoment = { momentId, authorId ->
+                            MomentJumpBus.pending.value =
+                                MomentJumpBus.Target(momentId, authorId)
                             navController.popBackStack()
                         },
                         onBack = { navController.popBackStack() }

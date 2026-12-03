@@ -18,10 +18,12 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -61,20 +63,25 @@ private sealed interface InteractionsUi {
  * The moments interaction inbox (design card §12.5): who liked or
  * commented on my moments, newest first. Opening this page advances
  * the local watermark, which clears the badge on the feed page.
- * Tapping an entry hands the moment id back to the feed via
- * [com.tuxunchat.android.data.MomentJumpBus].
+ * Tapping an entry hands the moment id and its author back to the
+ * feed via [com.tuxunchat.android.data.MomentJumpBus] (§104.1: the
+ * author is me for likes/comments on my moments, the reminder for
+ * reminders — so a jump that misses the loaded feed can still land
+ * on the author's moments page).
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MomentsInteractionsScreen(
     app: TuxunChatApp,
     profile: Profile,
-    onOpenMoment: (String) -> Unit,
+    onOpenMoment: (momentId: String, authorId: String) -> Unit,
     onBack: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     var ui by remember { mutableStateOf<InteractionsUi>(InteractionsUi.Loading) }
     var items by remember { mutableStateOf<List<MomentsLogic.Interaction>>(emptyList()) }
     var profiles by remember { mutableStateOf<Map<String, Profile>>(emptyMap()) }
+    var refreshing by remember { mutableStateOf(false) }
     val zone = remember { ZoneId.systemDefault() }
     val timeLabels = com.tuxunchat.android.ui.common.rememberTimeLabels()
     val friendFallback = stringResource(R.string.notif_friend_fallback)
@@ -118,6 +125,18 @@ fun MomentsInteractionsScreen(
 
     LaunchedEffect(Unit) { load() }
 
+    // §104.2: a new like/comment/reminder on my moment reloads the
+    // list while the inbox sits open. Only the Ready state reloads
+    // — a tick must not paper over a Loading/Failed/NeedsUpgrade
+    // state. Re-running load() re-marks the watermark and retires
+    // stale system notifications, exactly what opening the page
+    // already does.
+    LaunchedEffect(Unit) {
+        app.moments.incomingInteractions.collect {
+            if (ui == InteractionsUi.Ready) load()
+        }
+    }
+
     DetailScaffold(title = stringResource(R.string.interactions_title), onBack = onBack) { padding ->
         Box(
             modifier = Modifier
@@ -154,7 +173,18 @@ fun MomentsInteractionsScreen(
                         scope.launch { load() }
                     }
                 )
-                InteractionsUi.Ready -> if (items.isEmpty()) {
+                InteractionsUi.Ready -> PullToRefreshBox(
+                    isRefreshing = refreshing,
+                    onRefresh = {
+                        scope.launch {
+                            refreshing = true
+                            load()
+                            refreshing = false
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    if (items.isEmpty()) {
                     EmptyState(
                         icon = Icons.Filled.Notifications,
                         title = stringResource(R.string.interactions_empty_title),
@@ -271,7 +301,17 @@ fun MomentsInteractionsScreen(
                                     .fillMaxWidth()
                                     .clickableRow {
                                         app.haptics.perform(HapticLevel.L1)
-                                        onOpenMoment(item.momentId)
+                                        // §104.1: the jump carries the
+                                        // moment's author — me for
+                                        // likes/comments on my moments,
+                                        // the reminder for reminders.
+                                        val authorId =
+                                            if (item.kind == MomentsLogic.Interaction.Kind.REMIND) {
+                                                item.actorId
+                                            } else {
+                                                profile.id
+                                            }
+                                        onOpenMoment(item.momentId, authorId)
                                     }
                             )
                                 if (index < items.lastIndex) {
@@ -284,4 +324,5 @@ fun MomentsInteractionsScreen(
             }
         }
     }
+}
 }

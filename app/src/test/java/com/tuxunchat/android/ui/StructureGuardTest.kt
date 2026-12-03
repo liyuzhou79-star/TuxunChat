@@ -7395,15 +7395,114 @@ class StructureGuardTest {
             }
         }
 
-        // §103.7: version bump; no new permissions, no new schema.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.41 / versionCode 93 (§103.7)",
-            gradle.contains("versionCode = 93") &&
-                gradle.contains("versionName = \"2.3.41\"")
-        )
+        // §103.7: the version nail (2.3.41 / vc93) retired to
+        // §104 — the version is pinned by the newest guard only.
         assertTrue(
             "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§103.7)",
+            File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
+                File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
+                File(projectRoot, "schema-v21.sql").readText()
+                    .contains("case when p_kind = 'gift' then 'gift_out'") &&
+                File(projectRoot, "schema-v22.sql").readText().contains("tcpay_checkins") &&
+                File(projectRoot, "schema-v23.sql").readText().contains("group_join_requests") &&
+                File(projectRoot, "schema-v24.sql").readText()
+                    .contains("group_transfer_ownership")
+        )
+    }
+
+    /**
+     * §104 guards (v2.3.42): the moments interaction inbox jumps
+     * land, live, and refresh — the bus carries the author, the
+     * feed falls back to the author's moments page, the realtime
+     * tick wakes the badge and the inbox, and the inbox pulls to
+     * refresh.
+     */
+    @Test
+    fun v2342_momentsInboxStaysWired() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+
+        // §104.1: the jump bus carries the moment AND its author.
+        val intents = File(root, "data/ChatIntents.kt").readText()
+        assertTrue(
+            "the jump bus carries momentId and authorId (§104.1)",
+            intents.contains("data class Target(val momentId: String, val authorId: String?)") &&
+                intents.contains("val pending = MutableStateFlow<Target?>(null)")
+        )
+        // §104.1: the inbox hands the author over with the moment —
+        // me for likes/comments on my moments, the reminder for
+        // reminders.
+        val inbox = File(root, "ui/discover/MomentsInteractionsScreen.kt").readText()
+        assertTrue(
+            "the inbox passes the author with the moment (§104.1)",
+            inbox.contains("onOpenMoment: (momentId: String, authorId: String) -> Unit") &&
+                inbox.contains("onOpenMoment(item.momentId, authorId)") &&
+                inbox.contains("if (item.kind == MomentsLogic.Interaction.Kind.REMIND) {")
+        )
+        // §104.1: the feed falls back to the author's moments page
+        // when the moment is not in the loaded feed.
+        val feed = File(root, "ui/discover/MomentsScreen.kt").readText()
+        assertTrue(
+            "a missed jump falls back to the author's page (§104.1)",
+            feed.contains("onOpenAuthorMoments: (authorId: String, momentId: String) -> Unit") &&
+                feed.contains("onOpenAuthorMoments(target.authorId, target.momentId)") &&
+                feed.contains("feedItems.indexOfFirst { it.moment.id == target.momentId }")
+        )
+        // §104.1: the author page takes a highlight and scrolls to it.
+        val author = File(root, "ui/contacts/FriendProfileExtras.kt").readText()
+        assertTrue(
+            "the author page scrolls to the highlighted moment (§104.1)",
+            author.contains("highlightMomentId: String? = null") &&
+                author.contains("LazyColumn(state = listState, modifier = Modifier.fillMaxSize())") &&
+                author.contains("highlighted = item.moment.id == highlightId") &&
+                author.contains("listState.animateScrollToItem(1 + index)")
+        )
+        val activity = File(root, "MainActivity.kt").readText()
+        assertTrue(
+            "the routes carry the author and the highlight (§104.1)",
+            activity.contains("MomentJumpBus.Target(momentId, authorId)") &&
+                activity.contains("friend_moments/{userId}?highlight={highlight}") &&
+                activity.contains("navController.navigate(\"friend_moments/$authorId?highlight=$momentId\")")
+        )
+
+        // §104.2: the realtime tick — likes/comments inserts on the
+        // moments watch, gated on the parent being mine, plus the
+        // remind-me tick on new moments.
+        val repo = File(root, "data/MomentsRepository.kt").readText()
+        assertTrue(
+            "the interaction tick exists and is a trigger only (§104.2)",
+            repo.contains("val incomingInteractions: SharedFlow<Unit> = _incomingInteractions") &&
+                repo.contains("table = \"moment_likes\"") &&
+                repo.contains("table = \"moment_comments\"") &&
+                repo.contains("if (isMyMoment(row.momentId, me)) {") &&
+                repo.contains("me in moment.remindUserIds")
+        )
+        // §104.3: the feed re-runs just the summary on a tick; the
+        // inbox reloads on a tick and pulls to refresh.
+        assertTrue(
+            "the feed badge rises on the tick, not on a full reload (§104.3)",
+            feed.contains("suspend fun loadInteractionsSummary()") &&
+                feed.contains("app.moments.incomingInteractions.collect {") &&
+                feed.contains("loadInteractionsSummary()")
+        )
+        assertTrue(
+            "the inbox reloads on the tick and pulls to refresh (§104.3)",
+            inbox.contains("app.moments.incomingInteractions.collect {") &&
+                inbox.contains("if (ui == InteractionsUi.Ready) load()") &&
+                inbox.contains("PullToRefreshBox(")
+        )
+
+        // §104.5: version bump; no new permissions, no new schema.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.42 / versionCode 94 (§104.5)",
+            gradle.contains("versionCode = 94") &&
+                gradle.contains("versionName = \"2.3.42\"")
+        )
+        assertTrue(
+            "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§104.5)",
             File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
                 File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
                 File(projectRoot, "schema-v21.sql").readText()

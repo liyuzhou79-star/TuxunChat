@@ -130,6 +130,7 @@ fun MomentsScreen(
     onOpenImage: () -> Unit,
     onOpenVideo: () -> Unit,
     onOpenInteractions: () -> Unit,
+    onOpenAuthorMoments: (authorId: String, momentId: String) -> Unit,
     onBack: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -164,38 +165,14 @@ fun MomentsScreen(
         }
     }
 
-    suspend fun loadInner() {
-        val fr = app.friends.loadFriendships()
-        if (fr is RepoOutcome.Ok) friendships = fr.value
-        when (val outcome = app.moments.loadFeed(friendships)) {
-            is MomentsOutcome.Ok -> {
-                feedItems = outcome.value.items
-                profiles = outcome.value.profiles
-                ui = MomentsUi.Ready
-                // §19.1: a watermark write must never take the feed
-                // down with it — the store is best-effort here.
-                runCatching {
-                    app.settings.markMomentsSeen(System.currentTimeMillis())
-                }
-                val top = feedItems.firstOrNull()
-                if (top != null && previousTopId != null &&
-                    top.moment.id != previousTopId && top.moment.authorId == profile.id
-                ) {
-                    highlightId = top.moment.id
-                    runCatching {
-                        listState.animateScrollToItem(
-                            1 + if (interactionCount > 0) 1 else 0
-                        )
-                    }
-                }
-                if (top != null) previousTopId = top.moment.id
-            }
-            is MomentsOutcome.Failed -> ui = MomentsUi.Failed(outcome.message)
-            MomentsOutcome.NotConfigured -> ui = MomentsUi.NotConfigured
-            MomentsOutcome.NeedsUpgrade -> ui = MomentsUi.NeedsUpgrade
-        }
-        // Interaction inbox summary for the entry row (design card
-        // §12.5). Best effort: any failure just leaves the row hidden.
+    /**
+     * Interaction inbox summary for the entry row (design card
+     * §12.5), on its own so the realtime tick (§104.2) can re-run
+     * just this — the badge, the count, the latest line — without
+     * reloading the whole feed. Best effort: any failure just
+     * leaves the row as it was.
+     */
+    suspend fun loadInteractionsSummary() {
         val interactionsOutcome = app.moments.loadInteractions()
         if (interactionsOutcome is MomentsOutcome.Ok) {
             val data = interactionsOutcome.value
@@ -227,6 +204,39 @@ fun MomentsScreen(
                     )
             }
         }
+    }
+
+    suspend fun loadInner() {
+        val fr = app.friends.loadFriendships()
+        if (fr is RepoOutcome.Ok) friendships = fr.value
+        when (val outcome = app.moments.loadFeed(friendships)) {
+            is MomentsOutcome.Ok -> {
+                feedItems = outcome.value.items
+                profiles = outcome.value.profiles
+                ui = MomentsUi.Ready
+                // §19.1: a watermark write must never take the feed
+                // down with it — the store is best-effort here.
+                runCatching {
+                    app.settings.markMomentsSeen(System.currentTimeMillis())
+                }
+                val top = feedItems.firstOrNull()
+                if (top != null && previousTopId != null &&
+                    top.moment.id != previousTopId && top.moment.authorId == profile.id
+                ) {
+                    highlightId = top.moment.id
+                    runCatching {
+                        listState.animateScrollToItem(
+                            1 + if (interactionCount > 0) 1 else 0
+                        )
+                    }
+                }
+                if (top != null) previousTopId = top.moment.id
+            }
+            is MomentsOutcome.Failed -> ui = MomentsUi.Failed(outcome.message)
+            MomentsOutcome.NotConfigured -> ui = MomentsUi.NotConfigured
+            MomentsOutcome.NeedsUpgrade -> ui = MomentsUi.NeedsUpgrade
+        }
+        loadInteractionsSummary()
     }
 
     // §19.1: the entry load runs Throwable-guarded. The
@@ -275,18 +285,32 @@ fun MomentsScreen(
     }
 
     // A tap in the interaction inbox lands here with a moment id:
-    // scroll to it and pulse-highlight it (design card §12.5). If
-    // the moment is not in the loaded feed the jump is just dropped.
+    // scroll to it and pulse-highlight it (design card §12.5).
+    // When the moment is not in the loaded feed (§104.1), the jump
+    // falls back to the author's moments page instead of being
+    // dropped silently — the author page loads the author's newest
+    // hundred, which holds the moment the inbox quoted.
     val pendingJump by MomentJumpBus.pending.collectAsState()
     LaunchedEffect(pendingJump, feedItems, ui) {
         val target = pendingJump ?: return@LaunchedEffect
         if (ui != MomentsUi.Ready) return@LaunchedEffect
-        val index = feedItems.indexOfFirst { it.moment.id == target }
+        val index = feedItems.indexOfFirst { it.moment.id == target.momentId }
         MomentJumpBus.pending.value = null
         if (index >= 0) {
             val headerItems = 1 + if (interactionCount > 0) 1 else 0
             runCatching { listState.animateScrollToItem(headerItems + index) }
-            highlightId = target
+            highlightId = target.momentId
+        } else if (target.authorId != null) {
+            onOpenAuthorMoments(target.authorId, target.momentId)
+        }
+    }
+
+    // §104.2: a like/comment/reminder on my moment re-runs just the
+    // inbox summary — the entry-row badge rises while the feed sits
+    // open, without reloading the whole feed.
+    LaunchedEffect(Unit) {
+        app.moments.incomingInteractions.collect {
+            loadInteractionsSummary()
         }
     }
 

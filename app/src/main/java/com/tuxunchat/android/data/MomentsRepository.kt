@@ -80,6 +80,38 @@ class MomentsRepository {
      */
     val incomingMoments: SharedFlow<Moment> = _incomingMoments
 
+    private val _incomingInteractions = MutableSharedFlow<Unit>(extraBufferCapacity = 16)
+
+    /**
+     * A new like, comment, or "remind me" on MY moment (§104.2):
+     * only a trigger, carrying no data — the feed badge and the
+     * interaction inbox re-read for themselves when it fires.
+     * Nothing here writes any read/unread state.
+     */
+    val incomingInteractions: SharedFlow<Unit> = _incomingInteractions
+
+    /** Parent moment ids already proven to be mine this session (§60 F14). */
+    private val myMomentIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    /**
+     * True only when the parent moment ([id]) is authored by [me]
+     * (§104.2, same rule as InteractionWatcher.parentIsMine): a
+     * check that cannot be completed fails closed — no tick.
+     * Positive answers are cached (authorship never changes).
+     */
+    private suspend fun isMyMoment(id: String, me: String): Boolean {
+        if (id in myMomentIds) return true
+        val client = Backend.client ?: return false
+        val authorId = runCatching {
+            client.from("moments").select {
+                filter { eq("id", id) }
+            }.decodeList<Moment>().firstOrNull()?.authorId
+        }.getOrNull() ?: return false
+        if (authorId != me) return false
+        myMomentIds += id
+        return true
+    }
+
     @Volatile
     private var watching = false
 
@@ -94,22 +126,80 @@ class MomentsRepository {
         watching = true
         watchJob = scope.launch {
             runCatching { client.realtime.connect() }
+            val me = myId()
             // Flow creation stays inside the guard (§27.2): on an
             // already-joined channel postgresChangeFlow throws, and
             // that must degrade to "no live dot", never to a crash
             // record.
-            val inserts = runCatching {
+            val flows = runCatching {
                 val channel = client.channel("moments-watch")
                 val flow = channel.postgresChangeFlow<PostgresAction.Insert>("public") {
                     table = "moments"
                 }
+                // §104.2: likes and comments on my moments are a
+                // second trigger on the same channel — the feed
+                // badge and the inbox reload from it. The parent
+                // check (§60 F14) runs per event below; without a
+                // session there is nothing that can be mine.
+                val likeFlow = if (me != null) {
+                    channel.postgresChangeFlow<PostgresAction.Insert>("public") {
+                        table = "moment_likes"
+                    }
+                } else {
+                    null
+                }
+                val commentFlow = if (me != null) {
+                    channel.postgresChangeFlow<PostgresAction.Insert>("public") {
+                        table = "moment_comments"
+                    }
+                } else {
+                    null
+                }
                 runCatching { channel.subscribe() }
                 watchChannel = channel
-                flow
+                Triple(flow, likeFlow, commentFlow)
             }.getOrNull() ?: return@launch
+            val (inserts, likeInserts, commentInserts) = flows
+            // Interaction collectors run as children of this job,
+            // so stopWatching() ends them with the moments watch.
+            // My own likes/comments are not news to myself.
+            if (me != null && likeInserts != null) {
+                launch {
+                    runCatching {
+                        likeInserts.collect { action ->
+                            val row = action.decodeRecordOrNull<MomentLike>()
+                                ?: return@collect
+                            if (row.userId == me) return@collect
+                            if (isMyMoment(row.momentId, me)) {
+                                _incomingInteractions.emit(Unit)
+                            }
+                        }
+                    }
+                }
+            }
+            if (me != null && commentInserts != null) {
+                launch {
+                    runCatching {
+                        commentInserts.collect { action ->
+                            val row = action.decodeRecordOrNull<MomentComment>()
+                                ?: return@collect
+                            if (row.authorId == me) return@collect
+                            if (isMyMoment(row.momentId, me)) {
+                                _incomingInteractions.emit(Unit)
+                            }
+                        }
+                    }
+                }
+            }
             runCatching {
                 inserts.collect { action ->
-                    action.decodeRecordOrNull<Moment>()?.let { _incomingMoments.emit(it) }
+                    val moment = action.decodeRecordOrNull<Moment>() ?: return@collect
+                    _incomingMoments.emit(moment)
+                    // §104.2: a new moment that reminds me is an
+                    // interaction too — the same tick wakes the badge.
+                    if (me != null && me in moment.remindUserIds) {
+                        _incomingInteractions.emit(Unit)
+                    }
                 }
             }
         }

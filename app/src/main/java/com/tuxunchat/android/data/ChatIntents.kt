@@ -67,11 +67,16 @@ object ForwardBus {
 /**
  * In-memory hand-off from the moments interaction list back to the
  * feed (design card §12.5): the moment id the feed should scroll to
- * and highlight. A StateFlow so the feed still sees it when it is
- * recomposed after being covered by the interaction page.
+ * and highlight, plus its author id (§104.1: when the moment is not
+ * in the loaded feed, the feed falls back to the author's moments
+ * page instead of dropping the jump silently). A StateFlow so the
+ * feed still sees it when it is recomposed after being covered by
+ * the interaction page.
  */
 object MomentJumpBus {
-    val pending = MutableStateFlow<String?>(null)
+    data class Target(val momentId: String, val authorId: String?)
+
+    val pending = MutableStateFlow<Target?>(null)
 }
 
 /**

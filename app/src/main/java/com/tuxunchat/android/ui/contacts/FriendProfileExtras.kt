@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -82,6 +83,7 @@ import com.tuxunchat.android.ui.groups.GroupNeedsUpgradeState
 import com.tuxunchat.android.util.HapticLevel
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -260,6 +262,7 @@ fun FriendMomentsScreen(
     app: TuxunChatApp,
     myProfile: Profile,
     userId: String,
+    highlightMomentId: String? = null,
     onOpenImage: () -> Unit,
     onOpenVideo: () -> Unit,
     onBack: () -> Unit
@@ -277,6 +280,8 @@ fun FriendMomentsScreen(
     // establishment itself).
     var friendshipCreatedMs by remember(userId) { mutableStateOf(0L) }
     var refreshing by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    var highlightId by remember(userId) { mutableStateOf<String?>(null) }
     var commentTarget by remember { mutableStateOf<String?>(null) }
     var commentText by remember { mutableStateOf("") }
     var commentError by remember { mutableStateOf<String?>(null) }
@@ -330,6 +335,28 @@ fun FriendMomentsScreen(
     }
 
     LaunchedEffect(userId) { load() }
+
+    // §104.1: a jump from the interaction inbox lands here with the
+    // moment to scroll to and pulse-highlight — the same 1.8s pulse
+    // as the feed. When the moment is not in this author's newest
+    // hundred, nothing scrolls; the user is already on the right
+    // person's page, which is the fallback's whole point.
+    LaunchedEffect(highlightMomentId, feedItems, ui) {
+        val target = highlightMomentId ?: return@LaunchedEffect
+        if (ui != FriendMomentsUi.Ready) return@LaunchedEffect
+        val index = feedItems.indexOfFirst { it.moment.id == target }
+        if (index >= 0) {
+            runCatching { listState.animateScrollToItem(1 + index) }
+            highlightId = target
+        }
+    }
+
+    LaunchedEffect(highlightId) {
+        if (highlightId != null) {
+            delay(1800)
+            highlightId = null
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -499,7 +526,7 @@ fun FriendMomentsScreen(
                             if (seenDays.add(date)) date else null
                         }
                     }
-                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                         item(key = "fm-header") {
                             FriendMomentsCoverHeader(
                                 app = app,
@@ -541,7 +568,7 @@ fun FriendMomentsScreen(
                                     profiles = displayProfiles,
                                     myId = myProfile.id,
                                     zone = zone,
-                                    highlighted = false,
+                                    highlighted = item.moment.id == highlightId,
                                     onLike = {
                                         scope.launch {
                                             val nowLiked = !item.likedByMe
