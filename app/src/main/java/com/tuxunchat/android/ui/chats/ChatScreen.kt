@@ -3260,7 +3260,7 @@ private fun MessageList(
                 modifier = Modifier.size(16.dp)
             )
             Text(
-                stringResource(R.string.jump_transfer),
+                stringResource(com.tuxunchat.android.R.string.jump_transfer),
                 style = MaterialTheme.typography.labelLarge
             )
         }

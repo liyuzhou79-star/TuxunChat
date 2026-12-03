@@ -9977,6 +9977,11 @@ class StructureGuardTest {
                 scanner.contains("stringResource(R.string.scan_hint_sub)") &&
                 scanner.contains("stringResource(R.string.scan_open_settings)")
         )
+        assertTrue(
+            "StrokeCap comes from androidx.compose.ui.graphics, not drawscope (§118.1)",
+            scanner.contains("import androidx.compose.ui.graphics.StrokeCap") &&
+                !scanner.contains("drawscope.StrokeCap")
+        )
     }
 
     @Test
