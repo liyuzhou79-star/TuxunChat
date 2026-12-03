@@ -8654,8 +8654,8 @@ class StructureGuardTest {
                 repo.contains("encodeChainClose")
         )
         assertTrue(
-            "the client still does not call create_group_with_members (§110.3)",
-            !repo.contains("create_group_with_members")
+            "the client calls create_group_with_members (§119: v2.3.56 switched group creation to the RPC)",
+            repo.contains("create_group_with_members")
         )
 
         // §111.1/§111.4: the card shows avatars + names + join
@@ -8897,8 +8897,8 @@ class StructureGuardTest {
                 groupRepo.contains("fun groupVideoThumbBytesFromPointer(")
         )
         assertTrue(
-            "the client still does not call create_group_with_members (§110.3)",
-            !groupRepo.contains("create_group_with_members")
+            "the client calls create_group_with_members (§119: v2.3.56 switched group creation to the RPC)",
+            groupRepo.contains("create_group_with_members")
         )
 
         // §112.1: the multi-select bar gains the merged entry, and
@@ -9113,7 +9113,9 @@ class StructureGuardTest {
         )
 
         // §113.1: both repositories send edit rows, and the client
-        // still does not call create_group_with_members (§110.3).
+        // calls create_group_with_members (§119: v2.3.56 switched
+        // group creation to the RPC — the §110.3 "still does not
+        // call" pin is retired).
         val chatRepo = File(root, "data/ChatRepository.kt").readText()
         assertTrue(
             "ChatRepository carries sendMsgEdit (§113.1)",
@@ -9127,8 +9129,8 @@ class StructureGuardTest {
                 groupRepo.contains("encodeMsgEdit")
         )
         assertTrue(
-            "the client still does not call create_group_with_members (§110.3)",
-            !groupRepo.contains("create_group_with_members")
+            "the client calls create_group_with_members (§119: v2.3.56 switched group creation to the RPC)",
+            groupRepo.contains("create_group_with_members")
         )
 
         // §113.1: forwarding takes the edited text on both sides.
@@ -9373,8 +9375,8 @@ class StructureGuardTest {
                 history.contains("peerAvatarPath")
         )
         assertTrue(
-            "the client still does not call create_group_with_members (§110.3)",
-            !File(root, "data/GroupRepository.kt").readText()
+            "the client calls create_group_with_members (§119: v2.3.56 switched group creation to the RPC)",
+            File(root, "data/GroupRepository.kt").readText()
                 .contains("create_group_with_members")
         )
 
@@ -9627,8 +9629,8 @@ class StructureGuardTest {
         val resDir = File(root, "../../../../res").canonicalFile
 
         // §117.3, retired in §118: the version pin lives only
-        // in the newest guard test — 2.3.55 / versionCode 107 is
-        // pinned by v2355_session below, and this §117 test no
+        // in the newest guard test — 2.3.56 / versionCode 108 is
+        // pinned by v2356_session below, and this §117 test no
         // longer gets to claim the tree is 2.3.54.
         // (The schema-untouched nail stays, and the schema-v25
         // md5 nail stays.)
@@ -9652,8 +9654,8 @@ class StructureGuardTest {
         )
 
         // §117.3, retired in §118: the About-top pin lives only
-        // in the newest guard test — the log now tops at v2.3.55
-        // (pinned by v2355_session below), v2.3.54 is history.
+        // in the newest guard test — the log now tops at v2.3.56
+        // (pinned by v2356_session below), v2.3.55 is history.
 
         // §117.3: the new strings exist in both locales, same keys.
         val zh54 = Regex("name=\"([^\"]+)\"")
@@ -9871,28 +9873,29 @@ class StructureGuardTest {
     }
 
     /**
-     * §118: login stays valid, finished — the snapshot follows
-     * the live session (import writes it at once, the sync writes
-     * by the session's own uid). Version nail is 2.3.55 / vc107;
-     * no new schema, no new permissions; v19–v25 untouched.
+     * §119: FCM system push + group creation via RPC, finished —
+     * the client calls create_group_with_members (schema-v25) and
+     * uploads its push token to push_tokens (schema-v26). Version
+     * nail is 2.3.56 / vc108; new schema v26, new permission
+     * USE_FULL_SCREEN_INTENT; v19–v25 untouched.
      */
     @Test
-    fun v2355_session() {
+    fun v2356_session() {
         val root = mainSourceRoot()
         var projectRoot = root
         repeat(7) { projectRoot = projectRoot.parentFile!! }
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §118.3: version bump; v19–v25 untouched.
+        // §119.3: version bump; v19–v25 untouched.
         val gradle = File(projectRoot, "app/build.gradle.kts").readText()
         assertTrue(
-            "version is 2.3.55 / versionCode 107 (§118.3)",
-            gradle.contains("versionCode = 107") &&
-                gradle.contains("versionName = \"2.3.55\"")
+            "version is 2.3.56 / versionCode 108 (§119.3)",
+            gradle.contains("versionCode = 108") &&
+                gradle.contains("versionName = \"2.3.56\"")
         )
         assertTrue(
-            "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§118.3)",
+            "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§119.3)",
             File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
                 File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
                 File(projectRoot, "schema-v21.sql").readText()
@@ -9904,18 +9907,18 @@ class StructureGuardTest {
         )
         val v25 = File(projectRoot, "schema-v25.sql")
         assertTrue(
-            "schema-v25.sql is in place with create_group_with_members and the pinned md5 (§118.3)",
+            "schema-v25.sql is in place with create_group_with_members and the pinned md5 (§119.3)",
             v25.exists() &&
                 v25.readText().contains("create_group_with_members") &&
                 md5Hex(v25) == "15077a456f851c47f2fc4e5ef038f4b9"
         )
 
-        // §118.3: the About log tops at v2.3.55, v2.3.54 is history.
+        // §119.3: the About log tops at v2.3.56, v2.3.55 is history.
         val meScreens = File(root, "ui/me/MeScreens.kt").readText()
         assertTrue(
-            "the About log must top at v2.3.55 with v2.3.54 as history (§118.3)",
-            meScreens.contains("Triple(\"v2.3.55\", true, R.string.about_log_2355)") &&
-                meScreens.contains("Triple(\"v2.3.54\", false, R.string.about_log_2354)")
+            "the About log must top at v2.3.56 with v2.3.55 as history (§119.3)",
+            meScreens.contains("Triple(\"v2.3.56\", true, R.string.about_log_2356)") &&
+                meScreens.contains("Triple(\"v2.3.55\", false, R.string.about_log_2355)")
         )
 
         // §118.3: the new strings exist in both locales, same keys.

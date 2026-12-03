@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import com.tuxunchat.android.util.CallResendLogic
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.realtime.broadcast.BroadcastPayload
 import io.github.jan.supabase.realtime.channel
@@ -390,7 +391,7 @@ class CallController(context: Context) {
         _state.value = CallState.Incoming(peerId, video)
         armRingTimeout()
         offerPleaseJob = scope.launch {
-            delay(com.tuxunchat.android.util.CallResendLogic.OFFER_PLEASE_DELAY_MS)
+            delay(CallResendLogic.OFFER_PLEASE_DELAY_MS)
             val current = _state.value as? CallState.Incoming ?: return@launch
             if (current.peerId != peerId) return@launch
             requestOfferResend(peerId)
@@ -406,11 +407,11 @@ class CallController(context: Context) {
     private fun startInviteResend(peerId: String, shareOnly: Boolean) {
         // Share sessions never re-send: the viewer already agreed
         // in chat and the session is not a call.
-        if (!com.tuxunchat.android.util.CallResendLogic.shouldResend(shareOnly)) return
+        if (!CallResendLogic.shouldResend(shareOnly)) return
         stopInviteResend()
         inviteResendJob = scope.launch {
             while (true) {
-                delay(com.tuxunchat.android.util.CallResendLogic.RESEND_INTERVAL_MS)
+                delay(CallResendLogic.RESEND_INTERVAL_MS)
                 val sdp = pendingLocalOfferSdp ?: return@launch
                 val current = _state.value as? CallState.Outgoing ?: return@launch
                 if (current.peerId != peerId) return@launch
@@ -942,9 +943,7 @@ class CallController(context: Context) {
                         // being rung for. A different peer gets busy.
                         if (current.peerId != from) {
                             sendSignal(from) { put("type", "busy") }
-                        } else if (com.tuxunchat.android.util.CallResendLogic
-                                .shouldAdoptOffer(pendingOfferSdp)
-                        ) {
+                        } else if (CallResendLogic.shouldAdoptOffer(pendingOfferSdp)) {
                             // §119: the offer was lost (push-woken
                             // ring) and the caller re-sent it — take
                             // the offer, nothing else changes: the
