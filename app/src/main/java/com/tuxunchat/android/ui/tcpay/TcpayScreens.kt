@@ -398,6 +398,18 @@ fun TcpayWalletScreen(
                 }
             }
             is TcpayWalletUi.Ready -> {
+                // §95.2: the monthly grouping is derived from the
+                // loaded ledger — computed here (a @Composable
+                // context), not inside the LazyColumn scope, where
+                // remember() is not allowed.
+                val summaries = remember(current.ledger) {
+                    TcpayLogic.monthlySummaries(current.ledger)
+                }
+                val rowsByMonth = remember(current.ledger) {
+                    current.ledger.groupBy {
+                        TcpayLogic.monthKeyOf(it.createdAt)
+                    }
+                }
                 PullToRefreshBox(
                     isRefreshing = refreshing,
                     onRefresh = {
@@ -491,14 +503,6 @@ fun TcpayWalletScreen(
                             // tap to open that month's rows. Only
                             // the current month starts open; the
                             // same row never appears twice.
-                            val summaries = remember(current.ledger) {
-                                TcpayLogic.monthlySummaries(current.ledger)
-                            }
-                            val rowsByMonth = remember(current.ledger) {
-                                current.ledger.groupBy {
-                                    TcpayLogic.monthKeyOf(it.createdAt)
-                                }
-                            }
                             for (summary in summaries) {
                                 val key = summary.monthKey
                                 item(key = "month-$key") {
