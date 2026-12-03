@@ -621,6 +621,29 @@ fun ChatScreen(
     }
 
     /**
+     * §116: fills the input with a recalled message's snapshot so
+     * it can be edited and resent. This is NOT edit mode — no
+     * editingTarget, no "editing" bar, the send key sends a brand
+     * new message through the normal path. If an edit is in
+     * progress it is cancelled first (its pre-edit draft comes
+     * back, then the snapshot replaces the input) so the two
+     * states never stack. A snapshot that is gone (or was never
+     * captured, for example a recall from before this version)
+     * does nothing. Declared here, next to startEdit — Kotlin
+     * local functions must be declared before anything that
+     * references them.
+     */
+    fun reeditMessage(message: LocalMessage) {
+        val text = app.recalledTexts.texts.value[message.id]
+            ?.takeIf { it.isNotBlank() } ?: return
+        if (editingTarget != null) cancelEdit()
+        attachOpen = false
+        emojiOpen = false
+        input = TextFieldValue(text, TextRange(text.length))
+        app.haptics.perform(HapticLevel.L1)
+    }
+
+    /**
      * Sends the edited text for [target]. Blank edits do nothing;
      * over-limit edits refuse with the same snackbar as a new
      * message and stay in edit mode. The 5-minute window is
@@ -2000,6 +2023,10 @@ fun ChatScreen(
                     onDelete = { message ->
                         scope.launch {
                             app.chatStore.deleteLocal(message.id)
+                            // §116: the row is gone, its re-edit
+                            // snapshot goes with it (absent ids
+                            // are a no-op).
+                            app.recalledTexts.remove(message.id)
                             snackbar.showSnackbar(deletedLocalSnackText)
                         }
                     },
@@ -2019,6 +2046,27 @@ fun ChatScreen(
                                     operationFailedSnackText
                                 )
                             } else {
+                                // §116: recall succeeded — snapshot
+                                // the text being recalled, right now:
+                                // once the row is a system line the
+                                // timeline no longer decodes it, and
+                                // the repository never sees plaintext.
+                                // The folded edit wins over the raw
+                                // decrypt, like startEdit (§113).
+                                val decoded = peerKey?.let {
+                                    app.chat.decryptEnvelope(message, it)
+                                }
+                                val body = editMap[message.id]?.body
+                                    ?: decoded?.body
+                                if (body != null && com.tuxunchat.android.data.RecalledTextsLogic.canCapture(
+                                        message.msgType == com.tuxunchat.android.data.MessageRow.TYPE_TEXT,
+                                        decoded,
+                                        message.burnSeconds,
+                                        false
+                                    )
+                                ) {
+                                    app.recalledTexts.save(message.id, body)
+                                }
                                 app.haptics.perform(HapticLevel.L2)
                             }
                         }
@@ -2137,7 +2185,11 @@ fun ChatScreen(
                     // the action that opens edit mode.
                     editMap = editMap,
                     editRowIds = editRowIds,
-                    onEdit = { message -> startEdit(message) }
+                    onEdit = { message -> startEdit(message) },
+                    // §116: recalled-text snapshots by message id,
+                    // and the action that fills the input with one.
+                    reeditTexts = app.recalledTexts.texts.collectAsState().value,
+                    onReedit = { message -> reeditMessage(message) }
                 )
             }
         }
@@ -2791,7 +2843,13 @@ private fun MessageList(
     // lambda params (trailing-lambda rule).
     editMap: Map<String, com.tuxunchat.android.data.MessageEditLogic.EditedBody> = emptyMap(),
     editRowIds: Set<String> = emptySet(),
-    onEdit: (LocalMessage) -> Unit = {}
+    onEdit: (LocalMessage) -> Unit = {},
+    // §116: re-editing after a recall — the host screen's
+    // recalled-text snapshots by message id, plus the action that
+    // fills the input with one. New params before the lambda
+    // params (trailing-lambda rule).
+    reeditTexts: Map<String, String> = emptyMap(),
+    onReedit: (LocalMessage) -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     // §108: text selection state — at most one message selecting
@@ -3035,6 +3093,10 @@ private fun MessageList(
                         // the action that opens edit mode.
                         editedBody = editMap[item.message.id]?.body,
                         onEdit = onEdit,
+                        // §116: this row's recalled-text snapshot
+                        // + the action that fills the input with it.
+                        reeditText = reeditTexts[item.message.id],
+                        onReedit = { onReedit(item.message) },
                         onPatAvatar = onPatAvatar,
                         onAddSticker = onAddSticker,
                         onRemind = onRemind,

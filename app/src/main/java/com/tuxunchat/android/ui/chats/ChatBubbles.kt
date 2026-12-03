@@ -637,6 +637,15 @@ fun MessageBubble(
      */
     editedBody: String? = null,
     onEdit: (LocalMessage) -> Unit = {},
+    /**
+     * §116: re-editing after a recall — [reeditText] is this
+     * row's recalled-text snapshot from the host screen's store
+     * (null = none was captured); [onReedit] fills the input
+     * with it. New params go before the lambda params below
+     * (trailing-lambda rule).
+     */
+    reeditText: String? = null,
+    onReedit: () -> Unit = {},
     /** §112.1: tapping a merged-forward card opens its record detail. */
     onOpenMergedRecord: (LocalMessage) -> Unit = {},
     /**
@@ -845,35 +854,63 @@ fun MessageBubble(
         val noteParts = message.recallNote?.let {
             com.tuxunchat.android.data.RecallNoteLogic.splitStored(it)
         }
-        when {
-            noteParts != null -> SystemLine(
-                (if (mine) {
-                    androidx.compose.ui.res.stringResource(
-                        com.tuxunchat.android.R.string.chat_recall_you
-                    )
-                } else {
-                    peer?.shownName ?: peerFallback
-                }) + " " + com.tuxunchat.android.data.RecallNoteLogic.render(
-                    noteParts.first,
-                    androidx.compose.ui.res.stringResource(
-                        com.tuxunchat.android.R.string.chat_recall_fact
-                    ),
-                    noteParts.second
-                )
-            )
-            message.recallNote != null -> SystemLine(message.recallNote)
-            else -> SystemLine(
-                if (mine) {
-                    androidx.compose.ui.res.stringResource(
-                        com.tuxunchat.android.R.string.chat_recalled_self
-                    )
-                } else {
-                    androidx.compose.ui.res.stringResource(
-                        com.tuxunchat.android.R.string.chat_recalled_other,
+        // §116: the recall line and its "Edit again" button share
+        // one centred column — the button only shows for my own
+        // recalled plain text with a snapshot on file (the gate
+        // lives in RecalledTextsLogic, next to the capture gate).
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            when {
+                noteParts != null -> SystemLine(
+                    (if (mine) {
+                        androidx.compose.ui.res.stringResource(
+                            com.tuxunchat.android.R.string.chat_recall_you
+                        )
+                    } else {
                         peer?.shownName ?: peerFallback
+                    }) + " " + com.tuxunchat.android.data.RecallNoteLogic.render(
+                        noteParts.first,
+                        androidx.compose.ui.res.stringResource(
+                            com.tuxunchat.android.R.string.chat_recall_fact
+                        ),
+                        noteParts.second
+                    )
+                )
+                message.recallNote != null -> SystemLine(message.recallNote)
+                else -> SystemLine(
+                    if (mine) {
+                        androidx.compose.ui.res.stringResource(
+                            com.tuxunchat.android.R.string.chat_recalled_self
+                        )
+                    } else {
+                        androidx.compose.ui.res.stringResource(
+                            com.tuxunchat.android.R.string.chat_recalled_other,
+                            peer?.shownName ?: peerFallback
+                        )
+                    }
+                )
+            }
+            if (com.tuxunchat.android.data.RecalledTextsLogic.canShowReedit(
+                    mine,
+                    message.msgType == com.tuxunchat.android.data.MessageRow.TYPE_TEXT,
+                    message.recalledAt,
+                    message.burnSeconds,
+                    tempRoom,
+                    reeditText
+                )
+            ) {
+                androidx.compose.material3.TextButton(onClick = onReedit) {
+                    androidx.compose.material3.Text(
+                        androidx.compose.ui.res.stringResource(
+                            com.tuxunchat.android.R.string.chat_reedit
+                        ),
+                        style = MaterialTheme.typography.labelLarge
                     )
                 }
-            )
+            }
         }
         return
     }

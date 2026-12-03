@@ -9402,14 +9402,12 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §115.3: version bump; v19–v24 untouched; schema-v25 in
-        // place with the pinned md5.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.52 / versionCode 104 (§115.3)",
-            gradle.contains("versionCode = 104") &&
-                gradle.contains("versionName = \"2.3.52\"")
-        )
+        // §115.3, retired in §116: the version pin lives only
+        // in the newest guard test — 2.3.53 / versionCode 105 is
+        // pinned by v2353_reedit below, and this §115 test no
+        // longer gets to claim the tree is 2.3.52.
+        // (The schema-untouched nail stays, and the schema-v25
+        // md5 nail stays.)
         assertTrue(
             "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§115.3)",
             File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
@@ -9429,13 +9427,9 @@ class StructureGuardTest {
                 md5Hex(v25) == "15077a456f851c47f2fc4e5ef038f4b9"
         )
 
-        // §115.3: the About log tops at v2.3.52, v2.3.51 is history.
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.52 with v2.3.51 as history (§115.3)",
-            meScreens.contains("Triple(\"v2.3.52\", true, R.string.about_log_2352)") &&
-                meScreens.contains("Triple(\"v2.3.51\", false, R.string.about_log_2351)")
-        )
+        // §115.3, retired in §116: the About-top pin lives only
+        // in the newest guard test — the log now tops at v2.3.53
+        // (pinned by v2353_reedit below), v2.3.52 is history.
 
         // §115.3: the new strings exist in both locales, same keys.
         val zh52 = Regex("name=\"([^\"]+)\"")
@@ -9472,6 +9466,128 @@ class StructureGuardTest {
         ).readText()
         assertTrue(
             "the §106 no-nested-scroll guard is retained (§115.3)",
+            guardSelf.contains("fun v2343_crashHotfix_noNestedScroll()")
+        )
+    }
+
+    /**
+     * §116: re-editing after a recall — my own recalled text
+     * message leaves an "Edit again" button under its recall
+     * line; tapping it puts the snapshot back into the input
+     * box. Version nail is 2.3.53 / vc105; no new schema, no new
+     * permissions. schema-v25.sql ships with the repo (written by
+     * the main session: create_group_with_members); the client
+     * does not call it until the schema has run.
+     */
+    @Test
+    fun v2353_reedit() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §116.3: version bump; v19–v24 untouched; schema-v25 in
+        // place with the pinned md5.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.53 / versionCode 105 (§116.3)",
+            gradle.contains("versionCode = 105") &&
+                gradle.contains("versionName = \"2.3.53\"")
+        )
+        assertTrue(
+            "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§116.3)",
+            File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
+                File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
+                File(projectRoot, "schema-v21.sql").readText()
+                    .contains("case when p_kind = 'gift' then 'gift_out'") &&
+                File(projectRoot, "schema-v22.sql").readText().contains("tcpay_checkins") &&
+                File(projectRoot, "schema-v23.sql").readText().contains("group_join_requests") &&
+                File(projectRoot, "schema-v24.sql").readText()
+                    .contains("group_transfer_ownership")
+        )
+        val v25 = File(projectRoot, "schema-v25.sql")
+        assertTrue(
+            "schema-v25.sql is in place with create_group_with_members and the pinned md5 (§116.3)",
+            v25.exists() &&
+                v25.readText().contains("create_group_with_members") &&
+                md5Hex(v25) == "15077a456f851c47f2fc4e5ef038f4b9"
+        )
+
+        // §116.3: the About log tops at v2.3.53, v2.3.52 is history.
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.53 with v2.3.52 as history (§116.3)",
+            meScreens.contains("Triple(\"v2.3.53\", true, R.string.about_log_2353)") &&
+                meScreens.contains("Triple(\"v2.3.52\", false, R.string.about_log_2352)")
+        )
+
+        // §116.3: the new strings exist in both locales, same keys.
+        val zh53 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2353.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en53 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2353.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2353 must exist in both locales with the same keys (§116.3)",
+            zh53.isNotEmpty() && zh53 == en53 &&
+                zh53.containsAll(listOf("about_log_2353", "chat_reedit"))
+        )
+
+        // §116.1: the store is wired into the app and bound per account.
+        val app = File(root, "TuxunChatApp.kt").readText()
+        assertTrue(
+            "the recalled-texts store is wired into the app and bound per account (§116.1)",
+            app.contains("lateinit var recalledTexts") &&
+                app.contains("recalledTexts = com.tuxunchat.android.data.RecalledTextsStore(this)") &&
+                app.contains("recalledTexts.bindAccount(uid)")
+        )
+
+        // §116.1: both bubbles take the snapshot + the fill action,
+        // and both recall branches carry the §116 button.
+        val bubbles = File(root, "ui/chats/ChatBubbles.kt").readText()
+        assertTrue(
+            "the 1:1 bubble takes reeditText + onReedit and its recall branch carries the §116 button (§116.1)",
+            bubbles.contains("reeditText: String? = null") &&
+                bubbles.contains("onReedit: () -> Unit = {}") &&
+                bubbles.contains("§116: the recall line and its \"Edit again\" button share")
+        )
+        val groupScreen = File(root, "ui/groups/GroupChatScreen.kt").readText()
+        assertTrue(
+            "the group bubble takes reeditText + onReedit and its recall branch carries the §116 button (§116.1)",
+            groupScreen.contains("reeditText: String? = null") &&
+                groupScreen.contains("onReedit: () -> Unit = {}") &&
+                groupScreen.contains("§116: the recall line and its \"Edit again\" button")
+        )
+
+        // §116.1: both recall-success branches snapshot the text,
+        // and both delete paths drop the snapshot.
+        val chatScreen = File(root, "ui/chats/ChatScreen.kt").readText()
+        assertTrue(
+            "the 1:1 recall-success branch snapshots the recalled text (§116.1)",
+            chatScreen.contains("app.recalledTexts.save(message.id, body)")
+        )
+        assertTrue(
+            "the 1:1 delete path drops the snapshot (§116.1)",
+            chatScreen.contains("app.recalledTexts.remove(message.id)")
+        )
+        assertTrue(
+            "the group recall-success branch snapshots the recalled text (§116.1)",
+            groupScreen.contains("app.recalledTexts.save(message.id, body)")
+        )
+        assertTrue(
+            "the group delete path drops the snapshot (§116.1)",
+            groupScreen.contains("app.recalledTexts.remove(message.id)")
+        )
+
+        // §116.3: the §106 no-nested-scroll guard is retained.
+        val guardSelf = File(
+            projectRoot,
+            "app/src/test/java/com/tuxunchat/android/ui/StructureGuardTest.kt"
+        ).readText()
+        assertTrue(
+            "the §106 no-nested-scroll guard is retained (§116.3)",
             guardSelf.contains("fun v2343_crashHotfix_noNestedScroll()")
         )
     }

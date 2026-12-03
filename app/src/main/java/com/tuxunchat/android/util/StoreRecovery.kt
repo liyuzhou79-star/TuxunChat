@@ -43,11 +43,14 @@ object StoreRecovery {
     const val MOMENTS_DRAFT = "moments_draft"
     /** §110.1: pinned messages. */
     const val PINS = "pins"
+    /** §116.1: recalled-text snapshots for re-editing. */
+    const val RECALLED = "recalled"
 
     /** Display order for the notice (roughly: most important first). */
     val ALL_LABELS = listOf(
         CHAT, GROUP, FAVORITES, DRAFTS, REMARKS, STICKERS, TAGS,
-        DESTROY, ACCOUNTS, SETTINGS, VIDEO_SUBS, REMINDERS, MOMENTS_DRAFT, PINS
+        DESTROY, ACCOUNTS, SETTINGS, VIDEO_SUBS, REMINDERS, MOMENTS_DRAFT, PINS,
+        RECALLED
     )
 
     private const val FILE = "store_recovery"

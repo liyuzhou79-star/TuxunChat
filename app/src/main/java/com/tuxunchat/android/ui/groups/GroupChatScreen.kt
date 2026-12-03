@@ -486,6 +486,29 @@ fun GroupChatScreen(
     }
 
     /**
+     * §116: fills the input with a recalled message's snapshot so
+     * it can be edited and resent. This is NOT edit mode — no
+     * editingTarget, no "editing" bar, the send key sends a brand
+     * new message through the normal path. If an edit is in
+     * progress it is cancelled first (its pre-edit draft comes
+     * back, then the snapshot replaces the input) so the two
+     * states never stack. A snapshot that is gone (or was never
+     * captured, for example a recall from before this version)
+     * does nothing. Declared here, next to startEdit — Kotlin
+     * local functions must be declared before anything that
+     * references them.
+     */
+    fun reeditMessage(message: LocalGroupMessage) {
+        val text = app.recalledTexts.texts.value[message.id]
+            ?.takeIf { it.isNotBlank() } ?: return
+        if (editingTarget != null) cancelEdit()
+        attachOpen = false
+        emojiOpen = false
+        input = TextFieldValue(text, TextRange(text.length))
+        app.haptics.perform(HapticLevel.L1)
+    }
+
+    /**
      * Sends the edited text for [target]. Blank edits do nothing;
      * over-limit edits refuse with the same snackbar as a new
      * message and stay in edit mode. The 5-minute window is
@@ -1772,6 +1795,10 @@ fun GroupChatScreen(
                             onDelete = { message ->
                                 scope.launch {
                                     app.groupStore.deleteLocal(message.id)
+                                    // §116: the row is gone, its re-edit
+                                    // snapshot goes with it (absent ids
+                                    // are a no-op).
+                                    app.recalledTexts.remove(message.id)
                                     snackbar.showSnackbar(com.tuxunchat.android.util.Str.get(R.string.group_deleted_local))
                                 }
                             },
@@ -1796,6 +1823,26 @@ fun GroupChatScreen(
                                     // left the message standing.
                                     if (!app.groups.recall(message)) {
                                         snackbar.showSnackbar(recallFailedText)
+                                    } else {
+                                        // §116: recall succeeded — snapshot
+                                        // the text being recalled, right now:
+                                        // once the row is a system line the
+                                        // timeline no longer decodes it, and
+                                        // the repository never sees plaintext.
+                                        // The folded edit wins over the raw
+                                        // decrypt, like startEdit (§113).
+                                        val decoded = app.groups.decryptEnvelope(message)
+                                        val body = editMap[message.id]?.body
+                                            ?: decoded?.body
+                                        if (body != null && com.tuxunchat.android.data.RecalledTextsLogic.canCapture(
+                                                message.msgType == com.tuxunchat.android.data.MessageRow.TYPE_TEXT,
+                                                decoded,
+                                                message.burnSeconds,
+                                                false
+                                            )
+                                        ) {
+                                            app.recalledTexts.save(message.id, body)
+                                        }
                                     }
                                 }
                             },
@@ -1885,7 +1932,11 @@ fun GroupChatScreen(
                             // pass, and the action that opens edit mode.
                             editMap = editMap,
                             editRowIds = editRowIds,
-                            onEdit = { message -> startEdit(message) }
+                            onEdit = { message -> startEdit(message) },
+                            // §116: recalled-text snapshots by message id,
+                            // and the action that fills the input with one.
+                            reeditTexts = app.recalledTexts.texts.collectAsState().value,
+                            onReedit = { message -> reeditMessage(message) }
                         )
                         val announcementText = group?.announcement?.trim().orEmpty()
                         if (announcementText.isNotEmpty()) {
@@ -2696,7 +2747,13 @@ private fun GroupMessageList(
     // lambda params (trailing-lambda rule).
     editMap: Map<String, com.tuxunchat.android.data.MessageEditLogic.EditedBody> = emptyMap(),
     editRowIds: Set<String> = emptySet(),
-    onEdit: (LocalGroupMessage) -> Unit = {}
+    onEdit: (LocalGroupMessage) -> Unit = {},
+    // §116: re-editing after a recall — the host screen's
+    // recalled-text snapshots by message id, plus the action that
+    // fills the input with one. New params before the lambda
+    // params (trailing-lambda rule).
+    reeditTexts: Map<String, String> = emptyMap(),
+    onReedit: (LocalGroupMessage) -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     // §108: text selection state — at most one message selecting
@@ -2925,6 +2982,10 @@ private fun GroupMessageList(
                             // the action that opens edit mode.
                             editedBody = editMap[item.message.id]?.body,
                             onEdit = onEdit,
+                            // §116: this row's recalled-text snapshot
+                            // + the action that fills the input with it.
+                            reeditText = reeditTexts[item.message.id],
+                            onReedit = { onReedit(item.message) },
                             onPatAvatar = { onPatAvatar(item.message) },
                             onPatSelf = onPatSelf,
                             onAddSticker = { onAddSticker(item.message) },
@@ -3038,6 +3099,15 @@ private fun GroupMessageBubble(
     editedBody: String? = null,
     onEdit: (LocalGroupMessage) -> Unit = {},
     /**
+     * §116: re-editing after a recall — [reeditText] is this
+     * row's recalled-text snapshot from the host screen's store
+     * (null = none was captured); [onReedit] fills the input
+     * with it. New params go before the lambda params below
+     * (trailing-lambda rule).
+     */
+    reeditText: String? = null,
+    onReedit: () -> Unit = {},
+    /**
      * §108: text selection (WeChat-style). [textSelection] is the
      * range this message holds (null = not selecting);
      * [selectionActive] is true while any message in the list is
@@ -3134,26 +3204,52 @@ private fun GroupMessageBubble(
             modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
             contentAlignment = Alignment.Center
         ) {
-            com.tuxunchat.android.ui.chats.SystemLine(
-                text = when {
-                    noteParts != null ->
-                        (if (mine) {
-                            stringResource(com.tuxunchat.android.R.string.chat_recall_you)
-                        } else {
+            // §116: the recall line and its "Edit again" button
+            // share one centred column — the button only shows
+            // for my own recalled plain text with a snapshot on
+            // file (groups have no temp rooms, so tempRoom is
+            // false here by construction).
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                com.tuxunchat.android.ui.chats.SystemLine(
+                    text = when {
+                        noteParts != null ->
+                            (if (mine) {
+                                stringResource(com.tuxunchat.android.R.string.chat_recall_you)
+                            } else {
+                                senderLabel
+                            }) + " " + com.tuxunchat.android.data.RecallNoteLogic.render(
+                                noteParts.first,
+                                stringResource(com.tuxunchat.android.R.string.chat_recall_fact),
+                                noteParts.second
+                            )
+                        message.recallNote != null -> message.recallNote
+                        mine -> stringResource(com.tuxunchat.android.R.string.chat_recalled_self)
+                        else -> stringResource(
+                            com.tuxunchat.android.R.string.chat_recalled_other,
                             senderLabel
-                        }) + " " + com.tuxunchat.android.data.RecallNoteLogic.render(
-                            noteParts.first,
-                            stringResource(com.tuxunchat.android.R.string.chat_recall_fact),
-                            noteParts.second
                         )
-                    message.recallNote != null -> message.recallNote
-                    mine -> stringResource(com.tuxunchat.android.R.string.chat_recalled_self)
-                    else -> stringResource(
-                        com.tuxunchat.android.R.string.chat_recalled_other,
-                        senderLabel
+                    }
+                )
+                if (com.tuxunchat.android.data.RecalledTextsLogic.canShowReedit(
+                        mine,
+                        message.msgType == com.tuxunchat.android.data.MessageRow.TYPE_TEXT,
+                        message.recalledAt,
+                        message.burnSeconds,
+                        false,
+                        reeditText
                     )
+                ) {
+                    androidx.compose.material3.TextButton(onClick = onReedit) {
+                        androidx.compose.material3.Text(
+                            stringResource(com.tuxunchat.android.R.string.chat_reedit),
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
                 }
-            )
+            }
         }
         return
     }

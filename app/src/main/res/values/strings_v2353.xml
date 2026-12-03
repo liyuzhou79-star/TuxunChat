@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.53 (§116): re-editing after a recall — my own recalled text message leaves an "Edit again" button under its recall line; tapping it puts the text back into the input box, ready to edit and resend. -->
+<resources>
+    <string name="about_log_2353">撤回后能重新编辑：自己撤回一条文字消息后，撤回的那行下面会出现「重新编辑」，点一下那段文字就回到输入框里，改一改就能重发。</string>
+    <string name="chat_reedit">重新编辑</string>
+</resources>

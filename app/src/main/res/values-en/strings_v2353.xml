@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.53 (§116): re-editing after a recall — my own recalled text message leaves an "Edit again" button under its recall line; tapping it puts the text back into the input box, ready to edit and resend. -->
+<resources>
+    <string name="about_log_2353">Re-edit after recall: after you recall one of your own text messages, an “Edit again” button appears under the recall line — tap it and the text goes back into the input box, ready to edit and resend.</string>
+    <string name="chat_reedit">Edit again</string>
+</resources>
