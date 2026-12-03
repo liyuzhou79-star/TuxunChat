@@ -29,6 +29,21 @@ object StatusFeedLogic {
     fun groupKey(status: StatusRow): String = status.emoji + "\u0000" + status.body
 
     /**
+     * §109: the feeling words — a status whose text IS one of
+     * these takes 「觉得」 ("X 个朋友觉得不错"), everything else
+     * takes 「在」 ("X 个朋友在听歌"). The §84 design card said
+     * 「在/觉得」 but the implementation only ever used 「在」,
+     * so an adjective status read as 「1 个朋友在不错」.
+     */
+    val FEELING_WORDS: Set<String> = setOf(
+        "不错", "开心", "难过", "累", "生气", "无聊", "郁闷",
+        "焦虑", "兴奋", "幸福", "孤单", "烦", "丧", "困", "饿"
+    )
+
+    /** True when [body] is a feeling word (→ 觉得), false when it is an activity (→ 在). */
+    fun groupVerb(body: String): Boolean = FEELING_WORDS.contains(body)
+
+    /**
      * Groups [entries] by status identity. Entries are first
      * ordered newest-status-first, and groups keep that order (the
      * most recently refreshed status leads); members inside a

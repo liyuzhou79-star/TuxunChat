@@ -7937,14 +7937,12 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §108.3: version bump; no new schema file, no new
-        // permissions; v19–v24 untouched.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.45 / versionCode 97 (§108.3)",
-            gradle.contains("versionCode = 97") &&
-                gradle.contains("versionName = \"2.3.45\"")
-        )
+        // §108.3, retired in §109: the version pin lives only
+        // in the newest guard test — 2.3.46 / versionCode 98 is
+        // pinned by v2346_bugSweep below, and this §108 test no
+        // longer gets to claim the tree is 2.3.45.
+        // (The no-new-permissions / no-new-schema nail stays
+        // implicit: no schema file is added in this version.)
         assertTrue(
             "no schema-v25 was added by this version (§108.3)",
             !File(projectRoot, "schema-v25.sql").exists()
@@ -7961,13 +7959,9 @@ class StructureGuardTest {
                     .contains("group_transfer_ownership")
         )
 
-        // §108.3: the About log tops at v2.3.45, v2.3.44 is history.
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.45 with v2.3.44 as history (§108.3)",
-            meScreens.contains("Triple(\"v2.3.45\", true, R.string.about_log_2345)") &&
-                meScreens.contains("Triple(\"v2.3.44\", false, R.string.about_log_2344)")
-        )
+        // §108.3, retired in §109: the About-top pin lives only
+        // in the newest guard test — the log now tops at v2.3.46
+        // (pinned by v2346_bugSweep below), v2.3.45 is history.
         val zh45 = Regex("name=\"([^\"]+)\"")
             .findAll(File(resDir, "values/strings_v2345.xml").readText())
             .map { it.groupValues[1] }.toSet()
@@ -8117,6 +8111,212 @@ class StructureGuardTest {
         ).readText()
         assertTrue(
             "the §106 no-nested-scroll guard is retained (§108.3)",
+            guardSelf.contains("fun v2343_crashHotfix_noNestedScroll()")
+        )
+    }
+
+    /**
+     * §109 guards (v2.3.46): whole-app bug sweep. Screen-share
+     * waiting pages get an opaque background (they are CallHost
+     * overlays over the chat route — transparent roots let the
+     * hangup button land on the share card's Refuse button);
+     * expired share requests gain a resend button and an agreed
+     * card stops offering Agree/Refuse; share rows carry a
+     * fallback body for old builds; Translate is plain-text only;
+     * switch-account rows are compact and show the TChatID;
+     * status cards are full-width with the right verb; the
+     * notification settings state the killed-process limit.
+     * Version nail is 2.3.46 / vc98; no new schema, no new
+     * permissions. Wallet / payment / group-create are
+     * deliberately untouched (verified in place, §109.0).
+     */
+    @Test
+    fun v2346_bugSweep() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §109.3: version bump; no new schema file, no new
+        // permissions; v19–v24 untouched.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.46 / versionCode 98 (§109.3)",
+            gradle.contains("versionCode = 98") &&
+                gradle.contains("versionName = \"2.3.46\"")
+        )
+        assertTrue(
+            "no schema-v25 was added by this version (§109.3)",
+            !File(projectRoot, "schema-v25.sql").exists()
+        )
+        assertTrue(
+            "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§109.3)",
+            File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
+                File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
+                File(projectRoot, "schema-v21.sql").readText()
+                    .contains("case when p_kind = 'gift' then 'gift_out'") &&
+                File(projectRoot, "schema-v22.sql").readText().contains("tcpay_checkins") &&
+                File(projectRoot, "schema-v23.sql").readText().contains("group_join_requests") &&
+                File(projectRoot, "schema-v24.sql").readText()
+                    .contains("group_transfer_ownership")
+        )
+
+        // §109.3: the About log tops at v2.3.46, v2.3.45 is history.
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.46 with v2.3.45 as history (§109.3)",
+            meScreens.contains("Triple(\"v2.3.46\", true, R.string.about_log_2346)") &&
+                meScreens.contains("Triple(\"v2.3.45\", false, R.string.about_log_2345)")
+        )
+        val zh46 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2346.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en46 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2346.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2346 must exist in both locales with the same keys (§109.3)",
+            zh46.isNotEmpty() && zh46 == en46 &&
+                zh46.contains("about_log_2346") &&
+                zh46.contains("share_connecting_waiting") &&
+                zh46.contains("share_resend") &&
+                zh46.contains("share_agreed_waiting") &&
+                zh46.contains("status_verb_at") &&
+                zh46.contains("status_verb_feel") &&
+                zh46.contains("settings_notif_alive")
+        )
+
+        // §109.1: the two share waiting pages have opaque roots,
+        // and the sharer waits with its own wording while the
+        // viewer keeps waiting for frames.
+        val callScreens = File(root, "ui/call/CallScreens.kt").readText()
+        val connectingScope = callScreens
+            .substringAfter("private fun ShareConnectingPage(")
+            .substringBefore("private fun ShareHostPage(")
+        assertTrue(
+            "ShareConnectingPage has an opaque background and its own waiting copy (§109.1)",
+            connectingScope.contains(".background(MaterialTheme.colorScheme.background)") &&
+                connectingScope.contains("R.string.share_connecting_waiting")
+        )
+        val hostScope = callScreens.substringAfter("private fun ShareHostPage(")
+        assertTrue(
+            "ShareHostPage has an opaque background (§109.1)",
+            hostScope.contains(".background(MaterialTheme.colorScheme.background)")
+        )
+        assertTrue(
+            "ShareViewPage still waits for frames (§109.1)",
+            callScreens.contains("R.string.share_view_waiting")
+        )
+
+        // §109.1: the share card resends when expired and stops
+        // offering Agree/Refuse once this device agreed.
+        val bubblesRaw = File(root, "ui/chats/ChatBubbles.kt").readText()
+        assertTrue(
+            "ShareRequestCard takes agreedByMe and onResend, shows a resend button when expired and a waiting line once agreed (§109.1)",
+            bubblesRaw.contains("agreedByMe: Boolean = false") &&
+                bubblesRaw.contains("onResend: () -> Unit = {}") &&
+                bubblesRaw.contains("R.string.share_resend") &&
+                bubblesRaw.contains("R.string.share_agreed_waiting")
+        )
+        val chatScreen = File(root, "ui/chats/ChatScreen.kt").readText()
+        assertTrue(
+            "ChatScreen tracks agreed share ids and wires the resend (§109.1)",
+            chatScreen.contains("var agreedShareIds by remember") &&
+                chatScreen.contains("agreedShareIds = agreedShareIds + requestId") &&
+                chatScreen.contains("onResendShare = {") &&
+                chatScreen.contains("sendShareReq(peerId)")
+        )
+
+        // §109.1: Translate is plain-text only on both menus —
+        // the old per-kind exclusion lists are gone.
+        val groupRaw = File(root, "ui/groups/GroupChatScreen.kt").readText()
+        assertTrue(
+            "both long-press menus gate Translate on isPlainText (§109.1)",
+            bubblesRaw.contains("decoded?.isPlainText == true") &&
+                groupRaw.contains("decoded?.isPlainText == true")
+        )
+        assertTrue(
+            "the old per-kind Translate exclusion lists are gone (§109.1)",
+            !bubblesRaw.contains("decoded?.isCallLog != true") &&
+                !groupRaw.contains("decoded?.isMuteNotice != true")
+        )
+
+        // §109.1: switch-account rows are compact, show the live
+        // TChatID, and the faint watermark icon is gone.
+        assertTrue(
+            "the switch-account page has no faint ChatBubble watermark icon (§109.1)",
+            !meScreens.contains("Icons.Filled.ChatBubble")
+        )
+        val switchScope = meScreens.substringAfter("fun SwitchAccountScreen(")
+        assertTrue(
+            "switch-account rows are 76dp single rows showing the live TChatID (§109.1)",
+            switchScope.contains(".height(76.dp)") &&
+                switchScope.contains("live?.shownTChatId ?: account.username") &&
+                switchScope.contains("live?.shownName ?: account.displayName") &&
+                switchScope.contains("var liveProfiles by remember")
+        )
+
+        // §109.1: status cards are full-width, the group verb
+        // comes from StatusFeedLogic.groupVerb, the settings page
+        // states the killed-process limit.
+        val statusRaw = File(root, "ui/me/StatusScreens.kt").readText()
+        assertTrue(
+            "the status circle row and group Surfaces are full-width (§109.1)",
+            statusRaw.contains(
+                "Surface(\n" +
+                    "                        color = MaterialTheme.colorScheme.surface,\n" +
+                    "                        modifier = Modifier.fillMaxWidth()\n" +
+                    "                    ) {"
+            ) &&
+                statusRaw.contains(
+                    "modifier = Modifier\n" +
+                        "                                .fillMaxWidth()\n" +
+                        "                                .padding(top = 10.dp)"
+                )
+        )
+        assertTrue(
+            "the status group header uses the verb from groupVerb (§109.1)",
+            statusRaw.contains("StatusFeedLogic.groupVerb(group.body)") &&
+                statusRaw.contains("R.string.status_verb_feel") &&
+                statusRaw.contains("R.string.status_verb_at")
+        )
+        val feedLogic = File(root, "data/StatusFeedLogic.kt").readText()
+        assertTrue(
+            "StatusFeedLogic holds groupVerb over FEELING_WORDS (§109.1)",
+            feedLogic.contains("fun groupVerb(body: String): Boolean") &&
+                feedLogic.contains("val FEELING_WORDS: Set<String>")
+        )
+        assertTrue(
+            "the notification settings state the killed-process limit (§109.1)",
+            meScreens.contains("R.string.settings_notif_alive")
+        )
+
+        // §109.3: the new unit tests exist.
+        assertTrue(
+            "ShareFallbackTest exists (§109.3)",
+            File(
+                projectRoot,
+                "app/src/test/java/com/tuxunchat/android/data/ShareFallbackTest.kt"
+            ).exists()
+        )
+        val statusUnit = File(
+            projectRoot,
+            "app/src/test/java/com/tuxunchat/android/data/StatusFeedLogicTest.kt"
+        ).readText()
+        assertTrue(
+            "StatusFeedLogicTest covers groupVerb (§109.3)",
+            statusUnit.contains("fun groupVerb_feelingWordsTakeFeeling()") &&
+                statusUnit.contains("fun groupVerb_activityWordsTakeAt()")
+        )
+
+        // §109.3: the §106 no-nested-scroll guard is retained.
+        val guardSelf = File(
+            projectRoot,
+            "app/src/test/java/com/tuxunchat/android/ui/StructureGuardTest.kt"
+        ).readText()
+        assertTrue(
+            "the §106 no-nested-scroll guard is retained (§109.3)",
             guardSelf.contains("fun v2343_crashHotfix_noNestedScroll()")
         )
     }

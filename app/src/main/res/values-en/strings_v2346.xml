@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.46 (§109): whole-app bug sweep — screen-share waiting pages
+     opaque, expired requests resendable, translate plain-text only,
+     compact switch-account rows, full-width status cards with the
+     right verb, honest notification copy. -->
+<resources>
+    <string name="about_log_2346">Bug sweep: screen-share waiting pages no longer float transparently over the chat, an expired request can be re-sent with one tap, and the card stops offering Agree after you agreed. Translate only appears on plain text messages. The switch-account page is now compact rows showing TChatID. Status cards are full-width again, and a feeling status reads "feeling" instead of "in". Notification settings now say plainly that a killed app receives nothing until reopened.</string>
+    <string name="share_connecting_waiting">Waiting for the other side to connect…</string>
+    <string name="share_resend">Send again</string>
+    <string name="share_agreed_waiting">Agreed — waiting for the other side to connect…</string>
+    <string name="status_verb_at">in</string>
+    <string name="status_verb_feel">feeling</string>
+    <string name="settings_notif_alive">Notifications only arrive while the app is alive in the background. If the system kills it, reopen the app to resume.</string>
+</resources>

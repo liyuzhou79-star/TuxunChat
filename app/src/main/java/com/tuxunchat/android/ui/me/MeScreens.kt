@@ -1253,6 +1253,23 @@ fun SettingsNotificationsScreen(app: TuxunChatApp, onBack: () -> Unit) {
                         },
                         colors = CardRowColors()
                     )
+                    // §109: the honest limit, in plain words — the
+                    // MessageNotifier only posts while the app
+                    // process is alive (the Realtime socket is what
+                    // hears about new messages); a process the
+                    // system killed receives nothing until the app
+                    // is opened again. The settings page previously
+                    // said nothing about this, so a missed
+                    // notification had no explanation anywhere.
+                    Text(
+                        stringResource(R.string.settings_notif_alive),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(
+                            start = 16.dp, end = 16.dp,
+                            top = 8.dp, bottom = 12.dp
+                        )
+                    )
                 }
             }
             Card {
@@ -2554,13 +2571,30 @@ fun SwitchAccountScreen(
     val accounts by app.auth.savedAccounts.collectAsState()
     var switchingUid by remember { mutableStateOf<String?>(null) }
     var removeTarget by remember { mutableStateOf<SavedAccount?>(null) }
+    // §109: live profiles, loaded once per page open. The saved
+    // snapshot's displayName can go stale, and the second line
+    // must show the TChatID — not the internal username, per the
+    // v2.3.0 de-username rule. A failed load keeps the snapshot
+    // (offline), so the page never blanks out.
+    var liveProfiles by remember { mutableStateOf<Map<String, Profile>>(emptyMap()) }
+    LaunchedEffect(accounts) {
+        val loaded = mutableMapOf<String, Profile>()
+        for (account in accounts) {
+            val outcome = app.friends.profileById(account.uid)
+            val profile = (outcome as? RepoOutcome.Ok)?.data
+            if (profile != null) loaded[account.uid] = profile
+        }
+        if (loaded.isNotEmpty()) liveProfiles = loaded
+    }
 
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { _ ->
         // §84.4: the reference's switch-account page (5412) has
-        // no title bar — a back arrow, a faint watermark icon over
-        // a centered hint, then account cards. Functions are
-        // unchanged: tap to switch, expired goes to re-login, the
-        // small red action removes a saved account.
+        // no title bar — a back arrow, a centered hint, then
+        // account cards. §109: the faint 56dp ChatBubble watermark
+        // above the hint read as a placeholder image, so it is
+        // gone; the hint and divider stay, spacing tightened.
+        // Functions are unchanged: tap to switch, expired goes to
+        // re-login, the small red action removes a saved account.
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -2584,22 +2618,15 @@ fun SwitchAccountScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 24.dp)
             ) {
-                Icon(
-                    Icons.Filled.ChatBubble,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        .copy(alpha = 0.16f),
-                    modifier = Modifier.size(56.dp)
-                )
                 Text(
                     stringResource(R.string.account_switch_hint),
                     style = MaterialTheme.typography.titleLarge,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    modifier = Modifier.padding(top = 8.dp)
+                    modifier = Modifier.padding(top = 4.dp)
                 )
                 Box(
                     modifier = Modifier
-                        .padding(top = 12.dp)
+                        .padding(top = 10.dp)
                         .width(40.dp)
                         .height(2.dp)
                         .background(
@@ -2633,7 +2660,7 @@ fun SwitchAccountScreen(
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(
                         horizontal = 16.dp, vertical = 16.dp
                     ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     itemsIndexed(accounts, key = { _, account -> account.uid }) { index, account ->
                         val isCurrent = account.uid == currentProfile.id
@@ -2644,12 +2671,18 @@ fun SwitchAccountScreen(
                             ),
                             modifier = Modifier.animateItem()
                         ) {
-                            Column {
-                                androidx.compose.foundation.layout.Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(88.dp)
+                            // §109: one compact row (76dp) — avatar +
+                            // name/TChatID + trailing actions all in
+                            // the same row. The old layout was an
+                            // 88dp avatar row plus a second row
+                            // holding only the Remove button, which
+                            // left a big empty middle in every card.
+                            val live = liveProfiles[account.uid]
+                            androidx.compose.foundation.layout.Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(76.dp)
                                         .clickableRow {
                                             if (isCurrent || switchingUid != null) {
                                                 return@clickableRow
@@ -2684,10 +2717,13 @@ fun SwitchAccountScreen(
                                         .padding(horizontal = 16.dp)
                                 ) {
                                     AvatarBlock(
-                                        displayName = account.displayName,
-                                        username = account.username,
-                                        size = 56,
-                                        avatarPath = account.avatarPath
+                                        displayName = live?.shownName
+                                            ?: account.displayName,
+                                        username = live?.username
+                                            ?: account.username,
+                                        size = 48,
+                                        avatarPath = live?.avatarPath
+                                            ?: account.avatarPath
                                     )
                                     Column(
                                         modifier = Modifier
@@ -2698,7 +2734,7 @@ fun SwitchAccountScreen(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Text(
-                                                account.displayName,
+                                                live?.shownName ?: account.displayName,
                                                 style = MaterialTheme.typography.titleMedium,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
@@ -2729,47 +2765,53 @@ fun SwitchAccountScreen(
                                                 )
                                             }
                                         }
-                                        Text(
-                                            account.username,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        if (account.expired) {
+                                        androidx.compose.foundation.layout.Row(
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
                                             Text(
-                                                stringResource(R.string.account_expired),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.error
+                                                // §109: the second line
+                                                // is the TChatID, not
+                                                // the internal username.
+                                                live?.shownTChatId ?: account.username,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
                                             )
+                                            if (account.expired) {
+                                                Text(
+                                                    stringResource(R.string.account_expired),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.error,
+                                                    modifier = Modifier.padding(start = 8.dp)
+                                                )
+                                            }
                                         }
                                     }
                                     if (switchingUid == account.uid) {
                                         CircularProgressIndicator(
                                             modifier = Modifier.size(20.dp)
                                         )
+                                    } else {
+                                        // §109: Remove lives in the
+                                        // same row now — the old
+                                        // second row held only this
+                                        // button and emptied the card.
+                                        TextButton(
+                                            onClick = { removeTarget = account },
+                                            enabled = switchingUid == null,
+                                            contentPadding = androidx.compose.foundation.layout
+                                                .PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                stringResource(R.string.account_remove),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.error
+                                            )
+                                        }
                                     }
                                 }
-                                androidx.compose.foundation.layout.Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(end = 8.dp, bottom = 4.dp),
-                                    horizontalArrangement = Arrangement.End
-                                ) {
-                                    TextButton(
-                                        onClick = { removeTarget = account },
-                                        enabled = switchingUid == null,
-                                        contentPadding = androidx.compose.foundation.layout
-                                            .PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                                    ) {
-                                        Text(
-                                            stringResource(R.string.account_remove),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.error
-                                        )
-                                    }
-                                }
-                            }
                         }
                     }
                     item(key = "add") {
@@ -2784,7 +2826,11 @@ fun SwitchAccountScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(88.dp)
+                                    // §109: same 76dp as the account
+                                    // rows above, so the add card is
+                                    // not the one that falls off the
+                                    // bottom of the screen.
+                                    .height(76.dp)
                                     .clickableRow {
                                         app.haptics.perform(HapticLevel.L1)
                                         onAddAccount()
@@ -2793,7 +2839,7 @@ fun SwitchAccountScreen(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(56.dp)
+                                        .size(48.dp)
                                         .drawWithContent {
                                             drawContent()
                                             drawRoundRect(
@@ -3041,7 +3087,8 @@ private fun ChangelogEntry(
 @Composable
 fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
     val entries = listOf(
-        Triple("v2.3.45", true, R.string.about_log_2345),
+        Triple("v2.3.46", true, R.string.about_log_2346),
+        Triple("v2.3.45", false, R.string.about_log_2345),
         Triple("v2.3.44", false, R.string.about_log_2344),
         Triple("v2.3.43", false, R.string.about_log_2343),
         Triple("v2.3.42", false, R.string.about_log_2342),

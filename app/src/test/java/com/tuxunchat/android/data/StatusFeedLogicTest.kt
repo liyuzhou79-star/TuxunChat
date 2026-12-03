@@ -121,4 +121,24 @@ class StatusFeedLogicTest {
             StatusFeedLogic.dayLabel(null, now, zone)
         )
     }
+
+    @Test
+    fun groupVerb_feelingWordsTakeFeeling() {
+        // §109: every word in the feeling set reads 觉得
+        // ("1 个朋友觉得不错"), not 在.
+        for (word in StatusFeedLogic.FEELING_WORDS) {
+            assertTrue(word, StatusFeedLogic.groupVerb(word))
+        }
+    }
+
+    @Test
+    fun groupVerb_activityWordsTakeAt() {
+        // §109: activities keep 在 ("1 个朋友在听歌").
+        assertFalse(StatusFeedLogic.groupVerb("听歌"))
+        assertFalse(StatusFeedLogic.groupVerb("摸鱼"))
+        assertFalse(StatusFeedLogic.groupVerb("加班"))
+        assertFalse(StatusFeedLogic.groupVerb("跑步"))
+        assertFalse(StatusFeedLogic.groupVerb("喜欢晴天"))
+        assertFalse(StatusFeedLogic.groupVerb(""))
+    }
 }

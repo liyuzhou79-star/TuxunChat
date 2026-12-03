@@ -878,7 +878,13 @@ fun StatusFeedScreen(
                         .background(MaterialTheme.colorScheme.surfaceContainerLow)
                 ) {
                     // Circle row: post-new first, then friends.
-                    Surface(color = MaterialTheme.colorScheme.surface) {
+                    // §109: the Surface needs fillMaxWidth — a
+                    // Surface wrapping a LazyRow sizes to content
+                    // otherwise, and the card came out half-width.
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(18.dp),
                             contentPadding = androidx.compose.foundation.layout
@@ -968,10 +974,14 @@ fun StatusFeedScreen(
                         )
                     }
                     // Same-status groups.
+                    // §109: fillMaxWidth — same half-width cause as
+                    // the circle row above.
                     groups.forEach { group ->
                         Surface(
                             color = MaterialTheme.colorScheme.surface,
-                            modifier = Modifier.padding(top = 10.dp)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 10.dp)
                         ) {
                             Column(modifier = Modifier.padding(vertical = 12.dp)) {
                                 Row(
@@ -980,7 +990,10 @@ fun StatusFeedScreen(
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(40.dp)
+                                            // §109: the group header disc
+                                            // was 40dp; the WeChat ref is
+                                            // ~20dp — 24dp sits closer.
+                                            .size(24.dp)
                                             .clip(CircleShape)
                                             .background(
                                                 statusDiscColor(
@@ -990,63 +1003,74 @@ fun StatusFeedScreen(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         StatusDiscGlyph(
-                                            group.members.first().status, 40
+                                            group.members.first().status, 24
                                         )
                                     }
                                     Text(
                                         if (group.body.isNotBlank()) {
                                             stringResource(
                                                 R.string.status_feed_group_text,
-                                                group.members.size, group.body
+                                                group.members.size, group.body,
+                                                // §109: feeling words take
+                                                // 觉得， activities take 在.
+                                                stringResource(
+                                                    if (com.tuxunchat.android.data
+                                                            .StatusFeedLogic.groupVerb(group.body)
+                                                    ) {
+                                                        R.string.status_verb_feel
+                                                    } else {
+                                                        R.string.status_verb_at
+                                                    }
+                                                )
                                             )
                                         } else {
-                                            stringResource(
-                                                R.string.status_feed_group_count,
-                                                group.members.size
-                                            )
-                                        },
-                                        style = MaterialTheme.typography.titleMedium,
-                                        modifier = Modifier.padding(start = 12.dp)
-                                    )
-                                }
-                                LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                    contentPadding = androidx.compose.foundation.layout
-                                        .PaddingValues(horizontal = 16.dp, vertical = 10.dp)
-                                ) {
-                                    items(group.members, key = { it.profile.id }) { entry ->
-                                        Column(
-                                            horizontalAlignment =
-                                                Alignment.CenterHorizontally,
-                                            modifier = Modifier
-                                                .width(56.dp)
-                                                .clickable {
-                                                    app.haptics.perform(
-                                                        com.tuxunchat.android.util
-                                                            .HapticLevel.L1
-                                                    )
-                                                    viewing = entry
-                                                }
-                                        ) {
-                                            AvatarBlock(
-                                                displayName = entry.profile.shownName,
-                                                username = entry.profile.username,
-                                                size = 52,
-                                                avatarPath = entry.profile.avatarPath
-                                            )
-                                            Text(
-                                                entry.profile.shownName,
-                                                style = MaterialTheme.typography
-                                                    .bodySmall,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.padding(top = 4.dp)
-                                            )
+                                                stringResource(
+                                                    R.string.status_feed_group_count,
+                                                    group.members.size
+                                                )
+                                            },
+                                            style = MaterialTheme.typography.titleMedium,
+                                            modifier = Modifier.padding(start = 12.dp)
+                                        )
+                                    }
+                                    LazyRow(
+                                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                        contentPadding = androidx.compose.foundation.layout
+                                            .PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+                                    ) {
+                                        items(group.members, key = { it.profile.id }) { entry ->
+                                            Column(
+                                                horizontalAlignment =
+                                                    Alignment.CenterHorizontally,
+                                                modifier = Modifier
+                                                    .width(56.dp)
+                                                    .clickable {
+                                                        app.haptics.perform(
+                                                            com.tuxunchat.android.util
+                                                                .HapticLevel.L1
+                                                        )
+                                                        viewing = entry
+                                                    }
+                                            ) {
+                                                AvatarBlock(
+                                                    displayName = entry.profile.shownName,
+                                                    username = entry.profile.username,
+                                                    size = 52,
+                                                    avatarPath = entry.profile.avatarPath
+                                                )
+                                                Text(
+                                                    entry.profile.shownName,
+                                                    style = MaterialTheme.typography
+                                                        .bodySmall,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.padding(top = 4.dp)
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
-                        }
                     }
                 }
             }

@@ -15,7 +15,7 @@
 
     <!-- Status feed -->
     <string name="status_feed_post">Post one</string>
-    <string name="status_feed_group_text">%1$d friends in %2$s</string>
+    <string name="status_feed_group_text">%1$d friends %3$s %2$s</string>
     <string name="status_feed_group_count">%1$d friends</string>
     <string name="status_feed_empty_title">No friends are in a status right now</string>
     <string name="status_feed_empty_sub">When friends set a status, it shows up here</string>

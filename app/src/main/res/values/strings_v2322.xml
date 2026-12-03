@@ -18,7 +18,7 @@
 
     <!-- Status feed -->
     <string name="status_feed_post">发一个</string>
-    <string name="status_feed_group_text">%1$d 个朋友在%2$s</string>
+    <string name="status_feed_group_text">%1$d 个朋友%3$s%2$s</string>
     <string name="status_feed_group_count">%1$d 个朋友</string>
     <string name="status_feed_empty_title">还没有好友在状态中</string>
     <string name="status_feed_empty_sub">好友设了状态，会显示在这里</string>

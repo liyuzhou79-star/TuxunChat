@@ -230,6 +230,17 @@ object TextEnvelope {
             get() = isShareReq || isShareRej || isShareBegin || isShareEnd
 
         /**
+         * §109: a plain text message — the envelope carries no kind
+         * (plain `encode()` returns the raw body when there is no
+         * quote / forward / mention / spoiler). Every special kind
+         * sets one, so this is the only gate the translate entry
+         * needs: name cards, locations, polls, chains, share rows,
+         * transfer/packet cards, pat and system lines are all
+         * excluded by construction.
+         */
+        val isPlainText: Boolean get() = kind == null
+
+        /**
          * §76.3/§76.4: rows that exist only to feed a poll/chain
          * card's local tally. They never render as bubbles and stay
          * out of reply/forward/multi-select, exactly like the data
@@ -286,6 +297,10 @@ object TextEnvelope {
     const val POLL_SUMMARY = "[投票]"
     const val CHAIN_SUMMARY = "[接龙]"
     const val SHARE_SUMMARY = "[屏幕共享]"
+    /** §109: the other share outcome rows' fallback bodies (§79, same reason as [SHARE_SUMMARY]). */
+    const val SHARE_REJECTED_SUMMARY = "[屏幕共享已拒绝]"
+    const val SHARE_BEGAN_SUMMARY = "[屏幕共享开始]"
+    const val SHARE_ENDED_SUMMARY = "[屏幕共享结束]"
     const val UNDECRYPTABLE_SUMMARY = "这条消息解不开"
     const val SPOILER_SUMMARY = "剧透消息，点开查看"
 
@@ -461,34 +476,38 @@ object TextEnvelope {
         )
 
     /**
-     * A screen-share request card (§79): no body — the row's own
+     * A screen-share request card (§79): the body carries
+     * "[屏幕共享]" so builds from before 2.3.20 — which render
+     * the envelope as plain text — still see a label instead of
+     * an empty bubble (§109); current builds render the card
+     * from the kind and never show the body. The row's own
      * message id is the request id every outcome row references.
      */
     fun encodeShareReq(): String =
         PREFIX + json.encodeToString(
             EnvelopeJson.serializer(),
-            EnvelopeJson(body = "", kind = KIND_SHARE_REQ)
+            EnvelopeJson(body = SHARE_SUMMARY, kind = KIND_SHARE_REQ)
         )
 
     /** The peer declined a screen-share request (§79). */
     fun encodeShareRej(requestId: String): String =
         PREFIX + json.encodeToString(
             EnvelopeJson.serializer(),
-            EnvelopeJson(body = "", kind = KIND_SHARE_REJ, shareRef = requestId)
+            EnvelopeJson(body = SHARE_REJECTED_SUMMARY, kind = KIND_SHARE_REJ, shareRef = requestId)
         )
 
     /** Sharing actually started (§79): sent by the sharer once the session is up. */
     fun encodeShareBegin(requestId: String): String =
         PREFIX + json.encodeToString(
             EnvelopeJson.serializer(),
-            EnvelopeJson(body = "", kind = KIND_SHARE_BEGIN, shareRef = requestId)
+            EnvelopeJson(body = SHARE_BEGAN_SUMMARY, kind = KIND_SHARE_BEGIN, shareRef = requestId)
         )
 
     /** Sharing ended or never connected (§79): sent once, by the sharer side. */
     fun encodeShareEnd(requestId: String): String =
         PREFIX + json.encodeToString(
             EnvelopeJson.serializer(),
-            EnvelopeJson(body = "", kind = KIND_SHARE_END, shareRef = requestId)
+            EnvelopeJson(body = SHARE_ENDED_SUMMARY, kind = KIND_SHARE_END, shareRef = requestId)
         )
 
     /**

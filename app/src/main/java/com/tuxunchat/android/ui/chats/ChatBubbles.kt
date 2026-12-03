@@ -323,12 +323,18 @@ fun SystemLine(text: String) {
  * [com.tuxunchat.android.data.ShareLogic] derived for this
  * request. The peer's side, while PENDING, carries the Agree /
  * Refuse pair — Agree only opens the risk page; nothing is
- * captured from this card.
+ * captured from this card. §109: [agreedByMe] (the peer already
+ * tapped Agree — no outcome row exists yet, so without it the
+ * card would keep offering Agree/Refuse) and [onResend] (the
+ * requester's way back from an expired request) are new params,
+ * placed before the lambda params (trailing-lambda rule).
  */
 @Composable
 fun ShareRequestCard(
     mine: Boolean,
     state: com.tuxunchat.android.data.ShareLogic.State?,
+    agreedByMe: Boolean = false,
+    onResend: () -> Unit = {},
     onAgree: () -> Unit,
     onRefuse: () -> Unit
 ) {
@@ -372,7 +378,12 @@ fun ShareRequestCard(
                     ),
                     style = MaterialTheme.typography.bodyMedium
                 )
-                if (!mine && pending) {
+                // §109: Agree/Refuse only while the peer has not
+                // agreed yet; after Agree the card shows a waiting
+                // line instead of buttons (no double-agree, no
+                // refuse-after-agree — the outcome row only arrives
+                // with sharebegin, minutes later).
+                if (!mine && pending && !agreedByMe) {
                     Spacer(Modifier.height(4.dp))
                     Text(
                         androidx.compose.ui.res.stringResource(
@@ -398,6 +409,15 @@ fun ShareRequestCard(
                             )
                         }
                     }
+                } else if (!mine && pending && agreedByMe) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        androidx.compose.ui.res.stringResource(
+                            com.tuxunchat.android.R.string.share_agreed_waiting
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 } else {
                     Spacer(Modifier.height(4.dp))
                     Text(
@@ -419,6 +439,20 @@ fun ShareRequestCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    // §109: an expired request is a dead end without
+                    // this — the requester's card gains a resend
+                    // button (sends a fresh request; the old card
+                    // stays expired).
+                    if (mine && state == com.tuxunchat.android.data.ShareLogic.State.EXPIRED) {
+                        Spacer(Modifier.height(10.dp))
+                        androidx.compose.material3.OutlinedButton(onClick = onResend) {
+                            Text(
+                                androidx.compose.ui.res.stringResource(
+                                    com.tuxunchat.android.R.string.share_resend
+                                )
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -556,6 +590,16 @@ fun MessageBubble(
     onAuthorizeKeyGate: () -> Unit = {},
     /** §79: this row's share-card state when it is a share request (null otherwise). */
     shareState: com.tuxunchat.android.data.ShareLogic.State? = null,
+    /**
+     * §109: new params go before the lambda params below
+     * (trailing-lambda rule). [agreedByMe] is true once this
+     * device tapped Agree on this request (the host screen
+     * tracks it — no outcome row exists yet at that point, so
+     * the card would otherwise keep offering Agree/Refuse);
+     * [onResendShare] re-sends an expired request.
+     */
+    agreedByMe: Boolean = false,
+    onResendShare: (String) -> Unit = {},
     /** §79: the share card's Agree (opens the risk page) / Refuse actions. */
     onAgreeShare: (String) -> Unit = {},
     onRefuseShare: (String) -> Unit = {},
@@ -817,8 +861,10 @@ fun MessageBubble(
         ShareRequestCard(
             mine = mine,
             state = shareState,
+            agreedByMe = agreedByMe,
             onAgree = { onAgreeShare(message.id) },
-            onRefuse = { onRefuseShare(message.id) }
+            onRefuse = { onRefuseShare(message.id) },
+            onResend = { onResendShare(message.id) }
         )
         return
     }
@@ -1312,10 +1358,13 @@ fun MessageBubble(
                             }
                         )
                     }
-                    if (actionable && plain != null && decoded?.isPat != true &&
-                        decoded?.isCallLog != true && decoded?.isBurnSet != true &&
-                        decoded?.isTransfer != true && decoded?.isPacket != true
-                    ) {
+                    // §109: translation is plain-text only
+                    // (`Decoded.isPlainText` — kind == null). Name
+                    // cards, locations, polls, chains, share rows,
+                    // transfer/packet cards, pat and system lines
+                    // all carry a kind, so they never offer it;
+                    // media never decodes, so it never offered it.
+                    if (actionable && decoded?.isPlainText == true) {
                         // §59.6 translation: on-device only; the
                         // honest unavailable text is what shows on
                         // devices without an approved engine.

@@ -1119,6 +1119,10 @@ fun ChatScreen(
     var shareStates by remember {
         mutableStateOf<Map<String, com.tuxunchat.android.data.ShareLogic.State>>(emptyMap())
     }
+    // §109: request ids this device already tapped Agree on —
+    // no outcome row exists until sharebegin, so without this
+    // the card would keep offering Agree/Refuse after Agree.
+    var agreedShareIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var shareTick by remember { mutableStateOf(0) }
     LaunchedEffect(peerId) {
         while (true) {
@@ -1827,8 +1831,13 @@ fun ChatScreen(
                     },
                     onOpenLocationView = onOpenLocationView,
                     shareStates = shareStates,
+                    agreedShareIds = agreedShareIds,
                     onAgreeShare = { requestId ->
+                        agreedShareIds = agreedShareIds + requestId
                         onOpenShareRisk(peerId, requestId)
+                    },
+                    onResendShare = {
+                        scope.launch { app.chat.sendShareReq(peerId) }
                     },
                     onRefuseShare = { requestId ->
                         scope.launch { app.chat.sendShareRej(peerId, requestId) }
@@ -2465,6 +2474,11 @@ private fun MessageList(
     onOpenLocationView: () -> Unit = {},
     // §79: share-card states + the card's two actions.
     shareStates: Map<String, com.tuxunchat.android.data.ShareLogic.State> = emptyMap(),
+    // §109: ids this device already agreed to + the resend
+    // action (new params before the lambda params —
+    // trailing-lambda rule).
+    agreedShareIds: Set<String> = emptySet(),
+    onResendShare: (String) -> Unit = {},
     onAgreeShare: (String) -> Unit = {},
     onRefuseShare: (String) -> Unit = {},
     // §85.3: transfer-card states by transfer id + the card's actions.
@@ -2675,7 +2689,9 @@ private fun MessageList(
                         onOpenTemp = onOpenTemp,
                         onAuthorizeKeyGate = onAuthorizeKeyGate,
                         shareState = shareStates[item.message.id],
+                        agreedByMe = agreedShareIds.contains(item.message.id),
                         onAgreeShare = onAgreeShare,
+                        onResendShare = onResendShare,
                         onRefuseShare = onRefuseShare,
                         transferStates = transferStates,
                         claimingTransferIds = claimingTransferIds,

@@ -986,7 +986,16 @@ private fun ShareConnectingPage(
     peer: com.tuxunchat.android.data.Profile?
 ) {
     val controller = app.callController
-    Box(modifier = Modifier.fillMaxSize()) {
+    // §109: this page is drawn by CallHost OVER the chat route
+    // (MainActivity §18.16) — without an opaque background its
+    // avatar / name / waiting text / red hangup button float
+    // directly on top of the chat timeline (the hangup button
+    // landed exactly on the share card's Refuse button, 5457).
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -997,7 +1006,11 @@ private fun ShareConnectingPage(
             PeerHeader(peer, peer?.id ?: "", app, avatarSize = 96)
             Spacer(Modifier.height(24.dp))
             Text(
-                stringResource(R.string.share_view_waiting),
+                // §109: the sharer is not waiting for frames — it
+                // waits for the viewer's auto-answer, so it gets
+                // its own wording (share_view_waiting stays on the
+                // viewer's page, where frames really are awaited).
+                stringResource(R.string.share_connecting_waiting),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1061,7 +1074,15 @@ private fun ShareHostPage(
             controller.detachSurfaces(localRenderer, remoteRenderer)
         }
     }
-    Box(modifier = Modifier.fillMaxSize()) {
+    // §109: opaque background, same reason as
+    // ShareConnectingPage — the page is a CallHost overlay over
+    // the chat route, and a transparent root lets its avatar /
+    // name / timer bleed onto the timeline underneath.
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()

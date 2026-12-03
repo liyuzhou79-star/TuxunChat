@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.46 (§109): whole-app bug sweep — screen-share waiting pages
+     opaque, expired requests resendable, translate plain-text only,
+     compact switch-account rows, full-width status cards with the
+     right verb, honest notification copy. -->
+<resources>
+    <string name="about_log_2346">扫查修 bug：屏幕共享的等待页不再透明盖住聊天、过期请求能一键重新发起、同意后卡片不再重复挂着同意按钮；翻译只在纯文字消息上出现；切换账号页改成紧凑行、显示 TChatID；状态页卡片回到满宽、「觉得不错」不再读成「在不错」；通知设置里写清了 App 被系统清理后收不到通知。</string>
+    <string name="share_connecting_waiting">正在等待对方接通…</string>
+    <string name="share_resend">重新发起</string>
+    <string name="share_agreed_waiting">已同意，正在等待对方接通…</string>
+    <string name="status_verb_at">在</string>
+    <string name="status_verb_feel">觉得</string>
+    <string name="settings_notif_alive">只有 App 在后台活着时才能收到；被系统清理掉之后，要重新打开 App 才恢复</string>
+</resources>

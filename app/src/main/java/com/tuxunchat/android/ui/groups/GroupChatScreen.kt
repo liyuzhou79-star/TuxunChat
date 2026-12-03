@@ -3204,10 +3204,12 @@ private fun GroupMessageBubble(
                                 }
                             )
                         }
-                        if (actionable && plain != null && decoded?.isPat != true &&
-                            decoded?.isBurnSet != true && decoded?.isMuteNotice != true &&
-                            decoded?.isPacket != true
-                        ) {
+                        // §109: translation is plain-text only
+                        // (`Decoded.isPlainText` — kind == null);
+                        // the old per-kind exclusion list is retired
+                        // (it missed cards, locations, polls, chains
+                        // and share rows — all carry a kind).
+                        if (actionable && decoded?.isPlainText == true) {
                             // §59.6: translation, on-device only —
                             // same honest degradation as the 1:1 menu.
                             DropdownMenuItem(
