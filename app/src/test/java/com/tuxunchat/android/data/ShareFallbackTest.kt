@@ -43,7 +43,7 @@ class ShareFallbackTest {
         // A quoted text message is still text (kind stays null).
         val quoted = TextEnvelope.encode(
             "回你一下",
-            quote = TextEnvelope.QuoteData("m1", "小明", "原消息")
+            quote = QuoteData("m1", "小明", "原消息")
         )
         assertTrue(TextEnvelope.decode(quoted).isPlainText)
     }
