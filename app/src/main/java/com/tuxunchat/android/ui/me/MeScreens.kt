@@ -2581,7 +2581,10 @@ fun SwitchAccountScreen(
         val loaded = mutableMapOf<String, Profile>()
         for (account in accounts) {
             val outcome = app.friends.profileById(account.uid)
-            val profile = (outcome as? RepoOutcome.Ok)?.data
+            // RepoOutcome.Ok carries its payload in `value`
+            // (not `data`); the `is` check smart-casts to
+            // Ok<Profile?> from profileById's return type.
+            val profile = if (outcome is RepoOutcome.Ok) outcome.value else null
             if (profile != null) loaded[account.uid] = profile
         }
         if (loaded.isNotEmpty()) liveProfiles = loaded
