@@ -189,6 +189,28 @@ object GroupLogic {
         return false
     }
 
+    /**
+     * Who may mute a member (§97.5): the same shape as [canKick]
+     * with one extra bar — the owner themselves can never be
+     * muted (the server raises on it too, in
+     * `group_set_member_mute`). The owner mutes anyone but
+     * themselves; an admin mutes plain members only; a plain
+     * member mutes nobody. The "until lifted" duration rides the
+     * same RPC and the same matrix — it is a duration, not a
+     * separate permission.
+     */
+    fun canMute(group: GroupRow, members: List<GroupMemberRow>, myId: String, targetId: String): Boolean {
+        if (targetId == myId) return false
+        val target = members.firstOrNull { it.userId == targetId } ?: return false
+        if (target.role == GroupMemberRow.ROLE_OWNER) return false
+        if (isOwner(group, myId)) return true
+        val myRole = members.firstOrNull { it.userId == myId }?.role
+        if (myRole == GroupMemberRow.ROLE_ADMIN) {
+            return target.role == GroupMemberRow.ROLE_MEMBER
+        }
+        return false
+    }
+
     /** Invitation applications refresh themselves while the review page is open (§93.4). */
     const val JOIN_REQUESTS_POLL_MS = 20_000L
 

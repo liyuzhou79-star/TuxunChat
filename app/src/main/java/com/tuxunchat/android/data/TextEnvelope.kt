@@ -64,6 +64,12 @@ private data class EnvelopeJson(
     /** Burn-timer system line (§59.16): the new timer in seconds (0 = off). */
     @SerialName("bs") val burnSeconds: Int? = null,
     /**
+     * Mute system line (§97.2): the muted member's display-name
+     * snapshot. The line itself never names the admin ("muted by
+     * an admin"), so no actor snapshot is carried.
+     */
+    @SerialName("mu") val muteTarget: String? = null,
+    /**
      * Pat verb key (§76.5): the patted person's chosen action verb
      * (a [com.tuxunchat.android.util.PatVerbLogic] key), snapshotted
      * by the sender exactly like the suffix. Absent on every pat
@@ -160,6 +166,8 @@ object TextEnvelope {
         val spoilerRanges: List<IntRange> = emptyList(),
         val burnFrom: String? = null,
         val burnSeconds: Int? = null,
+        /** §97.2: the muted member's display-name snapshot (mute lines only). */
+        val muteTarget: String? = null,
         /** Pat verb key (§76.5); null on every pat sent before 2.3.19. */
         val patVerb: String? = null,
         /** Poll family (§76.3): the poll id shared by header/vote/close rows. */
@@ -197,6 +205,8 @@ object TextEnvelope {
         val isLoc: Boolean get() = kind == KIND_LOC && location != null
         val isCallLog: Boolean get() = kind == KIND_CALLOG
         val isBurnSet: Boolean get() = kind == KIND_BURNSET
+        /** §97.2: a mute / unmute system line (the target name rides in [muteTarget]). */
+        val isMuteNotice: Boolean get() = kind == KIND_MUTESET || kind == KIND_MUTELIFT
         val isTempInvite: Boolean get() = kind == KIND_TEMPINVITE
         val hasSpoiler: Boolean get() = spoilerRanges.isNotEmpty()
         val isPoll: Boolean get() = kind == KIND_POLL && pollId != null
@@ -254,6 +264,8 @@ object TextEnvelope {
     const val KIND_LOC = "loc"
     const val KIND_CALLOG = "callog"
     const val KIND_BURNSET = "burnset"
+    const val KIND_MUTESET = "muteset"
+    const val KIND_MUTELIFT = "mutelift"
     const val KIND_TEMPINVITE = "tempinvite"
     const val KIND_POLL = "poll"
     const val KIND_POLL_VOTE = "pollvote"
@@ -319,6 +331,33 @@ object TextEnvelope {
                 kind = KIND_BURNSET,
                 burnFrom = fromName,
                 burnSeconds = seconds
+            )
+        )
+
+    /**
+     * A mute system line (§97.2): carries the muted member's
+     * display-name snapshot, so every device renders the same
+     * notice ("X was muted by an admin"). The admin's own name is
+     * deliberately not carried — the line never names them.
+     */
+    fun encodeMuteSet(targetName: String): String =
+        PREFIX + json.encodeToString(
+            EnvelopeJson.serializer(),
+            EnvelopeJson(
+                body = "",
+                kind = KIND_MUTESET,
+                muteTarget = targetName
+            )
+        )
+
+    /** The unmute companion of [encodeMuteSet]. */
+    fun encodeMuteLift(targetName: String): String =
+        PREFIX + json.encodeToString(
+            EnvelopeJson.serializer(),
+            EnvelopeJson(
+                body = "",
+                kind = KIND_MUTELIFT,
+                muteTarget = targetName
             )
         )
 
@@ -607,6 +646,7 @@ object TextEnvelope {
                 },
                 burnFrom = parsed.burnFrom,
                 burnSeconds = parsed.burnSeconds,
+                muteTarget = parsed.muteTarget,
                 patVerb = parsed.patVerb,
                 pollId = parsed.pollId,
                 pollOptions = parsed.pollOptions,

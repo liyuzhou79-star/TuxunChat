@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- §97 (v2.3.35): group-mute completion — indefinite duration, mute/unmute system lines, muted-until wording. -->
+<resources>
+    <string name="gmanage_mute_forever">Until lifted</string>
+    <string name="group_mute_set_notice">%1$s was muted by an admin</string>
+    <string name="group_mute_lift_notice">%1$s\'s mute was lifted</string>
+    <string name="group_muted_until">You\'re muted and can\'t post yet (until %1$s)</string>
+    <string name="group_muted_indefinite">You\'re muted and can\'t post yet (until lifted)</string>
+    <string name="gmanage_muted_until">Muted until %1$s</string>
+    <string name="gmanage_muted_indefinite">Muted until lifted</string>
+</resources>

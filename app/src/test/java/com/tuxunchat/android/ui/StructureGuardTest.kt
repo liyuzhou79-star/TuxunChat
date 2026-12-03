@@ -6636,14 +6636,12 @@ class StructureGuardTest {
             activityRaw.contains("MOMENTS_DRAFT to R.string.recovery_item_moments_draft")
         )
 
-        // §96.5/96.6: version bump, the bilingual string file, and
-        // the untouched schemas (this version adds no schema file).
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.34 / versionCode 86 (§96.6)",
-            gradle.contains("versionCode = 86") &&
-                gradle.contains("versionName = \"2.3.34\"")
-        )
+        // §96.5/96.6, retired in §97: the version pin lives only
+        // in the newest guard test — v2.3.35 / versionCode 87 is
+        // pinned by v2335_groupMuteStaysWired below, and this §96
+        // test no longer gets to claim the tree is 2.3.34.
+        // (The strings_v2334 bilingual check stays: the file is
+        // still there and still has to match across locales.)
         val resDir = File(root, "../../../../res").canonicalFile
         val zhKeys = Regex("name=\"([^\"]+)\"")
             .findAll(File(resDir, "values/strings_v2334.xml").readText())
@@ -6662,6 +6660,153 @@ class StructureGuardTest {
         )
         assertTrue(
             "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§96.6)",
+            File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
+                File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
+                File(projectRoot, "schema-v21.sql").readText()
+                    .contains("case when p_kind = 'gift' then 'gift_out'") &&
+                File(projectRoot, "schema-v22.sql").readText().contains("tcpay_checkins") &&
+                File(projectRoot, "schema-v23.sql").readText().contains("group_join_requests") &&
+                File(projectRoot, "schema-v24.sql").readText()
+                    .contains("group_transfer_ownership")
+        )
+    }
+
+    @Test
+    fun v2335_groupMuteStaysWired() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+
+        // §97.1/97.3: the mute helpers exist — the indefinite
+        // sentinel, the four menu durations, the muted-until
+        // label and its parser.
+        val muteRaw = File(root, "data/GroupMuteLogic.kt").readText()
+        assertTrue(
+            "GroupMuteLogic must define the indefinite sentinel, the durations and the label (§97.1/97.3)",
+            muteRaw.contains("INDEFINITE_UNTIL_MS = 253402300799999L") &&
+                muteRaw.contains("fun isIndefinite(") &&
+                muteRaw.contains("DURATIONS_MS") &&
+                muteRaw.contains("600_000L") &&
+                muteRaw.contains("3_600_000L") &&
+                muteRaw.contains("86_400_000L") &&
+                muteRaw.contains("fun formatMutedUntil(") &&
+                muteRaw.contains("fun parseMutedUntilMs(") &&
+                muteRaw.contains("sealed interface MutedUntilLabel")
+        )
+
+        // §97.5: the mute permission matrix lives in GroupLogic
+        // next to the kick matrix.
+        val logicRaw = File(root, "data/GroupLogic.kt").readText()
+        assertTrue(
+            "GroupLogic must define canMute (§97.5)",
+            logicRaw.contains("fun canMute(") &&
+                logicRaw.contains("ROLE_OWNER") &&
+                logicRaw.contains("ROLE_ADMIN")
+        )
+
+        // §97.2: the mute / unmute envelope kinds, encoders and
+        // the notice flag.
+        val envelopeRaw = File(root, "data/TextEnvelope.kt").readText()
+        assertTrue(
+            "TextEnvelope must carry the mute kinds and encoders (§97.2)",
+            envelopeRaw.contains("KIND_MUTESET = \"muteset\"") &&
+                envelopeRaw.contains("KIND_MUTELIFT = \"mutelift\"") &&
+                envelopeRaw.contains("fun encodeMuteSet(") &&
+                envelopeRaw.contains("fun encodeMuteLift(") &&
+                envelopeRaw.contains("isMuteNotice") &&
+                envelopeRaw.contains("muteTarget")
+        )
+
+        // §97.2/97.4: the repository posts the notice line and
+        // bumps a tick when my own member row changes.
+        val repoRaw = File(root, "data/GroupRepository.kt").readText()
+        assertTrue(
+            "GroupRepository must post the mute notice and watch my member row (§97.2/97.4)",
+            repoRaw.contains("fun postMuteNotice(") &&
+                repoRaw.contains("myMembershipChanged") &&
+                repoRaw.contains("bumpMyMembershipChanged()") &&
+                repoRaw.contains("memberUpdates") &&
+                repoRaw.contains("PostgresAction.Update") &&
+                repoRaw.contains("table = \"group_members\"")
+        )
+
+        // §97.2/97.3/97.4: the chat page renders the line, keeps
+        // it out of selection and the long-press menu, words the
+        // muted input bar with the deadline, and re-reads members
+        // on the tick and at expiry.
+        val chatRaw = File(root, "ui/groups/GroupChatScreen.kt").readText()
+        assertTrue(
+            "the group chat page must render the mute line and guard it like a system row (§97.2)",
+            chatRaw.contains("group_mute_set_notice") &&
+                chatRaw.contains("group_mute_lift_notice") &&
+                chatRaw.contains("decoded.isMuteNotice") &&
+                chatRaw.contains("isMuteNotice != true")
+        )
+        assertTrue(
+            "the muted input bar must say until when (§97.3)",
+            chatRaw.contains("group_muted_until") &&
+                chatRaw.contains("group_muted_indefinite") &&
+                chatRaw.contains("formatMutedUntil(")
+        )
+        assertTrue(
+            "the chat page must re-read members on the tick and at mute expiry (§97.4)",
+            chatRaw.contains("myMembershipChanged") &&
+                chatRaw.contains("fun refreshMembers()") &&
+                chatRaw.contains("myMutedUntilMs") &&
+                chatRaw.contains("delay(waitMs)")
+        )
+
+        // §97.1/97.3/97.5: the manage screen offers the fourth
+        // duration, shows the deadline under a muted name, gates
+        // the menu with canMute, and posts the line after the RPC.
+        val manageRaw = File(root, "ui/groups/GroupManageScreens.kt").readText()
+        assertTrue(
+            "the manage screen must offer until-lifted, show the deadline and post the line (§97.1/97.2/97.3/97.5)",
+            manageRaw.contains("gmanage_mute_forever") &&
+                manageRaw.contains("INDEFINITE_UNTIL_MS") &&
+                manageRaw.contains("mutedUntilText") &&
+                manageRaw.contains("GroupLogic.canMute(") &&
+                manageRaw.contains("postMuteNotice(")
+        )
+
+        // §97.2: the conversation list previews a mute line as
+        // its own wording, never as an empty body.
+        val mainRaw = File(root, "ui/main/MainScreen.kt").readText()
+        assertTrue(
+            "the conversation list must preview a mute line (§97.2)",
+            mainRaw.contains("isMuteNotice") &&
+                mainRaw.contains("group_mute_set_notice")
+        )
+
+        // §97.6/97.7: version bump, the bilingual string file, and
+        // the untouched schemas (this version adds no schema file).
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.35 / versionCode 87 (§97.7)",
+            gradle.contains("versionCode = 87") &&
+                gradle.contains("versionName = \"2.3.35\"")
+        )
+        val resDir = File(root, "../../../../res").canonicalFile
+        val zhKeys = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2335.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val enKeys = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2335.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2335 must exist in both locales with the same keys (§97.6)",
+            zhKeys.isNotEmpty() && zhKeys == enKeys &&
+                zhKeys.contains("gmanage_mute_forever") &&
+                zhKeys.contains("group_mute_set_notice") &&
+                zhKeys.contains("group_mute_lift_notice") &&
+                zhKeys.contains("group_muted_until") &&
+                zhKeys.contains("group_muted_indefinite") &&
+                zhKeys.contains("gmanage_muted_until") &&
+                zhKeys.contains("gmanage_muted_indefinite")
+        )
+        assertTrue(
+            "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§97.7)",
             File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
                 File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
                 File(projectRoot, "schema-v21.sql").readText()

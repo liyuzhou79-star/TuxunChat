@@ -108,6 +108,24 @@ class GroupRepository(
     }
 
     /**
+     * §97.4: my own group-member row changed server-side (a mute
+     * or unmute landed on me, or my role moved). The open chat
+     * page collects this and re-reads its members, so the muted
+     * input bar flips without re-entering the page; the tick
+     * carries no group id on purpose — one light re-read per
+     * event is the whole cost. The expiry itself needs no event:
+     * the page re-reads once more when its own mute deadline
+     * passes (a timer that only triggers a re-read — the mute
+     * state always comes from the server row).
+     */
+    private val _myMembershipChanged = MutableStateFlow(0L)
+    val myMembershipChanged: StateFlow<Long> = _myMembershipChanged
+
+    fun bumpMyMembershipChanged() {
+        _myMembershipChanged.value = System.currentTimeMillis()
+    }
+
+    /**
      * The latest background heal failure, worded by the §84.6
      * classification (step + server code), for the group chat
      * page to surface once. Consumed via [consumeHealFailure] so
@@ -1259,6 +1277,23 @@ class GroupRepository(
         }
     }
 
+    /**
+     * Posts the mute / unmute system line (§97.2) as a sealed
+     * group envelope, the same road the burn-set line travels.
+     * Best-effort by design: the mute itself already landed via
+     * the RPC, so a failed line never overturns it — the caller
+     * keeps its "updated" outcome and this returns false quietly.
+     * The admin posting it is never muted, and owner/admin may
+     * post under all-muted, so only a network failure can stop
+     * the line.
+     */
+    suspend fun postMuteNotice(groupId: String, targetName: String, muted: Boolean): Boolean =
+        sendGroupEnvelope(
+            groupId,
+            if (muted) TextEnvelope.encodeMuteSet(targetName)
+            else TextEnvelope.encodeMuteLift(targetName)
+        )
+
     /** Toggles all-member mute (owner/admin). True on success. */
     suspend fun setAllMuted(groupId: String, muted: Boolean): Boolean {
         val client = Backend.client ?: return false
@@ -1508,6 +1543,16 @@ class GroupRepository(
             table = "group_members"
             filter("user_id", FilterOperator.EQ, me)
         }
+        // §97.4: my own member row changed — a mute or unmute
+        // landed on me (or my role moved). INSERT/DELETE already
+        // cover joining and leaving; UPDATE is the missing leg.
+        // group_members is already in the realtime publication
+        // (the INSERT/DELETE flows and audit D14 depend on it),
+        // so no schema change is needed for this flow.
+        val memberUpdates = channel.postgresChangeFlow<PostgresAction.Update>("public") {
+            table = "group_members"
+            filter("user_id", FilterOperator.EQ, me)
+        }
         // §93.3: join applications — inserts (a new application)
         // and updates (approved/rejected elsewhere) on the groups
         // I may review. RLS only delivers rows I can read
@@ -1582,6 +1627,13 @@ class GroupRepository(
             }
             realtimeJobs += scope.launch {
                 joinRequestUpdates.collect { bumpJoinRequestsChanged() }
+            }
+            // §97.4: my own member row changed — tell the open
+            // chat page to re-read its members (mute / unmute /
+            // role). Same tick discipline as the join requests:
+            // the payload is ignored, the re-read is the truth.
+            realtimeJobs += scope.launch {
+                memberUpdates.collect { bumpMyMembershipChanged() }
             }
         }
     }

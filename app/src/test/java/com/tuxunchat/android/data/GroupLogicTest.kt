@@ -56,6 +56,28 @@ class GroupLogicTest {
     }
 
     @Test
+    fun permissions_muteMatrix_ownerAdminMember() {
+        // §97.5: same shape as the kick, plus the owner can never
+        // be muted (the server raises on it too).
+        assertTrue(GroupLogic.canMute(group, members, "owner", "alice"))
+        assertFalse(GroupLogic.canMute(group, members, "owner", "owner"))
+        assertFalse(GroupLogic.canMute(group, members, "alice", "bob"))
+        assertFalse(GroupLogic.canMute(group, members, "owner", "mallory"))
+        assertTrue(GroupLogic.canMute(group, membersWithAdmins, "carol", "alice"))
+        assertTrue(GroupLogic.canMute(group, membersWithAdmins, "carol", "bob"))
+        assertFalse(GroupLogic.canMute(group, membersWithAdmins, "carol", "owner"))
+        assertFalse(GroupLogic.canMute(group, membersWithAdmins, "carol", "dave"))
+        assertFalse(GroupLogic.canMute(group, membersWithAdmins, "carol", "carol"))
+        assertFalse(GroupLogic.canMute(group, membersWithAdmins, "carol", "mallory"))
+        // The owner may mute an admin (just not themselves).
+        assertTrue(GroupLogic.canMute(group, membersWithAdmins, "owner", "carol"))
+        assertFalse(GroupLogic.canMute(group, membersWithAdmins, "owner", "owner"))
+        // A plain member mutes nobody, even with admins around.
+        assertFalse(GroupLogic.canMute(group, membersWithAdmins, "alice", "bob"))
+        assertFalse(GroupLogic.canMute(group, membersWithAdmins, "mallory", "alice"))
+    }
+
+    @Test
     fun permissions_anyMemberCanInvite_outsiderCannot() {
         assertTrue(GroupLogic.canInvite(members, "owner"))
         assertTrue(GroupLogic.canInvite(members, "alice"))

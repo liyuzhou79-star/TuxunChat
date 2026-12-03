@@ -27,6 +27,24 @@ class EnvelopeKindsTest {
     }
 
     @Test
+    fun muteSetRoundTrips() {
+        val decoded = TextEnvelope.decode(TextEnvelope.encodeMuteSet("小红"))
+        assertTrue(decoded.isMuteNotice)
+        assertEquals("muteset", decoded.kind)
+        assertEquals("小红", decoded.muteTarget)
+        assertFalse(decoded.isBurnSet)
+    }
+
+    @Test
+    fun muteLiftRoundTrips() {
+        val decoded = TextEnvelope.decode(TextEnvelope.encodeMuteLift("小红"))
+        assertTrue(decoded.isMuteNotice)
+        assertEquals("mutelift", decoded.kind)
+        assertEquals("小红", decoded.muteTarget)
+        assertFalse(decoded.isBurnSet)
+    }
+
+    @Test
     fun contactCardRoundTrips() {
         val card = ContactCard(
             userId = "user-9",

@@ -182,8 +182,11 @@ fun GroupChatScreen(
             ?: senderProfiles[userId]?.let { app.displayName(it) }
             ?: if (userId == myProfile.id) myProfile.shownName else memberFallback
 
-    LaunchedEffect(groupId) {
-        group = app.groups.groupById(groupId)
+    // §97.4: the member re-read, shared by the page-open load,
+    // the my-membership tick and the mute-expiry timer. A failed
+    // refresh keeps the list already on screen (same rule as the
+    // mention-picker refresh, §55.3 F5).
+    suspend fun refreshMembers() {
         val membersOutcome = app.groups.loadMembers(groupId)
         if (membersOutcome is GroupsOutcome.Ok) {
             val loadedMembers = membersOutcome.value
@@ -193,6 +196,11 @@ fun GroupChatScreen(
             val loaded = app.friends.loadProfiles(loadedMembers.map { it.userId })
             if (loaded is RepoOutcome.Ok) senderProfiles = loaded.value
         }
+    }
+
+    LaunchedEffect(groupId) {
+        group = app.groups.groupById(groupId)
+        refreshMembers()
         if (group == null) {
             val refreshed = app.groups.refreshMyGroups()
             if (refreshed is GroupsOutcome.Ok) group = app.groups.groupById(groupId)
@@ -209,6 +217,27 @@ fun GroupChatScreen(
         val message = healFailure ?: return@LaunchedEffect
         app.groups.consumeHealFailure()
         snackbar.showSnackbar(message)
+    }
+    // §97.4: my member row changed server-side (muted / unmuted /
+    // role) — re-read the members so the muted input bar flips
+    // without re-entering the page.
+    val myMembershipChanged by app.groups.myMembershipChanged.collectAsState()
+    LaunchedEffect(myMembershipChanged) {
+        if (myMembershipChanged == 0L) return@LaunchedEffect
+        refreshMembers()
+    }
+    // §97.4: my mute deadline passing re-reads once more — the
+    // timer only triggers the re-read; the mute state itself
+    // always comes from the server row.
+    val myMutedUntilMs =
+        com.tuxunchat.android.data.GroupMuteLogic.parseMutedUntilMs(myMember?.mutedUntil)
+    LaunchedEffect(myMutedUntilMs) {
+        val until = myMutedUntilMs ?: return@LaunchedEffect
+        if (com.tuxunchat.android.data.GroupMuteLogic.isIndefinite(until)) return@LaunchedEffect
+        val waitMs = until - System.currentTimeMillis()
+        if (waitMs <= 0L) return@LaunchedEffect
+        kotlinx.coroutines.delay(waitMs)
+        refreshMembers()
     }
     DisposableEffect(groupId) {
         onDispose {
@@ -892,7 +921,8 @@ fun GroupChatScreen(
                     // §76.3: poll/chain data rows (ballots, closes,
                     // joins) never render and never join selection.
                     decoded == null || decoded.isPat || decoded.isCallLog ||
-                        decoded.isBurnSet || decoded.isGroupDataRow ||
+                        decoded.isBurnSet || decoded.isMuteNotice ||
+                        decoded.isGroupDataRow ||
                         decoded.isPoll || decoded.isChain
                 }
                 .map { it.id }
@@ -1159,8 +1189,24 @@ fun GroupChatScreen(
     val blockedReason = when {
         !Backend.isReady -> stringResource(com.tuxunchat.android.R.string.group_not_configured)
         iAmMember == false -> stringResource(com.tuxunchat.android.R.string.group_not_member)
-        myMember?.isMuted(System.currentTimeMillis()) == true ->
-            stringResource(com.tuxunchat.android.R.string.group_muted)
+        myMember?.isMuted(System.currentTimeMillis()) == true -> {
+            // §97.3: the muted person sees until when — a plain
+            // "you are muted" never says whether it lifts in ten
+            // minutes or never.
+            when (val label = com.tuxunchat.android.data.GroupMuteLogic
+                .formatMutedUntil(myMember?.mutedUntil, System.currentTimeMillis())
+            ) {
+                com.tuxunchat.android.data.GroupMuteLogic.MutedUntilLabel.Indefinite ->
+                    stringResource(com.tuxunchat.android.R.string.group_muted_indefinite)
+                is com.tuxunchat.android.data.GroupMuteLogic.MutedUntilLabel.Until ->
+                    stringResource(
+                        com.tuxunchat.android.R.string.group_muted_until,
+                        label.text
+                    )
+                com.tuxunchat.android.data.GroupMuteLogic.MutedUntilLabel.Expired ->
+                    stringResource(com.tuxunchat.android.R.string.group_muted)
+            }
+        }
         group?.allMuted == true &&
             myMember?.role == com.tuxunchat.android.data.GroupMemberRow.ROLE_MEMBER ->
             stringResource(com.tuxunchat.android.R.string.group_all_muted)
@@ -2626,6 +2672,29 @@ private fun GroupMessageBubble(
         }
         return
     }
+    if (decoded?.isMuteNotice == true) {
+        // §97.2: the mute / unmute line, same shape as the
+        // burn-set line — the target name is a snapshot, the
+        // line never names the admin.
+        Box(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            com.tuxunchat.android.ui.chats.SystemLine(
+                text = stringResource(
+                    if (decoded.kind ==
+                        com.tuxunchat.android.data.TextEnvelope.KIND_MUTESET
+                    ) {
+                        com.tuxunchat.android.R.string.group_mute_set_notice
+                    } else {
+                        com.tuxunchat.android.R.string.group_mute_lift_notice
+                    },
+                    decoded.muteTarget ?: ""
+                )
+            )
+        }
+        return
+    }
     if (decoded?.isPat == true) {
         val pat = decoded
         // §29.3/§76.5: same wording as the one-to-one bubbles via
@@ -3061,7 +3130,8 @@ private fun GroupMessageBubble(
                             )
                         }
                         if (actionable && plain != null && decoded?.isPat != true &&
-                            decoded?.isBurnSet != true && decoded?.isPacket != true
+                            decoded?.isBurnSet != true && decoded?.isMuteNotice != true &&
+                            decoded?.isPacket != true
                         ) {
                             // §59.6: translation, on-device only —
                             // same honest degradation as the 1:1 menu.

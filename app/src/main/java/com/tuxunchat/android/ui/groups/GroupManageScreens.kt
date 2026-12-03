@@ -347,6 +347,17 @@ fun GroupManageScreen(
                                 }
                             },
                             onToggleMuteMember = { member, until ->
+                                // The display name for the mute line
+                                // (§97.2) comes from the profile map
+                                // this screen already holds; the
+                                // in-group nickname is the fallback,
+                                // an empty name the last resort (the
+                                // member is listed, so their profile
+                                // is in the map in practice).
+                                val targetName = profiles[member.userId]?.shownName
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?: member.nickname.trim().takeIf { it.isNotEmpty() }
+                                    ?: ""
                                 scope.launch {
                                     if (app.groups.setMemberMute(
                                             groupId, member.userId, until
@@ -354,6 +365,12 @@ fun GroupManageScreen(
                                     ) {
                                         snackbar.showSnackbar(updatedText)
                                         load()
+                                        // §97.2: the mute / unmute
+                                        // line — best-effort, never
+                                        // overturns the mute itself.
+                                        app.groups.postMuteNotice(
+                                            groupId, targetName, until != null
+                                        )
                                     } else {
                                         reportFailed(adminFailedText())
                                     }
@@ -1005,22 +1022,41 @@ private fun GroupManageBody(
                                         // server-side (§18.7), so only
                                         // the owner sees that item;
                                         // muting follows the server
-                                        // table (owner: anyone but the
-                                        // owner; admin: plain members).
+                                        // table (§97.5: owner mutes
+                                        // anyone but themselves,
+                                        // admin mutes plain members).
                                         canSetRole = iAmOwner &&
                                             cell.first.userId != myId,
-                                        canMuteMember = cell.first.userId != myId &&
-                                            cell.first.role !=
-                                                GroupMemberRow.ROLE_OWNER &&
-                                            (iAmOwner ||
-                                                (myRole == GroupMemberRow.ROLE_ADMIN &&
-                                                    cell.first.role ==
-                                                    GroupMemberRow.ROLE_MEMBER)),
+                                        canMuteMember = com.tuxunchat.android.data.GroupLogic.canMute(
+                                            group, members, myId, cell.first.userId
+                                        ),
                                         isAdminMember = cell.first.role ==
                                             GroupMemberRow.ROLE_ADMIN,
                                         memberMuted = cell.first.isMuted(
                                             System.currentTimeMillis()
                                         ),
+                                        // §97.3: a muted tile says
+                                        // until when (or "until
+                                        // lifted") under the name —
+                                        // the same wording the muted
+                                        // person reads in the chat.
+                                        mutedUntilText = run {
+                                            val row = cell.first
+                                            val nowMs = System.currentTimeMillis()
+                                            if (!row.isMuted(nowMs)) null
+                                            else when (val label = com.tuxunchat.android.data.GroupMuteLogic
+                                                .formatMutedUntil(row.mutedUntil, nowMs)
+                                            ) {
+                                                com.tuxunchat.android.data.GroupMuteLogic.MutedUntilLabel.Indefinite ->
+                                                    stringResource(com.tuxunchat.android.R.string.gmanage_muted_indefinite)
+                                                is com.tuxunchat.android.data.GroupMuteLogic.MutedUntilLabel.Until ->
+                                                    stringResource(
+                                                        com.tuxunchat.android.R.string.gmanage_muted_until,
+                                                        label.text
+                                                    )
+                                                com.tuxunchat.android.data.GroupMuteLogic.MutedUntilLabel.Expired -> null
+                                            }
+                                        },
                                         // §72 F6: transfer needs only
                                         // membership server-side — the
                                         // old admins-only gate was an
@@ -1094,6 +1130,7 @@ private fun MemberTile(
     canMuteMember: Boolean = false,
     isAdminMember: Boolean = false,
     memberMuted: Boolean = false,
+    mutedUntilText: String? = null,
     canTransfer: Boolean = false,
     onToggleAdmin: () -> Unit = {},
     onToggleMuteMember: (Long?) -> Unit = {},
@@ -1168,49 +1205,45 @@ private fun MemberTile(
                             }
                         )
                     } else {
-                        // §72 F7 (§18.7): the mute duration menu —
-                        // 10 minutes / 1 hour / 1 day — instead of
-                        // the single fixed hour the tile used to
-                        // offer.
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    stringResource(com.tuxunchat.android.R.string.gmanage_mute_10m)
-                                )
-                            },
-                            onClick = {
-                                menuOpen = false
-                                app.haptics.perform(HapticLevel.L1)
-                                onToggleMuteMember(
-                                    System.currentTimeMillis() + 600_000L
-                                )
-                            }
+                        // §72 F7 (§18.7) + §97.1: the mute duration
+                        // menu — 10 minutes / 1 hour / 1 day /
+                        // until lifted — instead of the single fixed
+                        // hour the tile used to offer. The three
+                        // finite durations come from
+                        // GroupMuteLogic.DURATIONS_MS (single
+                        // source, pinned by unit test); the fourth
+                        // sends the indefinite sentinel.
+                        val durationLabels = listOf(
+                            com.tuxunchat.android.data.GroupMuteLogic.DURATIONS_MS[0] to
+                                com.tuxunchat.android.R.string.gmanage_mute_10m,
+                            com.tuxunchat.android.data.GroupMuteLogic.DURATIONS_MS[1] to
+                                com.tuxunchat.android.R.string.gmanage_mute_1h,
+                            com.tuxunchat.android.data.GroupMuteLogic.DURATIONS_MS[2] to
+                                com.tuxunchat.android.R.string.gmanage_mute_1d
                         )
+                        for ((durationMs, labelRes) in durationLabels) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(labelRes)) },
+                                onClick = {
+                                    menuOpen = false
+                                    app.haptics.perform(HapticLevel.L1)
+                                    onToggleMuteMember(
+                                        System.currentTimeMillis() + durationMs
+                                    )
+                                }
+                            )
+                        }
                         DropdownMenuItem(
                             text = {
                                 Text(
-                                    stringResource(com.tuxunchat.android.R.string.gmanage_mute_1h)
+                                    stringResource(com.tuxunchat.android.R.string.gmanage_mute_forever)
                                 )
                             },
                             onClick = {
                                 menuOpen = false
                                 app.haptics.perform(HapticLevel.L1)
                                 onToggleMuteMember(
-                                    System.currentTimeMillis() + 3_600_000L
-                                )
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    stringResource(com.tuxunchat.android.R.string.gmanage_mute_1d)
-                                )
-                            },
-                            onClick = {
-                                menuOpen = false
-                                app.haptics.perform(HapticLevel.L1)
-                                onToggleMuteMember(
-                                    System.currentTimeMillis() + 86_400_000L
+                                    com.tuxunchat.android.data.GroupMuteLogic.INDEFINITE_UNTIL_MS
                                 )
                             }
                         )
@@ -1245,6 +1278,16 @@ private fun MemberTile(
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center
         )
+        if (mutedUntilText != null) {
+            Text(
+                mutedUntilText,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+        }
         if (isAdminMember) {
             Text(
                 stringResource(com.tuxunchat.android.R.string.gmanage_admin_badge),

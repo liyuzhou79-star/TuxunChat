@@ -1122,6 +1122,19 @@ private fun summaryTextFor(
     decoded?.isCard == true -> stringResource(R.string.main_summary_card)
     decoded?.isLoc == true -> stringResource(R.string.main_summary_loc)
     decoded?.isCallLog == true -> stringResource(R.string.main_summary_call)
+    // §97.2: a mute / unmute line previews as its own wording,
+    // never as an empty body (the burn-set line's empty preview
+    // is the older wart this does not copy).
+    decoded?.isMuteNotice == true -> stringResource(
+        if (decoded.kind ==
+            com.tuxunchat.android.data.TextEnvelope.KIND_MUTESET
+        ) {
+            R.string.group_mute_set_notice
+        } else {
+            R.string.group_mute_lift_notice
+        },
+        decoded.muteTarget ?: ""
+    )
     // §67 F3: a spoiler's body never reaches the list preview —
     // the mask stands in until the conversation is opened.
     decoded?.hasSpoiler == true -> stringResource(R.string.chat_spoiler_preview)
