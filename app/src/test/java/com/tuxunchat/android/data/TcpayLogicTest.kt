@@ -650,7 +650,7 @@ class TcpayLogicTest {
         assertFalse(TcpayLogic.isExpiringSoon(now - 1L, now))
     }
 
-    private fun ledgerRow(
+    private fun ledgerRowByKind(
         kind: String,
         delta: Long = 0L,
         createdAt: String? = null
@@ -668,7 +668,7 @@ class TcpayLogicTest {
         "appreciation_in", "appreciation_out", "collect_in", "collect_out",
         "transfer_refund", "packet_refund", "welcome", "admin_grant",
         "cosmetic_out"
-    ).map { ledgerRow(it) }
+    ).map { ledgerRowByKind(it) }
 
     private fun filteredKinds(filter: TcpayLogic.LedgerFilter): Set<String> =
         TcpayLogic.filterLedgerRows(filterRows, filter).map { it.kind }.toSet()
@@ -727,11 +727,11 @@ class TcpayLogicTest {
         val oldMonth = java.time.YearMonth.now().minusMonths(8)
             .atDay(15).atStartOfDay(zone).toInstant().toString()
         val rows = listOf(
-            ledgerRow("transfer_in", delta = 100L, createdAt = thisMonth),
-            ledgerRow("transfer_out", delta = -50L, createdAt = thisMonth),
-            ledgerRow("checkin", delta = 10L, createdAt = prevMonth),
-            ledgerRow("gift_out", delta = -20L, createdAt = prevMonth),
-            ledgerRow("transfer_in", delta = 1000L, createdAt = oldMonth)
+            ledgerRowByKind("transfer_in", delta = 100L, createdAt = thisMonth),
+            ledgerRowByKind("transfer_out", delta = -50L, createdAt = thisMonth),
+            ledgerRowByKind("checkin", delta = 10L, createdAt = prevMonth),
+            ledgerRowByKind("gift_out", delta = -20L, createdAt = prevMonth),
+            ledgerRowByKind("transfer_in", delta = 1000L, createdAt = oldMonth)
         )
         val (bars, maxValue) = TcpayLogic.monthChartBars(rows, nowMs = nowMs)
         assertEquals(6, bars.size)
