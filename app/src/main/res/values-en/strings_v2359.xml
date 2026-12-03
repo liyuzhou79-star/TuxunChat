@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.59 (§122): main-interface WeChat detail alignment — conversation rows sized to WeChat, muted red dot. -->
+<resources>
+    <string name="about_log_2359">Main-interface WeChat detail alignment: conversation rows and avatars sized to WeChat, muted conversations with unread show a small red dot on the avatar.</string>
+</resources>

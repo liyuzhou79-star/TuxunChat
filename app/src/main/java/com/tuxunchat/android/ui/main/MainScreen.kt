@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -889,6 +890,25 @@ private fun DraggableUnreadBadge(
     }
 }
 
+/**
+ * The small red dot on a muted row's avatar (§122.2): WeChat
+ * shows a dot, not a number, when a muted conversation has
+ * unread messages. 8 dp, error red — the same red as the count
+ * badge — straddling the avatar's top-right corner. It takes no
+ * gestures: taps pass through to the row. A BoxScope extension
+ * so the caller can align it inside the avatar's Box.
+ */
+@Composable
+private fun BoxScope.MutedUnreadDot() {
+    Box(
+        modifier = Modifier
+            .align(Alignment.TopEnd)
+            .offset(x = 2.dp, y = 2.dp)
+            .size(MutedDotLogic.DOT_SIZE_DP.dp)
+            .background(MaterialTheme.colorScheme.error, CircleShape)
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 private fun ChatsTab(
@@ -1680,13 +1700,13 @@ private fun SelfConversationRow(
                         },
                         onLongClick = { menuOpen = true }
                     )
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 AvatarBlock(
                     displayName = profile.shownName,
                     username = profile.username,
-                    size = 52,
+                    size = 48,
                     avatarPath = profile.avatarPath,
                     localAvatarFile = if (profile.avatarPath == null) {
                         app.localAvatarFile()
@@ -1940,15 +1960,23 @@ private fun ConversationRow(
                             },
                             onLongClick = { menuOpen = true }
                         )
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    AvatarBlock(
-                        displayName = shownName,
-                        username = peerProfile?.username ?: summary.peerId,
-                        size = 52,
-                        avatarPath = peerProfile?.avatarPath
-                    )
+                    Box {
+                        AvatarBlock(
+                            displayName = shownName,
+                            username = peerProfile?.username ?: summary.peerId,
+                            size = 48,
+                            avatarPath = peerProfile?.avatarPath
+                        )
+                        // §122.2: a muted row with unread still
+                        // carries a small red dot on the avatar —
+                        // WeChat shows the dot, not a number.
+                        if (MutedDotLogic.showDot(muted, summary.unread)) {
+                            MutedUnreadDot()
+                        }
+                    }
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -2239,10 +2267,17 @@ private fun GroupConversationRow(
                             },
                             onLongClick = { menuOpen = true }
                         )
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    GroupAvatar(members = collageMembers, size = 52)
+                    Box {
+                        GroupAvatar(members = collageMembers, size = 48)
+                        // §122.2: muted + unread → the small red
+                        // dot on the avatar (WeChat-style).
+                        if (MutedDotLogic.showDot(muted, summary.unread)) {
+                            MutedUnreadDot()
+                        }
+                    }
                     Column(
                         modifier = Modifier
                             .weight(1f)
