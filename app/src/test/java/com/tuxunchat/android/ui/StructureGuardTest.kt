@@ -5047,8 +5047,13 @@ class StructureGuardTest {
                 bubbles.contains("TransferCard(")
         )
         assertTrue(
-            "transfer rows are excluded from copy/forward/favorite/translate/recall (§85.3)",
-            bubbles.split("decoded?.isTransfer != true").size - 1 >= 5
+            "transfer rows are excluded from copy/forward/favorite/recall — translate is gated by isPlainText (§85.3, §109)",
+            // §109: was >= 5 — the fifth exclusion was the
+            // translate gate's per-kind list, retired when
+            // translate moved to the isPlainText gate (pinned by
+            // v2346_bugSweep); the four that remain are
+            // copy/forward/favorite/recall.
+            bubbles.split("decoded?.isTransfer != true").size - 1 >= 4
         )
 
         // The chat screen collects card states, claims and retries.
@@ -5194,8 +5199,13 @@ class StructureGuardTest {
                 bubbles.contains("PacketCard(")
         )
         assertTrue(
-            "packet rows are excluded from copy/forward/favorite/translate/recall (§86.1)",
-            bubbles.split("decoded?.isPacket != true").size - 1 >= 5
+            "packet rows are excluded from copy/forward/favorite/recall — translate is gated by isPlainText (§86.1, §109)",
+            // §109: was >= 5 — the fifth exclusion was the
+            // translate gate's per-kind list, retired when
+            // translate moved to the isPlainText gate (pinned by
+            // v2346_bugSweep); the four that remain are
+            // copy/forward/favorite/recall.
+            bubbles.split("decoded?.isPacket != true").size - 1 >= 4
         )
 
         // Both chat screens collect packet states and host the sheet.
@@ -6751,7 +6761,14 @@ class StructureGuardTest {
             chatRaw.contains("group_mute_set_notice") &&
                 chatRaw.contains("group_mute_lift_notice") &&
                 chatRaw.contains("decoded.isMuteNotice") &&
-                chatRaw.contains("isMuteNotice != true")
+                // §109: was `isMuteNotice != true` — that was the
+                // translate gate's per-kind list, retired when
+                // translate moved to the isPlainText gate (pinned
+                // by v2346_bugSweep). The mute line is still a
+                // system row: the system-row filter below keeps it
+                // out of selection, and it renders as a SystemLine,
+                // never a bubble, so it never gets a menu.
+                chatRaw.contains("decoded.isBurnSet || decoded.isMuteNotice")
         )
         assertTrue(
             "the muted input bar must say until when (§97.3)",
