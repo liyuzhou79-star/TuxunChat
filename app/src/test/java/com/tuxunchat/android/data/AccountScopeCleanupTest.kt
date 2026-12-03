@@ -115,4 +115,48 @@ class AccountScopeCleanupTest {
             dir.deleteRecursively()
         }
     }
+
+    /**
+     * §131.2: the four KeyVault files the list used to miss —
+     * removing the account must take them too, or the retired
+     * key ring, the key-birth stamp, the 32-digit account code
+     * and the sealed login-code payload resurrect on re-login
+     * with the same uid (same class as §124.2).
+     */
+    @Test
+    fun deleteAccountFilesRemovesTheFour131VaultFiles() {
+        val dir = Files.createTempDirectory("account-scope-131-test").toFile()
+        try {
+            val uid = "user-a"
+            val other = "user-b"
+            val mine = listOf(
+                "identity_ring_$uid.txt",
+                "identity_ring_$uid.txt.corrupt",
+                "identity_born_$uid.txt",
+                "identity_born_$uid.txt.tmp",
+                "identity_code_$uid.txt",
+                "identity_loginqr_$uid.txt"
+            )
+            for (name in mine) File(dir, name).writeText("x")
+            // Another account's copies of the same four must survive.
+            val theirs = listOf(
+                "identity_ring_$other.txt",
+                "identity_born_$other.txt",
+                "identity_code_$other.txt",
+                "identity_loginqr_$other.txt"
+            )
+            for (name in theirs) File(dir, name).writeText("x")
+
+            AccountScope.deleteAccountFiles(dir, uid)
+
+            for (name in mine) {
+                assertFalse("$name must be deleted", File(dir, name).exists())
+            }
+            for (name in theirs) {
+                assertTrue("$name must survive", File(dir, name).exists())
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

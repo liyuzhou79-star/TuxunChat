@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.68 (§131): login + keys + account switching + Moments interactions bug sweep — sign-out clears the saved login credentials, removing an account clears the retired keys and recovery/login-code files. -->
+<resources>
+    <string name="about_log_2368">Login, keys, account switching and Moments interactions bug sweep: signing out now clears the saved login credentials on the phone as well — before, signing out offline could leave the credentials behind, so the next launch went straight into the main screen without asking for a password. Removing an account now also clears the retired keys, the account recovery code and the login code files. Everything else on these screens checked out clean: login, keys, account switching, Moments interactions and the wallet had no new issues.</string>
+</resources>

@@ -1145,12 +1145,41 @@ class AuthRepository(
     fun hasSession(): Boolean =
         Backend.client?.auth?.currentSessionOrNull() != null
 
+    /**
+     * §131.1: signing out must take the saved session snapshot
+     * with it. The SDK's signOut (supabase-kt 3.9.0, Kotlin
+     * defaults to the LOCAL scope) only best-effort revokes the
+     * refresh token on the server — offline it does nothing, and
+     * onLogout's un-awaited launch can also die mid-revoke. The
+     * registry row still held the live refresh token, so the next
+     * cold start's tryImportSavedSession re-imported it and landed
+     * straight in Main with no password: logout silently undid
+     * itself. The uid is captured BEFORE the SDK signs out (after
+     * it, currentUserOrNull is null), then the saved row is
+     * expired and its sessionJson blanked so no live credential
+     * lingers on disk even when the revoke never landed.
+     * Re-login re-saves a fresh row via rememberAccount; the
+     * profile cache is untouched on purpose (§120: logout keeps
+     * it, only remove-account deletes it).
+     */
     suspend fun signOut() {
+        val uid = Backend.client?.auth?.currentUserOrNull()?.id
         try {
             Backend.client?.auth?.signOut()
         } catch (e: Exception) {
             // Signing out locally is enough for the UI to return to auth.
+        } finally {
+            if (uid != null) invalidateSavedSession(uid)
         }
+    }
+
+    /** Expires [uid]'s registry row and drops its stored session. */
+    private fun invalidateSavedSession(uid: String) {
+        loadRegistry()
+        _savedAccounts.value = _savedAccounts.value.map {
+            if (it.uid == uid) it.copy(expired = true, sessionJson = "") else it
+        }
+        persistRegistry()
     }
 
     // ---- multi-account registry (design card §17.2) ----

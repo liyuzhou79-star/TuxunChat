@@ -10522,25 +10522,25 @@ class StructureGuardTest {
     }
 
     /**
-     * §130: settings / notifications / drafts / temp rooms bug
-     * sweep — version nail is 2.3.67 / vc119; schemas v19–v29
-     * untouched; the About log tops at v2.3.67.
+     * §131: login / keys / account switching / Moments
+     * interactions bug sweep — version nail is 2.3.68 / vc120;
+     * schemas v19–v29 untouched; the About log tops at v2.3.68.
      */
     @Test
-    fun v2367_session() {
+    fun v2368_session() {
         val root = mainSourceRoot()
         var projectRoot = root
         repeat(7) { projectRoot = projectRoot.parentFile!! }
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §130: the nail moves to 2.3.67 / vc119 — the version
+        // §131: the nail moves to 2.3.68 / vc120 — the version
         // pin lives only in the newest guard test.
         val gradle = File(projectRoot, "app/build.gradle.kts").readText()
         assertTrue(
-            "version is 2.3.67 / versionCode 119 (§130)",
-            gradle.contains("versionCode = 119") &&
-                gradle.contains("versionName = \"2.3.67\"")
+            "version is 2.3.68 / versionCode 120 (§131)",
+            gradle.contains("versionCode = 120") &&
+                gradle.contains("versionName = \"2.3.68\"")
         )
         val pinnedMd5 = mapOf(
             "schema-v19.sql" to "621d7c6783062518aeba0f17b6c67038",
@@ -10569,30 +10569,102 @@ class StructureGuardTest {
             )
         }
 
-        // §130: the About log tops at v2.3.67, v2.3.66 is history.
+        // §131: the About log tops at v2.3.68, v2.3.67 is history.
         val meScreens = File(root, "ui/me/MeScreens.kt").readText()
         assertTrue(
-            "the About log must top at v2.3.67 with v2.3.66 as history (§130)",
-            meScreens.contains("Triple(\"v2.3.67\", true, R.string.about_log_2367)") &&
-                meScreens.contains("Triple(\"v2.3.66\", false, R.string.about_log_2366)")
+            "the About log must top at v2.3.68 with v2.3.67 as history (§131)",
+            meScreens.contains("Triple(\"v2.3.68\", true, R.string.about_log_2368)") &&
+                meScreens.contains("Triple(\"v2.3.67\", false, R.string.about_log_2367)")
         )
 
-        // §130: the new strings exist in both locales, same keys.
-        val zh67 = Regex("name=\"([^\"]+)\"")
-            .findAll(File(resDir, "values/strings_v2367.xml").readText())
+        // §131: the new strings exist in both locales, same keys.
+        val zh68 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2368.xml").readText())
             .map { it.groupValues[1] }.toSet()
-        val en67 = Regex("name=\"([^\"]+)\"")
-            .findAll(File(resDir, "values-en/strings_v2367.xml").readText())
+        val en68 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2368.xml").readText())
             .map { it.groupValues[1] }.toSet()
         assertTrue(
-            "strings_v2367 must exist in both locales with the same keys (§130)",
-            zh67.isNotEmpty() && zh67 == en67 &&
-                zh67.containsAll(
+            "strings_v2368 must exist in both locales with the same keys (§131)",
+            zh68.isNotEmpty() && zh68 == en68 &&
+                zh68.containsAll(
                     listOf(
-                        "about_log_2367"
+                        "about_log_2368"
                     )
                 )
         )
+    }
+
+    /**
+     * §131.1: signing out clears the saved session snapshot —
+     * the SDK's local-scope signOut only best-effort revokes
+     * the refresh token, so an offline logout used to leave the
+     * registry row live and the next cold start re-imported it
+     * straight into Main. signOut must capture the uid BEFORE
+     * the SDK call and then expire that row and blank its
+     * sessionJson, so no live credential lingers on disk.
+     */
+    @Test
+    fun v2368_logout_clears_snapshot() {
+        val root = mainSourceRoot()
+        val repo = File(root, "data/AuthRepository.kt").readText()
+        assertTrue(
+            "signOut captures the uid before the SDK signs out (§131.1)",
+            repo.contains("val uid = Backend.client?.auth?.currentUserOrNull()?.id") &&
+                repo.indexOf("val uid = Backend.client?.auth?.currentUserOrNull()?.id") <
+                repo.indexOf("Backend.client?.auth?.signOut()")
+        )
+        assertTrue(
+            "signOut invalidates the saved session for that uid (§131.1)",
+            repo.contains("invalidateSavedSession(uid)")
+        )
+        assertTrue(
+            "invalidateSavedSession expires the row and blanks its sessionJson (§131.1)",
+            repo.contains("it.copy(expired = true, sessionJson = \"\")")
+        )
+        assertTrue(
+            "the expired-row gate still skips blank sessions on import (§131.1)",
+            repo.contains("if (it.expired) continue") &&
+                repo.contains("if (it.sessionJson.isBlank()) continue")
+        )
+    }
+
+    /**
+     * §131.2: removing an account takes ALL of its per-account
+     * files — the four KeyVault files the list used to miss
+     * (retired-key ring, key-birth stamp, 32-digit account code,
+     * sealed login-code payload) are in deleteAccountFiles, and
+     * each vault file name matches the name KeyVault itself uses
+     * for the same account.
+     */
+    @Test
+    fun v2368_account_files_include_vault() {
+        val root = mainSourceRoot()
+        val scope = File(root, "data/AccountScope.kt").readText()
+        val four = listOf(
+            "identity_ring_\$uid.txt",
+            "identity_born_\$uid.txt",
+            "identity_code_\$uid.txt",
+            "identity_loginqr_\$uid.txt"
+        )
+        for (name in four) {
+            assertTrue(
+                "deleteAccountFiles must list $name (§131.2)",
+                scope.contains("\"$name\"")
+            )
+        }
+        val vaultFiles = listOf(
+            "crypto/KeyVault.kt" to "identity_ring_\$it.txt",
+            "crypto/KeyVault.kt" to "identity_born_\$it.txt",
+            "crypto/KeyVault.kt" to "identity_code_\$it.txt",
+            "crypto/KeyVault.kt" to "identity_loginqr_\$it.txt"
+        )
+        for ((path, name) in vaultFiles) {
+            assertTrue(
+                "$path must use the per-account file $name (§131.2)",
+                File(root, path).readText().contains("\"$name\"")
+            )
+        }
     }
 
     /**

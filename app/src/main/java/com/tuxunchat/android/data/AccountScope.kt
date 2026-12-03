@@ -54,6 +54,16 @@ object AccountScope {
             "remarks_$uid.json",
             "identity_key_$uid.txt",
             "identity_backup_$uid.txt",
+            // §131.2: four more KeyVault files the list used to
+            // miss (same class as §124.2) — the retired-key ring,
+            // the key-birth stamp, the 32-digit account code and
+            // the sealed login-code payload. All per-account, all
+            // secret or identity material, all survived removal
+            // and came back on re-login with the same uid.
+            "identity_ring_$uid.txt",
+            "identity_born_$uid.txt",
+            "identity_code_$uid.txt",
+            "identity_loginqr_$uid.txt",
             "group_keys_vault_$uid.txt",
             "local_avatar_$uid.jpg",
             // Audit D8 (§32.8): the friend-tags store and the
