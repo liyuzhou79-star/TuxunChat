@@ -114,8 +114,9 @@ object TcpayLogic {
 
     /** Ledger kinds that put coins INTO the wallet (the rest take them out). */
     fun isInboundKind(kind: String): Boolean = when (kind) {
-        "welcome", "admin_grant", "checkin", "transfer_in", "packet_in",
-        "packet_refund", "transfer_refund", "gift_in" -> true
+        "welcome", "admin_grant", "checkin", "checkin_bonus",
+        "transfer_in", "packet_in", "packet_refund", "transfer_refund",
+        "gift_in", "appreciation_in", "collect_in" -> true
         else -> false
     }
 
@@ -255,6 +256,14 @@ object TcpayLogic {
             raw.contains("tcpay: insufficient balance") -> TcpayRepository.Failure.INSUFFICIENT
             raw.contains("tcpay: daily limit exceeded") ||
                 raw.contains("tcpay: amount out of range") -> TcpayRepository.Failure.LIMIT
+            // §121.1/§121.10/§121.9/§121.17: the v27–v29 verdicts.
+            raw.contains("tcpay: wrong pin") -> TcpayRepository.Failure.WRONG_PIN
+            raw.contains("tcpay: pin locked") -> TcpayRepository.Failure.PIN_LOCKED
+            raw.contains("tcpay: wrong packet password") ->
+                TcpayRepository.Failure.WRONG_PACKET_PASSWORD
+            raw.contains("tcpay: fresh login required") -> TcpayRepository.Failure.FRESH_LOGIN
+            raw.contains("tcpay: already owned") ||
+                raw.contains("tcpay: already paid") -> TcpayRepository.Failure.ALREADY_DONE
             // A missing function is a missing schema: 404 / PGRST202,
             // or the function's own name in a "not found" error.
             raw.contains("404") || raw.contains("pgrst202") ||
@@ -272,7 +281,20 @@ object TcpayLogic {
                 raw.contains("tcpay_checkin") ||
                 raw.contains("admin_tcpay_grant") ||
                 raw.contains("admin_tcpay_overview") ||
-                raw.contains("admin_tcpay_ledger") -> TcpayRepository.Failure.RPC_MISSING
+                raw.contains("admin_tcpay_ledger") ||
+                // §121: the v27–v29 functions are missing when the
+                // new schemas have not run yet — same honest
+                // "server still needs one step" answer. The short
+                // substrings cover the families: pay-password,
+                // recall, pending, collections, packet stats,
+                // cosmetics, appreciation.
+                raw.contains("tcpay_pay_password") ||
+                raw.contains("tcpay_recall_transfer") ||
+                raw.contains("tcpay_pending_incoming") ||
+                raw.contains("tcpay_collection") ||
+                raw.contains("tcpay_packet_stats") ||
+                raw.contains("tcpay_cosmetic") ||
+                raw.contains("tcpay_appreciat") -> TcpayRepository.Failure.RPC_MISSING
             // §117.7, defence in depth: a row query that gets a
             // non-row body is a missing-schema answer in disguise.
             // `decodeSingleOrNull` decodes the body AS A LIST, so a
@@ -590,4 +612,174 @@ object TcpayLogic {
         all += lines
         return all.joinToString("\n")
     }
+
+    // ---------- §121 钱包大版（v2.3.58）纯逻辑 ----------
+
+    /** A 6-digit payment PIN: exactly six ASCII digits, nothing else. */
+    fun isValidPayPin(pin: String): Boolean =
+        pin.length == 6 && pin.all { it in '0'..'9' }
+
+    /**
+     * The streak-bonus rule (§121.14, server v29 literal mirror):
+     * day 30, 60, … → +100; day 7, 14, … → +20; otherwise 0.
+     * Day 30 takes only the +100 (no stacking).
+     */
+    fun streakBonusFor(streakDays: Int): Long =
+        when {
+            streakDays < 1 -> 0L
+            streakDays % 30 == 0 -> 100L
+            streakDays % 7 == 0 -> 20L
+            else -> 0L
+        }
+
+    /**
+     * Countdown text for a pending item (§121.16): whole hours while
+     * >1h out, then whole minutes while >1min out, then seconds;
+     * "已过期" at or past the deadline. [expiredText]/[hour]/[minute]/
+     * [second] are the localised words ("已过期" / "小时" / "分钟" / "秒").
+     */
+    fun countdownText(
+        expiresAtMs: Long,
+        nowMs: Long,
+        expiredText: String,
+        hour: String,
+        minute: String,
+        second: String
+    ): String {
+        val remain = expiresAtMs - nowMs
+        if (remain <= 0) return expiredText
+        val totalSeconds = remain / 1000
+        return when {
+            totalSeconds >= 3600 -> "${totalSeconds / 3600}$hour"
+            totalSeconds >= 60 -> "${totalSeconds / 60}$minute"
+            else -> "${totalSeconds}$second"
+        }
+    }
+
+    /** "快过期了" when under two hours remain (§121.16). */
+    fun isExpiringSoon(expiresAtMs: Long, nowMs: Long): Boolean =
+        expiresAtMs - nowMs in 1..(2L * 60 * 60 * 1000)
+
+    /**
+     * The ledger filter (§121.4): ALL passes every row; INCOME keeps
+     * inbound kinds; OUTCOME keeps outbound kinds; the rest match one
+     * family each — transfer (transfer_in/out), packet (packet_in/out),
+     * gift (gift_in/out), checkin (checkin/checkin_bonus),
+     * appreciation (appreciation_in/out), refund (transfer_refund /
+     * packet_refund). Refunds are negative-delta but shown under
+     * 退款, not 支出.
+     */
+    enum class LedgerFilter {
+        ALL, INCOME, OUTCOME, TRANSFER, PACKET, GIFT,
+        CHECKIN, APPRECIATION, REFUND
+    }
+
+    fun filterLedgerRows(
+        rows: List<TcpayRepository.LedgerRow>,
+        filter: LedgerFilter
+    ): List<TcpayRepository.LedgerRow> {
+        if (filter == LedgerFilter.ALL) return rows
+        return rows.filter { row ->
+            when (filter) {
+                LedgerFilter.ALL -> true
+                LedgerFilter.INCOME ->
+                    isInboundKind(row.kind) && !isRefundKind(row.kind)
+                LedgerFilter.OUTCOME ->
+                    !isInboundKind(row.kind) && !isRefundKind(row.kind)
+                LedgerFilter.TRANSFER ->
+                    row.kind == "transfer_in" || row.kind == "transfer_out"
+                LedgerFilter.PACKET ->
+                    row.kind == "packet_in" || row.kind == "packet_out"
+                LedgerFilter.GIFT ->
+                    row.kind == "gift_in" || row.kind == "gift_out"
+                LedgerFilter.CHECKIN ->
+                    row.kind == "checkin" || row.kind == "checkin_bonus"
+                LedgerFilter.APPRECIATION ->
+                    row.kind == "appreciation_in" ||
+                        row.kind == "appreciation_out"
+                LedgerFilter.REFUND -> isRefundKind(row.kind)
+            }
+        }
+    }
+
+    /** Refund kinds: returned money, neither income nor expense. */
+    fun isRefundKind(kind: String): Boolean =
+        kind == "transfer_refund" || kind == "packet_refund"
+
+    /**
+     * Monthly chart geometry (§121.5): the last [monthCount] months
+     * (oldest first), each with the inbound and outbound sums of the
+     * loaded rows. A [maxValue] of 0 means the chart has no bar at
+     * all (empty state). No money is computed here beyond summing
+     * rows already loaded from the server.
+     */
+    data class MonthChartBar(
+        val monthKey: String,
+        val income: Long,
+        val expense: Long
+    )
+
+    fun monthChartBars(
+        rows: List<TcpayRepository.LedgerRow>,
+        monthCount: Int = 6,
+        nowMs: Long = System.currentTimeMillis()
+    ): Pair<List<MonthChartBar>, Long> {
+        val zone = java.time.ZoneId.systemDefault()
+        val now = java.time.Instant.ofEpochMilli(nowMs).atZone(zone)
+        val keys = (monthCount - 1 downTo 0).map { back ->
+            val ym = java.time.YearMonth.from(now).minusMonths(back.toLong())
+            "%04d-%02d".format(ym.year, ym.monthValue)
+        }
+        val incomeByKey = mutableMapOf<String, Long>()
+        val expenseByKey = mutableMapOf<String, Long>()
+        for (row in rows) {
+            val key = monthKeyOf(row.createdAt) ?: continue
+            if (key !in keys) continue
+            if (isInboundKind(row.kind)) {
+                incomeByKey[key] = (incomeByKey[key] ?: 0L) + row.delta
+            } else if (!isRefundKind(row.kind)) {
+                expenseByKey[key] = (expenseByKey[key] ?: 0L) + (-row.delta)
+            }
+        }
+        val bars = keys.map { key ->
+            MonthChartBar(
+                monthKey = key,
+                income = incomeByKey[key] ?: 0L,
+                expense = expenseByKey[key] ?: 0L
+            )
+        }
+        val maxValue = bars.maxOfOrNull { maxOf(it.income, it.expense) } ?: 0L
+        return bars to maxValue
+    }
+
+    /** Group-collection rules (§121.9): title ≤40 chars, each share 1–1000. */
+    fun isValidCollectionTitle(title: String): Boolean =
+        title.isNotBlank() && title.length <= 40
+
+    fun isValidCollectionAmount(amount: Long): Boolean =
+        amount in 1..1000
+
+    /**
+     * Appreciation settings (§121.18): copy ≤60 chars, exactly six
+     * tiers when set, each 1–10000. An empty list means "unset"
+     * (the pay page falls back to a free-amount input).
+     */
+    fun isValidAppreciationSettings(copy: String, amounts: List<Long>): Boolean {
+        if (copy.length > 60) return false
+        if (amounts.isEmpty()) return true
+        if (amounts.size != 6) return false
+        return amounts.all { it in 1..10000 }
+    }
+
+    /** Cosmetic frame prices (§121.17, server v29 literal mirror). */
+    fun cosmeticPrice(key: String): Long? = when (key) {
+        "gold" -> 50L
+        "purple" -> 100L
+        "rainbow" -> 200L
+        "star" -> 500L
+        else -> null
+    }
+
+    /** The four cosmetic frames, in shop order. */
+    val cosmeticKeys: List<String> = listOf("gold", "purple", "rainbow", "star")
 }

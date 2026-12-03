@@ -130,6 +130,11 @@ fun ScanScreen(
     // §85.4: a scanned TCPay receive code lands on the
     // transfer-to-them page.
     onOpenTransferTo: (String) -> Unit = {},
+    // §121.8/§121.18: a fixed-amount receive code locks the
+    // amount on the transfer page; an appreciation code lands on
+    // the pay page for that person.
+    onOpenTransferToFixed: (String, Long) -> Unit = { _, _ -> },
+    onOpenAppreciatePay: (String) -> Unit = {},
     // §92.5: a scanned group invite code lands on the
     // application page for that group's link.
     onOpenGroupJoin: (String) -> Unit = {}
@@ -214,14 +219,28 @@ fun ScanScreen(
         if (paused.get()) return
         paused.set(true)
         app.haptics.perform(HapticLevel.L2)
+        // §121.18: an appreciation code — its own prefix, its own
+        // parser. It lands on the pay page for that person; the
+        // pay page resolves the profile and fails gracefully when
+        // the id is not a real account.
+        val appreciateUserId =
+            com.tuxunchat.android.util.AppreciateQrContent.parseUserId(content)
+        if (appreciateUserId != null) {
+            onOpenAppreciatePay(appreciateUserId)
+            return
+        }
         // §85.4: the TCPay receive code is checked first — the
         // parsers are mutually exclusive, so a tcpay code can
         // never fall through to the friend-code path. It resolves
         // through the same two doors, then lands on the transfer
         // page (friend), the profile (not a friend yet) or a toast
-        // (my own code).
+        // (my own code). §121.8: a fixed-amount code carries its
+        // amount — the transfer page locks it.
+        val tcpayFixed =
+            com.tuxunchat.android.util.TcpayQrContent.parseFixed(content)
         val tcpayIdentifier =
-            com.tuxunchat.android.util.TcpayQrContent.parseIdentifier(content)
+            tcpayFixed?.first
+                ?: com.tuxunchat.android.util.TcpayQrContent.parseIdentifier(content)
         if (tcpayIdentifier != null) {
             scope.launch {
                 var tcpayProfile = app.friends.profileByUsername(tcpayIdentifier)
@@ -252,7 +271,12 @@ fun ScanScreen(
                     else -> RelationState.NONE
                 }
                 if (relation == RelationState.FRIEND) {
-                    onOpenTransferTo(tcpayProfile.id)
+                    val fixedAmount = tcpayFixed?.second
+                    if (fixedAmount != null) {
+                        onOpenTransferToFixed(tcpayProfile.id, fixedAmount)
+                    } else {
+                        onOpenTransferTo(tcpayProfile.id)
+                    }
                 } else {
                     onOpenFriendProfile(tcpayProfile.id)
                 }

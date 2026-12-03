@@ -131,6 +131,8 @@ fun TcpayPacketSendScreen(
     var count by remember { mutableStateOf(1) }
     var blessingText by remember { mutableStateOf("") }
     var skin by remember { mutableStateOf(TcpayLogic.GiftSkin.FLOWER) }
+    // §121.10: the packet password — empty means a plain packet.
+    var packetPasswordText by remember { mutableStateOf("") }
     var showConfirm by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     var sendError by remember { mutableStateOf<TcpayRepository.Failure?>(null) }
@@ -186,9 +188,17 @@ fun TcpayPacketSendScreen(
 
     DetailScaffold(
         title = stringResource(
-            if (giftMode) R.string.tcpay_gift_title else R.string.tcpay_packet_title
+            if (showConfirm) {
+                R.string.tcpay_confirm_title
+            } else if (giftMode) {
+                R.string.tcpay_gift_title
+            } else {
+                R.string.tcpay_packet_title
+            }
         ),
-        onBack = onBack
+        onBack = {
+            if (showConfirm && !sending) showConfirm = false else onBack()
+        }
     ) { padding ->
         if (loading) {
             Box(
@@ -237,6 +247,87 @@ fun TcpayPacketSendScreen(
                     ),
                     buttonText = stringResource(R.string.common_retry),
                     onButton = { loading = true; loadFailure = null; reloadTick++ }
+                )
+            }
+            return@DetailScaffold
+        }
+        // §121.17: the confirm page — a full page, not a dialog,
+        // so going back keeps the filled form. A failed send stays
+        // on this page (the PIN can be retried); a success leaves.
+        if (showConfirm && total != null) {
+            ScrollPage(padding) {
+                TcpayConfirmContent(
+                    app = app,
+                    counterpartyName = if (scopeIsGroup) {
+                        group?.displayName ?: ""
+                    } else {
+                        peer?.shownName ?: ""
+                    },
+                    amount = total!!,
+                    note = null,
+                    blessing = blessing.ifBlank { null },
+                    showReturnLine = true,
+                    onSend = { pin ->
+                        scope.launch {
+                            sending = true
+                            sendError = null
+                            when (val result = app.tcpay.sendPacket(
+                                packetScope, peerOrGroupId, effectiveKind,
+                                total!!, effectiveCount,
+                                blessing.ifBlank { null },
+                                if (giftMode) skin else null,
+                                pin,
+                                packetPasswordText.trim().takeIf { it.isNotEmpty() }
+                            )) {
+                                is TcpayRepository.Outcome.Ok -> {
+                                    val created = result.value
+                                    val cardOk = if (scopeIsGroup) {
+                                        app.groups.sendPacket(
+                                            peerOrGroupId, created.packetId,
+                                            total!!, effectiveCount,
+                                            packetKindWord(effectiveKind),
+                                            if (giftMode) skin.key else null,
+                                            blessing.ifBlank { null },
+                                            packetPasswordText.trim().isNotEmpty()
+                                        )
+                                    } else {
+                                        app.chat.sendPacket(
+                                            peerOrGroupId, created.packetId,
+                                            total!!, effectiveCount,
+                                            packetKindWord(effectiveKind),
+                                            if (giftMode) skin.key else null,
+                                            blessing.ifBlank { null },
+                                            packetPasswordText.trim().isNotEmpty()
+                                        )
+                                    }
+                                    sending = false
+                                    showConfirm = false
+                                    if (cardOk) {
+                                        onSent()
+                                    } else {
+                                        cardFailed = created
+                                        cardFailedSnapshot = PacketCardSnapshot(
+                                            total = total!!,
+                                            count = effectiveCount,
+                                            kind = effectiveKind,
+                                            skin = skin,
+                                            blessing = blessing.ifBlank { null }
+                                        )
+                                    }
+                                }
+                                is TcpayRepository.Outcome.Failed -> {
+                                    sending = false
+                                    sendError = result.failure
+                                }
+                                TcpayRepository.Outcome.NotConfigured -> {
+                                    sending = false
+                                    sendError = TcpayRepository.Failure.UNKNOWN
+                                }
+                            }
+                        }
+                    },
+                    sending = sending,
+                    sendError = sendError
                 )
             }
             return@DetailScaffold
@@ -512,6 +603,24 @@ fun TcpayPacketSendScreen(
                 },
                 modifier = Modifier.fillMaxWidth()
             )
+            // §121.10: the packet password — only for real packets,
+            // never gifts (a gift is opened by its receiver alone).
+            // The password is spoken in the chat; it only stops
+            // people who do not know it.
+            if (!giftMode) {
+                OutlinedTextField(
+                    value = packetPasswordText,
+                    onValueChange = { text ->
+                        packetPasswordText = text.take(40)
+                    },
+                    label = { Text(stringResource(R.string.tcpay_packet_password_label)) },
+                    placeholder = {
+                        Text(stringResource(R.string.tcpay_packet_password_hint))
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
             Text(
                 stringResource(R.string.tcpay_packet_expiry_hint),
                 style = MaterialTheme.typography.bodyMedium,
@@ -548,7 +657,8 @@ fun TcpayPacketSendScreen(
                                             snap.total, snap.count,
                                             packetKindWord(snap.kind),
                                             if (giftMode) snap.skin.key else null,
-                                            snap.blessing
+                                            snap.blessing,
+                                            packetPasswordText.trim().isNotEmpty()
                                         )
                                     } else {
                                         app.chat.sendPacket(
@@ -556,7 +666,8 @@ fun TcpayPacketSendScreen(
                                             snap.total, snap.count,
                                             packetKindWord(snap.kind),
                                             if (giftMode) snap.skin.key else null,
-                                            snap.blessing
+                                            snap.blessing,
+                                            packetPasswordText.trim().isNotEmpty()
                                         )
                                     }
                                     cardRetrying = false
@@ -624,114 +735,6 @@ fun TcpayPacketSendScreen(
             )
         }
     }
-
-    if (showConfirm && total != null) {
-        AlertDialog(
-            onDismissRequest = { if (!sending) showConfirm = false },
-            title = {
-                Text(
-                    stringResource(
-                        if (giftMode) {
-                            R.string.tcpay_gift_confirm_title
-                        } else {
-                            R.string.tcpay_packet_confirm_title
-                        }
-                    )
-                )
-            },
-            text = {
-                Text(
-                    stringResource(
-                        if (giftMode) {
-                            R.string.tcpay_gift_confirm_body
-                        } else if (scopeIsGroup) {
-                            R.string.tcpay_packet_confirm_body_group
-                        } else {
-                            R.string.tcpay_packet_confirm_body_dm
-                        },
-                        total!!,
-                        if (scopeIsGroup) {
-                            group?.displayName ?: ""
-                        } else {
-                            peer?.shownName ?: ""
-                        }
-                    )
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        scope.launch {
-                            sending = true
-                            sendError = null
-                            when (val result = app.tcpay.sendPacket(
-                                packetScope, peerOrGroupId, effectiveKind,
-                                total!!, effectiveCount,
-                                blessing.ifBlank { null },
-                                if (giftMode) skin else null
-                            )) {
-                                is TcpayRepository.Outcome.Ok -> {
-                                    val created = result.value
-                                    val cardOk = if (scopeIsGroup) {
-                                        app.groups.sendPacket(
-                                            peerOrGroupId, created.packetId,
-                                            total!!, effectiveCount,
-                                            packetKindWord(effectiveKind),
-                                            if (giftMode) skin.key else null,
-                                            blessing.ifBlank { null }
-                                        )
-                                    } else {
-                                        app.chat.sendPacket(
-                                            peerOrGroupId, created.packetId,
-                                            total!!, effectiveCount,
-                                            packetKindWord(effectiveKind),
-                                            if (giftMode) skin.key else null,
-                                            blessing.ifBlank { null }
-                                        )
-                                    }
-                                    sending = false
-                                    showConfirm = false
-                                    if (cardOk) {
-                                        onSent()
-                                    } else {
-                                        cardFailed = created
-                                        cardFailedSnapshot = PacketCardSnapshot(
-                                            total = total!!,
-                                            count = effectiveCount,
-                                            kind = effectiveKind,
-                                            skin = skin,
-                                            blessing = blessing.ifBlank { null }
-                                        )
-                                    }
-                                }
-                                is TcpayRepository.Outcome.Failed -> {
-                                    sending = false
-                                    showConfirm = false
-                                    sendError = result.failure
-                                }
-                                TcpayRepository.Outcome.NotConfigured -> {
-                                    sending = false
-                                    showConfirm = false
-                                    sendError = TcpayRepository.Failure.UNKNOWN
-                                }
-                            }
-                        }
-                    },
-                    enabled = !sending
-                ) {
-                    Text(stringResource(R.string.tcpay_confirm_yes))
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showConfirm = false },
-                    enabled = !sending
-                ) {
-                    Text(stringResource(R.string.common_cancel))
-                }
-            }
-        )
-    }
 }
 
 /** The debited packet behind a failed card send (§88 F-T5): the retry re-sends exactly this. */
@@ -776,6 +779,10 @@ fun PacketSheet(
     senderName: String?,
     senderAvatarPath: String?,
     senderUsername: String?,
+    // §121.10: the chat card carries the password flag (envelope
+    // `ppw`) — the server detail does not say whether a password
+    // was set, so the host passes it from the decoded message.
+    hasPassword: Boolean = false,
     onDismiss: () -> Unit,
     onOpenDetail: (String) -> Unit
 ) {
@@ -784,6 +791,11 @@ fun PacketSheet(
     var claiming by remember { mutableStateOf(false) }
     var claimError by remember { mutableStateOf<TcpayRepository.Failure?>(null) }
     var justClaimed by remember { mutableStateOf<Long?>(null) }
+    var packetPasswordText by remember { mutableStateOf("") }
+    // §121.11: the best-luck name, resolved in load() once the
+    // packet is drained — the sheet shows it under every state.
+    var bestLuckName by remember { mutableStateOf<String?>(null) }
+    var bestLuckIsMe by remember { mutableStateOf(false) }
     // The sender's face: the host may pass it (group pages know
     // the member), or the sheet resolves it from the server state
     // (1:1 pages pass null — the sender is the chat peer).
@@ -800,6 +812,41 @@ fun PacketSheet(
                         ui = PacketSheetUi.Failed(TcpayRepository.Failure.UNKNOWN)
                     } else {
                         ui = PacketSheetUi.Ready(packet)
+                        // §121.11: best luck — same rule as the
+                        // detail page (drained lucky only, biggest
+                        // share, tie → earliest claim).
+                        val displayNow = TcpayLogic.displayPacketStatus(
+                            packet.status, packet.expiresAtMs,
+                            System.currentTimeMillis()
+                        )
+                        val bestId = if (
+                            packet.kind == TcpayLogic.PacketKind.LUCKY &&
+                            displayNow == TcpayLogic.PacketStatus.DRAINED &&
+                            packet.claims.isNotEmpty()
+                        ) {
+                            packet.claims.maxByOrNull { it.amount }?.let { max ->
+                                packet.claims.filter { it.amount == max.amount }
+                                    .minByOrNull { it.createdAtMs }?.claimerId
+                            }
+                        } else {
+                            null
+                        }
+                        if (bestId != null) {
+                            val myId = app.chat.myId()
+                            if (myId != null && bestId == myId) {
+                                bestLuckIsMe = true
+                                bestLuckName = null
+                            } else {
+                                val profiles = app.friends.loadProfiles(
+                                    listOf(bestId)
+                                )
+                                if (profiles is RepoOutcome.Ok) {
+                                    bestLuckName = profiles.value[bestId]?.let {
+                                        app.displayName(it)
+                                    }
+                                }
+                            }
+                        }
                         if (senderName == null) {
                             val profiles = app.friends.loadProfiles(
                                 listOf(packet.senderId)
@@ -1042,12 +1089,42 @@ fun PacketSheet(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center
                                 )
+                                // §121.10: a password packet asks for
+                                // the password before it can be opened.
+                                if (hasPassword) {
+                                    OutlinedTextField(
+                                        value = packetPasswordText,
+                                        onValueChange = { text ->
+                                            packetPasswordText = text.take(40)
+                                        },
+                                        label = {
+                                            Text(
+                                                stringResource(
+                                                    R.string.tcpay_packet_password_label
+                                                )
+                                            )
+                                        },
+                                        placeholder = {
+                                            Text(
+                                                stringResource(
+                                                    R.string.tcpay_packet_password_hint
+                                                )
+                                            )
+                                        },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
                                 Button(
                                     onClick = {
                                         scope.launch {
                                             claiming = true
                                             claimError = null
-                                            when (val result = app.tcpay.claimPacket(packetId)) {
+                                            when (val result = app.tcpay.claimPacket(
+                                                packetId,
+                                                packetPasswordText.trim()
+                                                    .takeIf { it.isNotEmpty() }
+                                            )) {
                                                 is TcpayRepository.Outcome.Ok -> {
                                                     when (result.value.status) {
                                                         "claimed" -> {
@@ -1061,8 +1138,15 @@ fun PacketSheet(
                                                         else -> load()
                                                     }
                                                 }
-                                                is TcpayRepository.Outcome.Failed ->
+                                                is TcpayRepository.Outcome.Failed -> {
                                                     claimError = result.failure
+                                                    if (result.failure ==
+                                                        TcpayRepository.Failure
+                                                            .WRONG_PACKET_PASSWORD
+                                                    ) {
+                                                        packetPasswordText = ""
+                                                    }
+                                                }
                                                 TcpayRepository.Outcome.NotConfigured ->
                                                     claimError =
                                                         TcpayRepository.Failure.UNKNOWN
@@ -1101,6 +1185,29 @@ fun PacketSheet(
                                     )
                                 }
                             }
+                        }
+                        // §121.11: best luck, once the lucky packet
+                        // is drained — the detail page's rule, shown
+                        // here too so the sheet says who won it.
+                        if (state.kind == TcpayLogic.PacketKind.LUCKY &&
+                            display == TcpayLogic.PacketStatus.DRAINED &&
+                            state.claims.isNotEmpty()
+                        ) {
+                            Text(
+                                if (bestLuckIsMe) {
+                                    stringResource(R.string.tcpay_best_luck_you)
+                                } else {
+                                    stringResource(
+                                        R.string.tcpay_best_luck,
+                                        bestLuckName ?: stringResource(
+                                            R.string.tcpay_packet_unknown_person
+                                        )
+                                    )
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                textAlign = TextAlign.Center
+                            )
                         }
                     }
                 }

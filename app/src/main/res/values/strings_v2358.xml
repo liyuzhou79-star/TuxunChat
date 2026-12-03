@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.58 (§121): 钱包大版——支付密码、群收款、口令红包、连签、装扮、赞赏。 -->
+<resources>
+    <string name="about_log_2358">钱包大版：支付密码、余额隐藏、账单筛选、月度统计、红包统计、定额收款码、群收款、口令红包、手气最佳、转账撤回、签到连签奖励、签到提醒、到账提醒、金币换装扮、发送前二次确认、赞赏。</string>
+
+    <!-- §121.1/§121.10/§121.9/§121.17: 新失败文案。 -->
+    <string name="tcpay_error_wrong_pin">支付密码不对，再试一次</string>
+    <string name="tcpay_error_pin_locked">支付密码输错太多次，先等一会儿再试</string>
+    <string name="tcpay_error_wrong_packet_password">口令不对，再试一次</string>
+    <string name="tcpay_error_fresh_login">要先重新登录一次，才能重设支付密码</string>
+    <string name="tcpay_error_already_done">已经办过了，不用再点一次</string>
+
+    <!-- §121: 新流水种类。 -->
+    <string name="tcpay_ledger_checkin_bonus">连续签到奖励</string>
+    <string name="tcpay_ledger_appreciation_in">收到赞赏</string>
+    <string name="tcpay_ledger_appreciation_out">赞赏</string>
+    <string name="tcpay_ledger_collect_in">群收款入账</string>
+    <string name="tcpay_ledger_collect_out">群收款</string>
+    <string name="tcpay_ledger_cosmetic_out">换装扮</string>
+
+    <!-- §121.1: 支付密码。 -->
+    <string name="tcpay_pin_title">支付密码</string>
+    <string name="tcpay_pin_set_title">设置支付密码</string>
+    <string name="tcpay_pin_change_title">修改支付密码</string>
+    <string name="tcpay_pin_forgot_title">忘了支付密码</string>
+    <string name="tcpay_pin_hint">输入 6 位数字支付密码</string>
+    <string name="tcpay_pin_set_hint">设一个 6 位数字密码，以后发钱、发红包都要先输它。密码只存在服务器上，这台手机不存。</string>
+    <string name="tcpay_pin_change_hint">先输旧密码，再设新密码。</string>
+    <string name="tcpay_pin_forgot_hint">忘了密码也没关系：先重新登录一次，登录后 10 分钟内可以直接重设。</string>
+    <string name="tcpay_pin_new_hint">输入新密码</string>
+    <string name="tcpay_pin_confirm_hint">再输一次新密码</string>
+    <string name="tcpay_pin_old_hint">输入旧密码</string>
+    <string name="tcpay_pin_mismatch">两次输入的新密码不一样</string>
+    <string name="tcpay_pin_set_button">设置密码</string>
+    <string name="tcpay_pin_save_button">保存</string>
+    <string name="tcpay_pin_forgot_button">忘了密码</string>
+    <string name="tcpay_pin_done">支付密码已设置好</string>
+    <string name="tcpay_pin_changed">支付密码已修改</string>
+    <string name="tcpay_pin_reset_done">支付密码已重设</string>
+    <string name="tcpay_pin_locked_hint">密码被锁住了，等锁解开再试</string>
+
+    <!-- §121.17: 发送前二次确认。 -->
+    <string name="tcpay_confirm_title">确认发送</string>
+    <string name="tcpay_confirm_to">发给</string>
+    <string name="tcpay_confirm_amount">金额</string>
+    <string name="tcpay_confirm_note">备注</string>
+    <string name="tcpay_confirm_blessing">祝福</string>
+    <string name="tcpay_confirm_return">对方 24 小时内不领，会自动退回来</string>
+    <string name="tcpay_confirm_pay">确认发送</string>
+    <string name="tcpay_confirm_set_pin">先设一个支付密码</string>
+    <string name="tcpay_confirm_enter_pin">输入支付密码</string>
+    <string name="tcpay_confirm_no_pin_hint">你还没设支付密码，设一个再发，钱更安全。</string>
+
+    <!-- §121.3: 余额隐藏。 -->
+    <string name="tcpay_balance_hidden">****</string>
+    <string name="tcpay_balance_hide">隐藏余额</string>
+    <string name="tcpay_balance_show">显示余额</string>
+
+    <!-- §121.4: 账单筛选。 -->
+    <string name="tcpay_filter_all">全部</string>
+    <string name="tcpay_filter_income">收入</string>
+    <string name="tcpay_filter_outcome">支出</string>
+    <string name="tcpay_filter_transfer">转账</string>
+    <string name="tcpay_filter_packet">红包</string>
+    <string name="tcpay_filter_gift">礼物</string>
+    <string name="tcpay_filter_checkin">签到</string>
+    <string name="tcpay_filter_appreciation">赞赏</string>
+    <string name="tcpay_filter_refund">退款</string>
+    <string name="tcpay_filter_loaded">已加载 %1$d 条</string>
+
+    <!-- §121.5: 月度统计图。 -->
+    <string name="tcpay_chart_title">近 6 个月</string>
+    <string name="tcpay_chart_income">收入</string>
+    <string name="tcpay_chart_expense">支出</string>
+    <string name="tcpay_chart_empty">最近 6 个月还没有流水</string>
+    <string name="tcpay_chart_loaded_only">只统计已加载的账单</string>
+
+    <!-- §121.6: 红包统计。 -->
+    <string name="tcpay_stats_title">红包统计</string>
+    <string name="tcpay_stats_total">今年共收到</string>
+    <string name="tcpay_stats_count_line">%1$d 个红包 · %2$d 次手气最佳</string>
+    <string name="tcpay_stats_person_line">%1$d 个红包</string>
+    <string name="tcpay_stats_by_person">谁发的最多</string>
+    <string name="tcpay_stats_year_this">今年</string>
+    <string name="tcpay_stats_year_last">去年</string>
+    <string name="tcpay_stats_empty">今年还没有收到红包</string>
+
+    <!-- §121.15: 待办。 -->
+    <string name="tcpay_pending_title">待办</string>
+    <string name="tcpay_pending_incoming">等你收的</string>
+    <string name="tcpay_pending_outgoing">等对方收的</string>
+    <string name="tcpay_pending_expiring">快过期了</string>
+    <string name="tcpay_pending_transfer">转账</string>
+    <string name="tcpay_pending_packet">红包</string>
+    <string name="tcpay_pending_collection">群收款</string>
+    <string name="tcpay_pending_recalled">已撤回</string>
+
+    <!-- §121.15/§121.9: 倒计时单位。 -->
+    <string name="tcpay_countdown_hour">小时</string>
+    <string name="tcpay_countdown_minute">分钟</string>
+    <string name="tcpay_countdown_second">秒</string>
+
+    <!-- §121.9: 群收款。 -->
+    <string name="tcpay_collect_title">群收款</string>
+    <string name="tcpay_collect_create_title">发起群收款</string>
+    <string name="tcpay_collect_title_hint">收款事由，比如：周末聚餐 AA</string>
+    <string name="tcpay_collect_amount_hint">每人付多少金币（1–1000）</string>
+    <string name="tcpay_collect_create_button">发起收款</string>
+    <string name="tcpay_collect_pay_button">付 %1$d 金币</string>
+    <string name="tcpay_collect_paid">已付</string>
+    <string name="tcpay_collect_closed">已结束</string>
+    <string name="tcpay_collect_expired">已过期</string>
+    <string name="tcpay_collect_note">钱直接进发起人的钱包，7 天后过期；付过的钱不退回，只和熟人用。</string>
+    <string name="tcpay_collect_paid_count">已付 %1$d/%2$d 人</string>
+    <string name="tcpay_collect_create_done">群收款已发出</string>
+    <string name="tcpay_collect_pay_done">已付好</string>
+
+    <!-- §121.10: 口令红包。 -->
+    <string name="tcpay_packet_password_label">口令（可选）</string>
+    <string name="tcpay_packet_password_hint">设个口令，只有知道口令的人才能领</string>
+    <string name="tcpay_packet_password_title">输入口令</string>
+    <string name="tcpay_packet_password_body">这个红包设了口令，输入口令才能领。</string>
+
+    <!-- §121.11: 手气最佳。 -->
+    <string name="tcpay_best_luck">手气最佳：%1$s</string>
+    <string name="tcpay_best_luck_you">手气最佳是你</string>
+
+    <!-- §121.12: 转账撤回。 -->
+    <string name="tcpay_recall_title">撤回这笔转账？</string>
+    <string name="tcpay_recall_body">对方还没领，撤回后金币马上回到你的钱包。</string>
+    <string name="tcpay_recall_button">撤回转账</string>
+    <string name="tcpay_recall_done">已撤回，金币回来了</string>
+
+    <!-- §121.13/§121.14: 签到连签与提醒。 -->
+    <string name="tcpay_checkin_streak">已连续签到 %1$d 天</string>
+    <string name="tcpay_checkin_bonus_today">今天领了能再拿 %1$d 金币</string>
+    <string name="tcpay_checkin_bonus_got">连签奖励 +%1$d 金币</string>
+    <string name="tcpay_checkin_reminder">每天 20:00 提醒我签到</string>
+    <string name="tcpay_checkin_reminder_body">今天还没签到的话，去领 10 金币</string>
+    <string name="tcpay_checkin_reminder_title">签到提醒</string>
+
+    <!-- §121.17: 金币换装扮。 -->
+    <string name="tcpay_cosmetics_title">换装扮</string>
+    <string name="tcpay_cosmetics_buy">买下来</string>
+    <string name="tcpay_cosmetics_wear">戴上</string>
+    <string name="tcpay_cosmetics_wearing">正在戴</string>
+    <string name="tcpay_cosmetics_remove">取下来</string>
+    <string name="tcpay_cosmetics_owned">已拥有</string>
+    <string name="tcpay_cosmetics_price">%1$d 金币</string>
+    <string name="tcpay_cosmetics_frame_gold">金圈</string>
+    <string name="tcpay_cosmetics_frame_purple">紫圈</string>
+    <string name="tcpay_cosmetics_frame_rainbow">彩虹圈</string>
+    <string name="tcpay_cosmetics_frame_star">星光圈</string>
+    <string name="tcpay_cosmetics_bought">已买好</string>
+    <string name="tcpay_cosmetics_hint">头像框只在自己手机和好友手机上显示，老版本看不到。</string>
+
+    <!-- §121.18: 赞赏。 -->
+    <string name="tcpay_appreciate_title">赞赏</string>
+    <string name="tcpay_appreciate_settings_title">赞赏设置</string>
+    <string name="tcpay_appreciate_copy_hint">写一句感谢的话，比如：谢谢你的分享</string>
+    <string name="tcpay_appreciate_amounts_hint">六档金额，用逗号隔开，比如：1, 5, 10, 20, 50, 100</string>
+    <string name="tcpay_appreciate_amounts_invalid">金额要填六档，每档 1–10000 金币；不填也可以</string>
+    <string name="tcpay_appreciate_save">保存</string>
+    <string name="tcpay_appreciate_saved">赞赏设置已保存</string>
+    <string name="tcpay_appreciate_qr_title">我的赞赏码</string>
+    <string name="tcpay_appreciate_qr_save">保存赞赏码</string>
+    <string name="tcpay_appreciate_qr_records">赞赏记录</string>
+    <string name="tcpay_appreciate_pay_title">赞赏</string>
+    <string name="tcpay_appreciate_free_amount">输入金额（1–1000 金币）</string>
+    <string name="tcpay_appreciate_done">已赞赏</string>
+    <string name="tcpay_appreciate_default_copy">感谢你的打赏</string>
+    <string name="tcpay_appreciate_hint">文案和金额都由你自己定，别人扫你的码就能打赏你。</string>
+
+    <!-- §121.8: 定额收款码。 -->
+    <string name="tcpay_receive_fixed_title">定额收款码</string>
+    <string name="tcpay_receive_fixed_hint">填一个金额，别人扫码就按这个金额转给你（1–1000 金币）。</string>
+    <string name="tcpay_receive_fixed_amount">定额 %1$d 金币</string>
+    <string name="tcpay_receive_fixed_scan">扫码后金额已定好，不能改</string>
+
+    <!-- §121: 钱包入口。 -->
+    <string name="tcpay_wallet_pin_entry">支付密码</string>
+    <string name="tcpay_wallet_cosmetics_entry">换装扮</string>
+    <string name="tcpay_wallet_appreciate_entry">我的赞赏码</string>
+    <string name="tcpay_wallet_stats_entry">红包统计</string>
+
+    <!-- §121.9: 群收款在会话列表与引用里的摘要。 -->
+    <string name="main_summary_collection">[群收款]</string>
+</resources>

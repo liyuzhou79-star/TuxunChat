@@ -111,9 +111,18 @@ import com.tuxunchat.android.ui.me.DataExportDestroyScreen
 import com.tuxunchat.android.ui.me.DestroyDueHost
 import com.tuxunchat.android.ui.me.SettingsDataScreen
 import com.tuxunchat.android.ui.me.SwitchAccountScreen
+import com.tuxunchat.android.ui.tcpay.TcpayAppreciatePayScreen
+import com.tuxunchat.android.ui.tcpay.TcpayAppreciateQrScreen
+import com.tuxunchat.android.ui.tcpay.TcpayAppreciateSettingsScreen
+import com.tuxunchat.android.ui.tcpay.TcpayCollectionCreateScreen
+import com.tuxunchat.android.ui.tcpay.TcpayCollectionDetailScreen
+import com.tuxunchat.android.ui.tcpay.TcpayCosmeticsScreen
 import com.tuxunchat.android.ui.tcpay.TcpayPacketDetailScreen
 import com.tuxunchat.android.ui.tcpay.TcpayPacketSendScreen
+import com.tuxunchat.android.ui.tcpay.TcpayPinMode
+import com.tuxunchat.android.ui.tcpay.TcpayPinScreen
 import com.tuxunchat.android.ui.tcpay.TcpayReceiveCodeScreen
+import com.tuxunchat.android.ui.tcpay.TcpayStatsScreen
 import com.tuxunchat.android.ui.tcpay.TcpayTransferScreen
 import com.tuxunchat.android.ui.tcpay.TcpayAdminScreen
 import com.tuxunchat.android.ui.tcpay.TcpayWalletScreen
@@ -436,8 +445,18 @@ class MainActivity : ComponentActivity() {
             }
             // §85.4: a TCPay receive-code VIEW link — same gate,
             // the tcpay parser only accepts its own path.
-            com.tuxunchat.android.util.TcpayQrContent.parseIdentifier(uri)?.let {
+            // §121.8: the fixed-amount code is parsed first —
+            // the plain parser rejects the ":amount" suffix, so
+            // without this branch a fixed code would be dropped.
+            com.tuxunchat.android.util.TcpayQrContent.parseFixed(uri)?.let {
+                com.tuxunchat.android.util.OpenTcpayFixedCodeBus.pending.value = it
+            } ?: com.tuxunchat.android.util.TcpayQrContent.parseIdentifier(uri)?.let {
                 com.tuxunchat.android.util.OpenTcpayCodeBus.pending.value = it
+            }
+            // §121.18: an appreciation-code VIEW link — its own
+            // prefix, its own parser.
+            com.tuxunchat.android.util.AppreciateQrContent.parseUserId(uri)?.let {
+                com.tuxunchat.android.util.OpenAppreciateCodeBus.pending.value = it
             }
             // §92.5: a group-invite VIEW link — same gate, the
             // group parser only accepts its own path.
@@ -1225,6 +1244,16 @@ private fun AppRoot(app: TuxunChatApp) {
                         onOpenTransferTo = { peerId ->
                             navController.navigate("tcpay_transfer/$peerId")
                         },
+                        // §121.8/§121.18: the fixed-amount code and
+                        // the appreciation code from a deep link.
+                        onOpenTransferToFixed = { peerId, amount ->
+                            navController.navigate(
+                                "tcpay_transfer/$peerId?fixed=$amount"
+                            )
+                        },
+                        onOpenAppreciatePay = { userId ->
+                            navController.navigate("tcpay_appreciate_pay/$userId")
+                        },
                         onOpenGroupJoin = { token ->
                             navController.navigate("group_join/$token")
                         }
@@ -1287,6 +1316,16 @@ private fun AppRoot(app: TuxunChatApp) {
                         onOpenMyQr = { navController.navigate("my_qr") },
                         onOpenTransferTo = { peerId ->
                             navController.navigate("tcpay_transfer/$peerId")
+                        },
+                        // §121.8/§121.18: the fixed-amount code and
+                        // the appreciation code from a deep link.
+                        onOpenTransferToFixed = { peerId, amount ->
+                            navController.navigate(
+                                "tcpay_transfer/$peerId?fixed=$amount"
+                            )
+                        },
+                        onOpenAppreciatePay = { userId ->
+                            navController.navigate("tcpay_appreciate_pay/$userId")
                         },
                         onOpenGroupJoin = { token ->
                             navController.navigate("group_join/$token")
@@ -1866,6 +1905,18 @@ private fun AppRoot(app: TuxunChatApp) {
                         onOpenPacketDetail = { packetId ->
                             navController.navigate("tcpay_packet_detail/$packetId")
                         },
+                        // §121.9: the collection create page
+                        // (attach tile) and detail page (tap a card).
+                        onOpenCollectionCreate = { targetGroupId, members ->
+                            navController.navigate(
+                                "tcpay_collect_create/$targetGroupId/$members"
+                            )
+                        },
+                        onOpenCollectionDetail = { collectionId ->
+                            navController.navigate(
+                                "tcpay_collect_detail/$collectionId"
+                            )
+                        },
                         onOpenWallet = { navController.navigate("tcpay_wallet") }
                     )
                 }
@@ -1964,7 +2015,23 @@ private fun AppRoot(app: TuxunChatApp) {
             // §85: TCPay — the wallet, the transfer page and my
             // receive code. The transfer page pops back into the
             // chat it was sent from.
-            composable("tcpay_wallet") {
+            // §121: the wallet takes an optional ?filter= query —
+            // the appreciation records entry lands pre-filtered.
+            composable(
+                route = "tcpay_wallet?filter={filter}",
+                arguments = listOf(
+                    navArgument("filter") {
+                        type = NavType.StringType
+                        defaultValue = "all"
+                    }
+                )
+            ) { entry ->
+                val filterArg = entry.arguments?.getString("filter") ?: "all"
+                val initialFilter =
+                    com.tuxunchat.android.data.TcpayLogic.LedgerFilter.entries
+                        .firstOrNull {
+                            it.name.equals(filterArg, ignoreCase = true)
+                        } ?: com.tuxunchat.android.data.TcpayLogic.LedgerFilter.ALL
                 TcpayWalletScreen(
                     app = app,
                     onBack = { navController.popBackStack() },
@@ -1973,24 +2040,56 @@ private fun AppRoot(app: TuxunChatApp) {
                     },
                     onOpenReceiveCode = {
                         navController.navigate("tcpay_receive_code")
+                    },
+                    initialFilter = initialFilter,
+                    // §121.1: one PIN entry — the route resolves
+                    // SET vs CHANGE from the server status.
+                    onOpenPin = { navController.navigate("tcpay_pin/auto") },
+                    onOpenStats = { navController.navigate("tcpay_stats") },
+                    onOpenCosmetics = {
+                        navController.navigate("tcpay_cosmetics")
+                    },
+                    onOpenAppreciateQr = {
+                        navController.navigate("tcpay_appreciate_qr")
+                    },
+                    onOpenChat = { peerId ->
+                        navController.navigate("chat/$peerId")
+                    },
+                    onOpenGroup = { groupId ->
+                        navController.navigate("group_chat/$groupId")
                     }
                 )
             }
             composable(
-                route = "tcpay_transfer/{peerId}",
+                route = "tcpay_transfer/{peerId}?fixed={fixed}",
                 arguments = listOf(
-                    navArgument("peerId") { type = NavType.StringType }
+                    navArgument("peerId") { type = NavType.StringType },
+                    navArgument("fixed") {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    }
                 )
             ) { entry ->
                 val transferPeerId = entry.arguments?.getString("peerId")
+                // §121.8: a fixed receive code locks the amount.
+                val fixedAmount = entry.arguments?.getString("fixed")
+                    ?.toLongOrNull()?.takeIf { it in 1..1000 }
                 if (transferPeerId != null) {
                     TcpayTransferScreen(
                         app = app,
                         peerId = transferPeerId,
+                        fixedAmount = fixedAmount,
                         onBack = { navController.popBackStack() },
                         onSent = {
+                            val transferRoute =
+                                "tcpay_transfer/$transferPeerId" +
+                                    if (fixedAmount != null) {
+                                        "?fixed=$fixedAmount"
+                                    } else {
+                                        ""
+                                    }
                             navController.navigate("chat/$transferPeerId") {
-                                popUpTo("tcpay_transfer/$transferPeerId") {
+                                popUpTo(transferRoute) {
                                     inclusive = true
                                 }
                             }
@@ -2113,6 +2212,173 @@ private fun AppRoot(app: TuxunChatApp) {
                     TcpayPacketDetailScreen(
                         app = app,
                         packetId = detailPacketId,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            // §121: the wallet's new pages — PIN, packet stats,
+            // cosmetics, appreciation and group collections.
+            composable(
+                route = "tcpay_pin/{mode}",
+                arguments = listOf(
+                    navArgument("mode") { type = NavType.StringType }
+                )
+            ) { entry ->
+                val modeArg = entry.arguments?.getString("mode") ?: "set"
+                val pinMode = when (modeArg) {
+                    "change" -> TcpayPinMode.CHANGE
+                    "forgot" -> TcpayPinMode.FORGOT
+                    "set" -> TcpayPinMode.SET
+                    else -> null
+                }
+                if (pinMode != null) {
+                    TcpayPinScreen(
+                        app = app,
+                        mode = pinMode,
+                        onBack = { navController.popBackStack() },
+                        onDone = { navController.popBackStack() },
+                        onOpenForgot = {
+                            navController.navigate("tcpay_pin/forgot")
+                        }
+                    )
+                } else {
+                    // "auto": the wallet's single PIN entry —
+                    // SET when no PIN is set, CHANGE otherwise.
+                    var resolved by androidx.compose.runtime.remember {
+                        androidx.compose.runtime.mutableStateOf<TcpayPinMode?>(null)
+                    }
+                    LaunchedEffect(Unit) {
+                        resolved = when (
+                            val status = app.tcpay.payPasswordStatus()
+                        ) {
+                            is com.tuxunchat.android.data.TcpayRepository
+                                .Outcome.Ok ->
+                                if (status.value.hasPassword) {
+                                    TcpayPinMode.CHANGE
+                                } else {
+                                    TcpayPinMode.SET
+                                }
+                            else -> TcpayPinMode.SET
+                        }
+                    }
+                    val mode = resolved
+                    if (mode != null) {
+                        TcpayPinScreen(
+                            app = app,
+                            mode = mode,
+                            onBack = { navController.popBackStack() },
+                            onDone = { navController.popBackStack() },
+                            onOpenForgot = {
+                                navController.navigate("tcpay_pin/forgot")
+                            }
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator()
+                        }
+                    }
+                }
+            }
+            composable("tcpay_stats") {
+                TcpayStatsScreen(
+                    app = app,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable("tcpay_cosmetics") {
+                val current = profile
+                if (current != null) {
+                    TcpayCosmeticsScreen(
+                        app = app,
+                        profile = current,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable("tcpay_appreciate_settings") {
+                TcpayAppreciateSettingsScreen(
+                    app = app,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable("tcpay_appreciate_qr") {
+                val current = profile
+                if (current != null) {
+                    TcpayAppreciateQrScreen(
+                        app = app,
+                        profile = current,
+                        onBack = { navController.popBackStack() },
+                        onOpenSettings = {
+                            navController.navigate("tcpay_appreciate_settings")
+                        },
+                        onOpenRecords = {
+                            navController.navigate(
+                                "tcpay_wallet?filter=appreciation"
+                            )
+                        }
+                    )
+                }
+            }
+            composable(
+                route = "tcpay_appreciate_pay/{userId}",
+                arguments = listOf(
+                    navArgument("userId") { type = NavType.StringType }
+                )
+            ) { entry ->
+                val targetId = entry.arguments?.getString("userId")
+                if (targetId != null) {
+                    TcpayAppreciatePayScreen(
+                        app = app,
+                        userId = targetId,
+                        onBack = { navController.popBackStack() },
+                        onDone = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable(
+                route = "tcpay_collect_create/{groupId}/{memberCount}",
+                arguments = listOf(
+                    navArgument("groupId") { type = NavType.StringType },
+                    navArgument("memberCount") { type = NavType.IntType }
+                )
+            ) { entry ->
+                val collectGroupId = entry.arguments?.getString("groupId")
+                val collectMembers = entry.arguments?.getInt("memberCount") ?: 0
+                if (collectGroupId != null) {
+                    TcpayCollectionCreateScreen(
+                        app = app,
+                        groupId = collectGroupId,
+                        groupName = app.groups.groupById(collectGroupId)
+                            ?.displayName ?: "",
+                        memberCount = collectMembers,
+                        onBack = { navController.popBackStack() },
+                        onSent = {
+                            navController.navigate("group_chat/$collectGroupId") {
+                                popUpTo(
+                                    "tcpay_collect_create/$collectGroupId/$collectMembers"
+                                ) {
+                                    inclusive = true
+                                }
+                            }
+                        },
+                        onOpenWallet = { navController.navigate("tcpay_wallet") }
+                    )
+                }
+            }
+            composable(
+                route = "tcpay_collect_detail/{collectionId}",
+                arguments = listOf(
+                    navArgument("collectionId") { type = NavType.StringType }
+                )
+            ) { entry ->
+                val collectionId = entry.arguments?.getString("collectionId")
+                if (collectionId != null) {
+                    TcpayCollectionDetailScreen(
+                        app = app,
+                        collectionId = collectionId,
                         onBack = { navController.popBackStack() }
                     )
                 }

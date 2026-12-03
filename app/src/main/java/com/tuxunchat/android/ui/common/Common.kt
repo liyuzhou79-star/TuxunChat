@@ -112,6 +112,10 @@ fun CardRowColors(): ListItemColors =
  * (downloaded and cached via [RemoteImageCache]), a local-only photo
  * via [localAvatarFile] when there is no remote path yet, and the
  * first-letter colour block as the fallback for every failure.
+ *
+ * §121.17: [frameKey] draws a cosmetic frame ring around the
+ * avatar (gold / purple / rainbow / star, bought with coins).
+ * Frames are decoration only — an unknown key draws nothing.
  */
 @Composable
 fun AvatarBlock(
@@ -120,58 +124,138 @@ fun AvatarBlock(
     size: Int = 48,
     modifier: Modifier = Modifier,
     avatarPath: String? = null,
-    localAvatarFile: java.io.File? = null
+    localAvatarFile: java.io.File? = null,
+    frameKey: String? = null
 ) {
-    var bitmap by remember(avatarPath, localAvatarFile) {
-        mutableStateOf(
-            when {
-                avatarPath != null -> RemoteImageCache.cached(avatarPath)
-                localAvatarFile != null -> RemoteImageCache.decodeLocal(localAvatarFile)
-                else -> null
-            }
-        )
-    }
-    LaunchedEffect(avatarPath, localAvatarFile) {
-        if (bitmap == null) {
-            // §19.1: avatars are decoration — a failed load falls
-            // back to the letter block, never to a crash.
-            bitmap = runCatching {
+    val inner: @Composable () -> Unit = {
+        var bitmap by remember(avatarPath, localAvatarFile) {
+            mutableStateOf(
                 when {
-                    avatarPath != null -> RemoteImageCache.load(avatarPath)
+                    avatarPath != null -> RemoteImageCache.cached(avatarPath)
                     localAvatarFile != null -> RemoteImageCache.decodeLocal(localAvatarFile)
                     else -> null
                 }
-            }.getOrNull()
+            )
+        }
+        LaunchedEffect(avatarPath, localAvatarFile) {
+            if (bitmap == null) {
+                // §19.1: avatars are decoration — a failed load falls
+                // back to the letter block, never to a crash.
+                bitmap = runCatching {
+                    when {
+                        avatarPath != null -> RemoteImageCache.load(avatarPath)
+                        localAvatarFile != null -> RemoteImageCache.decodeLocal(localAvatarFile)
+                        else -> null
+                    }
+                }.getOrNull()
+            }
+        }
+        val shown = bitmap
+        if (shown != null) {
+            Image(
+                bitmap = shown,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(size.dp)
+                    .clip(RoundedCornerShape(12.dp))
+            )
+        } else {
+            val dark = isSystemInDarkTheme()
+            val containers = if (dark) AvatarPalette.darkContainers else AvatarPalette.lightContainers
+            val contents = if (dark) AvatarPalette.darkContent else AvatarPalette.lightContent
+            val index = AvatarStyle.colorIndex(username, containers.size)
+            Box(
+                modifier = Modifier
+                    .size(size.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(containers[index]),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = AvatarStyle.initial(displayName, username),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = contents[index]
+                )
+            }
         }
     }
-    val shown = bitmap
-    if (shown != null) {
-        Image(
-            bitmap = shown,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = modifier
-                .size(size.dp)
-                .clip(RoundedCornerShape(12.dp))
-        )
+    if (frameKey == null) {
+        Box(modifier = modifier) { inner() }
         return
     }
-    val dark = isSystemInDarkTheme()
-    val containers = if (dark) AvatarPalette.darkContainers else AvatarPalette.lightContainers
-    val contents = if (dark) AvatarPalette.darkContent else AvatarPalette.lightContent
-    val index = AvatarStyle.colorIndex(username, containers.size)
+    // The ring sits 3dp outside the squircle, drawn as a
+    // rounded-rect stroke so it follows the avatar's own corners.
     Box(
-        modifier = modifier
-            .size(size.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(containers[index]),
+        modifier = modifier.size((size + 8).dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = AvatarStyle.initial(displayName, username),
-            style = MaterialTheme.typography.titleMedium,
-            color = contents[index]
-        )
+        inner()
+        androidx.compose.foundation.Canvas(
+            modifier = Modifier.fillMaxSize()
+        ) {
+            val stroke = 3.dp.toPx()
+            val corner = 16.dp.toPx()
+            val inset = stroke / 2f
+            val rect = androidx.compose.ui.geometry.Rect(
+                inset, inset, size.width - inset, size.height - inset
+            )
+            when (frameKey) {
+                "gold" -> drawRoundRect(
+                    color = androidx.compose.ui.graphics.Color(0xFFC9A227),
+                    topLeft = rect.topLeft,
+                    size = rect.size,
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner, corner),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke)
+                )
+                "purple" -> drawRoundRect(
+                    color = androidx.compose.ui.graphics.Color(0xFF8E24AA),
+                    topLeft = rect.topLeft,
+                    size = rect.size,
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner, corner),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke)
+                )
+                "rainbow" -> drawRoundRect(
+                    brush = androidx.compose.ui.graphics.Brush.linearGradient(
+                        colors = listOf(
+                            androidx.compose.ui.graphics.Color(0xFFE53935),
+                            androidx.compose.ui.graphics.Color(0xFFFFB300),
+                            androidx.compose.ui.graphics.Color(0xFF43A047),
+                            androidx.compose.ui.graphics.Color(0xFF1E88E5),
+                            androidx.compose.ui.graphics.Color(0xFF8E24AA)
+                        )
+                    ),
+                    topLeft = rect.topLeft,
+                    size = rect.size,
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner, corner),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke)
+                )
+                "star" -> {
+                    drawRoundRect(
+                        color = androidx.compose.ui.graphics.Color(0xFFFFB300),
+                        topLeft = rect.topLeft,
+                        size = rect.size,
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner, corner),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke)
+                    )
+                    // Four small stars at the corners.
+                    val dot = 2.5.dp.toPx()
+                    val corners = listOf(
+                        androidx.compose.ui.geometry.Offset(rect.left, rect.top),
+                        androidx.compose.ui.geometry.Offset(rect.right, rect.top),
+                        androidx.compose.ui.geometry.Offset(rect.left, rect.bottom),
+                        androidx.compose.ui.geometry.Offset(rect.right, rect.bottom)
+                    )
+                    for (point in corners) {
+                        drawCircle(
+                            color = androidx.compose.ui.graphics.Color(0xFFFFB300),
+                            radius = dot,
+                            center = point
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

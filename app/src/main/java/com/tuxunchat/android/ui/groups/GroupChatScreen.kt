@@ -132,6 +132,10 @@ fun GroupChatScreen(
     // detail page (claim sheet link) and the wallet (tap a card).
     onOpenPacketSend: (String, Int) -> Unit = { _, _ -> },
     onOpenPacketDetail: (String) -> Unit = {},
+    // §121.9: the collection create page (attach tile) and the
+    // collection detail page (tap a card).
+    onOpenCollectionCreate: (String, Int) -> Unit = { _, _ -> },
+    onOpenCollectionDetail: (String) -> Unit = {},
     onOpenWallet: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -703,10 +707,12 @@ fun GroupChatScreen(
                     val decoded = app.groups.decryptEnvelope(message)
                     if (decoded == null ||
                         decoded.isTransfer || decoded.isPacket ||
-                        decoded.isMergeForward
+                        decoded.isCollection || decoded.isMergeForward
                     ) {
                         // §86.1: a packet card is a claim
                         // credential, never a keepsake.
+                        // §121.9: a collection card is the same —
+                        // it is the payment credential, not a memory.
                         // §112.1: a merged record's media pointers
                         // are sealed under this group's key — the
                         // favorites page could not open them.
@@ -1155,6 +1161,39 @@ fun GroupChatScreen(
         }
         if (ids.isNotEmpty()) {
             app.tcpay.refreshPendingPackets(ids)
+        }
+    }
+
+    // §121.9: collection-card states — the same refresh shape as
+    // the packet states above, but local to this screen (no shared
+    // cache): on new messages, read the detail of every collection
+    // not already known. The card shows the envelope snapshots
+    // (title, amount) plus this live paid count.
+    var collectionDetails by remember {
+        mutableStateOf<Map<String, com.tuxunchat.android.data.TcpayRepository.CollectionDetail>>(emptyMap())
+    }
+    LaunchedEffect(messages) {
+        val ids = kotlinx.coroutines.withContext(
+            kotlinx.coroutines.Dispatchers.Default
+        ) {
+            messages.mapNotNull { message ->
+                val decoded = app.groups.decryptEnvelope(message)
+                    ?: return@mapNotNull null
+                if (decoded.isCollection) decoded.collectionId else null
+            }.toSet()
+        }
+        val missing = ids - collectionDetails.keys
+        if (missing.isNotEmpty()) {
+            for (id in missing) {
+                when (val detail = app.tcpay.collectionDetail(id)) {
+                    is com.tuxunchat.android.data.TcpayRepository.Outcome.Ok -> {
+                        detail.value?.let {
+                            collectionDetails = collectionDetails + (id to it)
+                        }
+                    }
+                    else -> Unit
+                }
+            }
         }
     }
 
@@ -1716,6 +1755,13 @@ fun GroupChatScreen(
                     attachOpen = false
                     onOpenPacketSend(groupId, memberCount)
                 },
+                // §121.9: the group collection tile — same shape,
+                // the create page caps nothing, it only shows who
+                // is in the group.
+                onStartCollection = {
+                    attachOpen = false
+                    onOpenCollectionCreate(groupId, memberCount)
+                },
                 onSendSticker = { bytes -> sendGroupStickerBytes(bytes) },
                 onAddStickerFromAlbum = {
                     com.tuxunchat.android.util.SafeLaunch.launch(
@@ -1918,6 +1964,13 @@ fun GroupChatScreen(
                             chainStates = chainStates,
                             packetStates = packetStates,
                             onOpenPacket = { packetId -> openPacket(packetId) },
+                            // §121.9: the collection card's live
+                            // paid count; tapping navigates to the
+                            // detail page (a full page, not a sheet).
+                            collectionStates = collectionDetails,
+                            onOpenCollection = { collectionId ->
+                                onOpenCollectionDetail(collectionId)
+                            },
                             onVote = { message, selection -> castVote(message, selection) },
                             onClosePoll = { message -> closePoll(message) },
                             onJoinChain = { message, text -> joinChain(message, text) },
@@ -2298,6 +2351,19 @@ fun GroupChatScreen(
 
     // §86.4: the packet claim sheet — the sender's face comes
     // from this group's own member profiles.
+    // §121.10: the password flag comes from the decoded card
+    // (envelope `ppw`) — the server detail does not carry it.
+    val openPacketHasPassword = remember(openPacketId) {
+        val id = openPacketId ?: return@remember false
+        messages.firstNotNullOfOrNull { message ->
+            val decoded = app.groups.decryptEnvelope(message)
+            if (decoded?.isPacket == true && decoded.packetId == id) {
+                decoded.packetPassword == true
+            } else {
+                null
+            }
+        } ?: false
+    }
     openPacketId?.let { packetId ->
         val sender = openPacketSender
         com.tuxunchat.android.ui.tcpay.PacketSheet(
@@ -2306,6 +2372,7 @@ fun GroupChatScreen(
             senderName = sender?.first,
             senderAvatarPath = sender?.second,
             senderUsername = sender?.third,
+            hasPassword = openPacketHasPassword,
             onDismiss = { openPacketId = null },
             onOpenDetail = onOpenPacketDetail
         )
@@ -2747,6 +2814,9 @@ private fun GroupMessageList(
     packetStates: Map<String, com.tuxunchat.android.data.TcpayRepository.PacketState> = emptyMap(),
     /** §86.4: tapping a packet card opens its claim sheet. */
     onOpenPacket: (String) -> Unit = {},
+    /** §121.9: collection-card details by collection id + the tap target. */
+    collectionStates: Map<String, com.tuxunchat.android.data.TcpayRepository.CollectionDetail> = emptyMap(),
+    onOpenCollection: (String) -> Unit = {},
     /** §112.1: tapping a merged-forward card opens its record detail. */
     onOpenMergedRecord: (LocalGroupMessage) -> Unit = {},
     onVote: (LocalGroupMessage, List<Int>) -> Unit = { _, _ -> },
@@ -3000,6 +3070,9 @@ private fun GroupMessageList(
                             onOpenLocation = onOpenLocation,
                             packetStates = packetStates,
                             onOpenPacket = onOpenPacket,
+                            collectionStates = collectionStates,
+                            onOpenCollection = onOpenCollection,
+                            memberCount = members.size,
                             onOpenMergedRecord = onOpenMergedRecord,
                             sender = senderProfiles[item.message.senderId],
                             senderMember = members.firstOrNull {
@@ -3144,6 +3217,11 @@ private fun GroupMessageBubble(
     packetStates: Map<String, com.tuxunchat.android.data.TcpayRepository.PacketState> = emptyMap(),
     /** §86.4: tapping a packet card opens its claim sheet. */
     onOpenPacket: (String) -> Unit = {},
+    /** §121.9: collection-card details by collection id + the tap target. */
+    collectionStates: Map<String, com.tuxunchat.android.data.TcpayRepository.CollectionDetail> = emptyMap(),
+    onOpenCollection: (String) -> Unit = {},
+    /** §121.9: the group size — the collection card's denominator before its detail lands. */
+    memberCount: Int = 0,
     /** §112.1: tapping a merged-forward card opens its record detail. */
     onOpenMergedRecord: (LocalGroupMessage) -> Unit = {},
     /** §98.3: the sender's member row — the name row renders the
@@ -3467,6 +3545,23 @@ private fun GroupMessageBubble(
             onOpen = { packetId?.let { onOpenPacket(it) } },
             senderAvatarPath = avatarPathOf(message.senderId),
             senderUsername = sender?.username ?: ""
+        )
+        return
+    }
+    if (decoded?.isCollection == true) {
+        // §121.9: the group-collection card. The title and amount
+        // are envelope snapshots; the paid count and status come
+        // from the host screen's detail read (unknown until it
+        // lands — the card then shows 0 paid, still tappable).
+        val collectionId = decoded.collectionId
+        val detail = collectionId?.let { collectionStates[it] }
+        com.tuxunchat.android.ui.tcpay.CollectionCard(
+            title = decoded.collectionTitle ?: "",
+            amountEach = decoded.collectionAmount ?: 0L,
+            paidCount = detail?.paidCount ?: 0,
+            memberCount = detail?.memberCount ?: memberCount,
+            status = detail?.status ?: "active",
+            onOpen = { collectionId?.let { onOpenCollection(it) } }
         )
         return
     }

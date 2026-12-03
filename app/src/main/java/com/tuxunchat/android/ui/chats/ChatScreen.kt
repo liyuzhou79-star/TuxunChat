@@ -1448,6 +1448,56 @@ fun ChatScreen(
         scope.launch { app.tcpay.refreshTransferStatus(transferId) }
     }
 
+    // §121.12: recall my own pending transfer — the card's button
+    // only opens the dialog; the confirm below does the RPC, then
+    // the card flips to "refunded" on the next status read.
+    var recallTransferId by remember { mutableStateOf<String?>(null) }
+    var recalling by remember { mutableStateOf(false) }
+    var recallError by remember {
+        mutableStateOf<com.tuxunchat.android.data.TcpayRepository.Failure?>(null)
+    }
+    // The amount for the confirm dialog, read from the decoded
+    // card (null when the key is not here yet — the dialog then
+    // shows the plain body only).
+    val recallTransferAmount = remember(recallTransferId) {
+        val id = recallTransferId ?: return@remember null
+        val key = peerKey ?: return@remember null
+        messages.firstNotNullOfOrNull { message ->
+            val decoded = app.chat.decryptEnvelope(message, key)
+            if (decoded?.isTransfer == true && decoded.transferId == id) {
+                decoded.transferAmount
+            } else {
+                null
+            }
+        }
+    }
+
+    fun recallTransfer(transferId: String) {
+        scope.launch {
+            recalling = true
+            recallError = null
+            when (val result = app.tcpay.recallTransfer(transferId)) {
+                is com.tuxunchat.android.data.TcpayRepository.Outcome.Ok -> {
+                    recallTransferId = null
+                    app.tcpay.refreshTransferStatus(transferId)
+                    android.widget.Toast.makeText(
+                        context,
+                        context.getString(
+                            com.tuxunchat.android.R.string.tcpay_recall_done
+                        ),
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
+                is com.tuxunchat.android.data.TcpayRepository.Outcome.Failed ->
+                    recallError = result.failure
+                com.tuxunchat.android.data.TcpayRepository.Outcome.NotConfigured ->
+                    recallError =
+                        com.tuxunchat.android.data.TcpayRepository.Failure.UNKNOWN
+            }
+            recalling = false
+        }
+    }
+
     // §86.4: packet-card states live in the TCPay cache (server
     // reads). On entry and on new messages, re-read every
     // still-active packet in this conversation; settled ones are
@@ -2224,6 +2274,10 @@ fun ChatScreen(
                     onRetryTransferStatus = { transferId ->
                         retryTransferStatus(transferId)
                     },
+                    onRecallTransfer = { transferId ->
+                        recallError = null
+                        recallTransferId = transferId
+                    },
                     onOpenWallet = onOpenWallet,
                     packetStates = packetStates,
                     onOpenPacket = { packetId ->
@@ -2269,8 +2323,101 @@ fun ChatScreen(
         }
     }
 
+    // §121.12: the recall confirm — restates the amount and the
+    // counterparty, so a stray tap never pulls money back.
+    recallTransferId?.let { transferId ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { if (!recalling) recallTransferId = null },
+            title = {
+                Text(
+                    stringResource(
+                        com.tuxunchat.android.R.string.tcpay_recall_title
+                    )
+                )
+            },
+            text = {
+                Column {
+                    Text(
+                        stringResource(
+                            com.tuxunchat.android.R.string.tcpay_recall_body
+                        )
+                    )
+                    val amount = recallTransferAmount
+                    if (amount != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            stringResource(
+                                com.tuxunchat.android.R.string.tcpay_card_coins,
+                                amount
+                            ),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            stringResource(
+                                com.tuxunchat.android.R.string.tcpay_card_to,
+                                peer?.shownName ?: ""
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (recallError != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            stringResource(
+                                com.tuxunchat.android.ui.tcpay.tcpayFailureText(
+                                    recallError!!
+                                )
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { recallTransfer(transferId) },
+                    enabled = !recalling
+                ) {
+                    Text(
+                        stringResource(
+                            com.tuxunchat.android.R.string.tcpay_recall_button
+                        )
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { recallTransferId = null },
+                    enabled = !recalling
+                ) {
+                    Text(
+                        stringResource(
+                            com.tuxunchat.android.R.string.common_cancel
+                        )
+                    )
+                }
+            }
+        )
+    }
+
     // §86.4: the packet claim sheet — the sender is my chat peer,
     // so the sheet resolves the name itself from the server state.
+    // §121.10: the password flag comes from the decoded card
+    // (envelope `ppw`) — the server detail does not carry it.
+    val openPacketHasPassword = remember(openPacketId) {
+        val id = openPacketId ?: return@remember false
+        messages.firstNotNullOfOrNull { message ->
+            val decoded = app.chat.decryptEnvelope(message, peerKey)
+            if (decoded?.isPacket == true && decoded.packetId == id) {
+                decoded.packetPassword == true
+            } else {
+                null
+            }
+        } ?: false
+    }
     openPacketId?.let { packetId ->
         com.tuxunchat.android.ui.tcpay.PacketSheet(
             app = app,
@@ -2278,6 +2425,7 @@ fun ChatScreen(
             senderName = null,
             senderAvatarPath = null,
             senderUsername = null,
+            hasPassword = openPacketHasPassword,
             onDismiss = { openPacketId = null },
             onOpenDetail = onOpenPacketDetail
         )
@@ -2895,6 +3043,8 @@ private fun MessageList(
     claimErrorByTransfer: Map<String, com.tuxunchat.android.data.TcpayRepository.Failure> = emptyMap(),
     onClaimTransfer: (String) -> Unit = {},
     onRetryTransferStatus: (String) -> Unit = {},
+    // §121.12: recall my own pending transfer.
+    onRecallTransfer: (String) -> Unit = {},
     onOpenWallet: () -> Unit = {},
     // §86.4: packet-card states by packet id + tap opens the sheet.
     packetStates: Map<String, com.tuxunchat.android.data.TcpayRepository.PacketState> = emptyMap(),
@@ -3236,6 +3386,7 @@ private fun MessageList(
                         claimErrorByTransfer = claimErrorByTransfer,
                         onClaimTransfer = onClaimTransfer,
                         onRetryTransferStatus = onRetryTransferStatus,
+                        onRecallTransfer = onRecallTransfer,
                         onOpenWallet = onOpenWallet,
                         packetStates = packetStates,
                         onOpenPacket = onOpenPacket,

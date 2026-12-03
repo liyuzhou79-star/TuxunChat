@@ -2042,12 +2042,28 @@ class GroupRepository(
         totalCount: Int,
         kind: String,
         skin: String?,
-        blessing: String?
+        blessing: String?,
+        hasPassword: Boolean = false
     ): Boolean = sendGroupEnvelope(
         groupId,
         TextEnvelope.encodePacket(
-            packetId, totalAmount, totalCount, kind, skin, blessing
+            packetId, totalAmount, totalCount, kind, skin, blessing, hasPassword
         )
+    )
+
+    /**
+     * Sends a TCPay group-collection card (§121.9): the server
+     * collection id is the key — the card is only the visible face
+     * of the collection row the RPC already minted.
+     */
+    suspend fun sendCollection(
+        groupId: String,
+        collectionId: String,
+        title: String,
+        amountEach: Long
+    ): Boolean = sendGroupEnvelope(
+        groupId,
+        TextEnvelope.encodeCollection(collectionId, title, amountEach)
     )
 
     private suspend fun sendGroupEnvelope(groupId: String, plaintext: String): Boolean {

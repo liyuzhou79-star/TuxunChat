@@ -22,6 +22,41 @@ object TcpayQrContent {
     fun build(identifier: String): String = PREFIX + identifier.trim()
 
     /**
+     * A fixed-amount receive code (§121.8):
+     * `tuxunchat://tcpay/<identifier>:<amount>`. The amount rides
+     * in the payload so the scanner cannot change it.
+     */
+    fun buildFixed(identifier: String, amount: Long): String =
+        PREFIX + identifier.trim() + ":" + amount
+
+    /**
+     * Returns the (identifier, amount) of a fixed-amount code, or
+     * null when the content is not one. The amount must be a
+     * positive integer in the single-receive range (1–1000).
+     */
+    fun parseFixed(content: String): Pair<String, Long>? {
+        val text = content.trim()
+        if (!text.startsWith(PREFIX)) return null
+        val rest = text.removePrefix(PREFIX)
+        val colon = rest.lastIndexOf(':')
+        if (colon <= 0) return null
+        val identifier = rest.substring(0, colon).trim()
+        val amountText = rest.substring(colon + 1).trim()
+        val amount = amountText.toLongOrNull() ?: return null
+        if (identifier.isEmpty() || identifier.contains('/') ||
+            identifier.contains(' ') || amount !in 1..1000
+        ) {
+            return null
+        }
+        if (!Validation.isUsernameValid(identifier) &&
+            !TChatIdRules.isValid(identifier)
+        ) {
+            return null
+        }
+        return identifier to amount
+    }
+
+    /**
      * Returns the identifier when [content] is one of our receive
      * codes (either generation), null for anything else (foreign
      * QR codes included).

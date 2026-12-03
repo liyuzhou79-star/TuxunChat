@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.58 (§121): wallet big version — payment PIN, collections, password packets, streaks, cosmetics, appreciation. -->
+<resources>
+    <string name="about_log_2358">Wallet big version: payment PIN, hidden balance, bill filters, monthly chart, packet stats, fixed receive code, group collections, password packets, lucky-best, transfer recall, check-in streak rewards, check-in reminder, pending reminders, coin cosmetics, send confirm page, appreciation.</string>
+
+    <!-- §121.1/§121.10/§121.9/§121.17: new failure copy. -->
+    <string name="tcpay_error_wrong_pin">Wrong payment PIN, try again</string>
+    <string name="tcpay_error_pin_locked">Too many wrong PINs — wait a while and try again</string>
+    <string name="tcpay_error_wrong_packet_password">Wrong password, try again</string>
+    <string name="tcpay_error_fresh_login">Sign in again first, then you can reset the payment PIN</string>
+    <string name="tcpay_error_already_done">Already done — no need to tap again</string>
+
+    <!-- §121: new ledger kinds. -->
+    <string name="tcpay_ledger_checkin_bonus">Check-in streak bonus</string>
+    <string name="tcpay_ledger_appreciation_in">Appreciation received</string>
+    <string name="tcpay_ledger_appreciation_out">Appreciation</string>
+    <string name="tcpay_ledger_collect_in">Collection received</string>
+    <string name="tcpay_ledger_collect_out">Collection</string>
+    <string name="tcpay_ledger_cosmetic_out">Cosmetic</string>
+
+    <!-- §121.1: payment PIN. -->
+    <string name="tcpay_pin_title">Payment PIN</string>
+    <string name="tcpay_pin_set_title">Set payment PIN</string>
+    <string name="tcpay_pin_change_title">Change payment PIN</string>
+    <string name="tcpay_pin_forgot_title">Forgot payment PIN</string>
+    <string name="tcpay_pin_hint">Enter your 6-digit payment PIN</string>
+    <string name="tcpay_pin_set_hint">Set a 6-digit PIN — you will enter it before sending money or packets. The PIN lives on the server only, never on this phone.</string>
+    <string name="tcpay_pin_change_hint">Enter the old PIN first, then set a new one.</string>
+    <string name="tcpay_pin_forgot_hint">No problem: sign in again, then you can reset it within 10 minutes of signing in.</string>
+    <string name="tcpay_pin_new_hint">Enter the new PIN</string>
+    <string name="tcpay_pin_confirm_hint">Enter the new PIN again</string>
+    <string name="tcpay_pin_old_hint">Enter the old PIN</string>
+    <string name="tcpay_pin_mismatch">The two new PINs don\'t match</string>
+    <string name="tcpay_pin_set_button">Set PIN</string>
+    <string name="tcpay_pin_save_button">Save</string>
+    <string name="tcpay_pin_forgot_button">Forgot PIN</string>
+    <string name="tcpay_pin_done">Payment PIN is set</string>
+    <string name="tcpay_pin_changed">Payment PIN changed</string>
+    <string name="tcpay_pin_reset_done">Payment PIN reset</string>
+    <string name="tcpay_pin_locked_hint">The PIN is locked — try again after it unlocks</string>
+
+    <!-- §121.17: send confirm page. -->
+    <string name="tcpay_confirm_title">Confirm sending</string>
+    <string name="tcpay_confirm_to">To</string>
+    <string name="tcpay_confirm_amount">Amount</string>
+    <string name="tcpay_confirm_note">Note</string>
+    <string name="tcpay_confirm_blessing">Blessing</string>
+    <string name="tcpay_confirm_return">If it is not claimed within 24 hours, it comes back automatically</string>
+    <string name="tcpay_confirm_pay">Confirm and send</string>
+    <string name="tcpay_confirm_set_pin">Set a payment PIN first</string>
+    <string name="tcpay_confirm_enter_pin">Enter your payment PIN</string>
+    <string name="tcpay_confirm_no_pin_hint">You haven\'t set a payment PIN yet — set one before sending, it is safer.</string>
+
+    <!-- §121.3: hidden balance. -->
+    <string name="tcpay_balance_hidden">****</string>
+    <string name="tcpay_balance_hide">Hide balance</string>
+    <string name="tcpay_balance_show">Show balance</string>
+
+    <!-- §121.4: bill filters. -->
+    <string name="tcpay_filter_all">All</string>
+    <string name="tcpay_filter_income">Income</string>
+    <string name="tcpay_filter_outcome">Spending</string>
+    <string name="tcpay_filter_transfer">Transfers</string>
+    <string name="tcpay_filter_packet">Packets</string>
+    <string name="tcpay_filter_gift">Gifts</string>
+    <string name="tcpay_filter_checkin">Check-in</string>
+    <string name="tcpay_filter_appreciation">Appreciation</string>
+    <string name="tcpay_filter_refund">Refunds</string>
+    <string name="tcpay_filter_loaded">%1$d rows loaded</string>
+
+    <!-- §121.5: monthly chart. -->
+    <string name="tcpay_chart_title">Last 6 months</string>
+    <string name="tcpay_chart_income">Income</string>
+    <string name="tcpay_chart_expense">Spending</string>
+    <string name="tcpay_chart_empty">No bills in the last 6 months</string>
+    <string name="tcpay_chart_loaded_only">Counts loaded bills only</string>
+
+    <!-- §121.6: packet stats. -->
+    <string name="tcpay_stats_title">Packet stats</string>
+    <string name="tcpay_stats_total">Received this year</string>
+    <string name="tcpay_stats_count_line">%1$d packets · %2$d times luckiest</string>
+    <string name="tcpay_stats_person_line">%1$d packets</string>
+    <string name="tcpay_stats_by_person">Top senders</string>
+    <string name="tcpay_stats_year_this">This year</string>
+    <string name="tcpay_stats_year_last">Last year</string>
+    <string name="tcpay_stats_empty">No packets received this year yet</string>
+
+    <!-- §121.15: pending. -->
+    <string name="tcpay_pending_title">Pending</string>
+    <string name="tcpay_pending_incoming">Waiting for you</string>
+    <string name="tcpay_pending_outgoing">Waiting for them</string>
+    <string name="tcpay_pending_expiring">Expiring soon</string>
+    <string name="tcpay_pending_transfer">Transfer</string>
+    <string name="tcpay_pending_packet">Packet</string>
+    <string name="tcpay_pending_collection">Collection</string>
+    <string name="tcpay_pending_recalled">Recalled</string>
+
+    <!-- §121.15/§121.9: countdown units. -->
+    <string name="tcpay_countdown_hour">h</string>
+    <string name="tcpay_countdown_minute">min</string>
+    <string name="tcpay_countdown_second">s</string>
+
+    <!-- §121.9: group collections. -->
+    <string name="tcpay_collect_title">Group collection</string>
+    <string name="tcpay_collect_create_title">Start a collection</string>
+    <string name="tcpay_collect_title_hint">What is it for, e.g. weekend dinner split</string>
+    <string name="tcpay_collect_amount_hint">Coins per person (1–1000)</string>
+    <string name="tcpay_collect_create_button">Start collection</string>
+    <string name="tcpay_collect_pay_button">Pay %1$d coins</string>
+    <string name="tcpay_collect_paid">Paid</string>
+    <string name="tcpay_collect_closed">Closed</string>
+    <string name="tcpay_collect_expired">Expired</string>
+    <string name="tcpay_collect_note">Money goes straight to the organiser\'s wallet and expires in 7 days; paid money is not refunded — use it with people you know.</string>
+    <string name="tcpay_collect_paid_count">%1$d/%2$d paid</string>
+    <string name="tcpay_collect_create_done">Collection sent</string>
+    <string name="tcpay_collect_pay_done">Paid</string>
+
+    <!-- §121.10: password packets. -->
+    <string name="tcpay_packet_password_label">Password (optional)</string>
+    <string name="tcpay_packet_password_hint">Set a password — only people who know it can claim</string>
+    <string name="tcpay_packet_password_title">Enter the password</string>
+    <string name="tcpay_packet_password_body">This packet has a password — enter it to claim.</string>
+
+    <!-- §121.11: lucky best. -->
+    <string name="tcpay_best_luck">Luckiest: %1$s</string>
+    <string name="tcpay_best_luck_you">You were the luckiest</string>
+
+    <!-- §121.12: transfer recall. -->
+    <string name="tcpay_recall_title">Recall this transfer?</string>
+    <string name="tcpay_recall_body">They haven\'t claimed it yet — the coins come straight back to your wallet.</string>
+    <string name="tcpay_recall_button">Recall transfer</string>
+    <string name="tcpay_recall_done">Recalled — the coins are back</string>
+
+    <!-- §121.13/§121.14: check-in streak and reminder. -->
+    <string name="tcpay_checkin_streak">%1$d-day check-in streak</string>
+    <string name="tcpay_checkin_bonus_today">Claim today for +%1$d more coins</string>
+    <string name="tcpay_checkin_bonus_got">Streak bonus +%1$d coins</string>
+    <string name="tcpay_checkin_reminder">Remind me to check in at 20:00 daily</string>
+    <string name="tcpay_checkin_reminder_body">Haven\'t checked in yet? Go claim 10 coins</string>
+    <string name="tcpay_checkin_reminder_title">Check-in reminder</string>
+
+    <!-- §121.17: coin cosmetics. -->
+    <string name="tcpay_cosmetics_title">Cosmetics</string>
+    <string name="tcpay_cosmetics_buy">Buy</string>
+    <string name="tcpay_cosmetics_wear">Wear</string>
+    <string name="tcpay_cosmetics_wearing">Wearing</string>
+    <string name="tcpay_cosmetics_remove">Remove</string>
+    <string name="tcpay_cosmetics_owned">Owned</string>
+    <string name="tcpay_cosmetics_price">%1$d coins</string>
+    <string name="tcpay_cosmetics_frame_gold">Gold ring</string>
+    <string name="tcpay_cosmetics_frame_purple">Purple ring</string>
+    <string name="tcpay_cosmetics_frame_rainbow">Rainbow ring</string>
+    <string name="tcpay_cosmetics_frame_star">Star ring</string>
+    <string name="tcpay_cosmetics_bought">Bought</string>
+    <string name="tcpay_cosmetics_hint">Avatar frames show on your phone and your friends\' phones; old versions can\'t see them.</string>
+
+    <!-- §121.18: appreciation. -->
+    <string name="tcpay_appreciate_title">Appreciation</string>
+    <string name="tcpay_appreciate_settings_title">Appreciation settings</string>
+    <string name="tcpay_appreciate_copy_hint">Write a thank-you line, e.g. thanks for sharing</string>
+    <string name="tcpay_appreciate_amounts_hint">Six amounts, comma-separated, e.g. 1, 5, 10, 20, 50, 100</string>
+    <string name="tcpay_appreciate_amounts_invalid">Enter six amounts, each 1–10000 coins — or leave it blank</string>
+    <string name="tcpay_appreciate_save">Save</string>
+    <string name="tcpay_appreciate_saved">Appreciation settings saved</string>
+    <string name="tcpay_appreciate_qr_title">My appreciation code</string>
+    <string name="tcpay_appreciate_qr_save">Save appreciation code</string>
+    <string name="tcpay_appreciate_qr_records">Appreciation records</string>
+    <string name="tcpay_appreciate_pay_title">Appreciate</string>
+    <string name="tcpay_appreciate_free_amount">Enter an amount (1–1000 coins)</string>
+    <string name="tcpay_appreciate_done">Appreciation sent</string>
+    <string name="tcpay_appreciate_default_copy">Thanks for the tip</string>
+    <string name="tcpay_appreciate_hint">Your words and amounts are yours — others scan your code to appreciate you.</string>
+
+    <!-- §121.8: fixed receive code. -->
+    <string name="tcpay_receive_fixed_title">Fixed receive code</string>
+    <string name="tcpay_receive_fixed_hint">Set an amount — anyone scanning pays exactly that (1–1000 coins).</string>
+    <string name="tcpay_receive_fixed_amount">Fixed %1$d coins</string>
+    <string name="tcpay_receive_fixed_scan">The amount is fixed after scanning and can\'t be changed</string>
+
+    <!-- §121: wallet entries. -->
+    <string name="tcpay_wallet_pin_entry">Payment PIN</string>
+    <string name="tcpay_wallet_cosmetics_entry">Cosmetics</string>
+    <string name="tcpay_wallet_appreciate_entry">My appreciation code</string>
+    <string name="tcpay_wallet_stats_entry">Packet stats</string>
+
+    <!-- §121.9: group collection summary in lists and quotes. -->
+    <string name="main_summary_collection">[Collection]</string>
+</resources>

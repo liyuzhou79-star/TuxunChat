@@ -136,6 +136,14 @@ private data class EnvelopeJson(
     @SerialName("psk") val packetSkin: String? = null,
     /** TCPay packet (§86.1): blessing snapshot. */
     @SerialName("pb") val packetBlessing: String? = null,
+    /** TCPay password packet (§121.10): true when claiming needs the spoken password. */
+    @SerialName("ppw") val packetPassword: Boolean? = null,
+    /** TCPay group collection (§121.9): the server collection id. */
+    @SerialName("ci") val collectionId: String? = null,
+    /** TCPay group collection (§121.9): title snapshot. */
+    @SerialName("ct") val collectionTitle: String? = null,
+    /** TCPay group collection (§121.9): amount per person snapshot. */
+    @SerialName("ca") val collectionAmount: Long? = null,
     /** Merged forward (§112.1): the record's items, in send order. */
     @SerialName("mf") val mergeItems: List<MergeItem> = emptyList(),
     /** Merged forward (§112.1): the source conversation's display-name snapshot. */
@@ -272,6 +280,8 @@ object TextEnvelope {
         val isPacket: Boolean get() = kind == KIND_PACKET && packetId != null
         /** §86.1: this packet card is a gift (a reskinned 1-share packet). */
         val isGift: Boolean get() = isPacket && packetKind == "gift"
+        /** §121.9: a TCPay group-collection card. */
+        val isCollection: Boolean get() = kind == KIND_COLLECT && collectionId != null
 
         /**
          * §112.1: a merged-forward record card. An empty item list
@@ -360,6 +370,8 @@ object TextEnvelope {
     const val KIND_PACKET = "packet"
     const val PACKET_SUMMARY = "[红包]"
     const val GIFT_SUMMARY = "[礼物]"
+    const val KIND_COLLECT = "collect"
+    const val COLLECT_SUMMARY = "[群收款]"
     const val KIND_MERGE_FORWARD = "mergefwd"
     const val MERGE_SUMMARY = "[聊天记录]"
     const val KIND_MSG_EDIT = "msgedit"
@@ -640,7 +652,8 @@ object TextEnvelope {
         totalCount: Int,
         kind: String,
         skin: String?,
-        blessing: String?
+        blessing: String?,
+        hasPassword: Boolean = false
     ): String {
         val cleanBlessing = blessing?.trim()?.takeIf { it.isNotEmpty() }
         val label = if (kind == "gift") GIFT_SUMMARY else PACKET_SUMMARY
@@ -655,7 +668,34 @@ object TextEnvelope {
                 packetCount = totalCount,
                 packetKind = kind,
                 packetSkin = skin,
-                packetBlessing = cleanBlessing
+                packetBlessing = cleanBlessing,
+                packetPassword = hasPassword.takeIf { it }
+            )
+        )
+    }
+
+    /**
+     * A TCPay group-collection card (§121.9): the server collection
+     * id is the key; the title and the per-person amount ride as
+     * snapshots. The body carries "[群收款]" (plus the title) so
+     * builds from before 2.3.58 — which render the envelope as
+     * plain text — still see a label instead of an empty bubble.
+     */
+    fun encodeCollection(
+        collectionId: String,
+        title: String,
+        amountEach: Long
+    ): String {
+        val cleanTitle = title.trim().takeIf { it.isNotEmpty() }
+        val body = if (cleanTitle != null) "$COLLECT_SUMMARY $cleanTitle" else COLLECT_SUMMARY
+        return PREFIX + json.encodeToString(
+            EnvelopeJson.serializer(),
+            EnvelopeJson(
+                body = body,
+                kind = KIND_COLLECT,
+                collectionId = collectionId,
+                collectionTitle = cleanTitle,
+                collectionAmount = amountEach
             )
         )
     }
@@ -897,6 +937,8 @@ object TextEnvelope {
                 Str.get(R.string.main_summary_packet).ifEmpty { PACKET_SUMMARY }
             }
         }
+        kind == KIND_COLLECT ->
+            Str.get(R.string.main_summary_collection).ifEmpty { COLLECT_SUMMARY }
         isVideo -> Str.get(R.string.main_summary_video).ifEmpty { VIDEO_SUMMARY }
         isVoice -> Str.get(R.string.main_summary_voice).ifEmpty { VOICE_SUMMARY }
         isImage -> Str.get(R.string.main_summary_image).ifEmpty { IMAGE_SUMMARY }

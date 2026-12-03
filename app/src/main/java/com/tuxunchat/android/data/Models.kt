@@ -323,6 +323,21 @@ data class TcpayLedgerRow(
     @SerialName("created_at") val createdAt: String? = null
 )
 
+/** Row of the `tcpay_appreciation_settings` table (schema-v29, §121.18). */
+@Serializable
+data class TcpayAppreciationSettingsRow(
+    @SerialName("user_id") val userId: String,
+    @SerialName("copy_text") val copyText: String = "",
+    val amounts: List<Int> = emptyList()
+)
+
+/** Row of the `tcpay_cosmetics_active` table (schema-v29, §121.17). */
+@Serializable
+data class TcpayCosmeticsActiveRow(
+    @SerialName("user_id") val userId: String,
+    @SerialName("cosmetic_key") val cosmeticKey: String = ""
+)
+
 /** Row of the `moments` table (see schema-v2.sql). Body is plaintext, friends-only via RLS. */
 @Serializable
 data class Moment(

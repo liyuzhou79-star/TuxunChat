@@ -192,6 +192,11 @@ fun MainScreen(
     // §85.4: a scanned TCPay receive code lands on the
     // transfer-to-them page.
     onOpenTransferTo: (String) -> Unit = {},
+    // §121.8/§121.18: a fixed-amount receive code locks the amount
+    // on the transfer page; an appreciation code lands on the pay
+    // page for that person.
+    onOpenTransferToFixed: (String, Long) -> Unit = { _, _ -> },
+    onOpenAppreciatePay: (String) -> Unit = {},
     // §92.5: a group-invite deep link lands on the application
     // page for that group's link.
     onOpenGroupJoin: (String) -> Unit = {}
@@ -348,50 +353,76 @@ fun MainScreen(
     // and lands on the transfer-to-them page. A non-friend lands on
     // their profile instead (add first, no silent failure); my own
     // code says so out loud.
+    // §121.8: the shared resolution — the plain and the
+    // fixed-amount links both land here; the fixed one carries its
+    // amount onto the transfer page.
+    suspend fun resolveTcpayCode(identifier: String, fixedAmount: Long?) {
+        var target = app.friends.profileByUsername(identifier)
+        if (target == null) {
+            val resolved = app.auth.resolveLoginId(
+                com.tuxunchat.android.util.LoginIdRules.normalize(identifier)
+            )
+            if (resolved is com.tuxunchat.android.data.LoginResolution.Found) {
+                target = app.friends.profileByUsername(resolved.username)
+            }
+        }
+        when {
+            target == null -> {
+                android.widget.Toast.makeText(
+                    mainContext, friendCodeFailedText,
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
+            target.id == profile.id -> {
+                android.widget.Toast.makeText(
+                    mainContext, tcpaySelfCodeText,
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
+            else -> {
+                val friendships = app.friends.loadFriendships()
+                val isFriend =
+                    friendships is com.tuxunchat.android.data.RepoOutcome.Ok &&
+                        friendships.value.any {
+                            it.status == com.tuxunchat.android.data.Friendship.STATUS_ACCEPTED &&
+                                it.otherId(profile.id) == target.id
+                        }
+                if (isFriend) {
+                    if (fixedAmount != null) {
+                        onOpenTransferToFixed(target.id, fixedAmount)
+                    } else {
+                        onOpenTransferTo(target.id)
+                    }
+                } else {
+                    onOpenFriendProfile(target.id)
+                }
+            }
+        }
+    }
     val tcpayCodeId by com.tuxunchat.android.util.OpenTcpayCodeBus.pending.collectAsState()
     val tcpaySelfCodeText = stringResource(R.string.tcpay_self_code)
     LaunchedEffect(tcpayCodeId) {
         val identifier = tcpayCodeId ?: return@LaunchedEffect
         com.tuxunchat.android.util.OpenTcpayCodeBus.pending.value = null
-        mainScope.launch {
-            var target = app.friends.profileByUsername(identifier)
-            if (target == null) {
-                val resolved = app.auth.resolveLoginId(
-                    com.tuxunchat.android.util.LoginIdRules.normalize(identifier)
-                )
-                if (resolved is com.tuxunchat.android.data.LoginResolution.Found) {
-                    target = app.friends.profileByUsername(resolved.username)
-                }
-            }
-            when {
-                target == null -> {
-                    android.widget.Toast.makeText(
-                        mainContext, friendCodeFailedText,
-                        android.widget.Toast.LENGTH_SHORT
-                    ).show()
-                }
-                target.id == profile.id -> {
-                    android.widget.Toast.makeText(
-                        mainContext, tcpaySelfCodeText,
-                        android.widget.Toast.LENGTH_SHORT
-                    ).show()
-                }
-                else -> {
-                    val friendships = app.friends.loadFriendships()
-                    val isFriend =
-                        friendships is com.tuxunchat.android.data.RepoOutcome.Ok &&
-                            friendships.value.any {
-                                it.status == com.tuxunchat.android.data.Friendship.STATUS_ACCEPTED &&
-                                    it.otherId(profile.id) == target.id
-                            }
-                    if (isFriend) {
-                        onOpenTransferTo(target.id)
-                    } else {
-                        onOpenFriendProfile(target.id)
-                    }
-                }
-            }
-        }
+        mainScope.launch { resolveTcpayCode(identifier, null) }
+    }
+
+    // §121.8: a fixed-amount receive-code deep link — same
+    // resolution, the amount rides along to the transfer page.
+    val tcpayFixedCode by com.tuxunchat.android.util.OpenTcpayFixedCodeBus.pending.collectAsState()
+    LaunchedEffect(tcpayFixedCode) {
+        val fixed = tcpayFixedCode ?: return@LaunchedEffect
+        com.tuxunchat.android.util.OpenTcpayFixedCodeBus.pending.value = null
+        mainScope.launch { resolveTcpayCode(fixed.first, fixed.second) }
+    }
+
+    // §121.18: an appreciation-code deep link — the pay page
+    // resolves the id itself, so this only navigates.
+    val appreciateCodeId by com.tuxunchat.android.util.OpenAppreciateCodeBus.pending.collectAsState()
+    LaunchedEffect(appreciateCodeId) {
+        val userId = appreciateCodeId ?: return@LaunchedEffect
+        com.tuxunchat.android.util.OpenAppreciateCodeBus.pending.value = null
+        onOpenAppreciatePay(userId)
     }
 
     // §92.5: a group-invite deep link — the token waits in the

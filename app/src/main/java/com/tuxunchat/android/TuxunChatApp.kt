@@ -271,6 +271,14 @@ class TuxunChatApp : Application() {
         // (a null uid arms nothing). A same-account rebind at
         // process start cancels and re-arms the same set at the
         // same times, which is a no-op in effect.
+        // §121.14: the check-in reminder alarm follows the account
+        // the same way — cancel the outgoing account's alarm on any
+        // change or logout. The wallet check-in card re-arms it when
+        // its toggle is on (the reminder itself is not re-armed
+        // here, because this layer does not read the toggle).
+        runCatching {
+            com.tuxunchat.android.data.TcpayCheckinReminder.cancel(this)
+        }
         runCatching {
             com.tuxunchat.android.data.ReminderScheduler.cancelAll(this, reminders.all())
         }

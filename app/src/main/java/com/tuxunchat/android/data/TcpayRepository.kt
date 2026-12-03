@@ -93,14 +93,22 @@ class TcpayRepository {
         /** Coins granted today, when already checked in (null otherwise). */
         val amount: Long? = null,
         /** The server date the gate runs on (YYYY-MM-DD). */
-        val serverDate: String = ""
+        val serverDate: String = "",
+        /** §121.14 (v29): consecutive days, counted by the server. */
+        val streakDays: Int = 0,
+        /** §121.14 (v29): today's streak bonus (0 when no milestone). */
+        val bonus: Long = 0L
     )
 
     /** The result of [claimCheckin]: [already] is true on a replay. */
     data class CheckinResult(
         val already: Boolean,
         val amount: Long,
-        val balance: Long
+        val balance: Long,
+        /** §121.14 (v29): consecutive days after this claim. */
+        val streakDays: Int = 0,
+        /** §121.14 (v29): the streak bonus granted with this claim. */
+        val bonus: Long = 0L
     )
 
     /** The admin coin overview: site-wide totals (§90.1). */
@@ -110,7 +118,9 @@ class TcpayRepository {
         val totalAdminGranted: Long = 0L,
         /** Missing (0) on a server that still runs the v19 overview. */
         val totalCheckin: Long = 0L,
-        val escrowPending: Long = 0L
+        val escrowPending: Long = 0L,
+        /** §121.17 (v29): cosmetic spending site-wide. */
+        val totalCosmetic: Long = 0L
     )
 
     /** The result of [adminGrant]: the target's new balance. */
@@ -130,7 +140,18 @@ class TcpayRepository {
         // the server answered 401 with an expired JWT. The wallet
         // page says so in words instead of the generic failure;
         // the login flow itself is v2.3.55's work, not this enum's.
-        SESSION_EXPIRED
+        SESSION_EXPIRED,
+        // §121.1: the payment PIN was wrong.
+        WRONG_PIN,
+        // §121.1: the PIN is locked after 5 wrong tries (15 min).
+        PIN_LOCKED,
+        // §121.10: the packet password was wrong.
+        WRONG_PACKET_PASSWORD,
+        // §121.1: forgot-PIN reset needs a login within 10 minutes.
+        FRESH_LOGIN,
+        // §121.9/§121.17: already done — already paid into this
+        // collection, already own this frame. Not an error to retry.
+        ALREADY_DONE
     }
 
     /** Result of a TCPay call: the value, or the failure class. */
@@ -284,18 +305,29 @@ class TcpayRepository {
      * minted here so a retry of the same send replays instead of
      * double-charging (§2.4: the token is the idempotency key).
      */
+    /**
+     * Sends a transfer (§121.1/§121.17): from v2.3.58 the send goes
+     * through the PIN wrapper `tcpay_transfer_pin` — the server
+     * checks the payment PIN before it moves any coin. An empty
+     * [payPassword] means "no PIN set" and passes the server's
+     * no-PIN path; the confirm page always asks the user to set a
+     * PIN first, so a passwordless send never happens from the UI.
+     * The client token is minted here so a retry of the same send
+     * replays instead of double-charging.
+     */
     suspend fun sendTransfer(
         toUserId: String,
         amount: Long,
-        note: String?
+        note: String?,
+        payPassword: String = ""
     ): Outcome<TransferCreated> {
         val client = Backend.client ?: return Outcome.NotConfigured
         val token = java.util.UUID.randomUUID().toString()
         return try {
             val obj = parseObject(
                 client.postgrest.rpc(
-                    "tcpay_transfer",
-                    TcpayRpc.transfer(toUserId, amount, note, token)
+                    "tcpay_transfer_pin",
+                    TcpayRpc.transferPin(toUserId, amount, note, token, payPassword)
                 )
             ) ?: return Outcome.Failed(Failure.UNKNOWN)
             val id = obj.text("transfer_id")
@@ -432,11 +464,15 @@ class TcpayRepository {
     }
 
     /**
-     * Sends a packet (§86.2/§86.3): the RPC deducts the coins and
-     * mints the packet row; the caller then sends the chat card
-     * carrying the returned id. The client token is minted here so
-     * a retry of the same send replays instead of double-charging.
-     * [scope] is "dm" (peer id) or "group" (group id).
+     * Sends a packet (§86.2/§86.3, §121.1/§121.10): from v2.3.58 the
+     * send goes through the PIN wrappers — `tcpay_send_packet_pw`
+     * when a packet password is set (the password is stored as a
+     * salted hash server-side), else `tcpay_send_packet_pin`. The
+     * RPC deducts the coins and mints the packet row; the caller
+     * then sends the chat card carrying the returned id. The client
+     * token is minted here so a retry of the same send replays
+     * instead of double-charging. [scope] is "dm" (peer id) or
+     * "group" (group id).
      */
     suspend fun sendPacket(
         scope: String,
@@ -445,7 +481,9 @@ class TcpayRepository {
         total: Long,
         count: Int,
         blessing: String?,
-        skin: TcpayLogic.GiftSkin?
+        skin: TcpayLogic.GiftSkin?,
+        payPassword: String = "",
+        packetPassword: String? = null
     ): Outcome<PacketCreated> {
         val client = Backend.client ?: return Outcome.NotConfigured
         val token = java.util.UUID.randomUUID().toString()
@@ -456,13 +494,24 @@ class TcpayRepository {
         }
         return try {
             val obj = parseObject(
-                client.postgrest.rpc(
-                    "tcpay_send_packet",
-                    TcpayRpc.sendPacket(
-                        scope, peerOrGroupId, kindWord, total, count,
-                        blessing, skin?.key, token
+                if (!packetPassword.isNullOrBlank()) {
+                    client.postgrest.rpc(
+                        "tcpay_send_packet_pw",
+                        TcpayRpc.sendPacketPw(
+                            scope, peerOrGroupId, kindWord, total, count,
+                            blessing, skin?.key, token, payPassword,
+                            packetPassword
+                        )
                     )
-                )
+                } else {
+                    client.postgrest.rpc(
+                        "tcpay_send_packet_pin",
+                        TcpayRpc.sendPacketPin(
+                            scope, peerOrGroupId, kindWord, total, count,
+                            blessing, skin?.key, token, payPassword
+                        )
+                    )
+                }
             ) ?: return Outcome.Failed(Failure.UNKNOWN)
             val id = obj.text("packet_id")
                 ?: return Outcome.Failed(Failure.UNKNOWN)
@@ -491,18 +540,30 @@ class TcpayRepository {
     }
 
     /**
-     * Claims one share of a packet as a non-sender (§86.4). The
+     * Claims one share of a packet as a non-sender (§86.4, §121.10).
+     * A password packet goes through `tcpay_claim_packet_pw` with
+     * the spoken password; a plain packet keeps the old RPC. The
      * server answer is authoritative; the detail is re-read right
      * after so the card shows the fresh tally.
      */
-    suspend fun claimPacket(packetId: String): Outcome<PacketClaimResult> {
+    suspend fun claimPacket(
+        packetId: String,
+        packetPassword: String? = null
+    ): Outcome<PacketClaimResult> {
         val client = Backend.client ?: return Outcome.NotConfigured
         return try {
             val obj = parseObject(
-                client.postgrest.rpc(
-                    "tcpay_claim_packet",
-                    TcpayRpc.claimPacket(packetId)
-                )
+                if (!packetPassword.isNullOrBlank()) {
+                    client.postgrest.rpc(
+                        "tcpay_claim_packet_pw",
+                        TcpayRpc.claimPacketPw(packetId, packetPassword)
+                    )
+                } else {
+                    client.postgrest.rpc(
+                        "tcpay_claim_packet",
+                        TcpayRpc.claimPacket(packetId)
+                    )
+                }
             ) ?: return Outcome.Failed(Failure.UNKNOWN)
             val result = PacketClaimResult(
                 status = obj.text("status") ?: "",
@@ -575,7 +636,9 @@ class TcpayRepository {
                 CheckinStatus(
                     checkedIn = obj["checked_in"]?.jsonPrimitive?.content == "true",
                     amount = obj.long("amount"),
-                    serverDate = obj.text("checkin_date") ?: ""
+                    serverDate = obj.text("checkin_date") ?: "",
+                    streakDays = obj["streak_days"]?.jsonPrimitive?.intOrNull ?: 0,
+                    bonus = obj.long("bonus") ?: 0L
                 )
             )
         } catch (e: Exception) {
@@ -597,7 +660,9 @@ class TcpayRepository {
                 CheckinResult(
                     already = obj["already"]?.jsonPrimitive?.content == "true",
                     amount = obj.long("amount") ?: 0L,
-                    balance = obj.long("balance") ?: 0L
+                    balance = obj.long("balance") ?: 0L,
+                    streakDays = obj["streak_days"]?.jsonPrimitive?.intOrNull ?: 0,
+                    bonus = obj.long("bonus") ?: 0L
                 )
             )
         } catch (e: Exception) {
@@ -621,7 +686,8 @@ class TcpayRepository {
                     totalWelcome = obj.long("total_welcome") ?: 0L,
                     totalAdminGranted = obj.long("total_admin_granted") ?: 0L,
                     totalCheckin = obj.long("total_checkin") ?: 0L,
-                    escrowPending = obj.long("escrow_pending") ?: 0L
+                    escrowPending = obj.long("escrow_pending") ?: 0L,
+                    totalCosmetic = obj.long("total_cosmetic") ?: 0L
                 )
             )
         } catch (e: Exception) {
@@ -669,6 +735,479 @@ class TcpayRepository {
                 TcpayRpc.adminLedger(userId, limit)
             ).decodeList<TcpayLedgerRow>()
             Outcome.Ok(rows)
+        } catch (e: Exception) {
+            Outcome.Failed(classify(e))
+        }
+    }
+
+    // ---- Wallet big version (§121, v2.3.58) ----
+
+    /** Payment-PIN state (§121.1). */
+    data class PayPinStatus(
+        val hasPassword: Boolean,
+        val lockedUntilMs: Long = 0L
+    )
+
+    /** Reads whether a payment PIN is set and until when it is locked (§121.1). */
+    suspend fun payPasswordStatus(): Outcome<PayPinStatus> {
+        val client = Backend.client ?: return Outcome.NotConfigured
+        return try {
+            val obj = parseObject(
+                client.postgrest.rpc(
+                    "tcpay_pay_password_status",
+                    TcpayRpc.payPasswordStatus()
+                )
+            ) ?: return Outcome.Failed(Failure.UNKNOWN)
+            Outcome.Ok(
+                PayPinStatus(
+                    hasPassword = obj["has_password"]?.jsonPrimitive?.content == "true",
+                    lockedUntilMs = TcpayLogic.parseIsoMs(obj.text("locked_until"))
+                )
+            )
+        } catch (e: Exception) {
+            Outcome.Failed(classify(e))
+        }
+    }
+
+    /** Sets a PIN (no old PIN) or changes it (old PIN must verify) (§121.1). */
+    suspend fun setPayPassword(
+        oldPassword: String?,
+        newPassword: String
+    ): Outcome<Unit> {
+        val client = Backend.client ?: return Outcome.NotConfigured
+        return try {
+            parseObject(
+                client.postgrest.rpc(
+                    "tcpay_set_pay_password",
+                    TcpayRpc.setPayPassword(oldPassword, newPassword)
+                )
+            ) ?: return Outcome.Failed(Failure.UNKNOWN)
+            Outcome.Ok(Unit)
+        } catch (e: Exception) {
+            Outcome.Failed(classify(e))
+        }
+    }
+
+    /** Forgot-PIN reset (§121.1): the server requires a fresh login. */
+    suspend fun resetPayPassword(newPassword: String): Outcome<Unit> {
+        val client = Backend.client ?: return Outcome.NotConfigured
+        return try {
+            parseObject(
+                client.postgrest.rpc(
+                    "tcpay_reset_pay_password",
+                    TcpayRpc.resetPayPassword(newPassword)
+                )
+            ) ?: return Outcome.Failed(Failure.UNKNOWN)
+            Outcome.Ok(Unit)
+        } catch (e: Exception) {
+            Outcome.Failed(classify(e))
+        }
+    }
+
+    /**
+     * Recalls an unclaimed transfer (§121.12): the coins come back
+     * and the card flips to refunded. The server answers the
+     * current status when the transfer is already settled, so a
+     * double-tap is harmless. The card cache is updated.
+     */
+    suspend fun recallTransfer(transferId: String): Outcome<TransferState?> {
+        val client = Backend.client ?: return Outcome.NotConfigured
+        return try {
+            val obj = parseObject(
+                client.postgrest.rpc(
+                    "tcpay_recall_transfer",
+                    TcpayRpc.recallTransfer(transferId)
+                )
+            ) ?: return Outcome.Failed(Failure.UNKNOWN)
+            val state = TransferState(
+                status = TcpayLogic.statusOf(obj.text("status")),
+                amount = obj.long("amount") ?: 0L,
+                claimedAtMs = TcpayLogic.parseIsoMs(obj.text("claimed_at")),
+                expiresAtMs = TcpayLogic.parseIsoMs(obj.text("expires_at"))
+            )
+            _statusCache.value = _statusCache.value + (transferId to state)
+            Outcome.Ok(state)
+        } catch (e: Exception) {
+            Outcome.Failed(classify(e))
+        }
+    }
+
+    /** One pending item (§121.15): a transfer or packet waiting on either side. */
+    data class PendingItem(
+        val kind: String,
+        val id: String,
+        val amount: Long,
+        val peerId: String?,
+        val groupId: String?,
+        val expiresAtMs: Long,
+        val note: String?
+    )
+
+    /** Pending incoming + outgoing (§121.15). */
+    data class PendingIncoming(
+        val incoming: List<PendingItem> = emptyList(),
+        val outgoing: List<PendingItem> = emptyList()
+    )
+
+    private fun parsePendingItems(obj: JsonObject, key: String): List<PendingItem> =
+        obj[key]?.jsonArray?.mapNotNull { element ->
+            val item = element.jsonObject
+            val id = item.text("id") ?: return@mapNotNull null
+            PendingItem(
+                kind = item.text("kind") ?: "",
+                id = id,
+                amount = item.long("amount") ?: 0L,
+                peerId = item.text("peer_id"),
+                groupId = item.text("group_id"),
+                expiresAtMs = TcpayLogic.parseIsoMs(item.text("expires_at")),
+                note = item.text("note")
+            )
+        } ?: emptyList()
+
+    /** Reads my pending incoming + outgoing transfers and packets (§121.15). */
+    suspend fun pendingIncoming(): Outcome<PendingIncoming> {
+        val client = Backend.client ?: return Outcome.NotConfigured
+        return try {
+            val obj = parseObject(
+                client.postgrest.rpc(
+                    "tcpay_pending_incoming",
+                    TcpayRpc.pendingIncoming()
+                )
+            ) ?: return Outcome.Failed(Failure.UNKNOWN)
+            Outcome.Ok(
+                PendingIncoming(
+                    incoming = parsePendingItems(obj, "incoming"),
+                    outgoing = parsePendingItems(obj, "outgoing")
+                )
+            )
+        } catch (e: Exception) {
+            Outcome.Failed(classify(e))
+        }
+    }
+
+    // ---- Group collections (§121.9) ----
+
+    /** One payment into a collection (§121.9). */
+    data class CollectionPayer(
+        val payerId: String,
+        val amount: Long,
+        val paidAtMs: Long
+    )
+
+    /** One collection with its payers (§121.9). */
+    data class CollectionDetail(
+        val collectionId: String,
+        val groupId: String,
+        val creatorId: String,
+        val title: String,
+        val amountEach: Long,
+        val status: String,
+        val expiresAtMs: Long,
+        val paidCount: Int,
+        val memberCount: Int,
+        val payers: List<CollectionPayer> = emptyList()
+    )
+
+    /** The result of creating a collection (§121.9). */
+    data class CollectionCreated(
+        val collectionId: String,
+        val expiresAtMs: Long
+    )
+
+    /** Creates a group collection (§121.9). */
+    suspend fun createCollection(
+        groupId: String,
+        title: String,
+        amountEach: Long
+    ): Outcome<CollectionCreated> {
+        val client = Backend.client ?: return Outcome.NotConfigured
+        val token = java.util.UUID.randomUUID().toString()
+        return try {
+            val obj = parseObject(
+                client.postgrest.rpc(
+                    "tcpay_create_collection",
+                    TcpayRpc.createCollection(groupId, title, amountEach, token)
+                )
+            ) ?: return Outcome.Failed(Failure.UNKNOWN)
+            val id = obj.text("collection_id")
+                ?: return Outcome.Failed(Failure.UNKNOWN)
+            Outcome.Ok(
+                CollectionCreated(
+                    id,
+                    TcpayLogic.parseIsoMs(obj.text("expires_at"))
+                )
+            )
+        } catch (e: Exception) {
+            Outcome.Failed(classify(e))
+        }
+    }
+
+    /** Pays my share into a collection (§121.9). Returns the new balance. */
+    suspend fun payCollection(
+        collectionId: String,
+        payPassword: String = ""
+    ): Outcome<Long> {
+        val client = Backend.client ?: return Outcome.NotConfigured
+        val token = java.util.UUID.randomUUID().toString()
+        return try {
+            val obj = parseObject(
+                client.postgrest.rpc(
+                    "tcpay_pay_collection",
+                    TcpayRpc.payCollection(collectionId, token, payPassword)
+                )
+            ) ?: return Outcome.Failed(Failure.UNKNOWN)
+            // The server's "already" replay carries no balance —
+            // the caller re-reads the wallet in that case.
+            Outcome.Ok(obj.long("balance") ?: -1L)
+        } catch (e: Exception) {
+            Outcome.Failed(classify(e))
+        }
+    }
+
+    /** Reads one collection's detail (§121.9). Null when unreadable. */
+    suspend fun collectionDetail(collectionId: String): Outcome<CollectionDetail?> {
+        val client = Backend.client ?: return Outcome.NotConfigured
+        return try {
+            val obj = parseObject(
+                client.postgrest.rpc(
+                    "tcpay_collection_detail",
+                    TcpayRpc.collectionDetail(collectionId)
+                )
+            ) ?: return Outcome.Failed(Failure.UNKNOWN)
+            val collection = obj["collection"]?.jsonObject ?: obj
+            val payers = obj["payers"]?.jsonArray?.mapNotNull { element ->
+                val payer = element.jsonObject
+                val payerId = payer.text("payer_id") ?: return@mapNotNull null
+                CollectionPayer(
+                    payerId = payerId,
+                    amount = payer.long("amount") ?: 0L,
+                    paidAtMs = TcpayLogic.parseIsoMs(payer.text("paid_at"))
+                )
+            } ?: emptyList()
+            val id = collection.text("id") ?: collectionId
+            Outcome.Ok(
+                CollectionDetail(
+                    collectionId = id,
+                    groupId = collection.text("group_id") ?: "",
+                    creatorId = collection.text("creator_id") ?: "",
+                    title = collection.text("title") ?: "",
+                    amountEach = collection.long("amount_each") ?: 0L,
+                    status = collection.text("status") ?: "",
+                    expiresAtMs = TcpayLogic.parseIsoMs(collection.text("expires_at")),
+                    paidCount = collection["paid_count"]?.jsonPrimitive?.intOrNull ?: payers.size,
+                    memberCount = collection["member_count"]?.jsonPrimitive?.intOrNull ?: 0,
+                    payers = payers
+                )
+            )
+        } catch (e: Exception) {
+            Outcome.Failed(classify(e))
+        }
+    }
+
+    // ---- Packet statistics (§121.6) ----
+
+    /** One person's received-packet totals for the year (§121.6). */
+    data class PacketStatsPerson(
+        val userId: String,
+        val total: Long,
+        val count: Int
+    )
+
+    /** Packet statistics for one year (§121.6). */
+    data class PacketStats(
+        val totalReceived: Long = 0L,
+        val receivedCount: Int = 0,
+        val luckyBestCount: Int = 0,
+        val byPerson: List<PacketStatsPerson> = emptyList()
+    )
+
+    /** Reads my packet statistics for [year] (§121.6). */
+    suspend fun packetStats(year: Int): Outcome<PacketStats> {
+        val client = Backend.client ?: return Outcome.NotConfigured
+        return try {
+            val obj = parseObject(
+                client.postgrest.rpc(
+                    "tcpay_packet_stats",
+                    TcpayRpc.packetStats(year)
+                )
+            ) ?: return Outcome.Failed(Failure.UNKNOWN)
+            val byPerson = obj["by_person"]?.jsonArray?.mapNotNull { element ->
+                val person = element.jsonObject
+                val userId = person.text("user_id") ?: return@mapNotNull null
+                PacketStatsPerson(
+                    userId = userId,
+                    total = person.long("total") ?: 0L,
+                    count = person["count"]?.jsonPrimitive?.intOrNull ?: 0
+                )
+            } ?: emptyList()
+            Outcome.Ok(
+                PacketStats(
+                    totalReceived = obj.long("total_received") ?: 0L,
+                    receivedCount = obj["received_count"]?.jsonPrimitive?.intOrNull ?: 0,
+                    luckyBestCount = obj["lucky_best_count"]?.jsonPrimitive?.intOrNull ?: 0,
+                    byPerson = byPerson
+                )
+            )
+        } catch (e: Exception) {
+            Outcome.Failed(classify(e))
+        }
+    }
+
+    // ---- Cosmetics (§121.17) ----
+
+    /** My frames: owned keys + the active one (§121.17). */
+    data class MyCosmetics(
+        val owned: List<String> = emptyList(),
+        val active: String? = null
+    )
+
+    /** Reads my owned + active frames (§121.17). */
+    suspend fun myCosmetics(): Outcome<MyCosmetics> {
+        val client = Backend.client ?: return Outcome.NotConfigured
+        return try {
+            val obj = parseObject(
+                client.postgrest.rpc(
+                    "tcpay_my_cosmetics",
+                    TcpayRpc.myCosmetics()
+                )
+            ) ?: return Outcome.Failed(Failure.UNKNOWN)
+            Outcome.Ok(
+                MyCosmetics(
+                    owned = obj["owned"]?.jsonArray?.mapNotNull {
+                        it.jsonPrimitive.content.takeIf { content -> content != "null" }
+                    } ?: emptyList(),
+                    active = obj.text("active")
+                )
+            )
+        } catch (e: Exception) {
+            Outcome.Failed(classify(e))
+        }
+    }
+
+    /** Buys a frame (§121.17). Returns my new balance. */
+    suspend fun buyCosmetic(key: String): Outcome<Long> {
+        val client = Backend.client ?: return Outcome.NotConfigured
+        return try {
+            val obj = parseObject(
+                client.postgrest.rpc(
+                    "tcpay_buy_cosmetic",
+                    TcpayRpc.buyCosmetic(key)
+                )
+            ) ?: return Outcome.Failed(Failure.UNKNOWN)
+            Outcome.Ok(obj.long("balance") ?: 0L)
+        } catch (e: Exception) {
+            Outcome.Failed(classify(e))
+        }
+    }
+
+    /** Wears a frame (empty key removes it) (§121.17). */
+    suspend fun setCosmetic(key: String): Outcome<Unit> {
+        val client = Backend.client ?: return Outcome.NotConfigured
+        return try {
+            parseObject(
+                client.postgrest.rpc(
+                    "tcpay_set_cosmetic",
+                    TcpayRpc.setCosmetic(key)
+                )
+            ) ?: return Outcome.Failed(Failure.UNKNOWN)
+            Outcome.Ok(Unit)
+        } catch (e: Exception) {
+            Outcome.Failed(classify(e))
+        }
+    }
+
+    /**
+     * Batch-reads the active frames of [userIds] (§121.17): the
+     * active table is public-readable, so one direct select covers
+     * a whole list page. Empty map when the table is not there yet
+     * (v29 unrun) — frames are decoration, never a blocker.
+     */
+    suspend fun loadActiveCosmetics(userIds: Set<String>): Map<String, String> {
+        val client = Backend.client ?: return emptyMap()
+        if (userIds.isEmpty()) return emptyMap()
+        return try {
+            client.from("tcpay_cosmetics_active").select {
+                filter { isIn("user_id", userIds.toList()) }
+            }.decodeList<TcpayCosmeticsActiveRow>()
+                .associate { it.userId to it.cosmeticKey }
+        } catch (e: Exception) {
+            emptyMap()
+        }
+    }
+
+    // ---- Appreciation (§121.18) ----
+
+    /** One user's appreciation settings (§121.18). */
+    data class AppreciationSettings(
+        val copy: String = "",
+        val amounts: List<Long> = emptyList()
+    )
+
+    /**
+     * Reads [userId]'s appreciation settings (§121.18): the table
+     * is public-readable, so this is a direct select. Null when
+     * never set; RPC_MISSING when v29 has not run yet.
+     */
+    suspend fun loadAppreciationSettings(
+        userId: String
+    ): Outcome<AppreciationSettings?> {
+        val client = Backend.client ?: return Outcome.NotConfigured
+        return try {
+            val row = client.from("tcpay_appreciation_settings").select {
+                filter { eq("user_id", userId) }
+            }.decodeSingleOrNull<TcpayAppreciationSettingsRow>()
+            Outcome.Ok(
+                row?.let {
+                    AppreciationSettings(
+                        copy = it.copyText,
+                        amounts = it.amounts.map { amount -> amount.toLong() }
+                    )
+                }
+            )
+        } catch (e: Exception) {
+            Outcome.Failed(classify(e))
+        }
+    }
+
+    /** Saves my appreciation copy + six tiers (§121.18). */
+    suspend fun setAppreciationSettings(
+        copy: String,
+        amounts: List<Long>
+    ): Outcome<Unit> {
+        val client = Backend.client ?: return Outcome.NotConfigured
+        return try {
+            parseObject(
+                client.postgrest.rpc(
+                    "tcpay_set_appreciation_settings",
+                    TcpayRpc.setAppreciationSettings(copy, amounts)
+                )
+            ) ?: return Outcome.Failed(Failure.UNKNOWN)
+            Outcome.Ok(Unit)
+        } catch (e: Exception) {
+            Outcome.Failed(classify(e))
+        }
+    }
+
+    /**
+     * Sends an appreciation (§121.18): the PIN is checked first
+     * server-side, then the coins move. Returns my new balance.
+     * [payPassword] is "" when no PIN is set.
+     */
+    suspend fun appreciate(
+        toUserId: String,
+        amount: Long,
+        payPassword: String = ""
+    ): Outcome<Long> {
+        val client = Backend.client ?: return Outcome.NotConfigured
+        val token = java.util.UUID.randomUUID().toString()
+        return try {
+            val obj = parseObject(
+                client.postgrest.rpc(
+                    "tcpay_appreciate",
+                    TcpayRpc.appreciate(toUserId, amount, token, payPassword)
+                )
+            ) ?: return Outcome.Failed(Failure.UNKNOWN)
+            Outcome.Ok(obj.long("balance") ?: 0L)
         } catch (e: Exception) {
             Outcome.Failed(classify(e))
         }

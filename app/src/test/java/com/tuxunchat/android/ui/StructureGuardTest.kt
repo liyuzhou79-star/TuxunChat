@@ -5020,7 +5020,11 @@ class StructureGuardTest {
         val main = File(root, "MainActivity.kt").readText()
         assertTrue(
             "the three TCPay routes exist (§85.1/§85.2/§85.4)",
-            main.contains("composable(\"tcpay_wallet\")") &&
+            // §121: the wallet route carries the optional
+            // ?filter= query now (the appreciation records entry
+            // lands pre-filtered) — the plain composable form
+            // retired with it.
+            main.contains("tcpay_wallet?filter={filter}") &&
                 main.contains("tcpay_transfer/{peerId}") &&
                 main.contains("composable(\"tcpay_receive_code\")")
         )
@@ -6521,7 +6525,10 @@ class StructureGuardTest {
             File(root, "ui/tcpay/TcpayScreens.kt").readText()
         assertTrue(
             "the wallet must group the ledger by month and open the current month (§95.2)",
-            walletRaw.contains("TcpayLogic.monthlySummaries(current.ledger)") &&
+            // §121: the summary is derived from the filtered
+            // rows now, so the month groups follow the active
+            // bill filter instead of always showing everything.
+            walletRaw.contains("TcpayLogic.monthlySummaries(filtered)") &&
                 walletRaw.contains("TcpayMonthHeader(") &&
                 walletRaw.contains("expandedMonths")
         )
@@ -9876,8 +9883,8 @@ class StructureGuardTest {
      * §119: FCM system push + group creation via RPC, finished —
      * the client calls create_group_with_members (schema-v25) and
      * uploads its push token to push_tokens (schema-v26). Version
-     * nail is 2.3.56 / vc108; new schema v26, new permission
-     * USE_FULL_SCREEN_INTENT; v19–v25 untouched.
+     * nail is 2.3.58 / vc110 (§121); new schemas v27/v28/v29;
+     * v19–v26 untouched.
      */
     @Test
     fun v2357_session() {
@@ -9888,11 +9895,13 @@ class StructureGuardTest {
         val resDir = File(root, "../../../../res").canonicalFile
 
         // §120.3: version bump; v19–v25 untouched.
+        // §121: the nail moves to 2.3.58 / vc110 — the version
+        // pin lives only in the newest guard test.
         val gradle = File(projectRoot, "app/build.gradle.kts").readText()
         assertTrue(
-            "version is 2.3.57 / versionCode 109 (§120.3)",
-            gradle.contains("versionCode = 109") &&
-                gradle.contains("versionName = \"2.3.57\"")
+            "version is 2.3.58 / versionCode 110 (§121)",
+            gradle.contains("versionCode = 110") &&
+                gradle.contains("versionName = \"2.3.58\"")
         )
         assertTrue(
             "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§120.3)",
@@ -9913,12 +9922,13 @@ class StructureGuardTest {
                 md5Hex(v25) == "15077a456f851c47f2fc4e5ef038f4b9"
         )
 
-        // §120.3: the About log tops at v2.3.57, v2.3.56 is history.
+        // §120.3: the About log tops at v2.3.58, v2.3.57 is history.
+        // §121: the top moves with the version pin.
         val meScreens = File(root, "ui/me/MeScreens.kt").readText()
         assertTrue(
-            "the About log must top at v2.3.57 with v2.3.56 as history (§120.3)",
-            meScreens.contains("Triple(\"v2.3.57\", true, R.string.about_log_2357)") &&
-                meScreens.contains("Triple(\"v2.3.56\", false, R.string.about_log_2356)")
+            "the About log must top at v2.3.58 with v2.3.57 as history (§121)",
+            meScreens.contains("Triple(\"v2.3.58\", true, R.string.about_log_2358)") &&
+                meScreens.contains("Triple(\"v2.3.57\", false, R.string.about_log_2357)")
         )
 
         // §120.3: the new strings exist in both locales, same keys.
@@ -10306,6 +10316,179 @@ class StructureGuardTest {
             v26.contains("create table if not exists public.push_tokens") &&
                 v26.contains("push_tokens_owner_all") &&
                 v26.contains("has_table_privilege('authenticated'")
+        )
+    }
+
+    /**
+     * §121 guards: the wallet big version — sends go through the
+     * PIN-gated RPCs, the packet confirm is a full page (the
+     * AlertDialog confirms are gone), collections route end to end,
+     * the new routes exist, and schemas v27/v28/v29 are in place
+     * while v19–v26 keep their pinned md5s.
+     */
+    @Test
+    fun v2358_wallet() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+
+        // The sends go through the _pin / _pw RPCs (§121.1/§121.10):
+        // the old passwordless builders must not be called by the
+        // client any more (the server keeps them for old clients;
+        // the plain claimPacket builder stays as the no-password
+        // fallback, so it is not pinned away here).
+        val repo = File(root, "data/TcpayRepository.kt").readText()
+        assertTrue(
+            "sends go through the PIN-gated RPCs (§121.1/§121.10)",
+            repo.contains("TcpayRpc.transferPin(") &&
+                repo.contains("TcpayRpc.sendPacketPin(") &&
+                repo.contains("TcpayRpc.sendPacketPw(") &&
+                repo.contains("TcpayRpc.claimPacketPw(") &&
+                repo.contains("TcpayRpc.recallTransfer(") &&
+                repo.contains("TcpayRpc.pendingIncoming(")
+        )
+        assertTrue(
+            "the client never calls the passwordless send builders (§121.1)",
+            !repo.contains("TcpayRpc.transfer(") &&
+                !repo.contains("TcpayRpc.sendPacket(")
+        )
+
+        // The packet send page: a password field and the full-page
+        // confirm — the AlertDialog confirm is gone (§121.10/§121.17).
+        val packets = File(root, "ui/tcpay/PacketScreens.kt").readText()
+        assertTrue(
+            "the packet send page has the password field and the full-page confirm (§121.10/§121.17)",
+            packets.contains("packetPasswordText") &&
+                packets.contains("tcpay_packet_password_label") &&
+                packets.contains("TcpayConfirmContent(") &&
+                !packets.contains("tcpay_packet_confirm_title") &&
+                !packets.contains("tcpay_gift_confirm_title")
+        )
+        assertTrue(
+            "the claim sheet asks for the password and shows best luck (§121.10/§121.11)",
+            packets.contains("hasPassword") &&
+                packets.contains("tcpay_best_luck") &&
+                packets.contains("tcpay_best_luck_you")
+        )
+
+        // Collections route end to end (§121.9): the card, the
+        // envelope, the group send and the attach tile.
+        val envelope = File(root, "data/TextEnvelope.kt").readText()
+        assertTrue(
+            "the collection envelope kind and fields exist (§121.9)",
+            envelope.contains("KIND_COLLECT") &&
+                envelope.contains("fun encodeCollection(") &&
+                envelope.contains("isCollection")
+        )
+        val groupRepo = File(root, "data/GroupRepository.kt").readText()
+        assertTrue(
+            "the group repository sends collections (§121.9)",
+            groupRepo.contains("fun sendCollection(")
+        )
+        val bubbles = File(root, "ui/chats/ChatBubbles.kt").readText()
+        assertTrue(
+            "the attach panel has the collection tile (§121.9)",
+            bubbles.contains("onStartCollection") &&
+                bubbles.contains("tcpay_collect_title")
+        )
+        val group = File(root, "ui/groups/GroupChatScreen.kt").readText()
+        assertTrue(
+            "the group screen renders collection cards and excludes them from favorites (§121.9)",
+            group.contains("CollectionCard(") &&
+                group.contains("collectionStates") &&
+                group.contains("decoded.isCollection")
+        )
+
+        // The new routes exist (§121).
+        val main = File(root, "MainActivity.kt").readText()
+        assertTrue(
+            "the §121 routes exist",
+            main.contains("tcpay_pin/{mode}") &&
+                main.contains("tcpay_stats") &&
+                main.contains("tcpay_cosmetics") &&
+                main.contains("tcpay_appreciate_settings") &&
+                main.contains("tcpay_appreciate_qr") &&
+                main.contains("tcpay_appreciate_pay/{userId}") &&
+                main.contains("tcpay_collect_create/{groupId}/{memberCount}") &&
+                main.contains("tcpay_collect_detail/{collectionId}")
+        )
+        assertTrue(
+            "the wallet route carries the filter query and the fixed code parses first (§121.4/§121.8)",
+            main.contains("tcpay_wallet?filter={filter}") &&
+                main.contains("TcpayQrContent.parseFixed") &&
+                main.contains("AppreciateQrContent.parseUserId")
+        )
+
+        // The two per-account wallet toggles exist (§121.3/§121.14).
+        val settings = File(root, "settings/SettingsStore.kt").readText()
+        assertTrue(
+            "the balance-hide and check-in-reminder toggles are per-account (§121.3/§121.14)",
+            settings.contains("tcpayBalanceHidden") &&
+                settings.contains("tcpayCheckinReminder") &&
+                settings.contains("tcpay_balance_hidden_") &&
+                settings.contains("tcpay_checkin_reminder_")
+        )
+        assertTrue(
+            "bindAccount cancels the check-in alarm on account change (§121.14)",
+            File(root, "TuxunChatApp.kt").readText()
+                .contains("TcpayCheckinReminder.cancel(this)")
+        )
+
+        // The three new schema files are in place (project root);
+        // v19–v26 keep their pinned md5s (§121).
+        assertTrue(
+            "schema-v27 creates the PIN table with its RPCs (§121.1)",
+            File(projectRoot, "schema-v27.sql").readText()
+                .contains("tcpay_pay_passwords")
+        )
+        assertTrue(
+            "schema-v28 creates collections and password packets (§121.9/§121.10)",
+            File(projectRoot, "schema-v28.sql").readText()
+                .contains("tcpay_collections")
+        )
+        assertTrue(
+            "schema-v29 creates cosmetics and appreciation settings (§121.16/§121.18)",
+            File(projectRoot, "schema-v29.sql").readText()
+                .contains("tcpay_cosmetics_owned")
+        )
+        val pinnedMd5 = mapOf(
+            "schema-v19.sql" to "621d7c6783062518aeba0f17b6c67038",
+            "schema-v20.sql" to "77f686eabb2257c1e33888cea2c6d6a2",
+            "schema-v21.sql" to "58d2f78bb53913e3a1ab05d2ae53c0de",
+            "schema-v22.sql" to "e6a7325a2e833fb5f02b0e2e78e4851c",
+            "schema-v23.sql" to "fb85e00e4a82a3c96979533769deb747",
+            "schema-v24.sql" to "adaec838a6516c4680ebafe0e3e1a962",
+            "schema-v25.sql" to "15077a456f851c47f2fc4e5ef038f4b9",
+            "schema-v26.sql" to "f20c943325248cf1ffb78c2c33c49fe2"
+        )
+        for ((name, md5) in pinnedMd5) {
+            val file = File(projectRoot, name)
+            assertTrue(
+                "$name is untouched by v2.3.58 (§121)",
+                file.exists() && md5Hex(file) == md5
+            )
+        }
+
+        // The new strings exist in both locales, same keys (§121).
+        val resDir = File(root, "../../../../res").canonicalFile
+        val zh58 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2358.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en58 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2358.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2358 must exist in both locales with the same keys (§121)",
+            zh58.isNotEmpty() && zh58 == en58 &&
+                zh58.containsAll(
+                    listOf(
+                        "about_log_2358", "tcpay_pin_set_title",
+                        "tcpay_packet_password_label", "tcpay_collect_title",
+                        "tcpay_best_luck", "tcpay_recall_button",
+                        "tcpay_appreciate_title"
+                    )
+                )
         )
     }
 

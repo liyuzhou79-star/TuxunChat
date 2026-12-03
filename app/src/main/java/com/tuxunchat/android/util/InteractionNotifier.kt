@@ -38,6 +38,25 @@ object OpenTcpayCodeBus {
 }
 
 /**
+ * A fixed-amount TCPay receive-code deep link landed (§121.8):
+ * `tuxunchat://tcpay/<identifier>:<amount>` — the identifier and
+ * its locked amount wait here until the main UI resolves the
+ * person and lands on the transfer page with the amount fixed.
+ */
+object OpenTcpayFixedCodeBus {
+    val pending = MutableStateFlow<Pair<String, Long>?>(null)
+}
+
+/**
+ * An appreciation-code deep link landed (§121.18):
+ * `tuxunchat://appreciate/<userId>` — the user id waits here
+ * until the main UI lands on the appreciation pay page.
+ */
+object OpenAppreciateCodeBus {
+    val pending = MutableStateFlow<String?>(null)
+}
+
+/**
  * A group-invite deep link landed (§92.5): another app (TuxunQR
  * above all) fired VIEW on `tuxunchat://group/<token>`; the
  * token waits here until the main UI can land on the

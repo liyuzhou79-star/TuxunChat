@@ -1,6 +1,7 @@
 package com.tuxunchat.android.data
 
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -114,9 +115,178 @@ object TcpayRpc {
         put("p_note", note ?: "")
     }
 
-    /** Reads one user's ledger as the admin (§90.4). */
+    /**
+     * The admin ledger for one user (§90.4): the target user and
+     * the row limit. The server caps the limit at 100 and re-checks
+     * the admin identity inside the function.
+     */
     fun adminLedger(userId: String, limit: Int): JsonObject = buildJsonObject {
         put("p_user", userId)
         put("p_limit", limit)
+    }
+
+    // ---------- §121 钱包大版（v2.3.58）：schema-v27/v28/v29 ----------
+
+    /** PIN status — no parameters (§121.1). */
+    fun payPasswordStatus(): JsonObject = buildJsonObject {}
+
+    /** Set / change the payment PIN (§121.1). */
+    fun setPayPassword(oldPassword: String?, newPassword: String): JsonObject =
+        buildJsonObject {
+            put("p_old", oldPassword ?: "")
+            put("p_new", newPassword)
+        }
+
+    /** Forgot-PIN reset (§121.1): requires a fresh login server-side. */
+    fun resetPayPassword(newPassword: String): JsonObject =
+        buildJsonObject {
+            put("p_new", newPassword)
+        }
+
+    /** Transfer via the PIN wrapper (§121.1/§121.17): empty password when unset. */
+    fun transferPin(
+        toUserId: String,
+        amount: Long,
+        note: String?,
+        clientToken: String,
+        payPassword: String
+    ): JsonObject = buildJsonObject {
+        put("p_to", toUserId)
+        put("p_amount", amount)
+        put("p_note", note ?: "")
+        put("p_client_token", clientToken)
+        put("p_pay_password", payPassword)
+    }
+
+    /** Send a packet via the PIN wrapper (§121.1/§121.17). */
+    fun sendPacketPin(
+        scope: String,
+        peerOrGroup: String,
+        kind: String,
+        total: Long,
+        count: Int,
+        blessing: String?,
+        skin: String?,
+        clientToken: String,
+        payPassword: String
+    ): JsonObject = buildJsonObject {
+        put("p_scope", scope)
+        put("p_peer_or_group", peerOrGroup)
+        put("p_kind", kind)
+        put("p_total", total)
+        put("p_count", count)
+        put("p_blessing", blessing ?: "")
+        put("p_skin", skin ?: "")
+        put("p_client_token", clientToken)
+        put("p_pay_password", payPassword)
+    }
+
+    /** Recall an unclaimed transfer (§121.12). */
+    fun recallTransfer(transferId: String): JsonObject = buildJsonObject {
+        put("p_transfer_id", transferId)
+    }
+
+    /** Pending incoming + outgoing (§121.15). */
+    fun pendingIncoming(): JsonObject = buildJsonObject {}
+
+    /** Create a group collection (§121.9). */
+    fun createCollection(
+        groupId: String,
+        title: String,
+        amountEach: Long,
+        clientToken: String
+    ): JsonObject = buildJsonObject {
+        put("p_group_id", groupId)
+        put("p_title", title)
+        put("p_amount_each", amountEach)
+        put("p_client_token", clientToken)
+    }
+
+    /** Pay into a group collection (§121.9). */
+    fun payCollection(
+        collectionId: String,
+        clientToken: String,
+        payPassword: String
+    ): JsonObject = buildJsonObject {
+        put("p_collection_id", collectionId)
+        put("p_client_token", clientToken)
+        put("p_pay_password", payPassword)
+    }
+
+    /** One collection's detail (§121.9). */
+    fun collectionDetail(collectionId: String): JsonObject = buildJsonObject {
+        put("p_collection_id", collectionId)
+    }
+
+    /** Send a password packet (§121.10). */
+    fun sendPacketPw(
+        scope: String,
+        peerOrGroup: String,
+        kind: String,
+        total: Long,
+        count: Int,
+        blessing: String?,
+        skin: String?,
+        clientToken: String,
+        payPassword: String,
+        packetPassword: String
+    ): JsonObject = buildJsonObject {
+        put("p_scope", scope)
+        put("p_peer_or_group", peerOrGroup)
+        put("p_kind", kind)
+        put("p_total", total)
+        put("p_count", count)
+        put("p_blessing", blessing ?: "")
+        put("p_skin", skin ?: "")
+        put("p_client_token", clientToken)
+        put("p_pay_password", payPassword)
+        put("p_packet_password", packetPassword)
+    }
+
+    /** Claim a password packet (§121.10). */
+    fun claimPacketPw(packetId: String, packetPassword: String): JsonObject =
+        buildJsonObject {
+            put("p_packet_id", packetId)
+            put("p_password", packetPassword)
+        }
+
+    /** Packet statistics for one year (§121.6). */
+    fun packetStats(year: Int): JsonObject = buildJsonObject {
+        put("p_year", year)
+    }
+
+    /** Buy a cosmetic frame (§121.17). */
+    fun buyCosmetic(key: String): JsonObject = buildJsonObject {
+        put("p_key", key)
+    }
+
+    /** Wear / remove a cosmetic frame (§121.17). */
+    fun setCosmetic(key: String): JsonObject = buildJsonObject {
+        put("p_key", key)
+    }
+
+    /** My cosmetics: owned + active (§121.17). */
+    fun myCosmetics(): JsonObject = buildJsonObject {}
+
+    /** Set my appreciation copy + six tiers (§121.18). */
+    fun setAppreciationSettings(copy: String, amounts: List<Long>): JsonObject =
+        buildJsonObject {
+            put("p_copy", copy)
+            put("p_amounts", buildJsonArray {
+                amounts.forEach { add(it) }
+            })
+        }
+
+    /** Send an appreciation (§121.18). */
+    fun appreciate(
+        toUserId: String,
+        amount: Long,
+        clientToken: String,
+        payPassword: String
+    ): JsonObject = buildJsonObject {
+        put("p_to", toUserId)
+        put("p_amount", amount)
+        put("p_client_token", clientToken)
+        put("p_pay_password", payPassword)
     }
 }

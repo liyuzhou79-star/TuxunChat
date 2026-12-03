@@ -1425,11 +1425,12 @@ class ChatRepository(
         totalCount: Int,
         kind: String,
         skin: String?,
-        blessing: String?
+        blessing: String?,
+        hasPassword: Boolean = false
     ): Boolean = sendEnvelopePlaintext(
         peerId,
         TextEnvelope.encodePacket(
-            packetId, totalAmount, totalCount, kind, skin, blessing
+            packetId, totalAmount, totalCount, kind, skin, blessing, hasPassword
         )
     )
 

@@ -71,6 +71,12 @@ class SettingsStore(context: Context) {
                 adopt(prefs, KEY_CALL_RINGTONE, stringPreferencesKey("call_ringtone_uri_$uid"))
                 adopt(prefs, KEY_MEDIA_AUTOCLEAN, longPreferencesKey("media_autoclean_stamp_$uid"))
                 adopt(prefs, KEY_MEDIA_OVERSINCE, longPreferencesKey("media_oversince_stamp_$uid"))
+                // §121: the two wallet toggles are per-account from
+                // the first version (no legacy value ever existed,
+                // but adopt() keeps the shape — a fresh account
+                // simply starts with the defaults).
+                adopt(prefs, KEY_TCPAY_BALANCE_HIDDEN, booleanPreferencesKey("tcpay_balance_hidden_$uid"))
+                adopt(prefs, KEY_TCPAY_CHECKIN_REMINDER, booleanPreferencesKey("tcpay_checkin_reminder_$uid"))
             }
         }
     }
@@ -91,6 +97,9 @@ class SettingsStore(context: Context) {
                 prefs.remove(stringPreferencesKey("call_ringtone_uri_$uid"))
                 prefs.remove(longPreferencesKey("media_autoclean_stamp_$uid"))
                 prefs.remove(longPreferencesKey("media_oversince_stamp_$uid"))
+                // §121: the wallet toggles are per-account.
+                prefs.remove(booleanPreferencesKey("tcpay_balance_hidden_$uid"))
+                prefs.remove(booleanPreferencesKey("tcpay_checkin_reminder_$uid"))
             }
         }
     }
@@ -134,6 +143,29 @@ class SettingsStore(context: Context) {
 
     private fun mediaOversinceKey(): Preferences.Key<Long> =
         boundUid?.let { longPreferencesKey("media_oversince_stamp_$it") } ?: KEY_MEDIA_OVERSINCE
+
+    // §121: the wallet's two per-account toggles — balance hidden
+    // (the eye on the balance card) and the daily 20:00 check-in
+    // reminder. Both default off; the wallet screen reads them.
+    private fun tcpayBalanceHiddenKey(): Preferences.Key<Boolean> =
+        boundUid?.let { booleanPreferencesKey("tcpay_balance_hidden_$it") } ?: KEY_TCPAY_BALANCE_HIDDEN
+
+    private fun tcpayCheckinReminderKey(): Preferences.Key<Boolean> =
+        boundUid?.let { booleanPreferencesKey("tcpay_checkin_reminder_$it") } ?: KEY_TCPAY_CHECKIN_REMINDER
+
+    val tcpayBalanceHidden: Flow<Boolean> =
+        store.data.map { it[tcpayBalanceHiddenKey()] ?: false }
+
+    suspend fun setTcpayBalanceHidden(value: Boolean) {
+        store.edit { it[tcpayBalanceHiddenKey()] = value }
+    }
+
+    val tcpayCheckinReminder: Flow<Boolean> =
+        store.data.map { it[tcpayCheckinReminderKey()] ?: false }
+
+    suspend fun setTcpayCheckinReminder(value: Boolean) {
+        store.edit { it[tcpayCheckinReminderKey()] = value }
+    }
 
     /**
      * When the media-quota auto-clean last ran for the bound
@@ -491,6 +523,8 @@ class SettingsStore(context: Context) {
         val KEY_CALL_RINGTONE = stringPreferencesKey("call_ringtone_uri")
         val KEY_MEDIA_AUTOCLEAN = longPreferencesKey("media_autoclean_stamp")
         val KEY_MEDIA_OVERSINCE = longPreferencesKey("media_oversince_stamp")
+        val KEY_TCPAY_BALANCE_HIDDEN = booleanPreferencesKey("tcpay_balance_hidden")
+        val KEY_TCPAY_CHECKIN_REMINDER = booleanPreferencesKey("tcpay_checkin_reminder")
         val KEY_ANNOUNCEMENT_DISMISSED = stringPreferencesKey("announcement_dismissed")
         val KEY_RECALL_PREFIX = stringPreferencesKey("recall_note_prefix")
         val KEY_RECALL_SUFFIX = stringPreferencesKey("recall_note_suffix")

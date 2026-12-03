@@ -67,7 +67,10 @@ fun TransferCard(
     senderUsername: String = "",
     onClaim: () -> Unit,
     onRetryStatus: () -> Unit,
-    onOpenWallet: () -> Unit
+    onOpenWallet: () -> Unit,
+    // §121.12: recall — only my own pending transfer, only when
+    // the host wires it (it owns the confirm dialog + the RPC).
+    onRecallTransfer: (() -> Unit)? = null
 ) {
     // §85.3: a pending card flips to "refunded" on its own when
     // the server expiry passes while the page sits open — one slow
@@ -201,6 +204,22 @@ fun TransferCard(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            // §121.12: my own pending transfer can
+                            // be recalled — the receiver has not
+                            // claimed it yet, so the money comes back.
+                            if (onRecallTransfer != null) {
+                                Spacer(Modifier.height(10.dp))
+                                OutlinedButton(
+                                    onClick = onRecallTransfer,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        stringResource(
+                                            R.string.tcpay_recall_button
+                                        )
+                                    )
+                                }
+                            }
                         }
                     }
                     TcpayLogic.TransferStatus.CLAIMED -> {

@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.DynamicFeed
 import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Mood
@@ -672,6 +673,8 @@ fun MessageBubble(
     /** §85.3: claim this card's transfer / re-read its status / open the wallet. */
     onClaimTransfer: (String) -> Unit = {},
     onRetryTransferStatus: (String) -> Unit = {},
+    /** §121.12: recall my own pending transfer (the host confirms first). */
+    onRecallTransfer: (String) -> Unit = {},
     onOpenWallet: () -> Unit = {},
     /** §86.4: packet-card states by packet id (the TCPay cache — server reads). */
     packetStates: Map<String, com.tuxunchat.android.data.TcpayRepository.PacketState> = emptyMap(),
@@ -1068,6 +1071,7 @@ fun MessageBubble(
             },
             onClaim = { transferId?.let { onClaimTransfer(it) } },
             onRetryStatus = { transferId?.let { onRetryTransferStatus(it) } },
+            onRecallTransfer = { transferId?.let { onRecallTransfer(it) } },
             onOpenWallet = onOpenWallet,
             senderAvatarPath = if (mine) self?.avatarPath else peer?.avatarPath,
             senderUsername = if (mine) self?.username ?: "" else peer?.username ?: ""
@@ -2826,6 +2830,9 @@ fun ChatInputBar(
     // never pass them).
     onStartPacket: (() -> Unit)? = null,
     onStartGift: (() -> Unit)? = null,
+    // §121.9: the group-collection entry (group only); null
+    // hides it (1:1 pages and temp rooms never pass it).
+    onStartCollection: (() -> Unit)? = null,
     // §79: the screen-share request entry (one-to-one only; the
     // group page and temp rooms never pass it).
     onShareScreen: (() -> Unit)? = null,
@@ -3516,6 +3523,17 @@ fun ChatInputBar(
                                     icon = { Icon(Icons.Filled.Redeem, contentDescription = null, modifier = Modifier.size(28.dp)) },
                                     label = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_attach_packet),
                                     onClick = onStartPacket
+                                )
+                            }
+                        }
+                        if (onStartCollection != null) {
+                            attachItems += {
+                                // §121.9: group collection — group
+                                // only, right after the packet tile.
+                                AttachItem(
+                                    icon = { Icon(Icons.Filled.Groups, contentDescription = null, modifier = Modifier.size(28.dp)) },
+                                    label = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.tcpay_collect_title),
+                                    onClick = onStartCollection
                                 )
                             }
                         }

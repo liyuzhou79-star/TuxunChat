@@ -577,4 +577,278 @@ class TcpayLogicTest {
             )
         )
     }
+
+    // ---------- §121 钱包大版（v2.3.58） ----------
+
+    @Test
+    fun `pay pin is exactly six ascii digits`() {
+        assertTrue(TcpayLogic.isValidPayPin("123456"))
+        assertTrue(TcpayLogic.isValidPayPin("000000"))
+        assertFalse(TcpayLogic.isValidPayPin(""))
+        assertFalse(TcpayLogic.isValidPayPin("12345"))
+        assertFalse(TcpayLogic.isValidPayPin("1234567"))
+        assertFalse(TcpayLogic.isValidPayPin("12345a"))
+        assertFalse(TcpayLogic.isValidPayPin("１２３４５６"))
+    }
+
+    @Test
+    fun `streak bonus pays on multiples of 7 and 30, 30 takes only the big one`() {
+        assertEquals(0L, TcpayLogic.streakBonusFor(0))
+        assertEquals(0L, TcpayLogic.streakBonusFor(6))
+        assertEquals(20L, TcpayLogic.streakBonusFor(7))
+        assertEquals(20L, TcpayLogic.streakBonusFor(14))
+        assertEquals(0L, TcpayLogic.streakBonusFor(29))
+        assertEquals(100L, TcpayLogic.streakBonusFor(30))
+        assertEquals(100L, TcpayLogic.streakBonusFor(60))
+        assertEquals(0L, TcpayLogic.streakBonusFor(-3))
+    }
+
+    @Test
+    fun `countdown text steps hours minutes seconds then expired`() {
+        val expired = "已过期"
+        assertEquals(
+            expired,
+            TcpayLogic.countdownText(1000L, 1000L, expired, "小时", "分钟", "秒")
+        )
+        assertEquals(
+            expired,
+            TcpayLogic.countdownText(999L, 1000L, expired, "小时", "分钟", "秒")
+        )
+        assertEquals(
+            "2小时",
+            TcpayLogic.countdownText(
+                1000L + 2 * 3600_000L, 1000L, expired, "小时", "分钟", "秒"
+            )
+        )
+        assertEquals(
+            "1小时",
+            TcpayLogic.countdownText(
+                1000L + 3600_000L, 1000L, expired, "小时", "分钟", "秒"
+            )
+        )
+        assertEquals(
+            "59分钟",
+            TcpayLogic.countdownText(
+                1000L + 3599_000L, 1000L, expired, "小时", "分钟", "秒"
+            )
+        )
+        assertEquals(
+            "45秒",
+            TcpayLogic.countdownText(
+                1000L + 45_000L, 1000L, expired, "小时", "分钟", "秒"
+            )
+        )
+    }
+
+    @Test
+    fun `expiring soon is strictly under two hours and still alive`() {
+        val now = 1_000_000L
+        assertFalse(TcpayLogic.isExpiringSoon(now, now))
+        assertTrue(TcpayLogic.isExpiringSoon(now + 1L, now))
+        assertTrue(TcpayLogic.isExpiringSoon(now + 2 * 3600_000L, now))
+        assertFalse(TcpayLogic.isExpiringSoon(now + 2 * 3600_000L + 1L, now))
+        assertFalse(TcpayLogic.isExpiringSoon(now - 1L, now))
+    }
+
+    private fun ledgerRow(
+        kind: String,
+        delta: Long = 0L,
+        createdAt: String? = null
+    ) = TcpayLedgerRow(
+        id = "row-$kind",
+        userId = "me",
+        delta = delta,
+        kind = kind,
+        createdAt = createdAt
+    )
+
+    private val filterRows = listOf(
+        "transfer_in", "transfer_out", "packet_in", "packet_out",
+        "gift_in", "gift_out", "checkin", "checkin_bonus",
+        "appreciation_in", "appreciation_out", "collect_in", "collect_out",
+        "transfer_refund", "packet_refund", "welcome", "admin_grant",
+        "cosmetic_out"
+    ).map { ledgerRow(it) }
+
+    private fun filteredKinds(filter: TcpayLogic.LedgerFilter): Set<String> =
+        TcpayLogic.filterLedgerRows(filterRows, filter).map { it.kind }.toSet()
+
+    @Test
+    fun `ledger filter keeps each family apart and refunds separate`() {
+        assertEquals(filterRows.map { it.kind }.toSet(), filteredKinds(TcpayLogic.LedgerFilter.ALL))
+        assertEquals(
+            setOf(
+                "transfer_in", "packet_in", "gift_in", "checkin",
+                "checkin_bonus", "appreciation_in", "collect_in",
+                "welcome", "admin_grant"
+            ),
+            filteredKinds(TcpayLogic.LedgerFilter.INCOME)
+        )
+        assertEquals(
+            setOf(
+                "transfer_out", "packet_out", "gift_out",
+                "appreciation_out", "collect_out", "cosmetic_out"
+            ),
+            filteredKinds(TcpayLogic.LedgerFilter.OUTCOME)
+        )
+        assertEquals(
+            setOf("transfer_in", "transfer_out"),
+            filteredKinds(TcpayLogic.LedgerFilter.TRANSFER)
+        )
+        assertEquals(
+            setOf("packet_in", "packet_out"),
+            filteredKinds(TcpayLogic.LedgerFilter.PACKET)
+        )
+        assertEquals(
+            setOf("gift_in", "gift_out"),
+            filteredKinds(TcpayLogic.LedgerFilter.GIFT)
+        )
+        assertEquals(
+            setOf("checkin", "checkin_bonus"),
+            filteredKinds(TcpayLogic.LedgerFilter.CHECKIN)
+        )
+        assertEquals(
+            setOf("appreciation_in", "appreciation_out"),
+            filteredKinds(TcpayLogic.LedgerFilter.APPRECIATION)
+        )
+        assertEquals(
+            setOf("transfer_refund", "packet_refund"),
+            filteredKinds(TcpayLogic.LedgerFilter.REFUND)
+        )
+    }
+
+    @Test
+    fun `month chart bars cover six months oldest first and ignore old rows`() {
+        val zone = java.time.ZoneId.systemDefault()
+        val nowMs = System.currentTimeMillis()
+        val thisMonth = java.time.Instant.ofEpochMilli(nowMs).toString()
+        val prevMonth = java.time.YearMonth.now().minusMonths(1)
+            .atDay(15).atStartOfDay(zone).toInstant().toString()
+        val oldMonth = java.time.YearMonth.now().minusMonths(8)
+            .atDay(15).atStartOfDay(zone).toInstant().toString()
+        val rows = listOf(
+            ledgerRow("transfer_in", delta = 100L, createdAt = thisMonth),
+            ledgerRow("transfer_out", delta = -50L, createdAt = thisMonth),
+            ledgerRow("checkin", delta = 10L, createdAt = prevMonth),
+            ledgerRow("gift_out", delta = -20L, createdAt = prevMonth),
+            ledgerRow("transfer_in", delta = 1000L, createdAt = oldMonth)
+        )
+        val (bars, maxValue) = TcpayLogic.monthChartBars(rows, nowMs = nowMs)
+        assertEquals(6, bars.size)
+        assertEquals(100L, bars[5].income)
+        assertEquals(50L, bars[5].expense)
+        assertEquals(10L, bars[4].income)
+        assertEquals(20L, bars[4].expense)
+        assertEquals(0L, bars[0].income)
+        assertEquals(0L, bars[0].expense)
+        assertEquals(100L, maxValue)
+    }
+
+    @Test
+    fun `month chart with no rows has max value zero`() {
+        val (bars, maxValue) = TcpayLogic.monthChartBars(emptyList())
+        assertEquals(6, bars.size)
+        assertEquals(0L, maxValue)
+    }
+
+    @Test
+    fun `collection title and amount rules`() {
+        assertTrue(TcpayLogic.isValidCollectionTitle("周末聚餐 AA"))
+        assertTrue(TcpayLogic.isValidCollectionTitle("x".repeat(40)))
+        assertFalse(TcpayLogic.isValidCollectionTitle(""))
+        assertFalse(TcpayLogic.isValidCollectionTitle("   "))
+        assertFalse(TcpayLogic.isValidCollectionTitle("x".repeat(41)))
+        assertTrue(TcpayLogic.isValidCollectionAmount(1L))
+        assertTrue(TcpayLogic.isValidCollectionAmount(1000L))
+        assertFalse(TcpayLogic.isValidCollectionAmount(0L))
+        assertFalse(TcpayLogic.isValidCollectionAmount(1001L))
+    }
+
+    @Test
+    fun `appreciation settings need six tiers in range and a short copy`() {
+        val tiers = listOf(1L, 2L, 5L, 8L, 10L, 20L)
+        assertTrue(TcpayLogic.isValidAppreciationSettings("", emptyList()))
+        assertTrue(TcpayLogic.isValidAppreciationSettings("谢谢支持", tiers))
+        assertFalse(TcpayLogic.isValidAppreciationSettings("x".repeat(61), tiers))
+        assertFalse(TcpayLogic.isValidAppreciationSettings("", tiers.take(5)))
+        assertFalse(TcpayLogic.isValidAppreciationSettings("", tiers + 30L))
+        assertFalse(TcpayLogic.isValidAppreciationSettings("", listOf(0L, 2L, 5L, 8L, 10L, 20L)))
+        assertFalse(
+            TcpayLogic.isValidAppreciationSettings(
+                "", listOf(1L, 2L, 5L, 8L, 10L, 10001L)
+            )
+        )
+    }
+
+    @Test
+    fun `cosmetic prices and keys`() {
+        assertEquals(50L, TcpayLogic.cosmeticPrice("gold"))
+        assertEquals(100L, TcpayLogic.cosmeticPrice("purple"))
+        assertEquals(200L, TcpayLogic.cosmeticPrice("rainbow"))
+        assertEquals(500L, TcpayLogic.cosmeticPrice("star"))
+        assertEquals(null, TcpayLogic.cosmeticPrice("nope"))
+        assertEquals(
+            listOf("gold", "purple", "rainbow", "star"),
+            TcpayLogic.cosmeticKeys
+        )
+    }
+
+    @Test
+    fun `v27-v29 verdicts map to their failures`() {
+        assertEquals(
+            TcpayRepository.Failure.WRONG_PIN,
+            TcpayLogic.classifyTcpayFailureFacts(
+                facts(message = "tcpay: wrong pin")
+            )
+        )
+        assertEquals(
+            TcpayRepository.Failure.PIN_LOCKED,
+            TcpayLogic.classifyTcpayFailureFacts(
+                facts(message = "tcpay: pin locked")
+            )
+        )
+        assertEquals(
+            TcpayRepository.Failure.WRONG_PACKET_PASSWORD,
+            TcpayLogic.classifyTcpayFailureFacts(
+                facts(message = "tcpay: wrong packet password")
+            )
+        )
+        assertEquals(
+            TcpayRepository.Failure.FRESH_LOGIN,
+            TcpayLogic.classifyTcpayFailureFacts(
+                facts(message = "tcpay: fresh login required")
+            )
+        )
+        assertEquals(
+            TcpayRepository.Failure.ALREADY_DONE,
+            TcpayLogic.classifyTcpayFailureFacts(
+                facts(message = "tcpay: already owned")
+            )
+        )
+        assertEquals(
+            TcpayRepository.Failure.ALREADY_DONE,
+            TcpayLogic.classifyTcpayFailureFacts(
+                facts(message = "tcpay: already paid")
+            )
+        )
+    }
+
+    @Test
+    fun `a missing v27-v29 function maps to RPC_MISSING`() {
+        assertEquals(
+            TcpayRepository.Failure.RPC_MISSING,
+            TcpayLogic.classifyTcpayFailureFacts(
+                facts(
+                    message = "Could not find the function " +
+                        "public.tcpay_appreciate in the schema"
+                )
+            )
+        )
+        assertEquals(
+            TcpayRepository.Failure.RPC_MISSING,
+            TcpayLogic.classifyTcpayFailureFacts(
+                facts(message = "tcpay_pay_password_status does not exist")
+            )
+        )
+    }
 }

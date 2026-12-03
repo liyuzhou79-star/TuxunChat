@@ -59,4 +59,50 @@ class TcpayQrContentTest {
         assertNull(TcpayQrContent.parseIdentifier(keyCode))
         assertNull(TcpayQrContent.parseIdentifier(loginCode))
     }
+
+    // ---------- §121.8: the fixed-amount receive code ----------
+
+    @Test
+    fun `fixed code roundtrips with its amount`() {
+        val content = TcpayQrContent.buildFixed("Tuxun", 100L)
+        assertEquals("tuxunchat://tcpay/Tuxun:100", content)
+        assertEquals("Tuxun" to 100L, TcpayQrContent.parseFixed(content))
+    }
+
+    @Test
+    fun `fixed code accepts the whole single-receive range`() {
+        assertEquals("lisi" to 1L, TcpayQrContent.parseFixed("tuxunchat://tcpay/lisi:1"))
+        assertEquals(
+            "lisi" to 1000L,
+            TcpayQrContent.parseFixed("tuxunchat://tcpay/lisi:1000")
+        )
+    }
+
+    @Test
+    fun `plain codes are not fixed codes`() {
+        assertNull(TcpayQrContent.parseFixed("tuxunchat://tcpay/Tuxun"))
+        assertNull(TcpayQrContent.parseFixed("tuxunchat://tcpay/"))
+    }
+
+    @Test
+    fun `fixed code rejects out-of-range and malformed amounts`() {
+        assertNull(TcpayQrContent.parseFixed("tuxunchat://tcpay/lisi:0"))
+        assertNull(TcpayQrContent.parseFixed("tuxunchat://tcpay/lisi:1001"))
+        assertNull(TcpayQrContent.parseFixed("tuxunchat://tcpay/lisi:abc"))
+        assertNull(TcpayQrContent.parseFixed("tuxunchat://tcpay/lisi:"))
+        assertNull(TcpayQrContent.parseFixed("tuxunchat://tcpay/lisi:10.5"))
+        assertNull(TcpayQrContent.parseFixed("tuxunchat://tcpay/:100"))
+        assertNull(TcpayQrContent.parseFixed("tuxunchat://tcpay/a/b:100"))
+        assertNull(TcpayQrContent.parseFixed("tuxunchat://tcpay/has space:100"))
+        assertNull(TcpayQrContent.parseFixed("https://example.com/tcpay/lisi:100"))
+    }
+
+    @Test
+    fun `the plain parser rejects the fixed shape`() {
+        // The ":amount" suffix is not a valid identifier, so the
+        // plain path never swallows a fixed code — the scanner and
+        // the deep-link gate must check parseFixed first.
+        assertNull(TcpayQrContent.parseIdentifier("tuxunchat://tcpay/Tuxun:100"))
+        assertFalse(TcpayQrContent.isOurs("tuxunchat://tcpay/Tuxun:100"))
+    }
 }
