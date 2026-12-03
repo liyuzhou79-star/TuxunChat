@@ -167,7 +167,7 @@ fun TcpayPacketSendScreen(
                 val profiles = app.friends.loadProfiles(listOf(peerOrGroupId))
                 peer = if (profiles is RepoOutcome.Ok) profiles.value[peerOrGroupId] else null
             }
-            when (val wallet = app.tcpay.loadWallet()) {
+            when (val wallet = app.tcpay.loadWalletEnsuringWelcome()) {
                 is TcpayRepository.Outcome.Ok -> {
                     balance = wallet.value?.balance
                     // §89.1: a null wallet row means the wallet was

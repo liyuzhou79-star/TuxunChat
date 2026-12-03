@@ -550,4 +550,31 @@ class TcpayLogicTest {
             )
         )
     }
+
+    @Test
+    fun `no wallet row means no welcome open — that road stays NeedOpen`() {
+        // §117.8: null is "never opened", not "welcome owed".
+        assertFalse(TcpayLogic.needsWelcomeOpen(null))
+    }
+
+    @Test
+    fun `a welcomed wallet never opens again`() {
+        assertFalse(
+            TcpayLogic.needsWelcomeOpen(
+                TcpayRepository.WalletState(balance = 210L, welcomed = true)
+            )
+        )
+    }
+
+    @Test
+    fun `a row that exists but never welcomed takes the open path`() {
+        // §117.8 regression: a transfer claim creates the row
+        // first (welcomed=false) — the plain read must not stop
+        // there, or the 200 welcome coins are never granted.
+        assertTrue(
+            TcpayLogic.needsWelcomeOpen(
+                TcpayRepository.WalletState(balance = 10L, welcomed = false)
+            )
+        )
+    }
 }

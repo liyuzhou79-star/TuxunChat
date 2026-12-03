@@ -269,7 +269,7 @@ fun TcpayWalletScreen(
     // through the whole load instead of stopping the instant the
     // launch returns.
     suspend fun loadSuspend() {
-        when (val wallet = app.tcpay.loadWallet()) {
+        when (val wallet = app.tcpay.loadWalletEnsuringWelcome()) {
             is TcpayRepository.Outcome.Ok -> {
                 val row = wallet.value
                 if (row == null) {
@@ -1356,7 +1356,7 @@ fun TcpayTransferScreen(
         scope.launch {
             val profiles = app.friends.loadProfiles(listOf(peerId))
             peer = if (profiles is RepoOutcome.Ok) profiles.value[peerId] else null
-            when (val wallet = app.tcpay.loadWallet()) {
+            when (val wallet = app.tcpay.loadWalletEnsuringWelcome()) {
                 is TcpayRepository.Outcome.Ok -> {
                     balance = wallet.value?.balance
                     // §89.1: a null wallet row means the wallet was

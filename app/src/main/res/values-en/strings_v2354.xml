@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- v2.3.54 (§117): remark names finished — conversation list, chat header, group member list, search, contact-card picker and screen-share titles show my remark; group management still uses the server name. The wallet failure page names the real reason and can copy the error detail. -->
 <resources>
-    <string name="about_log_2354">Remark names, finished: after you set a remark for a friend, the conversation list, chat header, group member list, search, contact-card picker and screen-share titles all show the remark. Group announcements and group management still use the server-side name. And when the wallet won’t open, it now says the real reason — server still needs one step, login expired, or something else; for an error it can’t name, the failure card has a one-tap copy of the error detail.</string>
+    <string name="about_log_2354">Remark names, finished: after you set a remark for a friend, the conversation list, chat header, group member list, search, contact-card picker and screen-share titles all show the remark. Group announcements and group management still use the server-side name. And when the wallet won’t open, it now says the real reason — server still needs one step, login expired, or something else; for an error it can’t name, the failure card has a one-tap copy of the error detail. Claiming a transfer before opening the wallet no longer loses the 200 welcome coins — opening the wallet grants them automatically.</string>
     <string name="profile_remark_clear">Clear remark</string>
     <string name="tcpay_error_session_expired">Your login has expired — please log in again</string>
     <string name="tcpay_copy_error_detail">Copy error details</string>

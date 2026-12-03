@@ -9799,4 +9799,56 @@ class StructureGuardTest {
             guardSelf.contains("fun v2343_crashHotfix_noNestedScroll()")
         )
     }
+
+    /**
+     * §117.8: a wallet row created by a transfer claim before the
+     * wallet was ever opened (welcomed=false) still gets its 200
+     * welcome coins — every balance read goes through
+     * loadWalletEnsuringWelcome(), which opens the wallet once;
+     * an open failure falls back to the row already read, never
+     * hiding the balance the user has.
+     */
+    @Test
+    fun v2354_welcome_grant() {
+        val root = mainSourceRoot()
+
+        // §117.8: the decision is a pure function in TcpayLogic.
+        val logic = File(root, "data/TcpayLogic.kt").readText()
+        assertTrue(
+            "TcpayLogic holds the welcome-open decision (§117.8)",
+            logic.contains("fun needsWelcomeOpen(wallet: TcpayRepository.WalletState?)") &&
+                logic.contains("wallet != null && !wallet.welcomed")
+        )
+
+        // §117.8: the repository opens once when the welcome is
+        // owed, and falls back to the read row when the open fails.
+        val repo = File(root, "data/TcpayRepository.kt").readText()
+        assertTrue(
+            "the repository opens the wallet once when the welcome is owed (§117.8)",
+            repo.contains("suspend fun loadWalletEnsuringWelcome()") &&
+                repo.contains("TcpayLogic.needsWelcomeOpen(row)") &&
+                repo.contains("is Outcome.Ok -> Outcome.Ok(opened.value)")
+        )
+        assertTrue(
+            "an open failure falls back to the row already read (§117.8)",
+            repo.contains("is Outcome.Failed -> Outcome.Ok(row)")
+        )
+
+        // §117.8: all three balance reads go through the ensuring
+        // variant — wallet page, transfer screen, packet/gift
+        // screen — and no bare loadWallet() call is left in the
+        // payment screens.
+        val screens = File(root, "ui/tcpay/TcpayScreens.kt").readText()
+        assertTrue(
+            "the wallet page and the transfer screen read through loadWalletEnsuringWelcome (§117.8)",
+            screens.contains("app.tcpay.loadWalletEnsuringWelcome()") &&
+                !screens.contains("app.tcpay.loadWallet()")
+        )
+        val packets = File(root, "ui/tcpay/PacketScreens.kt").readText()
+        assertTrue(
+            "the packet/gift screen reads through loadWalletEnsuringWelcome (§117.8)",
+            packets.contains("app.tcpay.loadWalletEnsuringWelcome()") &&
+                !packets.contains("app.tcpay.loadWallet()")
+        )
+    }
 }

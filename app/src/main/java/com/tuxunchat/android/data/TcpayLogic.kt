@@ -340,6 +340,17 @@ object TcpayLogic {
     fun shortErrorDetail(e: Exception): String =
         shortErrorDetailFacts(extractTcpayFailureFacts(e))
 
+    /**
+     * Whether a wallet row that was already read still owes its
+     * owner the welcome coins (§117.8): the row exists, but it
+     * was created by a transfer claim before the wallet was ever
+     * opened, so `welcomed` is still false and `openWallet()` was
+     * never called. A null row (never opened) is NOT this case —
+     * that road stays NeedOpen.
+     */
+    fun needsWelcomeOpen(wallet: TcpayRepository.WalletState?): Boolean =
+        wallet != null && !wallet.welcomed
+
     /** Cap for one copied error-detail line (§117.7). */
     const val DETAIL_MAX: Int = 120
 

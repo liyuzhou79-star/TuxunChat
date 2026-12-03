@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- v2.3.54 (§117): remark names finished — conversation list, chat header, group member list, search, contact-card picker and screen-share titles show my remark; group management still uses the server name. The wallet failure page names the real reason and can copy the error detail. -->
 <resources>
-    <string name="about_log_2354">好友备注名补齐了：给好友改备注后，会话列表、聊天页、群成员列表、搜索、名片选择、屏幕共享标题都显示备注名；群公告和群管理里的名字还是服务器上的那个，不跟着备注走。钱包打不开时也会说真原因——是服务器还差一步、登录过期了，还是别的错；说不明白的错，失败页上能一键复制错误详情发回来。</string>
+    <string name="about_log_2354">好友备注名补齐了：给好友改备注后，会话列表、聊天页、群成员列表、搜索、名片选择、屏幕共享标题都显示备注名；群公告和群管理里的名字还是服务器上的那个，不跟着备注走。钱包打不开时也会说真原因——是服务器还差一步、登录过期了，还是别的错；说不明白的错，失败页上能一键复制错误详情发回来。先领了转账再开钱包，200 欢迎金也会自动补上。</string>
     <string name="profile_remark_clear">清除备注</string>
     <string name="tcpay_error_session_expired">登录过期了，请重新登录</string>
     <string name="tcpay_copy_error_detail">复制错误详情</string>

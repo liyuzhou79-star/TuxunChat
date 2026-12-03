@@ -227,6 +227,36 @@ class TcpayRepository {
         }
     }
 
+    /**
+     * Reads my wallet row, opening the wallet once when the row
+     * exists but the welcome coins were never granted (§117.8):
+     * a transfer claim creates the row first (welcomed=false),
+     * so a plain read would show the balance without ever
+     * triggering the welcome grant. The server grants by the
+     * `welcomed` flag, idempotently, exactly once. A null row
+     * (never opened) is returned as-is — NeedOpen stays the
+     * caller's job. When the open call itself fails, the row
+     * already read is returned instead, so a hiccup never hides
+     * the balance the user already has; the next open retries.
+     */
+    suspend fun loadWalletEnsuringWelcome(): Outcome<WalletState?> {
+        return when (val wallet = loadWallet()) {
+            is Outcome.Ok -> {
+                val row = wallet.value
+                if (TcpayLogic.needsWelcomeOpen(row)) {
+                    when (val opened = openWallet()) {
+                        is Outcome.Ok -> Outcome.Ok(opened.value)
+                        is Outcome.Failed -> Outcome.Ok(row)
+                        Outcome.NotConfigured -> Outcome.Ok(row)
+                    }
+                } else {
+                    wallet
+                }
+            }
+            else -> wallet
+        }
+    }
+
     /** Newest-first ledger rows for my wallet. */
     suspend fun loadLedger(limit: Int = 100): Outcome<List<TcpayLedgerRow>> {
         val client = Backend.client ?: return Outcome.NotConfigured
