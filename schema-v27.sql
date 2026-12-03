@@ -32,6 +32,13 @@
 --
 -- 币量口径：本文件不新开产币口、不花币——恒等式不变
 -- （余额 ＋ 托管 ＝ 欢迎 ＋ 站长 ＋ 签到）。
+--
+-- v27.1（2026-12-04）：pgcrypto 在本项目装在 extensions schema，
+-- 函数又写死 set search_path = public，裸调 crypt()/gen_salt()
+-- 会报 42883，设密码／改密码／忘 PIN／验 PIN 全死（02:25 实报，
+-- 64 客户端参数名已对仍出那张卡；Supabase 只读探针已证实）。
+-- 修法：四处调用一律写 extensions.crypt / extensions.gen_salt。
+-- 其余一字不改，重跑本文件即生效（create or replace，全幂等）。
 
 create extension if not exists pgcrypto;
 
@@ -83,7 +90,7 @@ begin
     raise exception 'tcpay: pin locked';
   end if;
   if p_password is null or p_password = '' or
-     v_row.password_hash <> crypt(p_password, v_row.password_hash) then
+     v_row.password_hash <> extensions.crypt(p_password, v_row.password_hash) then
     v_attempts := v_row.failed_attempts + 1;
     update public.tcpay_pay_passwords
        set failed_attempts = v_attempts,
@@ -161,14 +168,14 @@ begin
   if v_has then
     perform public.tcpay_check_pin(v_uid, p_old_password);
     update public.tcpay_pay_passwords
-       set password_hash = crypt(p_new_password, gen_salt('bf')),
+       set password_hash = extensions.crypt(p_new_password, extensions.gen_salt('bf')),
            failed_attempts = 0, locked_until = null, updated_at = now()
      where user_id = v_uid;
   else
     insert into public.tcpay_pay_passwords
       (user_id, password_hash)
     values
-      (v_uid, crypt(p_new_password, gen_salt('bf')));
+      (v_uid, extensions.crypt(p_new_password, extensions.gen_salt('bf')));
   end if;
   return jsonb_build_object('ok', true, 'has_password', true);
 end;
@@ -203,7 +210,7 @@ begin
   insert into public.tcpay_pay_passwords
     (user_id, password_hash)
   values
-    (v_uid, crypt(p_new_password, gen_salt('bf')))
+    (v_uid, extensions.crypt(p_new_password, extensions.gen_salt('bf')))
   on conflict (user_id) do update
     set password_hash = excluded.password_hash,
         failed_attempts = 0, locked_until = null, updated_at = now();
