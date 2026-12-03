@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.48 (§111): group chain polish — one tap to join, another to
+     leave; the roster shows avatars, names and join times; the
+     initiator can end a chain; an optional description on create;
+     long rosters collapse to a count plus the first few avatars. -->
+<resources>
+    <string name="chain_desc_label">Details (optional)</string>
+    <string name="chain_desc_hint">e.g. Saturday 7 PM, our usual place</string>
+    <string name="chain_joined_count">%1$d joined</string>
+    <string name="chain_view_all">View all</string>
+    <string name="chain_collapse">Collapse</string>
+    <string name="chain_leave">Leave the chain</string>
+    <string name="chain_close">End the chain</string>
+    <string name="chain_close_title">End the chain</string>
+    <string name="chain_close_confirm">Once ended, no one else can join and the list is final.</string>
+    <string name="chain_closed">Ended</string>
+    <string name="about_log_2348">Group chains are smoother now: tap once to join, tap again to leave; the roster shows avatars, names and join times; the initiator can end a chain; you can add a note when starting one; and long rosters stay collapsed until you expand them.</string>
+</resources>

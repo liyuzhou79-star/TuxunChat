@@ -91,6 +91,8 @@ private data class EnvelopeJson(
     @SerialName("ci") val chainId: String? = null,
     /** Chain header: the optional format hint line. */
     @SerialName("cf") val chainFormat: String? = null,
+    /** Chain header: the optional description (§111.1). */
+    @SerialName("cd") val chainDesc: String? = null,
     /** Screen-share family (§79): the request row's own message id, shared by its outcome rows. */
     @SerialName("sr") val shareRef: String? = null,
     /** TCPay transfer (§85.3): the server transfer id (the claim key). */
@@ -179,6 +181,8 @@ object TextEnvelope {
         /** Chain family (§76.4): the chain id shared by header/join rows. */
         val chainId: String? = null,
         val chainFormat: String? = null,
+        /** Chain header description (§111.1). */
+        val chainDesc: String? = null,
         /** Screen-share family (§79): outcome rows carry the request row's id. */
         val shareRef: String? = null,
         /** TCPay transfer (§85.3): the server transfer id (the claim key). */
@@ -214,6 +218,10 @@ object TextEnvelope {
         val isPollClose: Boolean get() = kind == KIND_POLL_CLOSE && pollId != null
         val isChain: Boolean get() = kind == KIND_CHAIN && chainId != null
         val isChainJoin: Boolean get() = kind == KIND_CHAIN_JOIN && chainId != null
+        /** §111.1: the initiator ends the chain early (only their row counts). */
+        val isChainClose: Boolean get() = kind == KIND_CHAIN_CLOSE && chainId != null
+        /** §111.1: a member leaves the chain (their line is removed). */
+        val isChainLeave: Boolean get() = kind == KIND_CHAIN_LEAVE && chainId != null
         val isShareReq: Boolean get() = kind == KIND_SHARE_REQ
         val isShareRej: Boolean get() = kind == KIND_SHARE_REJ && shareRef != null
         val isShareBegin: Boolean get() = kind == KIND_SHARE_BEGIN && shareRef != null
@@ -246,7 +254,8 @@ object TextEnvelope {
          * out of reply/forward/multi-select, exactly like the data
          * they are.
          */
-        val isGroupDataRow: Boolean get() = isPollVote || isPollClose || isChainJoin
+        val isGroupDataRow: Boolean get() = isPollVote || isPollClose || isChainJoin ||
+            isChainClose || isChainLeave
 
         /**
          * §67 F3: the one-line summary any surface outside the
@@ -283,6 +292,8 @@ object TextEnvelope {
     const val KIND_POLL_CLOSE = "pollclose"
     const val KIND_CHAIN = "chain"
     const val KIND_CHAIN_JOIN = "chainjoin"
+    const val KIND_CHAIN_CLOSE = "chainclose"
+    const val KIND_CHAIN_LEAVE = "chainleave"
     const val KIND_SHARE_REQ = "sharereq"
     const val KIND_SHARE_REJ = "sharerej"
     const val KIND_SHARE_BEGIN = "sharebegin"
@@ -457,14 +468,20 @@ object TextEnvelope {
         )
 
     /** A sign-up chain header (§76.4): [body] is the topic. */
-    fun encodeChain(topic: String, chainId: String, format: String?): String =
+    fun encodeChain(
+        topic: String,
+        chainId: String,
+        format: String?,
+        description: String? = null
+    ): String =
         PREFIX + json.encodeToString(
             EnvelopeJson.serializer(),
             EnvelopeJson(
                 body = topic,
                 kind = KIND_CHAIN,
                 chainId = chainId,
-                chainFormat = format?.trim()?.takeIf { it.isNotEmpty() }
+                chainFormat = format?.trim()?.takeIf { it.isNotEmpty() },
+                chainDesc = description?.trim()?.takeIf { it.isNotEmpty() }?.take(100)
             )
         )
 
@@ -473,6 +490,20 @@ object TextEnvelope {
         PREFIX + json.encodeToString(
             EnvelopeJson.serializer(),
             EnvelopeJson(body = text, kind = KIND_CHAIN_JOIN, chainId = chainId)
+        )
+
+    /** The initiator ends a chain early (§111.1). */
+    fun encodeChainClose(chainId: String): String =
+        PREFIX + json.encodeToString(
+            EnvelopeJson.serializer(),
+            EnvelopeJson(body = "", kind = KIND_CHAIN_CLOSE, chainId = chainId)
+        )
+
+    /** A member leaves a chain (§111.1): their line is removed. */
+    fun encodeChainLeave(chainId: String): String =
+        PREFIX + json.encodeToString(
+            EnvelopeJson.serializer(),
+            EnvelopeJson(body = "", kind = KIND_CHAIN_LEAVE, chainId = chainId)
         )
 
     /**
@@ -674,6 +705,7 @@ object TextEnvelope {
                 voteSelections = parsed.voteSelections,
                 chainId = parsed.chainId,
                 chainFormat = parsed.chainFormat,
+                chainDesc = parsed.chainDesc,
                 shareRef = parsed.shareRef,
                 transferId = parsed.transferId,
                 transferAmount = parsed.transferAmount,

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.48 (§111): group chain polish — one tap to join, another to
+     leave; the roster shows avatars, names and join times; the
+     initiator can end a chain; an optional description on create;
+     long rosters collapse to a count plus the first few avatars. -->
+<resources>
+    <string name="chain_desc_label">说明（选填）</string>
+    <string name="chain_desc_hint">比如：周六晚上七点，老地方见</string>
+    <string name="chain_joined_count">已接 %1$d 人</string>
+    <string name="chain_view_all">查看全部</string>
+    <string name="chain_collapse">收起</string>
+    <string name="chain_leave">退出接龙</string>
+    <string name="chain_close">结束接龙</string>
+    <string name="chain_close_title">结束接龙</string>
+    <string name="chain_close_confirm">结束后大家不能再加入，名单就定下来了。</string>
+    <string name="chain_closed">已结束</string>
+    <string name="about_log_2348">群接龙更好用了：点一下加入、再点一下退出，名单上有头像、名字和加入时间；发起人能结束接龙；发起时能写一段说明；人多时卡片先收着，点一下再展开看完整名单。</string>
+</resources>

@@ -8377,14 +8377,10 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §110.3: version bump; v19–v24 untouched; schema-v25 in
-        // place with the pinned md5.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.47 / versionCode 99 (§110.3)",
-            gradle.contains("versionCode = 99") &&
-                gradle.contains("versionName = \"2.3.47\"")
-        )
+        // §110.3, retired in §111: the version pin lives only
+        // in the newest guard test — 2.3.48 / versionCode 100 is
+        // pinned by v2348_chainRelay below, and this §110 test no
+        // longer gets to claim the tree is 2.3.47.
         assertTrue(
             "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§110.3)",
             File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
@@ -8404,13 +8400,9 @@ class StructureGuardTest {
                 md5Hex(v25) == "15077a456f851c47f2fc4e5ef038f4b9"
         )
 
-        // §110.3: the About log tops at v2.3.47, v2.3.46 is history.
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.47 with v2.3.46 as history (§110.3)",
-            meScreens.contains("Triple(\"v2.3.47\", true, R.string.about_log_2347)") &&
-                meScreens.contains("Triple(\"v2.3.46\", false, R.string.about_log_2346)")
-        )
+        // §110.3, retired in §111: the About-top pin lives only
+        // in the newest guard test — the log now tops at v2.3.48
+        // (pinned by v2348_chainRelay below), v2.3.47 is history.
         val zh47 = Regex("name=\"([^\"]+)\"")
             .findAll(File(resDir, "values/strings_v2347.xml").readText())
             .map { it.groupValues[1] }.toSet()
@@ -8505,6 +8497,217 @@ class StructureGuardTest {
         ).readText()
         assertTrue(
             "the §106 no-nested-scroll guard is retained (§110.3)",
+            guardSelf.contains("fun v2343_crashHotfix_noNestedScroll()")
+        )
+    }
+
+    /**
+     * v2.3.48 (§111): group chain polish — one tap to join, another
+     * to leave; the roster shows avatars, names and join times; the
+     * initiator can end a chain and freeze the roster; the create
+     * dialog takes an optional description; long rosters collapse
+     * to a count plus the first few avatars. No new schema, no new
+     * permissions, no create_group_with_members call (the function
+     * is still unrunned server-side — see §110.3). Version nail is
+     * 2.3.48 / vc100. Payment surfaces are verified in place (§111.6).
+     */
+    @Test
+    fun v2348_chainRelay() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §111.6: version bump; v19–v24 untouched; schema-v25 in
+        // place with the pinned md5.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.48 / versionCode 100 (§111.6)",
+            gradle.contains("versionCode = 100") &&
+                gradle.contains("versionName = \"2.3.48\"")
+        )
+        assertTrue(
+            "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§111.6)",
+            File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
+                File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
+                File(projectRoot, "schema-v21.sql").readText()
+                    .contains("case when p_kind = 'gift' then 'gift_out'") &&
+                File(projectRoot, "schema-v22.sql").readText().contains("tcpay_checkins") &&
+                File(projectRoot, "schema-v23.sql").readText().contains("group_join_requests") &&
+                File(projectRoot, "schema-v24.sql").readText()
+                    .contains("group_transfer_ownership")
+        )
+        val v25 = File(projectRoot, "schema-v25.sql")
+        assertTrue(
+            "schema-v25.sql is in place with create_group_with_members and the pinned md5 (§111.6)",
+            v25.exists() &&
+                v25.readText().contains("create_group_with_members") &&
+                md5Hex(v25) == "15077a456f851c47f2fc4e5ef038f4b9"
+        )
+
+        // §111.6: the About log tops at v2.3.48, v2.3.47 is history.
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.48 with v2.3.47 as history (§111.6)",
+            meScreens.contains("Triple(\"v2.3.48\", true, R.string.about_log_2348)") &&
+                meScreens.contains("Triple(\"v2.3.47\", false, R.string.about_log_2347)")
+        )
+
+        // §111.6: the new strings exist in both locales, same keys.
+        val zh48 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2348.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en48 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2348.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2348 must exist in both locales with the same keys (§111.6)",
+            zh48.isNotEmpty() && zh48 == en48
+        )
+        assertTrue(
+            "strings_v2348 must carry the chain polish keys (§111.6)",
+            zh48.containsAll(
+                listOf(
+                    "chain_desc_label", "chain_desc_hint",
+                    "chain_joined_count", "chain_view_all",
+                    "chain_collapse", "chain_leave", "chain_close",
+                    "chain_close_title", "chain_close_confirm",
+                    "chain_closed", "about_log_2348"
+                )
+            )
+        )
+
+        // §111.1: the envelope carries the two new kinds and the
+        // optional description; both new rows are group data rows
+        // (so search/history/timeline/multi-select all skip them).
+        val envelope = File(root, "data/TextEnvelope.kt").readText()
+        assertTrue(
+            "the envelope registers chainleave/chainclose and the description field (§111.1)",
+            envelope.contains("KIND_CHAIN_LEAVE = \"chainleave\"") &&
+                envelope.contains("KIND_CHAIN_CLOSE = \"chainclose\"") &&
+                envelope.contains("val chainDesc: String? = null") &&
+                envelope.contains("isChainClose") &&
+                envelope.contains("isChainLeave") &&
+                envelope.contains("encodeChainLeave") &&
+                envelope.contains("encodeChainClose") &&
+                envelope.contains(
+                    "fun encodeChain(\n        topic: String,\n        chainId: String,\n        format: String?,\n        description: String? = null"
+                )
+        )
+        assertTrue(
+            "leave/close rows are group data rows (§111.1)",
+            envelope.contains("isChainClose || isChainLeave")
+        )
+
+        // §111.1: the aggregation folds leave rows and freezes the
+        // roster on the initiator's close row.
+        val funLogic = File(root, "data/GroupFunLogic.kt").readText()
+        assertTrue(
+            "ChainState carries the closed flag and close ms (§111.1)",
+            funLogic.contains("data class ChainState(") &&
+                funLogic.contains("val closed: Boolean") &&
+                funLogic.contains("val closedMs: Long")
+        )
+        assertTrue(
+            "chainState folds leave rows and the initiator's close (§111.1)",
+            funLogic.contains("fun chainState(") &&
+                funLogic.contains("isChainLeave") &&
+                funLogic.contains("isChainClose") &&
+                funLogic.contains("initiatorId")
+        )
+
+        // §111.1: the repository sends leave/close rows, and the
+        // group create function is still NOT called (§110.3).
+        val repo = File(root, "data/GroupRepository.kt").readText()
+        assertTrue(
+            "the repository sends chain leave/close rows (§111.1)",
+            repo.contains("fun sendChainLeave(") &&
+                repo.contains("fun sendChainClose(") &&
+                repo.contains("encodeChainLeave") &&
+                repo.contains("encodeChainClose")
+        )
+        assertTrue(
+            "the client still does not call create_group_with_members (§110.3)",
+            !repo.contains("create_group_with_members")
+        )
+
+        // §111.1/§111.4: the card shows avatars + names + join
+        // times, collapses long rosters, and the initiator can end
+        // the chain; the create dialog takes a description.
+        val groupScreen = File(root, "ui/groups/GroupChatScreen.kt").readText()
+        assertTrue(
+            "the chain card shows avatars, join times and collapses (§111.1)",
+            groupScreen.contains("chainStates: Map<String,") &&
+                groupScreen.contains("GroupFunLogic.ChainState") &&
+                groupScreen.contains("AvatarBlock(") &&
+                groupScreen.contains("ChatLogic.separatorLabel(") &&
+                groupScreen.contains("R.string.chain_view_all") &&
+                groupScreen.contains("R.string.chain_collapse")
+        )
+        assertTrue(
+            "the card wires leave/close and freezes joins after close (§111.1)",
+            groupScreen.contains("fun leaveChain(") &&
+                groupScreen.contains("fun closeChain(") &&
+                groupScreen.contains("onLeaveChain") &&
+                groupScreen.contains("onCloseChain") &&
+                groupScreen.contains("R.string.chain_leave") &&
+                groupScreen.contains("R.string.chain_close_title") &&
+                groupScreen.contains("enabled = !state.closed")
+        )
+        assertTrue(
+            "the create dialog takes an optional description (§111.1)",
+            groupScreen.contains("R.string.chain_desc_label") &&
+                groupScreen.contains("R.string.chain_desc_hint")
+        )
+
+        // §111.3: the conversation-list preview maps leave/close
+        // rows to [接龙] (their bodies are empty).
+        val mainScreen = File(root, "ui/main/MainScreen.kt").readText()
+        assertTrue(
+            "leave/close rows preview as [接龙] (§111.3)",
+            mainScreen.contains("decoded?.isChainClose == true") &&
+                mainScreen.contains("decoded?.isChainLeave == true")
+        )
+
+        // §111.4: chains stay group-only — 1:1 never passes the
+        // entry point, and temp rooms ban it at the attach panel.
+        val chatScreen = File(root, "ui/chats/ChatScreen.kt").readText()
+        assertTrue(
+            "1:1 chat never passes onStartChain (§111.4)",
+            !chatScreen.contains("onStartChain")
+        )
+        val tempScreen = File(root, "ui/chats/TempChatScreen.kt").readText()
+        val bubbles = File(root, "ui/chats/ChatBubbles.kt").readText()
+        assertTrue(
+            "temp rooms ban chains at the attach panel (§111.4)",
+            tempScreen.contains("roomRestricted = true") &&
+                bubbles.contains("!roomRestricted && onStartChain != null")
+        )
+
+        // §111.6: the new unit tests exist.
+        assertTrue(
+            "GroupFunLogicTest carries the §111 leave/close tests (§111.6)",
+            File(
+                projectRoot,
+                "app/src/test/java/com/tuxunchat/android/data/GroupFunLogicTest.kt"
+            ).readText().contains("chain_leaveThenRejoin_takesNewSlot")
+        )
+        assertTrue(
+            "TextEnvelopeTest carries the §111 description/leave/close tests (§111.6)",
+            File(
+                projectRoot,
+                "app/src/test/java/com/tuxunchat/android/data/TextEnvelopeTest.kt"
+            ).readText().contains("chainLeaveAndClose_areDataRows")
+        )
+
+        // §111.6: the §106 no-nested-scroll guard is retained.
+        val guardSelf = File(
+            projectRoot,
+            "app/src/test/java/com/tuxunchat/android/ui/StructureGuardTest.kt"
+        ).readText()
+        assertTrue(
+            "the §106 no-nested-scroll guard is retained (§111.6)",
             guardSelf.contains("fun v2343_crashHotfix_noNestedScroll()")
         )
     }

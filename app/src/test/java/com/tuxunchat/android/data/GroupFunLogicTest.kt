@@ -198,4 +198,122 @@ class GroupFunLogicTest {
         assertEquals(1, lines.size)
         assertEquals("自家的", lines[0].text)
     }
+
+    // ---- chains: leave / close (§111.1) ----
+
+    private fun leave(chainId: String = "c1") =
+        TextEnvelope.Decoded(
+            body = "",
+            kind = TextEnvelope.KIND_CHAIN_LEAVE,
+            chainId = chainId
+        )
+
+    private fun closeChain(chainId: String = "c1") =
+        TextEnvelope.Decoded(
+            body = "",
+            kind = TextEnvelope.KIND_CHAIN_CLOSE,
+            chainId = chainId
+        )
+
+    @Test
+    fun chain_leave_removesMyLine() {
+        val rows = listOf(
+            row("m1", "alice", 100, join(text = "爱丽丝")),
+            row("m2", "bob", 200, join(text = "鲍勃")),
+            row("m3", "alice", 300, leave())
+        )
+        val lines = GroupFunLogic.chainLines("c1", rows)
+        assertEquals(listOf("bob"), lines.map { it.senderId })
+    }
+
+    @Test
+    fun chain_leaveThenRejoin_takesNewSlot() {
+        // Alice leaves and rejoins: her slot restarts at the
+        // rejoin, so she lands behind Bob (not in her old slot).
+        val rows = listOf(
+            row("m1", "alice", 100, join(text = "爱丽丝")),
+            row("m2", "bob", 200, join(text = "鲍勃")),
+            row("m3", "alice", 300, leave()),
+            row("m4", "alice", 400, join(text = "爱丽丝又来了"))
+        )
+        val lines = GroupFunLogic.chainLines("c1", rows)
+        assertEquals(listOf("bob", "alice"), lines.map { it.senderId })
+        assertEquals(400L, lines[1].firstMs)
+    }
+
+    @Test
+    fun chain_closeByNonInitiator_isIgnored() {
+        val rows = listOf(
+            row("m1", "alice", 100, join(text = "爱丽丝")),
+            // Bob is not the initiator: his close row counts for nothing.
+            row("m2", "bob", 200, closeChain()),
+            row("m3", "carol", 300, join(text = "卡罗尔"))
+        )
+        val state = GroupFunLogic.chainState("c1", "alice", rows)
+        assertFalse(state.closed)
+        assertEquals(listOf("alice", "carol"), state.lines.map { it.senderId })
+    }
+
+    @Test
+    fun chain_closeAfterwards_joinsDoNotCount() {
+        val rows = listOf(
+            row("m1", "alice", 100, join(text = "爱丽丝")),
+            row("m2", "alice", 200, closeChain()),
+            row("m3", "bob", 300, join(text = "鲍勃来晚了"))
+        )
+        val state = GroupFunLogic.chainState("c1", "alice", rows)
+        assertTrue(state.closed)
+        assertEquals(200L, state.closedMs)
+        assertEquals(listOf("alice"), state.lines.map { it.senderId })
+    }
+
+    @Test
+    fun chain_joinAtCloseMs_counts() {
+        // A join landing in the exact close millisecond counts —
+        // same benefit-of-the-doubt as poll ballots (§76.3).
+        val rows = listOf(
+            row("m1", "alice", 100, join(text = "爱丽丝")),
+            row("m2", "bob", 200, join(text = "鲍勃")),
+            row("m3", "alice", 200, closeChain())
+        )
+        val state = GroupFunLogic.chainState("c1", "alice", rows)
+        assertTrue(state.closed)
+        assertEquals(listOf("alice", "bob"), state.lines.map { it.senderId })
+    }
+
+    @Test
+    fun chain_emptyLineJoin_countsAsJoin() {
+        // An empty line means "just my name" (§111.1): it still
+        // puts the member on the roster.
+        val rows = listOf(
+            row("m1", "alice", 100, join(text = ""))
+        )
+        val lines = GroupFunLogic.chainLines("c1", rows)
+        assertEquals(1, lines.size)
+        assertEquals("alice", lines[0].senderId)
+        assertEquals("", lines[0].text)
+    }
+
+    @Test
+    fun chain_leaveLeavesOthersAlone() {
+        val rows = listOf(
+            row("m1", "alice", 100, join(text = "爱丽丝")),
+            row("m2", "bob", 200, join(text = "鲍勃")),
+            row("m3", "carol", 250, join(text = "卡罗尔")),
+            row("m4", "bob", 300, leave())
+        )
+        val lines = GroupFunLogic.chainLines("c1", rows)
+        assertEquals(listOf("alice", "carol"), lines.map { it.senderId })
+    }
+
+    @Test
+    fun chainState_openChain_reportsOpen() {
+        val rows = listOf(
+            row("m1", "alice", 100, join(text = "爱丽丝"))
+        )
+        val state = GroupFunLogic.chainState("c1", "alice", rows)
+        assertFalse(state.closed)
+        assertEquals(0L, state.closedMs)
+        assertEquals(1, state.lines.size)
+    }
 }

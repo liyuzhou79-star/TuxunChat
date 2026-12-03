@@ -1972,12 +1972,13 @@ class GroupRepository(
     suspend fun sendChain(
         groupId: String,
         topic: String,
-        format: String
+        format: String,
+        description: String? = null
     ): String? {
         val chainId = java.util.UUID.randomUUID().toString()
         val sent = sendGroupEnvelope(
             groupId,
-            TextEnvelope.encodeChain(topic, chainId, format)
+            TextEnvelope.encodeChain(topic, chainId, format, description)
         )
         return if (sent) chainId else null
     }
@@ -1991,6 +1992,14 @@ class GroupRepository(
         groupId,
         TextEnvelope.encodeChainJoin(chainId, text)
     )
+
+    /** Leaves a chain (§111.1): my line is removed. */
+    suspend fun sendChainLeave(groupId: String, chainId: String): Boolean =
+        sendGroupEnvelope(groupId, TextEnvelope.encodeChainLeave(chainId))
+
+    /** The initiator ends a chain early (§111.1). */
+    suspend fun sendChainClose(groupId: String, chainId: String): Boolean =
+        sendGroupEnvelope(groupId, TextEnvelope.encodeChainClose(chainId))
 
     /**
      * Sends a TCPay packet card into the group (§86.2): the server

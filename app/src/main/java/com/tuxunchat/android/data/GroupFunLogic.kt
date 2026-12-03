@@ -117,35 +117,95 @@ object GroupFunLogic {
     )
 
     /**
-     * Aggregates a chain's lines (§76.4): one line per member —
-     * the text of their LAST join — ordered by when each member
-     * FIRST joined, so editing your line never moves your slot.
+     * A chain's aggregated state (§111.1): the roster plus whether
+     * the initiator has ended it (and when — joins at or before
+     * that ms still count, like poll ballots at the close).
      */
-    fun chainLines(chainId: String, rows: List<FunRow>): List<ChainLine> {
-        val joins = rows.filter { it.decoded.isChainJoin && it.decoded.chainId == chainId }
-        return joins.groupBy { it.senderId }
-            .map { (sender, mine) ->
-                val first = mine.minWithOrNull(
+    data class ChainState(
+        val lines: List<ChainLine> = emptyList(),
+        val closed: Boolean = false,
+        val closedMs: Long = 0L
+    )
+
+    /**
+     * Aggregates a chain's lines (§76.4, extended §111.1): one line
+     * per member — the text of their LAST join — ordered by when
+     * each member FIRST joined, so editing your line never moves
+     * your slot. §111.1 folding rules:
+     * - Only the initiator's close row closes the chain (the
+     *   envelope is forgeable in-group, so authority comes from
+     *   the sender match, same as [tallyPoll]); rows after the
+     *   close ms do not count.
+     * - A leave row clears the member's line and slot; rejoining
+     *   afterwards starts a fresh slot (firstMs restarts).
+     * - A join with an empty body still counts as a join (the
+     *   member's name alone is their line).
+     * - [initiatorId] null means "no close filtering" (the old
+     *   two-arg call shape, kept for the §76.4 tests); leave
+     *   folding always applies.
+     */
+    fun chainLines(
+        chainId: String,
+        rows: List<FunRow>,
+        initiatorId: String? = null
+    ): List<ChainLine> = chainState(chainId, initiatorId, rows).lines
+
+    fun chainState(
+        chainId: String,
+        initiatorId: String?,
+        rows: List<FunRow>
+    ): ChainState {
+        val closedMs = if (initiatorId == null) {
+            0L
+        } else {
+            rows.filter {
+                it.decoded.isChainClose && it.decoded.chainId == chainId &&
+                    it.senderId == initiatorId
+            }.minOfOrNull { it.createdMs } ?: 0L
+        }
+        val joins = rows.filter {
+            (it.decoded.isChainJoin || it.decoded.isChainLeave) &&
+                it.decoded.chainId == chainId &&
+                (closedMs == 0L || it.createdMs <= closedMs)
+        }
+        val lines = joins.groupBy { it.senderId }
+            .mapNotNull { (sender, mine) ->
+                val ordered = mine.sortedWith(
                     compareBy<FunRow> { it.createdMs }.thenBy { it.messageId }
-                )!!
-                val last = mine.maxWithOrNull(
-                    compareBy<FunRow> { it.createdMs }.thenBy { it.messageId }
-                )!!
-                ChainLine(
-                    senderId = sender,
-                    text = last.decoded.body,
-                    firstMs = first.createdMs,
-                    messageId = last.messageId
-                ) to first
+                )
+                var current: ChainLine? = null
+                // The first row id of the CURRENT stint: a leave
+                // restarts the slot, so the tie-break restarts too
+                // (a pre-leave row id must never order a rejoin).
+                var firstRowId = ""
+                for (row in ordered) {
+                    if (row.decoded.isChainLeave) {
+                        current = null
+                    } else {
+                        if (current == null) firstRowId = row.messageId
+                        current = ChainLine(
+                            senderId = sender,
+                            text = row.decoded.body,
+                            firstMs = current?.firstMs ?: row.createdMs,
+                            messageId = row.messageId
+                        )
+                    }
+                }
+                current?.let { it to firstRowId }
             }
             // §77 F3: the slot order's tie-break is the FIRST
             // join's row id — a value that never changes. (It used
             // to be the last join's id, so on a firstMs tie an edit
             // could move the editor's slot.)
             .sortedWith(
-                compareBy<Pair<ChainLine, FunRow>> { it.first.firstMs }
-                    .thenBy { it.second.messageId }
+                compareBy<Pair<ChainLine, String>> { it.first.firstMs }
+                    .thenBy { it.second }
             )
             .map { it.first }
+        return ChainState(
+            lines = lines,
+            closed = closedMs > 0L,
+            closedMs = closedMs
+        )
     }
 }

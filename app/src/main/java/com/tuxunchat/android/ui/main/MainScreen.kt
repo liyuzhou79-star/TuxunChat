@@ -1282,7 +1282,8 @@ private fun summaryTextFor(
     decoded?.isPoll == true || decoded?.isPollVote == true ||
         decoded?.isPollClose == true ->
         stringResource(R.string.main_summary_poll)
-    decoded?.isChain == true || decoded?.isChainJoin == true ->
+    decoded?.isChain == true || decoded?.isChainJoin == true ||
+        decoded?.isChainClose == true || decoded?.isChainLeave == true ->
         stringResource(R.string.main_summary_chain)
     // §79: share rows preview as their kind label too.
     decoded?.isShareRow == true -> stringResource(R.string.main_summary_share)

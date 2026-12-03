@@ -977,7 +977,7 @@ fun GroupChatScreen(
         mutableStateOf<Map<String, com.tuxunchat.android.data.GroupFunLogic.PollTally>>(emptyMap())
     }
     var chainStates by remember {
-        mutableStateOf<Map<String, List<com.tuxunchat.android.data.GroupFunLogic.ChainLine>>>(emptyMap())
+        mutableStateOf<Map<String, com.tuxunchat.android.data.GroupFunLogic.ChainState>>(emptyMap())
     }
     var pollDialogOpen by remember { mutableStateOf(false) }
     var chainDialogOpen by remember { mutableStateOf(false) }
@@ -1039,7 +1039,8 @@ fun GroupChatScreen(
                         ?: return@mapNotNull null
                     if (!(decoded.isPoll || decoded.isPollVote ||
                             decoded.isPollClose || decoded.isChain ||
-                            decoded.isChainJoin)
+                            decoded.isChainJoin || decoded.isChainClose ||
+                            decoded.isChainLeave)
                     ) {
                         return@mapNotNull null
                     }
@@ -1067,7 +1068,7 @@ fun GroupChatScreen(
             val chains = rows.filter { it.decoded.isChain }.associate { header ->
                 val cid = header.decoded.chainId ?: header.messageId
                 header.messageId to com.tuxunchat.android.data.GroupFunLogic
-                    .chainLines(cid, rows)
+                    .chainState(cid, header.senderId, rows)
             }
             tallies to chains
         }
@@ -1097,6 +1098,24 @@ fun GroupChatScreen(
         val cid = app.groups.decryptEnvelope(header)?.chainId ?: return
         scope.launch {
             if (!app.groups.sendChainJoin(groupId, cid, text)) {
+                snackbar.showSnackbar(funSendFailedText)
+            }
+        }
+    }
+
+    fun leaveChain(header: LocalGroupMessage) {
+        val cid = app.groups.decryptEnvelope(header)?.chainId ?: return
+        scope.launch {
+            if (!app.groups.sendChainLeave(groupId, cid)) {
+                snackbar.showSnackbar(funSendFailedText)
+            }
+        }
+    }
+
+    fun closeChain(header: LocalGroupMessage) {
+        val cid = app.groups.decryptEnvelope(header)?.chainId ?: return
+        scope.launch {
+            if (!app.groups.sendChainClose(groupId, cid)) {
                 snackbar.showSnackbar(funSendFailedText)
             }
         }
@@ -1564,6 +1583,8 @@ fun GroupChatScreen(
                             onVote = { message, selection -> castVote(message, selection) },
                             onClosePoll = { message -> closePoll(message) },
                             onJoinChain = { message, text -> joinChain(message, text) },
+                            onLeaveChain = { message -> leaveChain(message) },
+                            onCloseChain = { message -> closeChain(message) },
                             onOpenLocation = { location ->
                                 com.tuxunchat.android.data.LocationViewBus.set(location)
                                 onOpenLocationView()
@@ -2046,9 +2067,11 @@ fun GroupChatScreen(
 
     if (chainDialogOpen) {
         // §76.4: start a chain — a topic plus one format line the
-        // members fill in one after another.
+        // members fill in one after another. §111.1 adds an
+        // optional description ("what this is about").
         var topic by remember { mutableStateOf("") }
         var format by remember { mutableStateOf("") }
+        var description by remember { mutableStateOf("") }
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { chainDialogOpen = false },
             title = {
@@ -2063,6 +2086,19 @@ fun GroupChatScreen(
                             Text(stringResource(com.tuxunchat.android.R.string.chain_topic_label))
                         },
                         singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    androidx.compose.material3.OutlinedTextField(
+                        value = description,
+                        onValueChange = { description = it.take(100) },
+                        label = {
+                            Text(stringResource(com.tuxunchat.android.R.string.chain_desc_label))
+                        },
+                        placeholder = {
+                            Text(stringResource(com.tuxunchat.android.R.string.chain_desc_hint))
+                        },
+                        maxLines = 2,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(Modifier.height(8.dp))
@@ -2086,9 +2122,10 @@ fun GroupChatScreen(
                     onClick = {
                         val t = topic.trim()
                         val f = format.trim()
+                        val d = description.trim()
                         chainDialogOpen = false
                         scope.launch {
-                            if (app.groups.sendChain(groupId, t, f) == null) {
+                            if (app.groups.sendChain(groupId, t, f, d) == null) {
                                 snackbar.showSnackbar(funSendFailedText)
                             }
                         }
@@ -2344,9 +2381,9 @@ private fun GroupMessageList(
     onRemind: (LocalGroupMessage) -> Unit = {},
     groupNicknames: Map<String, String> = emptyMap(),
     mentionNames: Map<String, String> = emptyMap(),
-    /** §76.3/§76.4: poll tallies / chain lines keyed by header message id. */
+    /** §76.3/§76.4: poll tallies / chain states keyed by header message id. */
     pollTallies: Map<String, com.tuxunchat.android.data.GroupFunLogic.PollTally> = emptyMap(),
-    chainStates: Map<String, List<com.tuxunchat.android.data.GroupFunLogic.ChainLine>> = emptyMap(),
+    chainStates: Map<String, com.tuxunchat.android.data.GroupFunLogic.ChainState> = emptyMap(),
     /** §86.4: packet-card states by packet id (the TCPay cache — server reads). */
     packetStates: Map<String, com.tuxunchat.android.data.TcpayRepository.PacketState> = emptyMap(),
     /** §86.4: tapping a packet card opens its claim sheet. */
@@ -2354,6 +2391,8 @@ private fun GroupMessageList(
     onVote: (LocalGroupMessage, List<Int>) -> Unit = { _, _ -> },
     onClosePoll: (LocalGroupMessage) -> Unit = {},
     onJoinChain: (LocalGroupMessage, String) -> Unit = { _, _ -> },
+    onLeaveChain: (LocalGroupMessage) -> Unit = {},
+    onCloseChain: (LocalGroupMessage) -> Unit = {},
     onOpenLocation: (com.tuxunchat.android.data.LocationData) -> Unit = {},
     /** §74.7: the host's own-bubble colour paint, threaded to each bubble. */
     ownBubblePaint: com.tuxunchat.android.util.OwnBubbleColors.Paint? = null,
@@ -2523,7 +2562,8 @@ private fun GroupMessageList(
                             mine = item.message.isMine(myId),
                             ownBubblePaint = ownBubblePaint,
                             pollTally = pollTallies[item.message.id],
-                            chainLines = chainStates[item.message.id],
+                            chainState = chainStates[item.message.id],
+                            avatarPathOf = { userId -> senderProfiles[userId]?.avatarPath },
                             nameOf = { userId ->
                                 groupNicknames[userId]
                                     ?: senderProfiles[userId]?.let {
@@ -2542,6 +2582,8 @@ private fun GroupMessageList(
                             onJoinChain = { text ->
                                 onJoinChain(item.message, text)
                             },
+                            onLeaveChain = { onLeaveChain(item.message) },
+                            onCloseChain = { onCloseChain(item.message) },
                             onOpenLocation = onOpenLocation,
                             packetStates = packetStates,
                             onOpenPacket = onOpenPacket,
@@ -2655,11 +2697,15 @@ private fun GroupMessageBubble(
     // §76.3/§76.4: the aggregated card state for a poll/chain
     // header row, computed by the host from every data row.
     pollTally: com.tuxunchat.android.data.GroupFunLogic.PollTally? = null,
-    chainLines: List<com.tuxunchat.android.data.GroupFunLogic.ChainLine>? = null,
+    chainState: com.tuxunchat.android.data.GroupFunLogic.ChainState? = null,
     nameOf: (String) -> String = { it },
+    /** §111.1: the roster avatar path for a member id (null = no photo yet). */
+    avatarPathOf: (String) -> String? = { null },
     onVote: (List<Int>) -> Unit = {},
     onClosePoll: () -> Unit = {},
     onJoinChain: (String) -> Unit = {},
+    onLeaveChain: () -> Unit = {},
+    onCloseChain: () -> Unit = {},
     // §76.6: tap on a location bubble opens the in-app map page.
     onOpenLocation: (com.tuxunchat.android.data.LocationData) -> Unit = {},
     /** §86.4: packet-card states by packet id (the TCPay cache — server reads). */
@@ -2913,10 +2959,15 @@ private fun GroupMessageBubble(
     if (decoded?.isChain == true) {
         GroupChainCard(
             decoded = decoded,
-            lines = chainLines.orEmpty(),
+            state = chainState
+                ?: com.tuxunchat.android.data.GroupFunLogic.ChainState(),
             myId = myProfile?.id,
+            initiatorId = message.senderId,
             nameOf = nameOf,
-            onJoinChain = onJoinChain
+            avatarPathOf = avatarPathOf,
+            onJoinChain = onJoinChain,
+            onLeaveChain = onLeaveChain,
+            onCloseChain = onCloseChain
         )
         return
     }
@@ -4138,21 +4189,32 @@ private fun GroupPollCard(
 }
 
 /**
- * The chain card (§76.4): the topic, the format line, then one
- * numbered line per member in first-join order. The join button
- * opens an editor prefilled with the format; a member who already
- * has a line edits it in place (the slot never moves).
+ * The chain card (§76.4, reworked §111.1): the topic, the optional
+ * description, the format line, then the roster — collapsed to a
+ * count plus the first few avatars, expandable to the full numbered
+ * list (avatar + name + line + join time). One tap joins, another
+ * tap leaves; the initiator can end the chain (a frozen record
+ * after that). The card is a plain Surface, never a scrolling
+ * component (§106).
  */
 @Composable
 private fun GroupChainCard(
     decoded: com.tuxunchat.android.data.TextEnvelope.Decoded,
-    lines: List<com.tuxunchat.android.data.GroupFunLogic.ChainLine>,
+    state: com.tuxunchat.android.data.GroupFunLogic.ChainState,
     myId: String?,
+    initiatorId: String,
     nameOf: (String) -> String,
-    onJoinChain: (String) -> Unit
+    avatarPathOf: (String) -> String?,
+    onJoinChain: (String) -> Unit,
+    onLeaveChain: () -> Unit,
+    onCloseChain: () -> Unit
 ) {
+    var expanded by remember { mutableStateOf(false) }
     var editorOpen by remember { mutableStateOf(false) }
+    var closeConfirmOpen by remember { mutableStateOf(false) }
+    val lines = state.lines
     val myLine = lines.firstOrNull { it.senderId == myId }
+    val iAmInitiator = myId != null && myId == initiatorId
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -4174,12 +4236,33 @@ private fun GroupChainCard(
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary
                 )
+                if (state.closed) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        stringResource(com.tuxunchat.android.R.string.chain_closed),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .background(
+                                MaterialTheme.colorScheme.surfaceContainerHighest,
+                                RoundedCornerShape(8.dp)
+                            )
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
             }
             Spacer(Modifier.height(8.dp))
             Text(
                 decoded.body,
                 style = MaterialTheme.typography.titleMedium
             )
+            if (!decoded.chainDesc.isNullOrBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    decoded.chainDesc,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
             if (!decoded.chainFormat.isNullOrBlank()) {
                 Text(
                     stringResource(
@@ -4191,13 +4274,60 @@ private fun GroupChainCard(
                 )
             }
             Spacer(Modifier.height(8.dp))
+            Text(
+                stringResource(
+                    com.tuxunchat.android.R.string.chain_joined_count,
+                    lines.size
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             if (lines.isEmpty()) {
                 Text(
                     stringResource(com.tuxunchat.android.R.string.chain_empty),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            } else if (!expanded) {
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    lines.take(4).forEach { line ->
+                        com.tuxunchat.android.ui.common.AvatarBlock(
+                            displayName = nameOf(line.senderId),
+                            username = line.senderId,
+                            size = 28,
+                            avatarPath = avatarPathOf(line.senderId),
+                            modifier = Modifier.padding(end = 6.dp)
+                        )
+                    }
+                    if (lines.size > 4) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(28.dp)
+                                .background(
+                                    MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    RoundedCornerShape(8.dp)
+                                )
+                        ) {
+                            Text(
+                                "+${lines.size - 4}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    androidx.compose.material3.TextButton(
+                        onClick = { expanded = true }
+                    ) {
+                        Text(
+                            stringResource(com.tuxunchat.android.R.string.chain_view_all)
+                        )
+                    }
+                }
             } else {
+                Spacer(Modifier.height(4.dp))
                 lines.forEachIndexed { index, line ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -4205,7 +4335,7 @@ private fun GroupChainCard(
                             .fillMaxWidth()
                             .padding(vertical = 3.dp)
                             .then(
-                                if (line.senderId == myId) {
+                                if (line.senderId == myId && !state.closed) {
                                     Modifier.clickable { editorOpen = true }
                                 } else {
                                     Modifier
@@ -4218,29 +4348,72 @@ private fun GroupChainCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.width(28.dp)
                         )
-                        Text(
-                            nameOf(line.senderId),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.primary,
+                        com.tuxunchat.android.ui.common.AvatarBlock(
+                            displayName = nameOf(line.senderId),
+                            username = line.senderId,
+                            size = 28,
+                            avatarPath = avatarPathOf(line.senderId),
                             modifier = Modifier.padding(end = 8.dp)
                         )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                nameOf(line.senderId),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            if (line.text.isNotBlank()) {
+                                Text(
+                                    line.text,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                        }
                         Text(
-                            line.text,
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f)
+                            com.tuxunchat.android.data.ChatLogic.separatorLabel(
+                                line.firstMs,
+                                java.time.ZoneId.systemDefault(),
+                                System.currentTimeMillis()
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Row {
+                    Spacer(Modifier.weight(1f))
+                    androidx.compose.material3.TextButton(
+                        onClick = { expanded = false }
+                    ) {
+                        Text(
+                            stringResource(com.tuxunchat.android.R.string.chain_collapse)
                         )
                     }
                 }
             }
             Spacer(Modifier.height(6.dp))
-            Row {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (iAmInitiator && !state.closed) {
+                    androidx.compose.material3.TextButton(
+                        onClick = { closeConfirmOpen = true },
+                        colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    ) {
+                        Text(
+                            stringResource(com.tuxunchat.android.R.string.chain_close)
+                        )
+                    }
+                }
                 Spacer(Modifier.weight(1f))
                 androidx.compose.material3.TextButton(
+                    enabled = !state.closed,
                     onClick = { editorOpen = true }
                 ) {
                     Text(
                         stringResource(
-                            if (myLine != null) {
+                            if (state.closed) {
+                                com.tuxunchat.android.R.string.chain_closed
+                            } else if (myLine != null) {
                                 com.tuxunchat.android.R.string.chain_edit_mine
                             } else {
                                 com.tuxunchat.android.R.string.chain_join
@@ -4252,8 +4425,12 @@ private fun GroupChainCard(
         }
     }
     if (editorOpen) {
+        // §111.1: the format line is only the placeholder now —
+        // the old prefilled value shipped the hint itself as the
+        // member's line. Submit is always enabled: an empty line
+        // means "just my name".
         var text by remember {
-            mutableStateOf(myLine?.text ?: decoded.chainFormat.orEmpty())
+            mutableStateOf(myLine?.text ?: "")
         }
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { editorOpen = false },
@@ -4275,12 +4452,14 @@ private fun GroupChainCard(
                     label = {
                         Text(stringResource(com.tuxunchat.android.R.string.chain_line_label))
                     },
+                    placeholder = {
+                        Text(decoded.chainFormat.orEmpty())
+                    },
                     modifier = Modifier.fillMaxWidth()
                 )
             },
             confirmButton = {
                 androidx.compose.material3.TextButton(
-                    enabled = text.isNotBlank(),
                     onClick = {
                         val value = text.trim()
                         editorOpen = false
@@ -4289,8 +4468,49 @@ private fun GroupChainCard(
                 ) { Text(stringResource(com.tuxunchat.android.R.string.chain_send)) }
             },
             dismissButton = {
+                Row {
+                    if (myLine != null) {
+                        androidx.compose.material3.TextButton(
+                            onClick = {
+                                editorOpen = false
+                                onLeaveChain()
+                            },
+                            colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                                contentColor = MaterialTheme.colorScheme.error
+                            )
+                        ) {
+                            Text(
+                                stringResource(com.tuxunchat.android.R.string.chain_leave)
+                            )
+                        }
+                    }
+                    androidx.compose.material3.TextButton(
+                        onClick = { editorOpen = false }
+                    ) { Text(stringResource(com.tuxunchat.android.R.string.common_cancel)) }
+                }
+            }
+        )
+    }
+    if (closeConfirmOpen) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { closeConfirmOpen = false },
+            title = {
+                Text(stringResource(com.tuxunchat.android.R.string.chain_close_title))
+            },
+            text = {
+                Text(stringResource(com.tuxunchat.android.R.string.chain_close_confirm))
+            },
+            confirmButton = {
                 androidx.compose.material3.TextButton(
-                    onClick = { editorOpen = false }
+                    onClick = {
+                        closeConfirmOpen = false
+                        onCloseChain()
+                    }
+                ) { Text(stringResource(com.tuxunchat.android.R.string.chain_close)) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { closeConfirmOpen = false }
                 ) { Text(stringResource(com.tuxunchat.android.R.string.common_cancel)) }
             }
         )

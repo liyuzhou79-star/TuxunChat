@@ -266,6 +266,41 @@ class TextEnvelopeTest {
     }
 
     @Test
+    fun chainDescription_roundtrip() {
+        val header = TextEnvelope.decode(
+            TextEnvelope.encodeChain(
+                "聚餐报名", "c-1", "名字 - 人数", "周六晚上七点，老地方见"
+            )
+        )
+        assertTrue(header.isChain)
+        assertEquals("周六晚上七点，老地方见", header.chainDesc)
+    }
+
+    @Test
+    fun chainDescription_blankIsNone() {
+        val blank = TextEnvelope.decode(
+            TextEnvelope.encodeChain("聚餐报名", "c-1", null, "   ")
+        )
+        assertEquals(null, blank.chainDesc)
+    }
+
+    @Test
+    fun chainLeaveAndClose_areDataRows() {
+        val leave = TextEnvelope.decode(
+            TextEnvelope.encodeChainLeave("c-1")
+        )
+        assertTrue(leave.isChainLeave)
+        assertTrue(leave.isGroupDataRow)
+        assertEquals("c-1", leave.chainId)
+        val close = TextEnvelope.decode(
+            TextEnvelope.encodeChainClose("c-1")
+        )
+        assertTrue(close.isChainClose)
+        assertTrue(close.isGroupDataRow)
+        assertEquals("c-1", close.chainId)
+    }
+
+    @Test
     fun pollPayload_decodesOnOldShapeUnknownKeysIgnored() {
         // An envelope carrying keys this build does not know must
         // still decode (env2 ignores unknown keys) — the property
