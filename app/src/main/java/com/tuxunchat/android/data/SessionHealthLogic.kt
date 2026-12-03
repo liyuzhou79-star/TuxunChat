@@ -15,6 +15,13 @@ package com.tuxunchat.android.data
  *     and calling it expired used to lock healthy accounts out
  *     (and re-using a rotated token can trip GoTrue's reuse
  *     detection and revoke every session of the user).
+ *  3. Snapshot ownership (§118.7) — a snapshot is written for
+ *     the account the LIVE session belongs to, not for whichever
+ *     account the device happens to be bound to at that moment:
+ *     the session is authoritative, the binding is a copy of the
+ *     same fact, and a null binding must never drop a live
+ *     rotation (that gap is how a snapshot went stale and the
+ *     next cold start imported a dead token).
  *
  * The classification reads machine signals only: the IO/network
  * shape via [NetErrorLogic], the RestException's machine error
@@ -36,6 +43,18 @@ object SessionHealthLogic {
         if (storedRefreshToken.isNullOrBlank()) return true
         return storedRefreshToken != newRefreshToken
     }
+
+    /**
+     * Which account a live session's snapshot belongs to (§118.7):
+     * the session's own user id, full stop. The device binding is
+     * the same fact copied elsewhere — it must never gate the
+     * write, and a session with no user id has no owner: falling
+     * back to the binding would write one account's token under
+     * another account's row. [boundUid] is taken only so the call
+     * site reads the precedence aloud (session wins over binding).
+     */
+    fun snapshotUid(sessionUserId: String?, boundUid: String?): String? =
+        sessionUserId?.takeIf { it.isNotBlank() }
 
     /** GoTrue machine codes / description fragments that mean "this refresh token is dead". */
     private val REJECTION_MARKERS = listOf(

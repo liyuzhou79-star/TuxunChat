@@ -61,6 +61,9 @@ fun PacketCard(
     skin: TcpayLogic.GiftSkin?,
     blessing: String?,
     state: TcpayRepository.PacketState?,
+    // §118.1: the sender's avatar, shown on top of the card.
+    senderAvatarPath: String? = null,
+    senderUsername: String = "",
     onOpen: () -> Unit
 ) {
     // §86.4: an active card flips to "closed" on its own when the
@@ -108,6 +111,12 @@ fun PacketCard(
                 .clickable(onClick = onOpen)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
+                // §118.1: who sent this packet.
+                CenteredCardSender(
+                    avatarPath = senderAvatarPath,
+                    displayName = senderName,
+                    username = senderUsername
+                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier

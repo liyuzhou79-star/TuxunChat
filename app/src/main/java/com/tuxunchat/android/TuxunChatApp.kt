@@ -108,6 +108,12 @@ class TuxunChatApp : Application() {
     /** Screenshot-blocked temp conversations (§59.17). */
     lateinit var tempConvs: com.tuxunchat.android.data.TempRepository
         private set
+    /** Unclaimed transfers per peer, for the list flag (§118.1). */
+    lateinit var pendingTransfers: com.tuxunchat.android.data.PendingTransfersStore
+        private set
+    /** Temporary-room pins and destructions, per account (§118.1). */
+    lateinit var tempRoomPrefs: com.tuxunchat.android.data.TempRoomPrefsStore
+        private set
     /** Message reminders (§59.10), per-account store. */
     lateinit var reminders: com.tuxunchat.android.data.RemindersStore
         private set
@@ -230,6 +236,8 @@ class TuxunChatApp : Application() {
         pinnedMessages.bindAccount(uid)
         recalledTexts.bindAccount(uid)
         remarks.bindAccount(uid)
+        pendingTransfers.bindAccount(uid)
+        tempRoomPrefs.bindAccount(uid)
         tags.bindAccount(uid)
         // §66 F2: reminder alarms follow the account. Alarms are
         // system-held and know nothing of accounts: without this,
@@ -300,6 +308,8 @@ class TuxunChatApp : Application() {
         destroySchedule = com.tuxunchat.android.data.DestroyScheduleStore(this)
         moments = MomentsRepository()
         tcpay = TcpayRepository()
+        pendingTransfers = com.tuxunchat.android.data.PendingTransfersStore(this)
+        tempRoomPrefs = com.tuxunchat.android.data.TempRoomPrefsStore(this)
         profileRepo = ProfileRepository()
         music = com.tuxunchat.android.data.MusicRepository(profileRepo)
         notifier = MessageNotifier(this)
@@ -309,6 +319,7 @@ class TuxunChatApp : Application() {
             notifier = notifier,
             settings = settings,
             remarksProvider = { remarks.remarks.value },
+            pendingTransfersProvider = { pendingTransfers },
             isForeground = { inForeground },
             callActiveProvider = {
                 callController.state.value !is
@@ -451,5 +462,19 @@ class TuxunChatApp : Application() {
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
             override fun onActivityDestroyed(activity: Activity) = Unit
         })
+        // §118.1: the home-screen icon badge follows the same unread
+        // total as the bottom tab badge (muted conversations
+        // excluded); zero removes it. The collector starts once —
+        // chat and groups are wired by now.
+        appScope.launch {
+            kotlinx.coroutines.flow.combine(
+                chat.totalUnread, groups.totalGroupUnread
+            ) { oneToOne, group -> oneToOne + group }
+                .collect { total ->
+                    com.tuxunchat.android.util.LauncherBadge.apply(
+                        this@TuxunChatApp, total
+                    )
+                }
+        }
     }
 }

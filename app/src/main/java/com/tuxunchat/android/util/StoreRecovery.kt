@@ -45,12 +45,16 @@ object StoreRecovery {
     const val PINS = "pins"
     /** §116.1: recalled-text snapshots for re-editing. */
     const val RECALLED = "recalled"
+    /** §118.1: unclaimed-transfer notes for the conversation list. */
+    const val PENDING_TRANSFERS = "pending_transfers"
+    /** §118.1: temporary-room pins and destructions. */
+    const val TEMP_ROOM_PREFS = "temp_room_prefs"
 
     /** Display order for the notice (roughly: most important first). */
     val ALL_LABELS = listOf(
         CHAT, GROUP, FAVORITES, DRAFTS, REMARKS, STICKERS, TAGS,
         DESTROY, ACCOUNTS, SETTINGS, VIDEO_SUBS, REMINDERS, MOMENTS_DRAFT, PINS,
-        RECALLED
+        RECALLED, PENDING_TRANSFERS, TEMP_ROOM_PREFS
     )
 
     private const val FILE = "store_recovery"

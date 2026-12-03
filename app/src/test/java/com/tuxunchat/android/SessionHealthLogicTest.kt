@@ -160,4 +160,29 @@ class SessionHealthLogicTest {
             AuthLandingLogic.onBack(AuthLandingLogic.View.FORM, true, 0)
         )
     }
+
+    // ---- snapshot ownership (§118.7) ----
+
+    @Test
+    fun snapshotUidFollowsSessionWhenBindingIsNull() {
+        assertEquals("uid-1", SessionHealthLogic.snapshotUid("uid-1", null))
+    }
+
+    @Test
+    fun snapshotUidWhenBothAgree() {
+        assertEquals("uid-1", SessionHealthLogic.snapshotUid("uid-1", "uid-1"))
+    }
+
+    @Test
+    fun snapshotUidIsNullWithoutASessionUid() {
+        assertEquals(null, SessionHealthLogic.snapshotUid(null, "uid-2"))
+        assertEquals(null, SessionHealthLogic.snapshotUid("", "uid-2"))
+    }
+
+    @Test
+    fun snapshotUidFollowsSessionWhenBindingDiffers() {
+        // Falling back to the binding would write one account's
+        // token under another account's row.
+        assertEquals("uid-1", SessionHealthLogic.snapshotUid("uid-1", "uid-2"))
+    }
 }

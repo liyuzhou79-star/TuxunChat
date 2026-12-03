@@ -62,6 +62,9 @@ fun TransferCard(
     state: TcpayRepository.TransferState?,
     claiming: Boolean,
     claimError: String?,
+    // §118.1: the sender's avatar, shown on top of the card.
+    senderAvatarPath: String? = null,
+    senderUsername: String = "",
     onClaim: () -> Unit,
     onRetryStatus: () -> Unit,
     onOpenWallet: () -> Unit
@@ -107,7 +110,16 @@ fun TransferCard(
                 .fillMaxWidth(0.86f)
                 .clickable(onClick = onOpenWallet)
         ) {
-            Column(modifier = Modifier.padding(16.dp)) {
+            // §118.1: the card is compacted (12dp padding, tighter
+            // spacers) — the old 16dp + 10dp stack left visibly
+            // empty space under the status line.
+            Column(modifier = Modifier.padding(12.dp)) {
+                // §118.1: who sent this transfer.
+                CenteredCardSender(
+                    avatarPath = senderAvatarPath,
+                    displayName = senderName,
+                    username = senderUsername
+                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     // The coin mark (§85.1): a theme-container disc
                     // with the currency sign — our own mark, not the
@@ -148,7 +160,7 @@ fun TransferCard(
                     }
                 }
                 if (!note.isNullOrBlank()) {
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(4.dp))
                     Text(
                         note,
                         style = MaterialTheme.typography.bodyMedium,
@@ -157,7 +169,7 @@ fun TransferCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
                 when (display) {
                     TcpayLogic.TransferStatus.PENDING -> {
                         if (!mine) {

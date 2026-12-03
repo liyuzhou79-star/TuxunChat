@@ -232,6 +232,29 @@ class LocalChatStore(context: Context) {
     }
 
     /**
+     * Destroying a temp room on this device (§118.1): every local
+     * row of the room goes, and the server ids are remembered in
+     * the deleted set so the next sync does not resurrect them —
+     * same semantics as [deleteLocalMany], filtered by [roomId]
+     * instead of by id set. The server row and the peer are
+     * untouched (there is no DELETE policy to call).
+     */
+    suspend fun deleteTempRoomMessages(roomId: String) {
+        mutex.withLock {
+            val doomed = data.messages.filter { it.tempId == roomId }
+            if (doomed.isEmpty()) return@withLock
+            val doomedIds = doomed.mapTo(HashSet()) { it.id }
+            data = data.copy(
+                messages = data.messages.filterNot { it.id in doomedIds },
+                deletedIds = data.deletedIds + doomedIds.filterNot {
+                    it.startsWith(LOCAL_ID_PREFIX)
+                }
+            )
+            persist()
+        }
+    }
+
+    /**
      * "Clear chat history" (design card §17.6): every local row of
      * the conversation goes, and the server ids are remembered in
      * the deleted set so the next sync does not resurrect them. New

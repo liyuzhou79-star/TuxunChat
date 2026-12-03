@@ -16,8 +16,8 @@ android {
         applicationId = "com.tuxunchat.android"
         minSdk = 29
         targetSdk = 36
-        versionCode = 106
-        versionName = "2.3.54"
+        versionCode = 107
+        versionName = "2.3.55"
     }
 
     // §73.7 introduced a "twin" edition (same app under a second
@@ -130,6 +130,10 @@ dependencies {
     // fork of the official Android SDK, classic org.webrtc API.
     implementation("io.getstream:stream-webrtc-android:1.3.9")
     implementation("androidx.biometric:biometric:1.1.0")
+
+    // §118.1: home-screen launcher badge (unread count on the app
+    // icon). The AAR merges its own manifest entries.
+    implementation("me.leolin:ShortcutBadger:1.1.22@aar")
 
     // QR codes: ZXing core encodes and decodes; CameraX feeds it frames.
     implementation("com.google.zxing:core:3.5.3")

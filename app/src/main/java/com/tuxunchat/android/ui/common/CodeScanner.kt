@@ -1,7 +1,10 @@
 package com.tuxunchat.android.ui.common
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -11,14 +14,30 @@ import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.drawscope.StrokeCap
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PhotoLibrary
@@ -126,25 +145,105 @@ fun CodeScannerScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+    // §118.1: the viewfinder — the frame's geometry is derived
+    // from the screen size once, so the scrim, the brackets, the
+    // scan line and the guide text all agree on one rectangle.
+    // The frame top sits at 40% of the height when there is room,
+    // and moves up on short screens so the guide text never
+    // collides with the bottom buttons.
+    BoxWithConstraints(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+        val frameSize = minOf(264.dp, maxWidth - 64.dp)
+        val frameTop = minOf(maxHeight * 0.4f, maxHeight - frameSize - 240.dp)
+            .coerceAtLeast(96.dp)
+        val frameLeft = (maxWidth - frameSize) / 2
         when {
             hasPermission -> CodeCameraPreview(
                 paused = paused,
                 onDecoded = { content -> scope.launch { deliver(content) } }
             )
-            asked -> Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    stringResource(R.string.codescan_no_permission),
-                    color = Color.White,
-                    style = MaterialTheme.typography.bodyLarge
-                )
-            }
+            // Denied: the frame and guide still show — the page
+            // never reads as one bare dark slab again; the way
+            // back to Settings is in the bottom buttons.
+            asked -> Box(modifier = Modifier.fillMaxSize())
             else -> Box(modifier = Modifier.fillMaxSize())
+        }
+        // The dimmed scrim (clear window over the frame), the
+        // corner brackets and the travelling scan line.
+        val infiniteTransition = rememberInfiniteTransition(label = "scanLine")
+        val scanProgress by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1600, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "scanLinePos"
+        )
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val rect = Rect(
+                left = frameLeft.toPx(),
+                top = frameTop.toPx(),
+                right = (frameLeft + frameSize).toPx(),
+                bottom = (frameTop + frameSize).toPx()
+            )
+            val scrim = Path().apply {
+                addRect(Rect(0f, 0f, size.width, size.height))
+                addRoundRect(RoundRect(rect, CornerRadius(16.dp.toPx())))
+            }
+            scrim.fillType = PathFillType.EvenOdd
+            drawPath(scrim, Color.Black.copy(alpha = 0.6f))
+            val arm = 28.dp.toPx()
+            val stroke = 3.dp.toPx()
+            val bracket = Color.White
+            val l = rect.left
+            val t = rect.top
+            val r = rect.right
+            val b = rect.bottom
+            // Top-left.
+            drawLine(bracket, Offset(l, t + arm), Offset(l, t), stroke, StrokeCap.Round)
+            drawLine(bracket, Offset(l, t), Offset(l + arm, t), stroke, StrokeCap.Round)
+            // Top-right.
+            drawLine(bracket, Offset(r - arm, t), Offset(r, t), stroke, StrokeCap.Round)
+            drawLine(bracket, Offset(r, t), Offset(r, t + arm), stroke, StrokeCap.Round)
+            // Bottom-left.
+            drawLine(bracket, Offset(l, b - arm), Offset(l, b), stroke, StrokeCap.Round)
+            drawLine(bracket, Offset(l, b), Offset(l + arm, b), stroke, StrokeCap.Round)
+            // Bottom-right.
+            drawLine(bracket, Offset(r, b - arm), Offset(r, b), stroke, StrokeCap.Round)
+            drawLine(bracket, Offset(r, b), Offset(r - arm, b), stroke, StrokeCap.Round)
+            // Scan line, travelling the frame's height.
+            val lineY = rect.top + 12.dp.toPx() +
+                scanProgress * (rect.height - 24.dp.toPx())
+            drawLine(
+                Color.White.copy(alpha = 0.85f),
+                Offset(rect.left + 16.dp.toPx(), lineY),
+                Offset(rect.right - 16.dp.toPx(), lineY),
+                2.dp.toPx(),
+                StrokeCap.Round
+            )
+        }
+        // Guide text under the frame.
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = frameTop + frameSize + 16.dp)
+                .fillMaxWidth()
+                .padding(horizontal = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                stringResource(R.string.scan_hint),
+                color = Color.White,
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                stringResource(R.string.scan_hint_sub),
+                color = Color.White.copy(alpha = 0.8f),
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center
+            )
         }
         Row(
             modifier = Modifier.fillMaxWidth().padding(8.dp),
@@ -176,6 +275,28 @@ fun CodeScannerScreen(
                     color = Color.White,
                     style = MaterialTheme.typography.bodyMedium
                 )
+            }
+            if (asked && !hasPermission) {
+                Text(
+                    stringResource(R.string.codescan_no_permission),
+                    color = Color.White,
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(
+                    onClick = {
+                        val intent = Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS
+                        ).apply {
+                            data = Uri.fromParts("package", context.packageName, null)
+                        }
+                        runCatching { context.startActivity(intent) }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(stringResource(R.string.scan_open_settings))
+                }
             }
             Button(
                 onClick = {

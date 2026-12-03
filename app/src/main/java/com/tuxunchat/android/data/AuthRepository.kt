@@ -1150,12 +1150,14 @@ class AuthRepository(
 
     /**
      * Follows the SDK's own session lifecycle: every time the
-     * auth state settles into Authenticated for the account this
-     * device is bound to, the registry snapshot is refreshed from
-     * the LIVE session — refresh tokens rotate under us, and a
-     * snapshot that does not follow the rotation is a snapshot
-     * that dies (§59.21). Started once from the app container;
-     * the collector itself drops events for any other account.
+     * auth state settles into Authenticated, the registry snapshot
+     * is refreshed from the LIVE session — refresh tokens rotate
+     * under us, and a snapshot that does not follow the rotation
+     * is a snapshot that dies (§59.21). Started once from the app
+     * container. §118.7: the snapshot belongs to the session's own
+     * account — the device binding never gates the write (a null
+     * binding used to drop the rotation that followed a cold-start
+     * import, and the stale snapshot killed the next cold start).
      */
     fun startSessionSnapshotSync() {
         if (snapshotSyncStarted) return
@@ -1164,11 +1166,11 @@ class AuthRepository(
         sessionScope.launch {
             client.auth.sessionStatus.collect { status ->
                 if (status is io.github.jan.supabase.auth.status.SessionStatus.Authenticated) {
-                    val boundUid = AccountScope.currentUid ?: return@collect
                     val session = client.auth.currentSessionOrNull() ?: return@collect
-                    if (session.user?.id == boundUid) {
-                        updateSessionSnapshot(boundUid, session)
-                    }
+                    val uid = SessionHealthLogic.snapshotUid(
+                        session.user?.id, AccountScope.currentUid
+                    ) ?: return@collect
+                    updateSessionSnapshot(uid, session)
                 }
             }
         }
@@ -1237,6 +1239,14 @@ class AuthRepository(
         return try {
             client.auth.importSession(session)
             if (client.auth.currentUserOrNull()?.id == entry.uid) {
+                // §118.7: the import just rotated the token — the
+                // fresh live session goes into the snapshot NOW,
+                // before the gate's profile lookup can fail and
+                // walk away without remembering it. Without this
+                // the next cold start imports the already-rotated
+                // token and GoTrue revokes the whole session family.
+                val live = client.auth.currentSessionOrNull() ?: session
+                updateSessionSnapshot(entry.uid, live)
                 SnapshotImportOutcome.OK
             } else {
                 SnapshotImportOutcome.UNKNOWN
@@ -1328,6 +1338,11 @@ class AuthRepository(
             markAccountExpired(uid)
             return SwitchResult.Failed(Str.get(R.string.auth_session_expired))
         }
+        // §118.7: same immediate snapshot as the cold-start import
+        // — the profile fetch below may fail, and the rotated token
+        // must not be lost with it.
+        val live = client.auth.currentSessionOrNull() ?: session
+        updateSessionSnapshot(uid, live)
         vault.bindAccount(uid)
         return when (val lookup = fetchProfileOutcome(uid)) {
             is ProfileLookup.Found -> {

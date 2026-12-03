@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.55 (§118): login stays valid, QR login page rebuilt, pinned area full-bleed, temp-room long-press menu, draggable unread badge, launcher badge, unclaimed-transfer flag + jump, sender on centered cards, blank gap fixed, long-press arbitration. -->
+<resources>
+    <string name="about_log_2355">Staying signed in now works: the app used to say the login had expired after a while and ask for the password again; the session now keeps renewing instead. The QR login page was rebuilt with a viewfinder and guidance. In the conversation list the pinned area’s tint and dividers now reach the left edge, and long-pressing a temporary conversation lets you destroy or pin it. You can drag an unread badge away and release to pop it and mark the conversation read, and the app icon on the home screen shows the unread count. An unclaimed transfer is marked in red in the list, and a ^ button in the chat scrolls straight to the transfer card. Centered cards for screen sharing, transfers and packets now show who sent them. Messages no longer leave a large empty gap after sending, and long-pressing a bubble and long-pressing its text no longer fire together.</string>
+    <string name="temp_destroy">Destroy conversation</string>
+    <string name="temp_destroy_confirm">Destroy this temporary conversation? The chat history on this device will be deleted too; the other side is not affected.</string>
+    <string name="temp_pin">Pin conversation</string>
+    <string name="temp_unpin">Unpin conversation</string>
+    <string name="scan_hint">Align the login code inside the frame</string>
+    <string name="scan_hint_sub">Open the login code on another signed-in device and scan it to sign in</string>
+    <string name="scan_open_settings">Open Settings to enable camera access</string>
+    <string name="jump_transfer">Transfer</string>
+</resources>

@@ -16,6 +16,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,6 +42,7 @@ import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Error
@@ -54,6 +57,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -1297,6 +1301,12 @@ fun ChatScreen(
     var shareStates by remember {
         mutableStateOf<Map<String, com.tuxunchat.android.data.ShareLogic.State>>(emptyMap())
     }
+    // §118.1: ids that render as a centred system line (recall,
+    // pat, call log, burn-set, share lines, friend / key / wipe
+    // notices, temp invite) — the separator-compaction rule reads
+    // this set. Computed in the same decrypt pass as the share
+    // states, so it costs no extra crypto.
+    var centeredIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     // §109: request ids this device already tapped Agree on —
     // no outcome row exists until sharebegin, so without this
     // the card would keep offering Agree/Refuse after Agree.
@@ -1310,18 +1320,33 @@ fun ChatScreen(
     }
     LaunchedEffect(messages, peerKey, shareTick) {
         val key = peerKey
-        shareStates = kotlinx.coroutines.withContext(
+        val computed = kotlinx.coroutines.withContext(
             kotlinx.coroutines.Dispatchers.Default
         ) {
-            val rows = messages.mapNotNull { message ->
+            val rows = mutableListOf<com.tuxunchat.android.data.ShareLogic.Row>()
+            val centered = mutableSetOf<String>()
+            for (message in messages) {
+                // Local flags need no decrypt.
+                if (message.isFriendNotice() || message.isKeyRotationNotice() ||
+                    message.isWipeNotice() || message.isRecalled
+                ) {
+                    centered += message.id
+                }
                 val decoded = key?.let { app.chat.decryptEnvelope(message, it) }
-                    ?: return@mapNotNull null
-                if (!decoded.isShareRow) return@mapNotNull null
-                com.tuxunchat.android.data.ShareLogic.Row(
-                    message.id, message.senderId, message.createdMs, decoded
-                )
+                    ?: continue
+                if (decoded.isShareRow) {
+                    rows += com.tuxunchat.android.data.ShareLogic.Row(
+                        message.id, message.senderId, message.createdMs, decoded
+                    )
+                }
+                if (decoded.isTempInvite || decoded.isBurnSet ||
+                    decoded.isShareRej || decoded.isShareBegin ||
+                    decoded.isShareEnd || decoded.isPat || decoded.isCallLog
+                ) {
+                    centered += message.id
+                }
             }
-            if (rows.isEmpty()) {
+            val states = if (rows.isEmpty()) {
                 emptyMap()
             } else {
                 val now = System.currentTimeMillis()
@@ -1333,7 +1358,10 @@ fun ChatScreen(
                             )
                     }
             }
+            states to centered.toSet()
         }
+        shareStates = computed.first
+        centeredIds = computed.second
     }
     // §85.3: transfer-card states live in the TCPay cache (server
     // reads). On entry and on new messages, re-read every
@@ -1344,20 +1372,45 @@ fun ChatScreen(
     var claimErrorByTransfer by remember {
         mutableStateOf<Map<String, com.tuxunchat.android.data.TcpayRepository.Failure>>(emptyMap())
     }
+    // §118.1: message id -> (transfer id, created ms) for every
+    // transfer in this conversation — the ^ button jumps to the
+    // newest still-pending one, and the store is fed from this
+    // same pass (history / catch-up rows the realtime path never
+    // saw).
+    var transferIdByMessage by remember {
+        mutableStateOf<Map<String, Pair<String, Long>>>(emptyMap())
+    }
     LaunchedEffect(messages, peerKey) {
         val key = peerKey ?: return@LaunchedEffect
-        val ids = kotlinx.coroutines.withContext(
+        val found = kotlinx.coroutines.withContext(
             kotlinx.coroutines.Dispatchers.Default
         ) {
             messages.mapNotNull { message ->
                 val decoded = app.chat.decryptEnvelope(message, key)
                     ?: return@mapNotNull null
-                if (decoded.isTransfer) decoded.transferId else null
-            }.toSet()
+                if (decoded.isTransfer && decoded.transferId != null) {
+                    message.id to (decoded.transferId to message.createdMs)
+                } else {
+                    null
+                }
+            }.toMap()
         }
-        if (ids.isNotEmpty()) {
-            app.tcpay.refreshPendingStatuses(ids)
+        transferIdByMessage = found
+        if (found.isNotEmpty()) {
+            app.pendingTransfers.noteTransfers(
+                peerId, found.values.toMap()
+            )
+            app.tcpay.refreshPendingStatuses(
+                found.values.map { it.first }.toSet()
+            )
         }
+    }
+    // §118.1: the ^ button's target — the newest still-pending
+    // transfer in this conversation, or null when there is none.
+    val pendingTransferMessageId = remember(transferIdByMessage, transferStates) {
+        com.tuxunchat.android.data.TransferPendingLogic.latestPendingMessageId(
+            transferIdByMessage, transferStates, System.currentTimeMillis()
+        )
     }
 
     fun claimTransfer(transferId: String) {
@@ -1365,8 +1418,11 @@ fun ChatScreen(
         scope.launch {
             claimingTransferIds += transferId
             when (val result = app.tcpay.claimTransfer(transferId)) {
-                is com.tuxunchat.android.data.TcpayRepository.Outcome.Ok ->
+                is com.tuxunchat.android.data.TcpayRepository.Outcome.Ok -> {
                     claimErrorByTransfer -= transferId
+                    // §118.1: claimed — the list flag ends with it.
+                    app.pendingTransfers.dropTransfer(peerId, transferId)
+                }
                 is com.tuxunchat.android.data.TcpayRepository.Outcome.Failed ->
                     claimErrorByTransfer += transferId to result.failure
                 com.tuxunchat.android.data.TcpayRepository.Outcome.NotConfigured ->
@@ -2192,7 +2248,11 @@ fun ChatScreen(
                     // §116: recalled-text snapshots by message id,
                     // and the action that fills the input with one.
                     reeditTexts = app.recalledTexts.texts.collectAsState().value,
-                    onReedit = { message -> reeditMessage(message) }
+                    onReedit = { message -> reeditMessage(message) },
+                    // §118.1: the unclaimed-transfer jump target +
+                    // the centred-row ids for separator compaction.
+                    pendingTransferMessageId = pendingTransferMessageId,
+                    centeredIds = centeredIds
                 )
             }
         }
@@ -2852,6 +2912,11 @@ private fun MessageList(
     // fills the input with one. New params before the lambda
     // params (trailing-lambda rule).
     reeditTexts: Map<String, String> = emptyMap(),
+    // §118.1: the ^ button's target (the newest unclaimed
+    // transfer, null when there is none) and the centred-row ids
+    // for separator compaction — both before the last lambda.
+    pendingTransferMessageId: String? = null,
+    centeredIds: Set<String> = emptySet(),
     onReedit: (LocalMessage) -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
@@ -2886,6 +2951,30 @@ private fun MessageList(
             messages.filter { it.id !in editRowIds },
             ZoneId.systemDefault(), System.currentTimeMillis(), timeLabels
         )
+    }
+    // §118.1: the display order (newest first) — the separator
+    // rule and the jump target both index into this list.
+    val reversedTimeline = timeline.asReversed()
+    // §118.1: centred rows stacked next to another centred row
+    // render their system lines compact (the blank-band fix).
+    val compactCenteredIds = remember(reversedTimeline, centeredIds) {
+        fun isCentered(other: ChatLogic.TimelineItem?): Boolean = when (other) {
+            is ChatLogic.TimelineItem.Separator -> true
+            is ChatLogic.TimelineItem.Entry -> other.message.id in centeredIds
+            else -> false
+        }
+        reversedTimeline.mapIndexedNotNull { index, item ->
+            val entry = item as? ChatLogic.TimelineItem.Entry
+                ?: return@mapIndexedNotNull null
+            if (entry.message.id !in centeredIds) return@mapIndexedNotNull null
+            if (isCentered(reversedTimeline.getOrNull(index - 1)) ||
+                isCentered(reversedTimeline.getOrNull(index + 1))
+            ) {
+                entry.message.id
+            } else {
+                null
+            }
+        }.toSet()
     }
     // Ids present at first composition must not pop in; only later arrivals do.
     val initialIds = remember { mutableStateOf<Set<String>?>(null) }
@@ -2999,6 +3088,7 @@ private fun MessageList(
                 }
             )
         }
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
         LazyColumn(
             state = listState,
             reverseLayout = true,
@@ -3007,8 +3097,7 @@ private fun MessageList(
             // eat their own taps first, so only empty space reaches here.
             userScrollEnabled = textSelection == null,
             modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
+                .fillMaxSize()
                 .padding(horizontal = 12.dp)
             .clickable(
                 enabled = textSelection != null,
@@ -3017,14 +3106,28 @@ private fun MessageList(
             ) { textSelection = null },
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        items(timeline.asReversed(), key = { it.key }) { item ->
+        itemsIndexed(reversedTimeline, key = { _, item -> item.key }) { index, item ->
             when (item) {
-                is ChatLogic.TimelineItem.Separator -> Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
+                is ChatLogic.TimelineItem.Separator -> {
+                    // §118.1: a separator next to another centred
+                    // row (separator or system line) goes compact
+                    // — three stacked pills no longer leave a
+                    // ~100dp empty band between two cards.
+                    fun isCentered(other: ChatLogic.TimelineItem?): Boolean =
+                        when (other) {
+                            is ChatLogic.TimelineItem.Separator -> true
+                            is ChatLogic.TimelineItem.Entry ->
+                                other.message.id in centeredIds
+                            else -> false
+                        }
+                    val compact = isCentered(reversedTimeline.getOrNull(index - 1)) ||
+                        isCentered(reversedTimeline.getOrNull(index + 1))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = if (compact) 2.dp else 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerHighest
@@ -3036,6 +3139,7 @@ private fun MessageList(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
+                }
                 }
                 // §58.1: only selectable rows grow a checkbox in
                 // multi-select — system lines (recall placeholder,
@@ -3060,12 +3164,18 @@ private fun MessageList(
                         myId = myId,
                         self = selfProfile,
                         highlighted = item.message.id == highlightId,
+                        // §118.1: compact system lines when this
+                        // row is stacked on another centred row.
+                        compactSystemLine = item.message.id in compactCenteredIds,
                         // §108: text selection wiring (one active
                         // selection per list, keyed by message id).
                         textSelection = textSelection?.takeIf {
                             it.messageId == item.message.id
                         }?.selection,
                         selectionActive = textSelection != null,
+                        // §118.1: the menu-open arbitration reads
+                        // the live selection, not a snapshot.
+                        isTextSelectionActive = { textSelection != null },
                         multiSelect = multiSelect,
                         onTextSelectionChange = { range ->
                             textSelection = if (range.collapsed) {
@@ -3132,6 +3242,29 @@ private fun MessageList(
                 }
             }
         }
+    }
+    // §118.1: jump to the newest unclaimed transfer — a small
+    // pill at the top-end of the list, reusing locateMessage
+    // (smooth scroll + 1200 ms highlight, like the pinned bar).
+    if (pendingTransferMessageId != null) {
+        FilledTonalButton(
+            onClick = { locateMessage(pendingTransferMessageId) },
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 8.dp, end = 8.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+        ) {
+            Icon(
+                Icons.Filled.KeyboardArrowUp,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                stringResource(R.string.jump_transfer),
+                style = MaterialTheme.typography.labelLarge
+            )
+        }
+    }
     }
     // §110: the pinned-messages list sheet.
     if (showPinList) {

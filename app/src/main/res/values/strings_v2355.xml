@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.55 (§118): login stays valid, QR login page rebuilt, pinned area full-bleed, temp-room long-press menu, draggable unread badge, launcher badge, unclaimed-transfer flag + jump, sender on centered cards, blank gap fixed, long-press arbitration. -->
+<resources>
+    <string name="about_log_2355">登录一直有效了：以前放一阵子再打开会说登录过期了，要重新输密码；现在会话会一直续着，不会再无故过期。扫登录码那页也重做了，有取景框和提示。会话列表里置顶区底色和分隔线都铺满到左边缘；临时会话长按能销毁、能置顶。未读红点能按住拖开、放手弹掉就标已读；手机桌面图标上也会显示未读数。转账没被领取时，列表里会用红色 [转账] 标出来，聊天里右上角有个 ^ 能一下滑到那张转账卡片。屏幕共享、转账、红包这些居中卡片上现在能看到是谁发的。发消息后消息之间不再有一大片空白。长按气泡和长按文字不会再同时触发了。</string>
+    <string name="temp_destroy">销毁对话</string>
+    <string name="temp_destroy_confirm">销毁这个临时会话？本机的聊天记录会一起删掉，对方那边不受影响。</string>
+    <string name="temp_pin">置顶对话</string>
+    <string name="temp_unpin">取消置顶</string>
+    <string name="scan_hint">把登录码对准框内</string>
+    <string name="scan_hint_sub">在另一台已登录的设备上打开登录码，扫一下就能登录</string>
+    <string name="scan_open_settings">去设置开启相机权限</string>
+    <string name="jump_transfer">转账</string>
+</resources>

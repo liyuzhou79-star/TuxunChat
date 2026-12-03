@@ -1,7 +1,13 @@
 package com.tuxunchat.android.ui.main
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,6 +62,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -77,10 +84,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
@@ -126,9 +142,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.tuxunchat.android.data.ChatLogic
 import com.tuxunchat.android.data.PinnedFoldLogic
 import com.tuxunchat.android.data.PreviewKeys
+import com.tuxunchat.android.data.TempConvRow
+import com.tuxunchat.android.data.TempRoomListLogic
+import com.tuxunchat.android.data.TransferPendingLogic
 import com.tuxunchat.android.data.previewNeedsDecrypt
+import com.tuxunchat.android.util.DragBadgeLogic
 import java.time.ZoneId
 import java.util.Base64
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
 private data class TabDef(val labelRes: Int, val icon: ImageVector)
@@ -734,7 +755,109 @@ private fun PinnedFoldHeader(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * The divider inside the pinned section (§118.1): the pinned
+ * tint paints the full width behind the line, so the divider
+ * never shows a strip of page background at the left edge — the
+ * old GroupDivider(72.dp) left exactly that strip.
+ */
+@Composable
+private fun PinnedDivider() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f))
+    ) {
+        HorizontalDivider()
+    }
+}
+
+/**
+ * A draggable unread badge (§118.1): press-hold the red dot,
+ * drag it away and release past 72 dp — it pops and the
+ * conversation is marked read. A short drag springs back and
+ * nothing changes. While it is being dragged (or popping) the
+ * row's swipe and tap stay out of the way: the badge consumes
+ * the gesture first. The badge only exists while unread > 0, so
+ * its remembered state resets whenever the count returns to
+ * zero and a new unread arrives.
+ */
+@Composable
+private fun DraggableUnreadBadge(
+    count: Int,
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    // §118.4: a firm tap when the bubble pops (the clear moment).
+    val haptic = LocalHapticFeedback.current
+    val offsetAnim = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+    var popping by remember { mutableStateOf(false) }
+    val popScale by animateFloatAsState(
+        targetValue = if (popping) 1.35f else 1f,
+        animationSpec = tween(180), label = "badgePop"
+    )
+    val popAlpha by animateFloatAsState(
+        targetValue = if (popping) 0f else 1f,
+        animationSpec = tween(180), label = "badgeFade"
+    )
+    val distanceDp = with(density) {
+        offsetAnim.value.getDistance().toDp().value
+    }
+    val scale = if (popping) popScale else DragBadgeLogic.scaleFor(distanceDp)
+    val alpha = if (popping) popAlpha else 1f
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                translationX = offsetAnim.value.x
+                translationY = offsetAnim.value.y
+                scaleX = scale
+                scaleY = scale
+                this.alpha = alpha
+            }
+            .pointerInput(Unit) {
+                detectDragGestures(
+                    onDragStart = {
+                        scope.launch { offsetAnim.snapTo(Offset.Zero) }
+                    },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        scope.launch {
+                            offsetAnim.snapTo(offsetAnim.value + dragAmount)
+                        }
+                    },
+                    onDragEnd = {
+                        val distDp = with(density) {
+                            offsetAnim.value.getDistance().toDp().value
+                        }
+                        if (DragBadgeLogic.shouldClear(distDp)) {
+                            popping = true
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            scope.launch {
+                                delay(180)
+                                onClear()
+                            }
+                        } else {
+                            scope.launch {
+                                offsetAnim.animateTo(
+                                    Offset.Zero,
+                                    spring(dampingRatio = 0.6f)
+                                )
+                            }
+                        }
+                    },
+                    onDragCancel = {
+                        scope.launch { offsetAnim.snapTo(Offset.Zero) }
+                    }
+                )
+            }
+    ) {
+        Badge { Text(count.toString()) }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 private fun ChatsTab(
     app: TuxunChatApp,
@@ -755,6 +878,10 @@ private fun ChatsTab(
     // confirm runs the same three local-only steps the old
     // immediate delete ran (hide + drop notification + clear draft).
     var pendingDelete by remember { mutableStateOf<MergedConv?>(null) }
+    // §118.1: the temp-room long-press menu (which room it is
+    // open for) and the destroy confirm (which room is pending).
+    var tempMenuRoom by remember { mutableStateOf<TempConvRow?>(null) }
+    var pendingTempDestroy by remember { mutableStateOf<TempConvRow?>(null) }
     fun deleteConversation(conv: MergedConv) {
         scope.launch {
             when (conv) {
@@ -800,6 +927,16 @@ private fun ChatsTab(
     val drafts by app.drafts.drafts.collectAsState()
     // Temp rooms (§59.17) for the standing rows in the list.
     val tempRooms by app.tempConvs.rooms.collectAsState()
+    val tempPrefs by app.tempRoomPrefs.prefs.collectAsState()
+    // §118.1: destroyed rooms never reappear; pinned rooms stand
+    // first, the rest keep their server order.
+    val visibleTempRooms = remember(tempRooms, tempPrefs) {
+        TempRoomListLogic.visibleRooms(tempRooms, tempPrefs.pins, tempPrefs.destroyed)
+    }
+    // §118.1: unclaimed transfers per peer + their server states
+    // — the list flag reads the store × the cache.
+    val pendingTransfersMap by app.pendingTransfers.transfers.collectAsState()
+    val transferStates by app.tcpay.statusCache.collectAsState()
     val remarksMap by app.remarks.remarks.collectAsState()
 
     // Site config (§30.6): the announcement bar and the
@@ -959,6 +1096,37 @@ private fun ChatsTab(
         )
     }
 
+    // §118.1: destroying a temp room asks first, and says plainly
+    // that it only removes this phone's copy — the server row
+    // lives until its 30-day expiry and the peer is not affected.
+    if (pendingTempDestroy != null) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pendingTempDestroy = null },
+            title = { Text(stringResource(R.string.temp_destroy)) },
+            text = { Text(stringResource(R.string.temp_destroy_confirm)) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        val room = pendingTempDestroy
+                        pendingTempDestroy = null
+                        if (room != null) {
+                            app.haptics.perform(HapticLevel.L1)
+                            app.tempRoomPrefs.destroy(room.id)
+                            scope.launch {
+                                app.chatStore.deleteTempRoomMessages(room.id)
+                            }
+                        }
+                    }
+                ) { Text(stringResource(R.string.temp_destroy)) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { pendingTempDestroy = null }
+                ) { Text(stringResource(R.string.common_cancel)) }
+            }
+        )
+    }
+
     // §103.5: one copy of the row rendering, shared by the folded
     // pinned section and the rest of the list — the §45 F3 count
     // guard and the §99 exact-string guard both assume a single
@@ -993,6 +1161,11 @@ private fun ChatsTab(
                     ),
                     muted = convStates[row.summary.peerId]?.muted == true,
                     zone = zone,
+                    // §118.1: this peer's unclaimed transfers +
+                    // their server states — the red [转账] flag.
+                    pendingTransfers =
+                        pendingTransfersMap[row.summary.peerId] ?: emptyMap(),
+                    transferStates = transferStates,
                     onRequestDelete = {
                         pendingDelete = MergedConv.Peer(row.summary)
                     },
@@ -1022,7 +1195,10 @@ private fun ChatsTab(
                     onOpenGroupChat = onOpenGroupChat
                 )
             }
-            GroupDivider(72.dp)
+            // §118.1: a pinned row's divider carries the pinned
+            // tint full-width — the old inset divider left a
+            // strip of page background at the left edge.
+            if (row.pinned) PinnedDivider() else GroupDivider(72.dp)
         }
     }
 
@@ -1159,10 +1335,12 @@ private fun ChatsTab(
                     // Temp rooms (§59.17): standing rows above the
                     // merged list while a room is alive; the avatar
                     // carries the green lock badge from the design.
-                    items(tempRooms, key = { "temp-${it.id}" }) { room ->
+                    items(visibleTempRooms, key = { "temp-${it.id}" }) { room ->
                         val peerId = room.peerId(profile.id)
                         val peerProfile = profiles[peerId]
+                        val isTempPinned = room.id in tempPrefs.pins
                         Column {
+                            Box {
                             ListItem(
                                 headlineContent = {
                                     Text(
@@ -1210,11 +1388,51 @@ private fun ChatsTab(
                                     }
                                 },
                                 colors = CardRowColors(),
-                                modifier = Modifier.clickableRow {
-                                    app.haptics.perform(HapticLevel.L1)
-                                    onOpenTempRoom(room.id)
-                                }
+                                modifier = Modifier.combinedClickable(
+                                    onClick = {
+                                        app.haptics.perform(HapticLevel.L1)
+                                        onOpenTempRoom(room.id)
+                                    },
+                                    onLongClick = { tempMenuRoom = room }
+                                )
                             )
+                            // §118.1: the temp-row long-press menu —
+                            // destroy (asks first) and pin / unpin.
+                            // Compared by id: a refresh may replace
+                            // the row instance under an open menu.
+                            DropdownMenu(
+                                expanded = tempMenuRoom?.id == room.id,
+                                onDismissRequest = { tempMenuRoom = null }
+                            ) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            if (isTempPinned) {
+                                                stringResource(R.string.temp_unpin)
+                                            } else {
+                                                stringResource(R.string.temp_pin)
+                                            }
+                                        )
+                                    },
+                                    onClick = {
+                                        tempMenuRoom = null
+                                        app.haptics.perform(HapticLevel.L2)
+                                        app.tempRoomPrefs.setPinned(
+                                            room.id, !isTempPinned
+                                        )
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(stringResource(R.string.temp_destroy))
+                                    },
+                                    onClick = {
+                                        tempMenuRoom = null
+                                        pendingTempDestroy = room
+                                    }
+                                )
+                            }
+                            }
                             GroupDivider(72.dp)
                         }
                     }
@@ -1247,7 +1465,7 @@ private fun ChatsTab(
                                         app.pinnedFold.setExpanded(!pinnedExpanded)
                                     }
                                 )
-                                GroupDivider(72.dp)
+                                PinnedDivider()
                             }
                         }
                         if (pinnedExpanded) {
@@ -1498,6 +1716,14 @@ private fun ConversationRow(
     peerState: Relations.PeerConvState,
     muted: Boolean,
     zone: ZoneId,
+    // §118.1: this peer's unclaimed transfers (transfer id ->
+    // created ms) + their server states — the red [转账] flag
+    // reads the store × the cache, and the last message's own
+    // pending transfer reads the preview decode. (Before
+    // onRequestDelete: a new parameter goes before the lambda
+    // parameters, §2.3.32.)
+    pendingTransfers: Map<String, Long> = emptyMap(),
+    transferStates: Map<String, com.tuxunchat.android.data.TcpayRepository.TransferState> = emptyMap(),
     // §99.2: the row never deletes by itself — it asks the list,
     // which shows the confirm dialog. (Before onOpenChat: a new
     // parameter goes before the lambda parameters, §2.3.32.)
@@ -1555,6 +1781,38 @@ private fun ConversationRow(
             last.isVideo(), last.isVoice(), last.isImage(),
             last.isSticker(), last.isRecalled, previewEntry?.decoded
         )
+    }
+    // §118.1: the red [转账] flag. The last message's own pending
+    // transfer paints the whole preview red (it reads the preview
+    // decode, so it works even when the store never got the note
+    // — e.g. notifications off at arrival); an earlier pending
+    // transfer prefixes a red [转账] to the latest message,
+    // unless the last message is itself a transfer (its own kind
+    // label already says so).
+    val lastDecoded = previewEntry?.decoded
+    val lastIsTransfer = lastDecoded?.isTransfer == true
+    val lastTransferPending = lastIsTransfer &&
+        lastDecoded?.transferId?.let {
+            TransferPendingLogic.isPending(
+                it, last.createdMs, transferStates, System.currentTimeMillis()
+            )
+        } == true
+    val earlierPending = TransferPendingLogic.hasPendingTransfer(
+        pendingTransfers, transferStates, System.currentTimeMillis()
+    )
+    val previewAnnotated: AnnotatedString = when {
+        lastTransferPending -> AnnotatedString(
+            summaryText,
+            SpanStyle(color = MaterialTheme.colorScheme.error)
+        )
+        earlierPending && !lastIsTransfer -> buildAnnotatedString {
+            withStyle(SpanStyle(color = MaterialTheme.colorScheme.error)) {
+                append(stringResource(R.string.main_summary_transfer))
+                append(" ")
+            }
+            append(summaryText)
+        }
+        else -> AnnotatedString(summaryText)
     }
     // Remark wins over the nickname (§13.2).
     val shownName = peerProfile?.let {
@@ -1694,7 +1952,7 @@ private fun ConversationRow(
                                 )
                             } else {
                                 Text(
-                                    summaryText,
+                                    previewAnnotated,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -1714,9 +1972,17 @@ private fun ConversationRow(
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             } else if (summary.unread > 0) {
-                                Badge(
+                                // §118.1: the badge drags away to
+                                // mark read (WeChat-style).
+                                DraggableUnreadBadge(
+                                    count = summary.unread,
+                                    onClear = {
+                                        scope.launch {
+                                            app.chat.markRead(summary.peerId)
+                                        }
+                                    },
                                     modifier = Modifier.padding(start = 8.dp)
-                                ) { Text(summary.unread.toString()) }
+                                )
                             }
                         }
                     }
@@ -1991,9 +2257,17 @@ private fun GroupConversationRow(
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             } else if (summary.unread > 0) {
-                                Badge(
+                                // §118.1: the badge drags away to
+                                // mark read (WeChat-style).
+                                DraggableUnreadBadge(
+                                    count = summary.unread,
+                                    onClear = {
+                                        scope.launch {
+                                            app.groups.markRead(groupId)
+                                        }
+                                    },
                                     modifier = Modifier.padding(start = 8.dp)
-                                ) { Text(summary.unread.toString()) }
+                                )
                             }
                         }
                     }

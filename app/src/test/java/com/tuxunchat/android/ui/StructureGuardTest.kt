@@ -9621,14 +9621,12 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §117.3: version bump; v19–v24 untouched; schema-v25 in
-        // place with the pinned md5.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.54 / versionCode 106 (§117.3)",
-            gradle.contains("versionCode = 106") &&
-                gradle.contains("versionName = \"2.3.54\"")
-        )
+        // §117.3, retired in §118: the version pin lives only
+        // in the newest guard test — 2.3.55 / versionCode 107 is
+        // pinned by v2355_session below, and this §117 test no
+        // longer gets to claim the tree is 2.3.54.
+        // (The schema-untouched nail stays, and the schema-v25
+        // md5 nail stays.)
         assertTrue(
             "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§117.3)",
             File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
@@ -9648,13 +9646,9 @@ class StructureGuardTest {
                 md5Hex(v25) == "15077a456f851c47f2fc4e5ef038f4b9"
         )
 
-        // §117.3: the About log tops at v2.3.54, v2.3.53 is history.
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.54 with v2.3.53 as history (§117.3)",
-            meScreens.contains("Triple(\"v2.3.54\", true, R.string.about_log_2354)") &&
-                meScreens.contains("Triple(\"v2.3.53\", false, R.string.about_log_2353)")
-        )
+        // §117.3, retired in §118: the About-top pin lives only
+        // in the newest guard test — the log now tops at v2.3.55
+        // (pinned by v2355_session below), v2.3.54 is history.
 
         // §117.3: the new strings exist in both locales, same keys.
         val zh54 = Regex("name=\"([^\"]+)\"")
@@ -9868,6 +9862,200 @@ class StructureGuardTest {
             "the packet/gift screen reads through loadWalletEnsuringWelcome (§117.8)",
             packets.contains("app.tcpay.loadWalletEnsuringWelcome()") &&
                 !packets.contains("app.tcpay.loadWallet()")
+        )
+    }
+
+    /**
+     * §118: login stays valid, finished — the snapshot follows
+     * the live session (import writes it at once, the sync writes
+     * by the session's own uid). Version nail is 2.3.55 / vc107;
+     * no new schema, no new permissions; v19–v25 untouched.
+     */
+    @Test
+    fun v2355_session() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §118.3: version bump; v19–v25 untouched.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.55 / versionCode 107 (§118.3)",
+            gradle.contains("versionCode = 107") &&
+                gradle.contains("versionName = \"2.3.55\"")
+        )
+        assertTrue(
+            "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§118.3)",
+            File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
+                File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
+                File(projectRoot, "schema-v21.sql").readText()
+                    .contains("case when p_kind = 'gift' then 'gift_out'") &&
+                File(projectRoot, "schema-v22.sql").readText().contains("tcpay_checkins") &&
+                File(projectRoot, "schema-v23.sql").readText().contains("group_join_requests") &&
+                File(projectRoot, "schema-v24.sql").readText()
+                    .contains("group_transfer_ownership")
+        )
+        val v25 = File(projectRoot, "schema-v25.sql")
+        assertTrue(
+            "schema-v25.sql is in place with create_group_with_members and the pinned md5 (§118.3)",
+            v25.exists() &&
+                v25.readText().contains("create_group_with_members") &&
+                md5Hex(v25) == "15077a456f851c47f2fc4e5ef038f4b9"
+        )
+
+        // §118.3: the About log tops at v2.3.55, v2.3.54 is history.
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.55 with v2.3.54 as history (§118.3)",
+            meScreens.contains("Triple(\"v2.3.55\", true, R.string.about_log_2355)") &&
+                meScreens.contains("Triple(\"v2.3.54\", false, R.string.about_log_2354)")
+        )
+
+        // §118.3: the new strings exist in both locales, same keys.
+        val zh55 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2355.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en55 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2355.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2355 must exist in both locales with the same keys (§118.3)",
+            zh55.isNotEmpty() && zh55 == en55 &&
+                zh55.containsAll(
+                    listOf(
+                        "about_log_2355",
+                        "temp_destroy",
+                        "temp_destroy_confirm",
+                        "temp_pin",
+                        "temp_unpin",
+                        "scan_hint",
+                        "scan_hint_sub",
+                        "scan_open_settings",
+                        "jump_transfer"
+                    )
+                )
+        )
+
+        // §118.7: the snapshot sync writes by the session's own
+        // uid — the AccountScope binding never gates it.
+        val auth = File(root, "data/AuthRepository.kt").readText()
+        assertTrue(
+            "the snapshot sync writes by the session's own uid, never gated on the binding (§118.7)",
+            auth.contains("SessionHealthLogic.snapshotUid(") &&
+                auth.contains("session.user?.id, AccountScope.currentUid")
+        )
+        // §118.7: both imports write the snapshot at once — the
+        // cold-start gate and switchToAccount.
+        assertTrue(
+            "both imports persist the fresh live session at once (§118.7)",
+            auth.contains("updateSessionSnapshot(entry.uid, live)") &&
+                auth.contains("updateSessionSnapshot(uid, live)")
+        )
+
+        // §118.3: the §106 no-nested-scroll guard is retained.
+        val guardSelf = File(
+            projectRoot,
+            "app/src/test/java/com/tuxunchat/android/ui/StructureGuardTest.kt"
+        ).readText()
+        assertTrue(
+            "the §106 no-nested-scroll guard is retained (§118.3)",
+            guardSelf.contains("fun v2343_crashHotfix_noNestedScroll()")
+        )
+    }
+
+    @Test
+    fun v2355_scan() {
+        val root = mainSourceRoot()
+        val scanner = File(root, "ui/common/CodeScanner.kt").readText()
+        assertTrue(
+            "the scan page has a centred viewfinder frame with guide copy and a settings entry (§118.1)",
+            scanner.contains("val frameSize = minOf(264.dp, maxWidth - 64.dp)") &&
+                scanner.contains("corner brackets and the travelling scan line") &&
+                scanner.contains("stringResource(R.string.scan_hint)") &&
+                scanner.contains("stringResource(R.string.scan_hint_sub)") &&
+                scanner.contains("stringResource(R.string.scan_open_settings)")
+        )
+    }
+
+    @Test
+    fun v2355_temp_menu() {
+        val root = mainSourceRoot()
+        val mainScreen = File(root, "ui/main/MainScreen.kt").readText()
+        assertTrue(
+            "the temp row has a long-press menu with destroy + pin and a destroy confirm (§118.1)",
+            mainScreen.contains("var tempMenuRoom by remember") &&
+                mainScreen.contains("var pendingTempDestroy by remember") &&
+                mainScreen.contains("stringResource(R.string.temp_destroy)") &&
+                mainScreen.contains("stringResource(R.string.temp_destroy_confirm)") &&
+                mainScreen.contains("stringResource(R.string.temp_pin)")
+        )
+        val store = File(root, "data/LocalChatStore.kt").readText()
+        assertTrue(
+            "destroying a temp room drops its local messages (§118.1)",
+            store.contains("fun deleteTempRoomMessages(roomId: String)")
+        )
+    }
+
+    @Test
+    fun v2355_badge() {
+        val root = mainSourceRoot()
+        val mainScreen = File(root, "ui/main/MainScreen.kt").readText()
+        assertTrue(
+            "the draggable badge pops with haptic feedback past the clear distance (§118.1)",
+            mainScreen.contains("private fun DraggableUnreadBadge(") &&
+                mainScreen.contains("DragBadgeLogic.shouldClear(distDp)") &&
+                mainScreen.contains("HapticFeedbackType.LongPress")
+        )
+        val app = File(root, "TuxunChatApp.kt").readText()
+        assertTrue(
+            "the launcher badge follows the total unread (§118.1)",
+            app.contains("com.tuxunchat.android.util.LauncherBadge.apply(")
+        )
+    }
+
+    @Test
+    fun v2355_transfer() {
+        val root = mainSourceRoot()
+        val mainScreen = File(root, "ui/main/MainScreen.kt").readText()
+        assertTrue(
+            "the list row reads the pending-transfer store and the server states (§118.1)",
+            mainScreen.contains("val pendingTransfersMap by app.pendingTransfers.transfers.collectAsState()") &&
+                mainScreen.contains("transferStates = transferStates")
+        )
+        val chatScreen = File(root, "ui/chats/ChatScreen.kt").readText()
+        assertTrue(
+            "the chat carries a ^ jump button to the pending transfer (§118.1)",
+            chatScreen.contains("val pendingTransferMessageId = remember(") &&
+                chatScreen.contains("stringResource(R.string.jump_transfer)") &&
+                chatScreen.contains("Icons.Filled.KeyboardArrowUp")
+        )
+        val repo = File(root, "data/ChatRepository.kt").readText()
+        assertTrue(
+            "a transfer is noted only through the pending-transfer provider (§118.1)",
+            repo.contains("pendingTransfersProvider()?.noteTransfer(")
+        )
+    }
+
+    @Test
+    fun v2355_longpress() {
+        val root = mainSourceRoot()
+        val bubbles = File(root, "ui/chats/ChatBubbles.kt").readText()
+        assertTrue(
+            "the 1:1 bubble arbitrates the menu open with a delay + live selection check (§118.8)",
+            bubbles.contains("fun openMenuArbitrated()") &&
+                bubbles.contains("LongPressArbitration.MENU_OPEN_ARBITRATION_DELAY_MS") &&
+                bubbles.contains("isTextSelectionActive()") &&
+                bubbles.contains("else openMenuArbitrated()")
+        )
+        val groupScreen = File(root, "ui/groups/GroupChatScreen.kt").readText()
+        assertTrue(
+            "the group bubble arbitrates the menu open the same way (§118.8)",
+            groupScreen.contains("fun openMenuArbitrated()") &&
+                groupScreen.contains("LongPressArbitration.MENU_OPEN_ARBITRATION_DELAY_MS") &&
+                groupScreen.contains("isTextSelectionActive()") &&
+                groupScreen.contains("else openMenuArbitrated()")
         )
     }
 }

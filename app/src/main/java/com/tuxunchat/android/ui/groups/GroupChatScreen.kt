@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -1157,6 +1158,25 @@ fun GroupChatScreen(
         }
     }
 
+    // §118.1: ids that render as a centred system line in the
+    // group list (recall / burn-set / mute / pat) — the
+    // separator-compaction rule reads this set. Same decrypt-pass
+    // shape as the packet-ids effect above.
+    var groupCenteredIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    LaunchedEffect(messages) {
+        groupCenteredIds = kotlinx.coroutines.withContext(
+            kotlinx.coroutines.Dispatchers.Default
+        ) {
+            messages.mapNotNull { message ->
+                val centered = message.isRecalled ||
+                    (app.groups.decryptEnvelope(message)?.let {
+                        it.isBurnSet || it.isMuteNotice || it.isPat
+                    } == true)
+                if (centered) message.id else null
+            }.toSet()
+        }
+    }
+
     fun openPacket(packetId: String) {
         val senderId = messages.firstNotNullOfOrNull { message ->
             val decoded = app.groups.decryptEnvelope(message)
@@ -1936,6 +1956,9 @@ fun GroupChatScreen(
                             // §116: recalled-text snapshots by message id,
                             // and the action that fills the input with one.
                             reeditTexts = app.recalledTexts.texts.collectAsState().value,
+                            // §118.1: centred system lines (the
+                            // separator-compaction rule reads this).
+                            centeredIds = groupCenteredIds,
                             onReedit = { message -> reeditMessage(message) }
                         )
                         val announcementText = group?.announcement?.trim().orEmpty()
@@ -2757,6 +2780,10 @@ private fun GroupMessageList(
     // fills the input with one. New params before the lambda
     // params (trailing-lambda rule).
     reeditTexts: Map<String, String> = emptyMap(),
+    // §118.1: ids that render as a centred system line (recall /
+    // burn-set / mute / pat) — the separator-compaction rule
+    // reads this set. Before the lambda params.
+    centeredIds: Set<String> = emptySet(),
     onReedit: (LocalGroupMessage) -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
@@ -2786,6 +2813,30 @@ private fun GroupMessageList(
             messages.filter { it.id !in editRowIds },
             ZoneId.systemDefault(), System.currentTimeMillis(), timeLabels
         )
+    }
+    // §118.1: the display order (newest first) — the separator
+    // rule and the jump target both index into this list.
+    val reversedTimeline = timeline.asReversed()
+    // §118.1: centred rows stacked next to another centred row
+    // render their system lines compact (the blank-band fix).
+    fun isCenteredItem(other: GroupLogic.GroupTimelineItem?): Boolean = when (other) {
+        is GroupLogic.GroupTimelineItem.Separator -> true
+        is GroupLogic.GroupTimelineItem.Entry -> other.message.id in centeredIds
+        else -> false
+    }
+    val compactCenteredIds = remember(reversedTimeline, centeredIds) {
+        reversedTimeline.mapIndexedNotNull { index, item ->
+            val entry = item as? GroupLogic.GroupTimelineItem.Entry
+                ?: return@mapIndexedNotNull null
+            if (entry.message.id !in centeredIds) return@mapIndexedNotNull null
+            if (isCenteredItem(reversedTimeline.getOrNull(index - 1)) ||
+                isCenteredItem(reversedTimeline.getOrNull(index + 1))
+            ) {
+                entry.message.id
+            } else {
+                null
+            }
+        }.toSet()
     }
     val initialIds = remember { mutableStateOf<Set<String>?>(null) }
     LaunchedEffect(messages) {
@@ -2881,12 +2932,20 @@ private fun GroupMessageList(
             ) { textSelection = null },
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        items(timeline.asReversed(), key = { it.key }) { item ->
+        itemsIndexed(reversedTimeline, key = { _, item -> item.key }) { index, item ->
             when (item) {
                 is GroupLogic.GroupTimelineItem.Separator -> Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 8.dp),
+                        .padding(
+                            // §118.1: a separator stacked on a
+                            // centred row takes 2 dp, not 8 dp
+                            // (the blank-band fix).
+                            vertical = if (
+                                isCenteredItem(reversedTimeline.getOrNull(index - 1)) ||
+                                isCenteredItem(reversedTimeline.getOrNull(index + 1))
+                            ) 2.dp else 8.dp
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Surface(
@@ -2951,12 +3010,18 @@ private fun GroupMessageList(
                             fresh = seen != null && item.message.isMine(myId) &&
                                 item.message.id !in seen,
                             highlighted = item.message.id == highlightId,
+                            // §118.1: compact system lines when this
+                            // row is stacked on another centred row.
+                            compactSystemLine = item.message.id in compactCenteredIds,
                             // §108: text selection wiring (one active
                             // selection per list, keyed by message id).
                             textSelection = textSelection?.takeIf {
                                 it.messageId == item.message.id
                             }?.selection,
                             selectionActive = textSelection != null,
+                            // §118.1: the menu-open arbitration
+                            // reads the live selection state.
+                            isTextSelectionActive = { textSelection != null },
                             multiSelect = multiSelect,
                             onTextSelectionChange = { range ->
                                 textSelection = if (range.collapsed) {
@@ -3039,6 +3104,10 @@ private fun GroupMessageBubble(
     hasKey: Boolean,
     fresh: Boolean,
     highlighted: Boolean = false,
+    // §118.1: this row renders its system lines compact when it
+    // sits next to another centred row (the host screen decides
+    // per row). Before the lambda params (trailing-lambda rule).
+    compactSystemLine: Boolean = false,
     onRetry: () -> Unit,
     onDelete: () -> Unit,
     onOpenImage: () -> Unit,
@@ -3123,6 +3192,10 @@ private fun GroupMessageBubble(
      */
     textSelection: androidx.compose.ui.text.TextRange? = null,
     selectionActive: Boolean = false,
+    // §118.1: the menu-open arbitration (§118.8) reads the live
+    // selection through this supplier — a snapshot would go stale
+    // between the press and the 120 ms delay.
+    isTextSelectionActive: () -> Boolean = { selectionActive },
     multiSelect: Boolean = false,
     onTextSelectionChange: (androidx.compose.ui.text.TextRange) -> Unit = {},
     onDismissTextSelection: () -> Unit = {}
@@ -3131,6 +3204,28 @@ private fun GroupMessageBubble(
     val bubbleContext = LocalContext.current
     val bubbleScope = rememberCoroutineScope()
     var menuOpen by remember { mutableStateOf(false) }
+    // §118.1: the menu-open arbitration (§118.8) — the menu waits
+    // 120 ms after the long-press and opens only if no text
+    // selection is live then. One helper for all six long-press
+    // sites (the bubble frame + the five content types).
+    fun openMenuArbitrated() {
+        bubbleScope.launch {
+            kotlinx.coroutines.delay(
+                com.tuxunchat.android.util.LongPressArbitration.MENU_OPEN_ARBITRATION_DELAY_MS
+            )
+            if (com.tuxunchat.android.util.LongPressArbitration.shouldOpenMenu(
+                    isTextSelectionActive()
+                )
+            ) {
+                menuOpen = true
+            }
+        }
+    }
+    // §118.1: system lines render compact when this row sits next
+    // to another centred row (the host screen decides per row).
+    @Composable
+    fun centeredLine(text: String) =
+        com.tuxunchat.android.ui.chats.SystemLine(text, compact = compactSystemLine)
     // Translation (§59.6): in-memory only, same as the 1:1 bubble.
     var translation by remember(message.id) { mutableStateOf<String?>(null) }
     var translating by remember(message.id) { mutableStateOf(false) }
@@ -3217,7 +3312,7 @@ private fun GroupMessageBubble(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                com.tuxunchat.android.ui.chats.SystemLine(
+                centeredLine(
                     text = when {
                         noteParts != null ->
                             (if (mine) {
@@ -3264,7 +3359,7 @@ private fun GroupMessageBubble(
             modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
             contentAlignment = Alignment.Center
         ) {
-            com.tuxunchat.android.ui.chats.SystemLine(
+            centeredLine(
                 text = if (seconds > 0) {
                     stringResource(
                         com.tuxunchat.android.R.string.chat_burn_set_by,
@@ -3289,7 +3384,7 @@ private fun GroupMessageBubble(
             modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
             contentAlignment = Alignment.Center
         ) {
-            com.tuxunchat.android.ui.chats.SystemLine(
+            centeredLine(
                 text = stringResource(
                     if (decoded.kind ==
                         com.tuxunchat.android.data.TextEnvelope.KIND_MUTESET
@@ -3313,7 +3408,7 @@ private fun GroupMessageBubble(
             modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
             contentAlignment = Alignment.Center
         ) {
-            com.tuxunchat.android.ui.chats.SystemLine(
+            centeredLine(
                 text = com.tuxunchat.android.ui.chats.patLineText(
                     pat,
                     when {
@@ -3368,7 +3463,9 @@ private fun GroupMessageBubble(
             },
             blessing = decoded.packetBlessing,
             state = packetId?.let { packetStates[it] },
-            onOpen = { packetId?.let { onOpenPacket(it) } }
+            onOpen = { packetId?.let { onOpenPacket(it) } },
+            senderAvatarPath = avatarPathOf(message.senderId),
+            senderUsername = sender?.username ?: ""
         )
         return
     }
@@ -3392,6 +3489,9 @@ private fun GroupMessageBubble(
         // one-to-one bubble) — tapping opens the record detail.
         com.tuxunchat.android.ui.chats.MergeForwardCard(
             decoded = decoded,
+            senderName = nameOf(message.senderId),
+            senderAvatarPath = avatarPathOf(message.senderId),
+            senderUsername = sender?.username ?: "",
             onOpenRecord = { onOpenMergedRecord(message) }
         )
         return
@@ -3528,7 +3628,7 @@ private fun GroupMessageBubble(
                                 onClick = { if (selectionActive) onDismissTextSelection() },
                                 onLongClick = {
                                     if (selectionActive) onDismissTextSelection()
-                                    else menuOpen = true
+                                    else openMenuArbitrated()
                                 }
                             )
                     ) {
@@ -3543,14 +3643,14 @@ private fun GroupMessageBubble(
                                         if (selectionActive) onDismissTextSelection()
                                         else onOpenVideo()
                                     },
-                                    onLongPress = { if (selectionActive) onDismissTextSelection() else menuOpen = true }
+                                    onLongPress = { if (selectionActive) onDismissTextSelection() else openMenuArbitrated() }
                                 )
                             } else if (message.isVoice()) {
                                 GroupVoiceBubbleContent(
                                     app = app,
                                     message = message,
                                     mine = mine,
-                                    onLongPress = { if (selectionActive) onDismissTextSelection() else menuOpen = true },
+                                    onLongPress = { if (selectionActive) onDismissTextSelection() else openMenuArbitrated() },
                                     paint = ownPaint,
                                     selectionActive = selectionActive,
                                     onDismissTextSelection = onDismissTextSelection
@@ -3559,7 +3659,7 @@ private fun GroupMessageBubble(
                                 GroupStickerBubbleContent(
                                     app = app,
                                     message = message,
-                                    onLongPress = { if (selectionActive) onDismissTextSelection() else menuOpen = true }
+                                    onLongPress = { if (selectionActive) onDismissTextSelection() else openMenuArbitrated() }
                                 )
                             } else if (message.isImage()) {
                                 GroupImageBubbleContent(
@@ -3571,7 +3671,7 @@ private fun GroupMessageBubble(
                                         if (selectionActive) onDismissTextSelection()
                                         else onOpenImage()
                                     },
-                                    onLongPress = { if (selectionActive) onDismissTextSelection() else menuOpen = true }
+                                    onLongPress = { if (selectionActive) onDismissTextSelection() else openMenuArbitrated() }
                                 )
                             } else if (decoded?.card != null) {
                                 val card = decoded.card!!
@@ -3583,7 +3683,7 @@ private fun GroupMessageBubble(
                                         if (selectionActive) onDismissTextSelection()
                                         else onOpenCardProfile(card.userId)
                                     },
-                                    onLongPress = { if (selectionActive) onDismissTextSelection() else menuOpen = true }
+                                    onLongPress = { if (selectionActive) onDismissTextSelection() else openMenuArbitrated() }
                                 )
                             } else if (decoded?.location != null) {
                                 val loc = decoded.location!!

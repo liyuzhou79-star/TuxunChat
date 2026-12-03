@@ -51,6 +51,8 @@ class ChatRepository(
     private val notifier: com.tuxunchat.android.util.MessageNotifier? = null,
     private val settings: com.tuxunchat.android.settings.SettingsStore? = null,
     private val remarksProvider: () -> Map<String, String> = { emptyMap() },
+    /** §118.1: the unclaimed-transfer store (null in tests that never wire it). */
+    private val pendingTransfersProvider: () -> PendingTransfersStore? = { null },
     private val isForeground: () -> Boolean = { true },
     /** §71 F3: true while a call owns the screen (wired to the call controller). */
     private val callActiveProvider: () -> Boolean = { false }
@@ -1009,6 +1011,15 @@ class ChatRepository(
                     name
                 )
             }
+            // §118.1: an unclaimed transfer is noted for the list
+            // flag — same decrypt, zero extra crypto. Only the
+            // arrival is noted; the cache decides whether it is
+            // still pending (claim / refund end it there).
+            if (decoded.isTransfer && decoded.transferId != null) {
+                pendingTransfersProvider()?.noteTransfer(
+                    row.senderId, decoded.transferId, local.createdMs
+                )
+            }
         }
     }
 
@@ -1381,10 +1392,20 @@ class ChatRepository(
         transferId: String,
         amount: Long,
         note: String?
-    ): Boolean = sendEnvelopePlaintext(
-        peerId,
-        TextEnvelope.encodeTransfer(transferId, amount, note)
-    )
+    ): Boolean {
+        val ok = sendEnvelopePlaintext(
+            peerId,
+            TextEnvelope.encodeTransfer(transferId, amount, note)
+        )
+        // §118.1: only on success — a failed card send must not
+        // flag the list for a transfer that never went out.
+        if (ok) {
+            pendingTransfersProvider()?.noteTransfer(
+                peerId, transferId, System.currentTimeMillis()
+            )
+        }
+        return ok
+    }
 
     /**
      * Sends a TCPay packet card (§86.2): the server packet id is

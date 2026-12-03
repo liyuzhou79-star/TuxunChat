@@ -296,13 +296,17 @@ fun patLineText(
     }
 }
 
-/** A centred system line in the message list: recalls, pats, call logs (§17.6/§18.16). */
+/**
+ * A centred system line in the message list: recalls, pats, call
+ * logs (§17.6/§18.16). [compact] halves the vertical padding for
+ * lines stacked next to another centred row (§118.1).
+ */
 @Composable
-fun SystemLine(text: String) {
+fun SystemLine(text: String, compact: Boolean = false) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
+            .padding(vertical = if (compact) 1.dp else 4.dp),
         contentAlignment = Alignment.Center
     ) {
         Surface(
@@ -317,6 +321,33 @@ fun SystemLine(text: String) {
             )
         }
     }
+}
+
+/**
+ * The sender line on top of a centred action card (§118.1):
+ * the extension-panel actions (screen-share request, transfer,
+ * packet, merged record) used to float with no identity at all.
+ * 28dp avatar + one-line name, then the card's own content.
+ */
+@Composable
+fun CenteredCardSender(avatarPath: String?, displayName: String, username: String = "") {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        AvatarBlock(
+            displayName = displayName,
+            username = username,
+            size = 28,
+            avatarPath = avatarPath
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            displayName,
+            style = MaterialTheme.typography.titleSmall,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+    }
+    Spacer(Modifier.height(8.dp))
 }
 
 /**
@@ -335,6 +366,10 @@ fun ShareRequestCard(
     mine: Boolean,
     state: com.tuxunchat.android.data.ShareLogic.State?,
     agreedByMe: Boolean = false,
+    // §118.1: the sender's name + avatar, shown on top of the card.
+    senderName: String = "",
+    senderAvatarPath: String? = null,
+    senderUsername: String = "",
     onResend: () -> Unit = {},
     onAgree: () -> Unit,
     onRefuse: () -> Unit
@@ -353,6 +388,12 @@ fun ShareRequestCard(
             modifier = Modifier.fillMaxWidth(0.86f)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
+                // §118.1: who sent this action.
+                CenteredCardSender(
+                    avatarPath = senderAvatarPath,
+                    displayName = senderName,
+                    username = senderUsername
+                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         Icons.Filled.ScreenShare,
@@ -543,6 +584,11 @@ fun MessageBubble(
     myId: String = "",
     self: Profile? = null,
     highlighted: Boolean = false,
+    // §118.1: this row renders its system lines compact when it
+    // sits next to another centred row (the host screen decides
+    // per row — the blank band in §118.0). Before the lambda
+    // params (trailing-lambda rule).
+    compactSystemLine: Boolean = false,
     onRetry: () -> Unit,
     onDelete: () -> Unit,
     onOpenImage: () -> Unit,
@@ -582,6 +628,10 @@ fun MessageBubble(
      */
     textSelection: androidx.compose.ui.text.TextRange? = null,
     selectionActive: Boolean = false,
+    // §118.1: the menu-open arbitration (§118.8) reads the live
+    // selection through this supplier — a snapshot would go stale
+    // between the press and the 120 ms delay.
+    isTextSelectionActive: () -> Boolean = { selectionActive },
     multiSelect: Boolean = false,
     onTextSelectionChange: (androidx.compose.ui.text.TextRange) -> Unit = {},
     onDismissTextSelection: () -> Unit = {},
@@ -660,6 +710,27 @@ fun MessageBubble(
     val context = LocalContext.current
     val bubbleScope = rememberCoroutineScope()
     var menuOpen by remember { mutableStateOf(false) }
+    // §118.1: the menu-open arbitration (§118.8) — the menu waits
+    // 120 ms after the long-press and opens only if no text
+    // selection is live then. One helper for all seven long-press
+    // sites (the bubble frame + the six content types).
+    fun openMenuArbitrated() {
+        bubbleScope.launch {
+            kotlinx.coroutines.delay(
+                com.tuxunchat.android.util.LongPressArbitration.MENU_OPEN_ARBITRATION_DELAY_MS
+            )
+            if (com.tuxunchat.android.util.LongPressArbitration.shouldOpenMenu(
+                    isTextSelectionActive()
+                )
+            ) {
+                menuOpen = true
+            }
+        }
+    }
+    // §118.1: system lines render compact when this row sits next
+    // to another centred row (the host screen decides per row).
+    @Composable
+    fun centeredLine(text: String) = SystemLine(text, compact = compactSystemLine)
     // Translation (§59.6): same in-memory-only pattern.
     var translation by remember(message.id) { mutableStateOf<String?>(null) }
     var translating by remember(message.id) { mutableStateOf(false) }
@@ -750,7 +821,7 @@ fun MessageBubble(
     // row; it renders as a system line and never reaches the
     // decrypt/bubble paths below.
     if (message.isFriendNotice()) {
-        SystemLine(
+        centeredLine(
             androidx.compose.ui.res.stringResource(
                 com.tuxunchat.android.R.string.chat_friend_notice
             )
@@ -769,7 +840,7 @@ fun MessageBubble(
         // §74.13: this device observed the peer's public key
         // change — one quiet line, so a stretch of undecryptable
         // history has a visible explanation in the timeline.
-        SystemLine(
+        centeredLine(
             androidx.compose.ui.res.stringResource(
                 com.tuxunchat.android.R.string.chat_peer_key_changed
             )
@@ -780,7 +851,7 @@ fun MessageBubble(
         // §59.14: the two-way-delete line. The peer's side carries
         // the owner's exact mandated wording; my own side mirrors
         // it in first person.
-        SystemLine(
+        centeredLine(
             if (mine) {
                 androidx.compose.ui.res.stringResource(
                     com.tuxunchat.android.R.string.chat_wiped_by_me
@@ -803,7 +874,7 @@ fun MessageBubble(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            SystemLine(
+            centeredLine(
                 androidx.compose.ui.res.stringResource(
                     com.tuxunchat.android.R.string.chat_temp_invite_line,
                     if (mine) myName else peer?.shownName ?: peerFallback
@@ -864,7 +935,7 @@ fun MessageBubble(
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             when {
-                noteParts != null -> SystemLine(
+                noteParts != null -> centeredLine(
                     (if (mine) {
                         androidx.compose.ui.res.stringResource(
                             com.tuxunchat.android.R.string.chat_recall_you
@@ -879,8 +950,8 @@ fun MessageBubble(
                         noteParts.second
                     )
                 )
-                message.recallNote != null -> SystemLine(message.recallNote)
-                else -> SystemLine(
+                message.recallNote != null -> centeredLine(message.recallNote)
+                else -> centeredLine(
                     if (mine) {
                         androidx.compose.ui.res.stringResource(
                             com.tuxunchat.android.R.string.chat_recalled_self
@@ -916,7 +987,7 @@ fun MessageBubble(
     }
     if (decoded?.isBurnSet == true) {
         val seconds = decoded.burnSeconds ?: 0
-        SystemLine(
+        centeredLine(
             if (seconds > 0) {
                 androidx.compose.ui.res.stringResource(
                     com.tuxunchat.android.R.string.chat_burn_set_by,
@@ -940,6 +1011,9 @@ fun MessageBubble(
             mine = mine,
             state = shareState,
             agreedByMe = agreedByMe,
+            senderName = if (mine) myName else peer?.shownName ?: peerFallback,
+            senderAvatarPath = if (mine) self?.avatarPath else peer?.avatarPath,
+            senderUsername = if (mine) self?.username ?: "" else peer?.username ?: "",
             onAgree = { onAgreeShare(message.id) },
             onRefuse = { onRefuseShare(message.id) },
             onResend = { onResendShare(message.id) }
@@ -947,7 +1021,7 @@ fun MessageBubble(
         return
     }
     if (decoded?.isShareRej == true) {
-        SystemLine(
+        centeredLine(
             androidx.compose.ui.res.stringResource(
                 if (mine) {
                     com.tuxunchat.android.R.string.share_line_rejected_mine
@@ -959,7 +1033,7 @@ fun MessageBubble(
         return
     }
     if (decoded?.isShareBegin == true) {
-        SystemLine(
+        centeredLine(
             androidx.compose.ui.res.stringResource(
                 com.tuxunchat.android.R.string.share_line_begin
             )
@@ -967,7 +1041,7 @@ fun MessageBubble(
         return
     }
     if (decoded?.isShareEnd == true) {
-        SystemLine(
+        centeredLine(
             androidx.compose.ui.res.stringResource(
                 com.tuxunchat.android.R.string.share_line_end
             )
@@ -994,7 +1068,9 @@ fun MessageBubble(
             },
             onClaim = { transferId?.let { onClaimTransfer(it) } },
             onRetryStatus = { transferId?.let { onRetryTransferStatus(it) } },
-            onOpenWallet = onOpenWallet
+            onOpenWallet = onOpenWallet,
+            senderAvatarPath = if (mine) self?.avatarPath else peer?.avatarPath,
+            senderUsername = if (mine) self?.username ?: "" else peer?.username ?: ""
         )
         return
     }
@@ -1020,7 +1096,9 @@ fun MessageBubble(
             },
             blessing = decoded.packetBlessing,
             state = packetId?.let { packetStates[it] },
-            onOpen = { packetId?.let { onOpenPacket(it) } }
+            onOpen = { packetId?.let { onOpenPacket(it) } },
+            senderAvatarPath = if (mine) self?.avatarPath else peer?.avatarPath,
+            senderUsername = if (mine) self?.username ?: "" else peer?.username ?: ""
         )
         return
     }
@@ -1030,6 +1108,9 @@ fun MessageBubble(
         // favorites (see canForward / canFavorite above).
         MergeForwardCard(
             decoded = decoded,
+            senderName = if (mine) myName else peer?.shownName ?: peerFallback,
+            senderAvatarPath = if (mine) self?.avatarPath else peer?.avatarPath,
+            senderUsername = if (mine) self?.username ?: "" else peer?.username ?: "",
             onOpenRecord = { onOpenMergedRecord(message) }
         )
         return
@@ -1038,7 +1119,7 @@ fun MessageBubble(
         // §29.3/§76.5: variant decided here, wording composed by
         // patLineText (verb snapshot when present, historic strings
         // when not).
-        SystemLine(
+        centeredLine(
             patLineText(
                 decoded,
                 when {
@@ -1052,7 +1133,7 @@ fun MessageBubble(
         return
     }
     if (decoded?.isCallLog == true) {
-        SystemLine(
+        centeredLine(
             when (decoded.body) {
                 "ended" -> androidx.compose.ui.res.stringResource(
                     com.tuxunchat.android.R.string.chat_call_ended,
@@ -1158,7 +1239,7 @@ fun MessageBubble(
                             onClick = { if (selectionActive) onDismissTextSelection() },
                             onLongClick = {
                                 if (selectionActive) onDismissTextSelection()
-                                else menuOpen = true
+                                else openMenuArbitrated()
                             }
                         )
                 ) {
@@ -1168,7 +1249,7 @@ fun MessageBubble(
                                 app = app,
                                 message = message,
                                 peerKey = peerKey,
-                                onLongPress = { if (selectionActive) onDismissTextSelection() else menuOpen = true }
+                                onLongPress = { if (selectionActive) onDismissTextSelection() else openMenuArbitrated() }
                             )
                         } else if (message.isVideo()) {
                             VideoBubbleContent(
@@ -1181,7 +1262,7 @@ fun MessageBubble(
                                     if (selectionActive) onDismissTextSelection()
                                     else onOpenVideo()
                                 },
-                                onLongPress = { if (selectionActive) onDismissTextSelection() else menuOpen = true }
+                                onLongPress = { if (selectionActive) onDismissTextSelection() else openMenuArbitrated() }
                             )
                         } else if (message.isVoice()) {
                             VoiceBubbleContent(
@@ -1189,7 +1270,7 @@ fun MessageBubble(
                                 message = message,
                                 peerKey = peerKey,
                                 mine = mine,
-                                onLongPress = { if (selectionActive) onDismissTextSelection() else menuOpen = true },
+                                onLongPress = { if (selectionActive) onDismissTextSelection() else openMenuArbitrated() },
                                 paint = ownPaint,
                                 selectionActive = selectionActive,
                                 onDismissTextSelection = onDismissTextSelection
@@ -1205,7 +1286,7 @@ fun MessageBubble(
                                     if (selectionActive) onDismissTextSelection()
                                     else onOpenImage()
                                 },
-                                onLongPress = { if (selectionActive) onDismissTextSelection() else menuOpen = true },
+                                onLongPress = { if (selectionActive) onDismissTextSelection() else openMenuArbitrated() },
                                 imageSaveAllowed = imageSaveAllowed,
                                 imageSecure = tempRoom
                             )
@@ -1218,7 +1299,7 @@ fun MessageBubble(
                                     if (selectionActive) onDismissTextSelection()
                                     else onOpenCard(decoded.card!!)
                                 },
-                                onLongPress = { if (selectionActive) onDismissTextSelection() else menuOpen = true }
+                                onLongPress = { if (selectionActive) onDismissTextSelection() else openMenuArbitrated() }
                             )
                         } else if (decoded?.isLoc == true) {
                             LocationContent(
@@ -1229,7 +1310,7 @@ fun MessageBubble(
                                     if (selectionActive) onDismissTextSelection()
                                     else onOpenLocation(decoded.location!!)
                                 },
-                                onLongPress = { if (selectionActive) onDismissTextSelection() else menuOpen = true }
+                                onLongPress = { if (selectionActive) onDismissTextSelection() else openMenuArbitrated() }
                             )
                         } else {
                             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
@@ -2274,6 +2355,10 @@ fun SelectableRow(
 @Composable
 fun MergeForwardCard(
     decoded: com.tuxunchat.android.data.TextEnvelope.Decoded,
+    // §118.1: the forwarder's name + avatar, shown on top of the card.
+    senderName: String? = null,
+    senderAvatarPath: String? = null,
+    senderUsername: String = "",
     onOpenRecord: () -> Unit
 ) {
     val items = decoded.mergeItems
@@ -2315,6 +2400,14 @@ fun MergeForwardCard(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                // §118.1: who forwarded this record.
+                if (senderName != null) {
+                    CenteredCardSender(
+                        avatarPath = senderAvatarPath,
+                        displayName = senderName,
+                        username = senderUsername
+                    )
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         Icons.Filled.DynamicFeed,
