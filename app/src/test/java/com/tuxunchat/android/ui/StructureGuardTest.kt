@@ -5510,10 +5510,14 @@ class StructureGuardTest {
                 screens.contains("loadSuspend()") &&
                 screens.contains("refreshing = true")
         )
+        // §117.7: the Failed branches gained the copyable `detail`
+        // second argument, so the literal now carries it too —
+        // still exactly the two ledger-failure sites (first load
+        // and the ledger read after opening).
         assertTrue(
-            "an open with a failed ledger read lands on Failed, not an empty ledger (§88 F-T3)",
+            "an open with a failed ledger read lands on Failed, not an empty ledger (§88 F-T3, §117.7)",
             screens.replace(Regex("\\s+"), "")
-                .split("TcpayWalletUi.Failed(ledger.failure)").size - 1 == 2
+                .split("TcpayWalletUi.Failed(ledger.failure,ledger.detail)").size - 1 == 2
         )
         assertTrue(
             "the transfer page retries by reloading and re-sends the debited amount (§88 F-T4/F-T5)",
