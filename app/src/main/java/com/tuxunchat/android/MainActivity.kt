@@ -960,7 +960,7 @@ private fun AppRoot(app: TuxunChatApp) {
         if (gate == Gate.Main && call != null && profile != null) {
             com.tuxunchat.android.util.OpenCallBus.pending.value = null
             if (call.isFresh()) {
-                com.tuxunchat.android.util.IncomingCallNotifier(this@MainActivity).cancel()
+                com.tuxunchat.android.util.IncomingCallNotifier(context).cancel()
                 app.callController.ringFromPush(call.peerId, call.video)
             }
         }
