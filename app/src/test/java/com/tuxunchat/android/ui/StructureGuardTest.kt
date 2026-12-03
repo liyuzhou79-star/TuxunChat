@@ -10551,14 +10551,20 @@ class StructureGuardTest {
             "schema-v24.sql" to "adaec838a6516c4680ebafe0e3e1a962",
             "schema-v25.sql" to "15077a456f851c47f2fc4e5ef038f4b9",
             "schema-v26.sql" to "f20c943325248cf1ffb78c2c33c49fe2",
-            "schema-v27.sql" to "a5f8f7e1e77e221c4cbfb310dad32301",
+            // §128.11: v27 was rewritten in place by the v27.1
+            // server fix (four call sites -> extensions.crypt /
+            // extensions.gen_salt, commit 9d7508c5); re-run
+            // Success 2026-12-04 02:46, device-confirmed 02:51.
+            // The pin follows the live file — the second-push CI
+            // (run 47177127404) failed on the stale pre-fix md5.
+            "schema-v27.sql" to "6c5c6041c6f647195161e5cbe0e3721b",
             "schema-v28.sql" to "bc372ecae760a63fefcd199f9fbe6d9c",
             "schema-v29.sql" to "1ec006fe96a742e3019b04273fb94924"
         )
         for ((name, md5) in pinnedMd5) {
             val file = File(projectRoot, name)
             assertTrue(
-                "$name is untouched by v2.3.65 (§128)",
+                "$name md5 is pinned (§128)",
                 file.exists() && md5Hex(file) == md5
             )
         }

@@ -927,8 +927,18 @@ class TcpayLogicTest {
                 )
             )
         )
+        // §128.11: a bare "<fn> does not exist" is the 42883
+        // shape — Postgres's own wording for a function missing
+        // INSIDE a live RPC body (pgcrypto's crypt() called
+        // from tcpay_set_pay_password) — and must NOT read as a
+        // missing RPC. A genuinely missing RPC speaks PGRST202
+        // ("could not find the function ... in the schema
+        // cache"), which is the assert above. This assert used
+        // to expect RPC_MISSING here; the v2.3.65 second-push CI
+        // (run 47177127404) caught it, and the expectation was
+        // corrected — the classifier was right.
         assertEquals(
-            TcpayRepository.Failure.RPC_MISSING,
+            TcpayRepository.Failure.UNKNOWN,
             TcpayLogic.classifyTcpayFailureFacts(
                 facts(message = "tcpay_pay_password_status does not exist")
             )
