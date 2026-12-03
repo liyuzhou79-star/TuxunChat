@@ -6612,7 +6612,7 @@ class StructureGuardTest {
         // §96.2: the store is wired into the app, bound per
         // account, cleaned up on account removal, and reported
         // by the recovery notice when its file is damaged.
-        val appRaw = File(root, "../TuxunChatApp.kt").readText()
+        val appRaw = File(root, "TuxunChatApp.kt").readText()
         assertTrue(
             "TuxunChatApp must own and bind the moments-draft store (§96.2)",
             appRaw.contains("momentsDrafts") &&
@@ -6630,7 +6630,7 @@ class StructureGuardTest {
             "StoreRecovery must know the moments-draft label (§96.2)",
             recoveryRaw.contains("MOMENTS_DRAFT = \"moments_draft\"")
         )
-        val activityRaw = File(root, "../MainActivity.kt").readText()
+        val activityRaw = File(root, "MainActivity.kt").readText()
         assertTrue(
             "the recovery notice must map the moments-draft label to words (§96.2)",
             activityRaw.contains("MOMENTS_DRAFT to R.string.recovery_item_moments_draft")
