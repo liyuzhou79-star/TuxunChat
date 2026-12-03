@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- v2.3.64 (§127): P0 payment PIN setup fixed (wrong client parameter names); input bar + media + settings bug sweep — voice and stickers now pass the media-quota gate; the login-code scanner gains a torch. -->
 <resources>
-    <string name="about_log_2364">Payment PIN setup fixed: setting, changing or resetting the PIN used to show the "server not ready yet" card because the app sent the wrong parameter names — the server was fine. Also fixed: homepage music no longer pauses itself when you leave and return, and resumes from where it stopped; the music capsule's progress bar is tappable to seek; naming an audio file no longer overlaps; the strong-reminder "go enable it" button now finds this app; embedding-blocked short videos say so clearly and offer to open YouTube. Voice messages and stickers are blocked too once the media quota blocks sending; the login-code scanner has a torch.</string>
+    <string name="about_log_2364">Payment PIN setup fixed: setting, changing or resetting the PIN used to show the "server not ready yet" card because the app sent the wrong parameter names — the server was fine. Also fixed: homepage music no longer pauses itself when you leave and return, and resumes from where it stopped; the music capsule\'s progress bar is tappable to seek; naming an audio file no longer overlaps; the strong-reminder "go enable it" button now finds this app; embedding-blocked short videos say so clearly and offer to open YouTube. Voice messages and stickers are blocked too once the media quota blocks sending; the login-code scanner has a torch.</string>
     <!-- §127.9 ④ strong reminder granted state -->
     <string name="notif_strong_granted">On</string>
     <!-- §127.9 ⑥ short-video embedding-blocked fallback -->
-    <string name="videos_play_embed_blocked">This video can't play inside the app</string>
+    <string name="videos_play_embed_blocked">This video can\'t play inside the app</string>
     <string name="videos_play_embed_blocked_owner">The uploader turned off embedding — watch it on YouTube instead.</string>
     <string name="videos_play_embed_blocked_gone">This video may have been deleted or set to private.</string>
     <string name="videos_play_embed_blocked_other">YouTube refused playback (error %1$s).</string>
