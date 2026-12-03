@@ -49,6 +49,16 @@ object CallRacePolicy {
 }
 
 /**
+ * The accept-queue decision (§124.1): a push-woken incoming call
+ * has no offer SDP yet — the callee's accept tap waits for it
+ * instead of failing the call. Pure JVM, unit-tested.
+ */
+object CallAcceptLogic {
+    /** True when accept must wait for the offer (none landed yet). */
+    fun waitForOffer(offerSdp: String?): Boolean = offerSdp.isNullOrBlank()
+}
+
+/**
  * SDP inspection for the screen-share renegotiation (§71 F2). In an
  * audio call the only video track that can ever appear is the peer's
  * screen share; when the share stops, the sharer removes the track

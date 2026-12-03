@@ -74,7 +74,20 @@ object AccountScope {
             // §96.2: an unfinished moments post is per-account too.
             "moments_draft_$uid.json",
             // §110.1: pinned messages are per-account too.
-            "pins_$uid.json"
+            "pins_$uid.json",
+            // §124.2: six more per-account files used to survive
+            // removal and resurrect on re-login with the same uid:
+            // the authorized peer-key baseline, recalled-message
+            // texts, pending-transfer notes, the pinned-fold state,
+            // temp-room prefs, and the stored FCM token (the token
+            // itself is device-level and re-uploads on refresh, but
+            // the promise above is ALL files).
+            "peer_key_archive_$uid.json",
+            "recalled_$uid.json",
+            "pending_transfers_$uid.json",
+            "pinned_fold_$uid.json",
+            "temp_room_prefs_$uid.json",
+            "push_token_$uid.json"
         )
         for (name in fileNames) {
             runCatching { File(filesDir, name).delete() }

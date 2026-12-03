@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.61 (§124): 深流程扫查修 bug——来电接听不再因 offer 未到而失败；删账号清干净六个漏网文件。 -->
+<resources>
+    <string name="about_log_2361">深流程扫查修 bug：来电点接听不再失败，等信号到了自动接通；删账号时六个漏网文件也清干净。</string>
+</resources>

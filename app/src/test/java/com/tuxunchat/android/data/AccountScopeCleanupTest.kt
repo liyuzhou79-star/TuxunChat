@@ -67,4 +67,52 @@ class AccountScopeCleanupTest {
             dir.deleteRecursively()
         }
     }
+
+    /**
+     * §124.2: the six per-account files the list used to miss —
+     * removing the account must take them too, or they resurrect
+     * on re-login with the same uid (authorized peer keys,
+     * recalled texts, pending-transfer notes, fold state,
+     * temp-room prefs, stored push token).
+     */
+    @Test
+    fun deleteAccountFilesRemovesTheSix124Files() {
+        val dir = Files.createTempDirectory("account-scope-124-test").toFile()
+        try {
+            val uid = "user-a"
+            val other = "user-b"
+            val mine = listOf(
+                "peer_key_archive_$uid.json",
+                "peer_key_archive_$uid.json.corrupt",
+                "recalled_$uid.json",
+                "recalled_$uid.json.tmp",
+                "pending_transfers_$uid.json",
+                "pinned_fold_$uid.json",
+                "temp_room_prefs_$uid.json",
+                "push_token_$uid.json"
+            )
+            for (name in mine) File(dir, name).writeText("x")
+            // Another account's copies of the same six must survive.
+            val theirs = listOf(
+                "peer_key_archive_$other.json",
+                "recalled_$other.json",
+                "pending_transfers_$other.json",
+                "pinned_fold_$other.json",
+                "temp_room_prefs_$other.json",
+                "push_token_$other.json"
+            )
+            for (name in theirs) File(dir, name).writeText("x")
+
+            AccountScope.deleteAccountFiles(dir, uid)
+
+            for (name in mine) {
+                assertFalse("$name must be deleted", File(dir, name).exists())
+            }
+            for (name in theirs) {
+                assertTrue("$name must survive", File(dir, name).exists())
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

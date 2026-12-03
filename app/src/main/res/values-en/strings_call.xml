@@ -9,6 +9,8 @@
     <string name="call_friend_fallback">Friend</string>
     <string name="call_waiting">Waiting for them to answer…</string>
     <string name="call_accept">Answer</string>
+    <!-- §124.1: accept tapped before the offer landed — the call connects when it arrives. -->
+    <string name="call_accept_waiting">Connecting…</string>
     <string name="call_reject">Decline</string>
     <string name="call_hangup">End call</string>
     <string name="call_mute">Mute</string>

@@ -10519,25 +10519,25 @@ class StructureGuardTest {
     }
 
     /**
-     * §123: full-app bug sweep — version nail
-     * is 2.3.60 / vc112; schemas v19–v29 untouched; the About log
-     * tops at v2.3.60.
+     * §124: deep-flow bug sweep — version nail
+     * is 2.3.61 / vc113; schemas v19–v29 untouched; the About log
+     * tops at v2.3.61.
      */
     @Test
-    fun v2360_session() {
+    fun v2361_session() {
         val root = mainSourceRoot()
         var projectRoot = root
         repeat(7) { projectRoot = projectRoot.parentFile!! }
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §123: the nail moves to 2.3.60 / vc112 — the version
+        // §123: the nail moves to 2.3.61 / vc113 — the version
         // pin lives only in the newest guard test.
         val gradle = File(projectRoot, "app/build.gradle.kts").readText()
         assertTrue(
-            "version is 2.3.60 / versionCode 112 (§123)",
-            gradle.contains("versionCode = 112") &&
-                gradle.contains("versionName = \"2.3.60\"")
+            "version is 2.3.61 / versionCode 113 (§124)",
+            gradle.contains("versionCode = 113") &&
+                gradle.contains("versionName = \"2.3.61\"")
         )
         val pinnedMd5 = mapOf(
             "schema-v19.sql" to "621d7c6783062518aeba0f17b6c67038",
@@ -10555,32 +10555,32 @@ class StructureGuardTest {
         for ((name, md5) in pinnedMd5) {
             val file = File(projectRoot, name)
             assertTrue(
-                "$name is untouched by v2.3.60 (§123)",
+                "$name is untouched by v2.3.61 (§124)",
                 file.exists() && md5Hex(file) == md5
             )
         }
 
-        // §123: the About log tops at v2.3.60, v2.3.59 is history.
+        // §123: the About log tops at v2.3.61, v2.3.60 is history.
         val meScreens = File(root, "ui/me/MeScreens.kt").readText()
         assertTrue(
-            "the About log must top at v2.3.60 with v2.3.59 as history (§123)",
-            meScreens.contains("Triple(\"v2.3.60\", true, R.string.about_log_2360)") &&
-                meScreens.contains("Triple(\"v2.3.59\", false, R.string.about_log_2359)")
+            "the About log must top at v2.3.61 with v2.3.60 as history (§124)",
+            meScreens.contains("Triple(\"v2.3.61\", true, R.string.about_log_2361)") &&
+                meScreens.contains("Triple(\"v2.3.60\", false, R.string.about_log_2360)")
         )
 
-        // §123: the new strings exist in both locales, same keys.
-        val zh60 = Regex("name=\"([^\"]+)\"")
-            .findAll(File(resDir, "values/strings_v2360.xml").readText())
+        // §124: the new strings exist in both locales, same keys.
+        val zh61 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2361.xml").readText())
             .map { it.groupValues[1] }.toSet()
-        val en60 = Regex("name=\"([^\"]+)\"")
-            .findAll(File(resDir, "values-en/strings_v2360.xml").readText())
+        val en61 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2361.xml").readText())
             .map { it.groupValues[1] }.toSet()
         assertTrue(
-            "strings_v2360 must exist in both locales with the same keys (§123)",
-            zh60.isNotEmpty() && zh60 == en60 &&
-                zh60.containsAll(
+            "strings_v2361 must exist in both locales with the same keys (§123)",
+            zh61.isNotEmpty() && zh61 == en61 &&
+                zh61.containsAll(
                     listOf(
-                        "about_log_2360"
+                        "about_log_2361"
                     )
                 )
         )
@@ -10623,6 +10623,101 @@ class StructureGuardTest {
             confirm.contains("onSend(\"\")") &&
                 confirm.contains("R.string.tcpay_confirm_pay")
         )
+    }
+
+    /**
+     * §124.1: the accept queue — a push-woken incoming call has no
+     * offer yet, so the callee's tap waits for it instead of
+     * failing the call. The controller holds the pending flag, the
+     * offer-adopt branch takes the queued accept, teardown clears
+     * the flag, and the incoming page shows "connecting" with its
+     * accept button disabled (reject stays live).
+     */
+    @Test
+    fun v2361_call_accept_queue() {
+        val root = mainSourceRoot()
+        val controller = File(root, "data/CallController.kt").readText()
+        assertTrue(
+            "the controller holds the queued-accept flag (§124.1)",
+            controller.contains("private val _acceptPending = MutableStateFlow(false)") &&
+                controller.contains("val acceptPending: StateFlow<Boolean> = _acceptPending")
+        )
+        assertTrue(
+            "accept() queues instead of failing when the offer has not landed (§124.1)",
+            controller.contains("CallAcceptLogic.waitForOffer(pendingOfferSdp)") &&
+                controller.contains("_acceptPending.value = true")
+        )
+        assertTrue(
+            "the adopted offer takes a queued accept (§124.1)",
+            controller.contains("if (_acceptPending.value) {") &&
+                controller.contains("accept()")
+        )
+        assertTrue(
+            "teardown clears a queued accept (§124.1)",
+            controller.contains("a queued accept dies with the call")
+        )
+        val logic = File(root, "data/CallLogic.kt").readText()
+        assertTrue(
+            "the queue decision is the pure waitForOffer (§124.1)",
+            logic.contains("fun waitForOffer(offerSdp: String?)") &&
+                logic.contains("offerSdp.isNullOrBlank()")
+        )
+        val page = File(root, "ui/call/CallScreens.kt").readText()
+        assertTrue(
+            "the incoming page shows the waiting line and disables accept while queued (§124.1)",
+            page.contains("R.string.call_accept_waiting") &&
+                page.contains("enabled = !acceptPending")
+        )
+        val resDir = File(root, "../../../../res").canonicalFile
+        val zhCall = File(resDir, "values/strings_call.xml").readText()
+        val enCall = File(resDir, "values-en/strings_call.xml").readText()
+        assertTrue(
+            "call_accept_waiting exists in both locales (§124.1)",
+            zhCall.contains("name=\"call_accept_waiting\"") &&
+                enCall.contains("name=\"call_accept_waiting\"")
+        )
+    }
+
+    /**
+     * §124.2: removing an account takes ALL of its per-account
+     * files — the six the list used to miss (authorized peer-key
+     * baseline, recalled texts, pending-transfer notes, fold
+     * state, temp-room prefs, stored push token) are in
+     * deleteAccountFiles, and each store's file name matches the
+     * list's name for the same account.
+     */
+    @Test
+    fun v2361_account_files_complete() {
+        val root = mainSourceRoot()
+        val scope = File(root, "data/AccountScope.kt").readText()
+        val six = listOf(
+            "peer_key_archive_\$uid.json",
+            "recalled_\$uid.json",
+            "pending_transfers_\$uid.json",
+            "pinned_fold_\$uid.json",
+            "temp_room_prefs_\$uid.json",
+            "push_token_\$uid.json"
+        )
+        for (name in six) {
+            assertTrue(
+                "deleteAccountFiles must list $name (§124.2)",
+                scope.contains("\"$name\"")
+            )
+        }
+        val storeFiles = mapOf(
+            "data/PeerKeyArchive.kt" to "peer_key_archive_\$uid.json",
+            "data/RecalledTexts.kt" to "recalled_\$it.json",
+            "data/PendingTransfersStore.kt" to "pending_transfers_\$it.json",
+            "data/PinnedFoldStore.kt" to "pinned_fold_\$it.json",
+            "data/TempRoomPrefsStore.kt" to "temp_room_prefs_\$it.json",
+            "data/PushTokenStore.kt" to "push_token_\$it.json"
+        )
+        for ((path, name) in storeFiles) {
+            assertTrue(
+                "$path must use the per-account file $name (§124.2)",
+                File(root, path).readText().contains("\"$name\"")
+            )
+        }
     }
 
     /**

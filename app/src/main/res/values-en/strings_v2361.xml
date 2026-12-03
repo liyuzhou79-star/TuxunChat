@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.61 (§124): deep-flow bug sweep — incoming calls no longer fail when the offer has not landed; account removal now clears six missed files. -->
+<resources>
+    <string name="about_log_2361">Deep-flow bug sweep: answering a call no longer fails when the signal has not landed yet — it connects when it arrives; removing an account now also clears six missed files.</string>
+</resources>

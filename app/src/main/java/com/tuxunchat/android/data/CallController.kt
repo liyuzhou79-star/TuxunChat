@@ -261,6 +261,16 @@ class CallController(context: Context) {
     private var pendingOfferSdp: String? = null
 
     /**
+     * §124.1: the callee tapped accept before the offer landed
+     * (push-woken ring) — the accept waits for the offer instead
+     * of failing. Cleared by [endLocally] with the rest of the
+     * call's state; the incoming page reads it to show
+     * "connecting" and disable its accept button.
+     */
+    private val _acceptPending = MutableStateFlow(false)
+    val acceptPending: StateFlow<Boolean> = _acceptPending
+
+    /**
      * §119: the offer SDP of my Outgoing call, re-sent while it
      * rings — a single broadcast invite is lost whenever the
      * callee's process is dead at that moment (FCM wake-up).
@@ -432,11 +442,17 @@ class CallController(context: Context) {
     /** Answers a ringing incoming call. */
     fun accept() {
         val incoming = _state.value as? CallState.Incoming ?: return
-        val offerSdp = pendingOfferSdp ?: run {
-            _notices.tryEmit(EndReason.FAILED)
-            endLocally()
+        if (CallAcceptLogic.waitForOffer(pendingOfferSdp)) {
+            // §124.1: push-woken ring — no offer yet. Queue the
+            // accept instead of failing: the offer lands within
+            // ~1.5–5s (offer-please / 5s resend) and onSignal
+            // adopts it, then takes this accept.
+            _acceptPending.value = true
             return
         }
+        // Defensive: waitForOffer already returned for a null
+        // offer; this only guards the mutable field moving under us.
+        val offerSdp = pendingOfferSdp ?: return
         val peerId = incoming.peerId
         val pc = buildPeerConnection(incoming.video, shareOnly = incoming.shareOnly) ?: run {
             _notices.tryEmit(EndReason.FAILED)
@@ -949,6 +965,13 @@ class CallController(context: Context) {
                             // the offer, nothing else changes: the
                             // ring keeps ringing, no busy reply.
                             pendingOfferSdp = offerSdp
+                            // §124.1: the callee already tapped
+                            // accept while the offer was missing —
+                            // take it now.
+                            if (_acceptPending.value) {
+                                _acceptPending.value = false
+                                accept()
+                            }
                         }
                     }
                     is CallState.InCall -> {
@@ -1394,6 +1417,9 @@ class CallController(context: Context) {
         iAmCaller = false
         callOwnerId = null
         pendingOfferSdp = null
+        // §124.1: a queued accept dies with the call — it must
+        // never leak into the next ring.
+        _acceptPending.value = false
         shareRequestId = null
         _shareHost.value = false
         _state.value = CallState.Idle

@@ -355,11 +355,13 @@ private fun CallActionButton(
     containerColor: Color,
     icon: @Composable () -> Unit,
     label: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    enabled: Boolean = true
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Button(
             onClick = onClick,
+            enabled = enabled,
             shape = CircleShape,
             colors = ButtonDefaults.buttonColors(
                 containerColor = containerColor,
@@ -385,6 +387,9 @@ private fun IncomingCallPage(app: TuxunChatApp, state: CallState.Incoming, peer:
     // picks the new choice up.
     val ringtoneRaw by app.settings.callRingtoneUri.collectAsState(initial = null)
     RingAndVibrateEffect(ringtoneRaw)
+    // §124.1: the callee tapped accept before the offer landed —
+    // the page says so and the accept button waits with it.
+    val acceptPending by app.callController.acceptPending.collectAsState()
     // Audit U3: accepting used to start the call with no permission
     // check at all — on a fresh install (or after a revoke) the
     // call "connected" with a dead microphone and camera. Gate the
@@ -461,6 +466,16 @@ private fun IncomingCallPage(app: TuxunChatApp, state: CallState.Incoming, peer:
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            // §124.1: waiting for the offer — the tap already
+            // landed, the call connects the moment it arrives.
+            if (acceptPending) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.call_accept_waiting),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             Spacer(Modifier.weight(1f))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -488,7 +503,10 @@ private fun IncomingCallPage(app: TuxunChatApp, state: CallState.Incoming, peer:
                         )
                     },
                     label = stringResource(R.string.call_accept),
-                    onClick = { acceptWithPermissionGate() }
+                    onClick = { acceptWithPermissionGate() },
+                    // §124.1: the accept already landed — the
+                    // button waits with it, reject stays live.
+                    enabled = !acceptPending
                 )
             }
             Spacer(Modifier.height(metrics.bottomSpacerDp.dp))
