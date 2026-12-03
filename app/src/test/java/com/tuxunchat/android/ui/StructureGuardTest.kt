@@ -4548,10 +4548,16 @@ class StructureGuardTest {
         )
 
         // F3: chain slots break first-join ties on the first row.
+        // §111.1 re-pinned: the pair's second element IS the first
+        // row id now (a leave restarts the stint, so the tie-break
+        // restarts with it) — the sort keys on it directly
+        // (`.thenBy { it.second }`) instead of on the old
+        // `it.second.messageId` shape.
+        val funLogic = File(root, "data/GroupFunLogic.kt").readText()
         assertTrue(
             "chain tie-break uses the first row (§77 F3)",
-            File(root, "data/GroupFunLogic.kt").readText()
-                .contains("it.second.messageId")
+            funLogic.contains("firstRowId = row.messageId") &&
+                funLogic.contains(".thenBy { it.second }")
         )
 
         // F4: suffix and verb save as two independent outcomes.
