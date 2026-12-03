@@ -92,7 +92,7 @@ private data class EnvelopeJson(
     /** Chain header: the optional format hint line. */
     @SerialName("cf") val chainFormat: String? = null,
     /** Chain header: the optional description (§111.1). */
-    @SerialName("cd") val chainDesc: String? = null,
+    @SerialName("ch") val chainDesc: String? = null,
     /** Screen-share family (§79): the request row's own message id, shared by its outcome rows. */
     @SerialName("sr") val shareRef: String? = null,
     /** TCPay transfer (§85.3): the server transfer id (the claim key). */
