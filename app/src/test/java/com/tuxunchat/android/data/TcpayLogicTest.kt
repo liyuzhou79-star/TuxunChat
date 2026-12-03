@@ -864,7 +864,7 @@ class TcpayLogicTest {
     }
 
     @Test
-    fun `appreciation over the single cap is only past 1000 (§132.1 F3)`() {
+    fun `appreciation over the single cap is only past 1000`() {
         // The settings page allows tiers up to 10000, but the
         // server refuses a single appreciation over 1000 — the
         // pay page shows the limit line exactly in that gap.
