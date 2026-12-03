@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.41 (§103): pinned conversation folding — the folded
+     header row, its expand / collapse descriptions. -->
+<resources>
+    <!-- §103: pinned fold header. -->
+    <string name="main_pinned_fold_title">置顶聊天（%1$d）</string>
+    <string name="main_pinned_fold_expand">展开置顶聊天</string>
+    <string name="main_pinned_fold_collapse">收起置顶聊天</string>
+</resources>

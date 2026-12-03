@@ -7298,15 +7298,112 @@ class StructureGuardTest {
             }
         }
 
-        // §102.6: version bump; no new permissions, no new schema.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.40 / versionCode 92 (§102.6)",
-            gradle.contains("versionCode = 92") &&
-                gradle.contains("versionName = \"2.3.40\"")
-        )
+        // §102.6: the version nail (2.3.40 / vc92) retired to
+        // §103 — the version is pinned by the newest guard only.
         assertTrue(
             "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§102.6)",
+            File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
+                File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
+                File(projectRoot, "schema-v21.sql").readText()
+                    .contains("case when p_kind = 'gift' then 'gift_out'") &&
+                File(projectRoot, "schema-v22.sql").readText().contains("tcpay_checkins") &&
+                File(projectRoot, "schema-v23.sql").readText().contains("group_join_requests") &&
+                File(projectRoot, "schema-v24.sql").readText()
+                    .contains("group_transfer_ownership")
+        )
+    }
+
+    /**
+     * §103 guards (v2.3.41): pinned conversations fold behind one
+     * header row — the split, the header, the unread total, the
+     * per-account fold store, and the new strings in both languages.
+     */
+    @Test
+    fun v2341_pinnedFoldStaysWired() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §103.1/103.5: the list splits pinned from the rest; the
+        // header only appears when there is something pinned; the
+        // row rendering is one shared lambda, never duplicated.
+        val main = File(root, "ui/main/MainScreen.kt").readText()
+        assertTrue(
+            "the list splits pinned from the rest (§103.1)",
+            main.contains("merged.partition { it.pinned }") &&
+                main.contains("val (pinnedRows, restRows)")
+        )
+        assertTrue(
+            "the fold header only appears with pinned rows (§103.1)",
+            main.contains("if (pinnedRows.isNotEmpty()) {") &&
+                main.contains("item(key = \"pinned-fold\")")
+        )
+        assertTrue(
+            "one shared row renderer for both sections (§103.5)",
+            main.contains("val renderRow: @Composable (MergedConv) -> Unit") &&
+                main.contains("items(pinnedRows, key = { it.key }) { row -> renderRow(row) }") &&
+                main.contains("items(restRows, key = { it.key }) { row -> renderRow(row) }") &&
+                !main.contains("items(merged, key = { it.key })")
+        )
+        assertTrue(
+            "the header carries count, unread and the toggle (§103.2)",
+            main.contains("private fun PinnedFoldHeader(") &&
+                main.contains("main_pinned_fold_title") &&
+                main.contains("main_pinned_fold_expand") &&
+                main.contains("main_pinned_fold_collapse") &&
+                main.contains("onToggle = {")
+        )
+
+        // §103.3/103.4: the unread total and the per-account store.
+        assertTrue(
+            "the header total sums the folded rows (§103.3)",
+            main.contains("PinnedFoldLogic.pinnedUnread(pinnedRows.map") &&
+                main.contains("PinnedFoldLogic.PinnedRow(unread = row.unread, muted = muted)")
+        )
+        val app = File(root, "TuxunChatApp.kt").readText()
+        assertTrue(
+            "the fold store is wired per account (§103.4)",
+            app.contains("pinnedFold = com.tuxunchat.android.data.PinnedFoldStore(this)") &&
+                app.contains("pinnedFold.bindAccount(uid)")
+        )
+        val store = File(root, "data/PinnedFoldStore.kt").readText()
+        assertTrue(
+            "the fold store keeps one boolean per account, expanded by default (§103.4)",
+            store.contains("AccountScope.scopedFile(filesDir, \"pinned_fold.json\", \"pinned_fold_") &&
+                store.contains("val expanded = MutableStateFlow(true)") &&
+                store.contains("fun setExpanded(value: Boolean)")
+        )
+        assertTrue(
+            "the list reads the stored fold state (§103.4)",
+            main.contains("app.pinnedFold.expanded.collectAsState()") &&
+                main.contains("app.pinnedFold.setExpanded(!pinnedExpanded)")
+        )
+
+        // §103.6: the three new strings exist in both languages.
+        for (dirName in listOf("values", "values-en")) {
+            val text = File(resDir, "$dirName/strings_v2341.xml").readText()
+            for (key in listOf(
+                "main_pinned_fold_title", "main_pinned_fold_expand",
+                "main_pinned_fold_collapse"
+            )) {
+                assertTrue(
+                    "strings_v2341 carries $key in $dirName (§103.6)",
+                    text.contains("name=\"$key\"")
+                )
+            }
+        }
+
+        // §103.7: version bump; no new permissions, no new schema.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.41 / versionCode 93 (§103.7)",
+            gradle.contains("versionCode = 93") &&
+                gradle.contains("versionName = \"2.3.41\"")
+        )
+        assertTrue(
+            "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§103.7)",
             File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
                 File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
                 File(projectRoot, "schema-v21.sql").readText()

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.41 (§103): pinned conversation folding — the folded
+     header row, its expand / collapse descriptions. -->
+<resources>
+    <!-- §103: pinned fold header. -->
+    <string name="main_pinned_fold_title">Pinned chats (%1$d)</string>
+    <string name="main_pinned_fold_expand">Expand pinned chats</string>
+    <string name="main_pinned_fold_collapse">Collapse pinned chats</string>
+</resources>

@@ -73,6 +73,9 @@ class TuxunChatApp : Application() {
     /** An unfinished moments post, kept on this device only (§96.2). */
     lateinit var momentsDrafts: com.tuxunchat.android.data.MomentsDraftStore
         private set
+    /** Whether the pinned section of the list is expanded (§103.4). */
+    lateinit var pinnedFold: com.tuxunchat.android.data.PinnedFoldStore
+        private set
     lateinit var remarks: com.tuxunchat.android.data.RemarksStore
         private set
     lateinit var tags: com.tuxunchat.android.data.TagsStore
@@ -217,6 +220,7 @@ class TuxunChatApp : Application() {
         stickers.bindAccount(uid)
         drafts.bindAccount(uid)
         momentsDrafts.bindAccount(uid)
+        pinnedFold.bindAccount(uid)
         remarks.bindAccount(uid)
         tags.bindAccount(uid)
         // §66 F2: reminder alarms follow the account. Alarms are
@@ -412,6 +416,7 @@ class TuxunChatApp : Application() {
         stickers = com.tuxunchat.android.data.StickersStore(this)
         drafts = com.tuxunchat.android.data.DraftsStore(this)
         momentsDrafts = com.tuxunchat.android.data.MomentsDraftStore(this)
+        pinnedFold = com.tuxunchat.android.data.PinnedFoldStore(this)
         remarks = com.tuxunchat.android.data.RemarksStore(this)
         tags = com.tuxunchat.android.data.TagsStore(this)
         forwarder = com.tuxunchat.android.data.Forwarder(chat, groups, messageCrypto)

@@ -33,6 +33,8 @@ import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Label
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NotificationsOff
@@ -40,6 +42,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
@@ -103,6 +106,7 @@ import com.tuxunchat.android.util.ContactGroups
 import com.tuxunchat.android.util.HapticLevel
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -119,6 +123,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.text.style.TextOverflow
 import com.tuxunchat.android.data.ChatLogic
+import com.tuxunchat.android.data.PinnedFoldLogic
 import com.tuxunchat.android.data.PreviewKeys
 import com.tuxunchat.android.data.previewNeedsDecrypt
 import java.time.ZoneId
@@ -653,17 +658,78 @@ private sealed interface MergedConv {
     val key: String
     val pinned: Boolean
     val lastMs: Long
+    // §103.3: the folded header's unread total reads this, never
+    // the row's own badge logic.
+    val unread: Int
 
     data class Peer(val summary: ChatLogic.ConversationSummary) : MergedConv {
         override val key: String get() = "peer-${summary.peerId}"
         override val pinned: Boolean get() = summary.pinned
         override val lastMs: Long get() = summary.lastMessage.createdMs
+        override val unread: Int get() = summary.unread
     }
 
     data class Group(val summary: GroupLogic.GroupConversationSummary) : MergedConv {
         override val key: String get() = "group-${summary.groupId}"
         override val pinned: Boolean get() = summary.pinned
         override val lastMs: Long get() = summary.lastMessage.createdMs
+        override val unread: Int get() = summary.unread
+    }
+}
+
+/**
+ * The pinned section's header row (§103.2): one line, "置顶聊天
+ * （N）", the unread total of the folded rows, and the expand /
+ * collapse chevron. Same height and pinned tint as the rows it
+ * stands for; the toggle is the caller's job.
+ */
+@Composable
+private fun PinnedFoldHeader(
+    count: Int,
+    unread: Int,
+    expanded: Boolean,
+    onToggle: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onToggle() }
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                Icons.Filled.PushPin,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                stringResource(R.string.main_pinned_fold_title, count),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 12.dp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (unread > 0) {
+                Badge(
+                    modifier = Modifier.padding(end = 8.dp)
+                ) { Text(unread.toString()) }
+            }
+            Icon(
+                if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                contentDescription = stringResource(
+                    if (expanded) R.string.main_pinned_fold_collapse
+                    else R.string.main_pinned_fold_expand
+                ),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 
@@ -822,6 +888,23 @@ private fun ChatsTab(
         )
     }
 
+    // §103.1: the pinned section folds — pinned rows live behind
+    // one header row until the user opens it. The merged order
+    // itself is untouched.
+    val (pinnedRows, restRows) = remember(merged) { merged.partition { it.pinned } }
+    val pinnedExpanded by app.pinnedFold.expanded.collectAsState()
+    // §103.3: the header's unread total — muted pinned rows left
+    // out, the §11.4 badge rule, same as the bottom badge.
+    val pinnedUnread = remember(pinnedRows, convStates, groupConvStates) {
+        PinnedFoldLogic.pinnedUnread(pinnedRows.map { row ->
+            val muted = when (row) {
+                is MergedConv.Peer -> convStates[row.summary.peerId]?.muted == true
+                is MergedConv.Group -> groupConvStates[row.summary.groupId]?.muted == true
+            }
+            PinnedFoldLogic.PinnedRow(unread = row.unread, muted = muted)
+        })
+    }
+
     // §67 F7: conversation peers get their profiles in ONE batch,
     // in parallel with the friendships load — not after it, and
     // not only for accepted friends. The old chain sourced every
@@ -873,6 +956,73 @@ private fun ChatsTab(
                 ) { Text(stringResource(R.string.common_cancel)) }
             }
         )
+    }
+
+    // §103.5: one copy of the row rendering, shared by the folded
+    // pinned section and the rest of the list — the §45 F3 count
+    // guard and the §99 exact-string guard both assume a single
+    // copy in this file, so this lambda is declared before the
+    // list that calls it and never duplicated.
+    val renderRow: @Composable (MergedConv) -> Unit = { row ->
+        Column {
+            when (row) {
+                is MergedConv.Peer ->
+                    if (row.summary.peerId == profile.id) {
+                        SelfConversationRow(
+                            app = app,
+                            profile = profile,
+                            summary = row.summary,
+                            zone = zone,
+                            onOpenChat = onOpenChat
+                        )
+                    } else {
+                        ConversationRow(
+                    app = app,
+                    summary = row.summary,
+                    peerProfile = profiles[row.summary.peerId],
+                    peerAttempted =
+                        row.summary.peerId in attemptedProfileIds,
+                    remark = remarksMap[row.summary.peerId],
+                    draft = drafts[
+                        com.tuxunchat.android.data.DraftLogic
+                            .peerKey(row.summary.peerId)
+                    ],
+                    peerState = Relations.peerConvState(
+                        row.summary.peerId, friendIdSet
+                    ),
+                    muted = convStates[row.summary.peerId]?.muted == true,
+                    zone = zone,
+                    onRequestDelete = {
+                        pendingDelete = MergedConv.Peer(row.summary)
+                    },
+                    onOpenChat = onOpenChat
+                        )
+                    }
+                is MergedConv.Group -> GroupConversationRow(
+                    app = app,
+                    myId = profile.id,
+                    summary = row.summary,
+                    muted = groupConvStates[row.summary.groupId]?.muted == true,
+                    mentionAlert =
+                        groupConvStates[row.summary.groupId]?.mentionAlert == true &&
+                            row.summary.unread > 0,
+                    group = myGroups.firstOrNull { it.id == row.summary.groupId },
+                    memberProfiles = groupProfiles[row.summary.groupId]
+                        ?: emptyMap(),
+                    remarksMap = remarksMap,
+                    draft = drafts[
+                        com.tuxunchat.android.data.DraftLogic
+                            .groupKey(row.summary.groupId)
+                    ],
+                    zone = zone,
+                    onRequestDelete = {
+                        pendingDelete = MergedConv.Group(row.summary)
+                    },
+                    onOpenGroupChat = onOpenGroupChat
+                )
+            }
+            GroupDivider(72.dp)
+        }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -1079,67 +1229,26 @@ private fun ChatsTab(
                             }
                         }
                     }
-                    items(merged, key = { it.key }) { row ->
-                        Column {
-                            when (row) {
-                                is MergedConv.Peer ->
-                                    if (row.summary.peerId == profile.id) {
-                                        SelfConversationRow(
-                                            app = app,
-                                            profile = profile,
-                                            summary = row.summary,
-                                            zone = zone,
-                                            onOpenChat = onOpenChat
-                                        )
-                                    } else {
-                                        ConversationRow(
-                                    app = app,
-                                    summary = row.summary,
-                                    peerProfile = profiles[row.summary.peerId],
-                                    peerAttempted =
-                                        row.summary.peerId in attemptedProfileIds,
-                                    remark = remarksMap[row.summary.peerId],
-                                    draft = drafts[
-                                        com.tuxunchat.android.data.DraftLogic
-                                            .peerKey(row.summary.peerId)
-                                    ],
-                                    peerState = Relations.peerConvState(
-                                        row.summary.peerId, friendIdSet
-                                    ),
-                                    muted = convStates[row.summary.peerId]?.muted == true,
-                                    zone = zone,
-                                    onRequestDelete = {
-                                        pendingDelete = MergedConv.Peer(row.summary)
-                                    },
-                                    onOpenChat = onOpenChat
-                                        )
+                    if (pinnedRows.isNotEmpty()) {
+                        item(key = "pinned-fold") {
+                            Column {
+                                PinnedFoldHeader(
+                                    count = pinnedRows.size,
+                                    unread = pinnedUnread,
+                                    expanded = pinnedExpanded,
+                                    onToggle = {
+                                        app.haptics.perform(HapticLevel.L1)
+                                        app.pinnedFold.setExpanded(!pinnedExpanded)
                                     }
-                                is MergedConv.Group -> GroupConversationRow(
-                                    app = app,
-                                    myId = profile.id,
-                                    summary = row.summary,
-                                    muted = groupConvStates[row.summary.groupId]?.muted == true,
-                                    mentionAlert =
-                                        groupConvStates[row.summary.groupId]?.mentionAlert == true &&
-                                            row.summary.unread > 0,
-                                    group = myGroups.firstOrNull { it.id == row.summary.groupId },
-                                    memberProfiles = groupProfiles[row.summary.groupId]
-                                        ?: emptyMap(),
-                                    remarksMap = remarksMap,
-                                    draft = drafts[
-                                        com.tuxunchat.android.data.DraftLogic
-                                            .groupKey(row.summary.groupId)
-                                    ],
-                                    zone = zone,
-                                    onRequestDelete = {
-                                        pendingDelete = MergedConv.Group(row.summary)
-                                    },
-                                    onOpenGroupChat = onOpenGroupChat
                                 )
+                                GroupDivider(72.dp)
                             }
-                            GroupDivider(72.dp)
+                        }
+                        if (pinnedExpanded) {
+                            items(pinnedRows, key = { it.key }) { row -> renderRow(row) }
                         }
                     }
+                    items(restRows, key = { it.key }) { row -> renderRow(row) }
                 }
             }
         }
