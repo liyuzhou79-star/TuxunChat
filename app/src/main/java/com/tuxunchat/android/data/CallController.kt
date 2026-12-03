@@ -1533,6 +1533,14 @@ class CallController(context: Context) {
         }
     }
 
+    /**
+     * §129.1: a real call takes the audio — the Application wires
+     * this to the music player so a call never lets a song resume
+     * by itself afterwards. Fires only from [enterCallAudioMode]
+     * (dial / accept, never share-only sessions).
+     */
+    var onCallAudioStarted: (() -> Unit)? = null
+
     @Suppress("DEPRECATION") // isSpeakerphoneOn: see setSpeaker.
     private fun enterCallAudioMode(speaker: Boolean) {
         _speakerOn.value = speaker
@@ -1559,6 +1567,14 @@ class CallController(context: Context) {
             .build()
         callFocusRequest = request
         runCatching { manager.requestAudioFocus(request) }
+        // §129.1: the call just took transient focus — the music
+        // player would treat that loss as brief and resume on
+        // GAIN if the call ends within 60 s. A call start is a
+        // deliberate pause instead, so nothing auto-resumes after
+        // the call (64's acceptance: music never restarts itself
+        // after a call, the user taps play). Guarded: a listener
+        // failure must never break the call setup above it.
+        runCatching { onCallAudioStarted?.invoke() }
     }
 
     @Suppress("DEPRECATION") // isSpeakerphoneOn: see setSpeaker.

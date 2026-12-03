@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.66 (§129): calls + screen share + search + storage bug sweep — music no longer resumes itself after a call. -->
+<resources>
+    <string name="about_log_2366">Calls, screen share, search and storage bug sweep: ending a call under a minute used to make the music start playing again on its own — now the music pauses when a call connects and stays paused after you hang up, so you tap play when you want it back, right where it left off. Everything else on these screens checked out clean: screen share, search, storage, account switching and the wallet had no new issues.</string>
+</resources>

@@ -10527,20 +10527,20 @@ class StructureGuardTest {
      * tops at v2.3.64.
      */
     @Test
-    fun v2365_session() {
+    fun v2366_session() {
         val root = mainSourceRoot()
         var projectRoot = root
         repeat(7) { projectRoot = projectRoot.parentFile!! }
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §128: the nail moves to 2.3.65 / vc117 — the version
+        // §129: the nail moves to 2.3.66 / vc118 — the version
         // pin lives only in the newest guard test.
         val gradle = File(projectRoot, "app/build.gradle.kts").readText()
         assertTrue(
-            "version is 2.3.65 / versionCode 117 (§128)",
-            gradle.contains("versionCode = 117") &&
-                gradle.contains("versionName = \"2.3.65\"")
+            "version is 2.3.66 / versionCode 118 (§129)",
+            gradle.contains("versionCode = 118") &&
+                gradle.contains("versionName = \"2.3.66\"")
         )
         val pinnedMd5 = mapOf(
             "schema-v19.sql" to "621d7c6783062518aeba0f17b6c67038",
@@ -10564,32 +10564,32 @@ class StructureGuardTest {
         for ((name, md5) in pinnedMd5) {
             val file = File(projectRoot, name)
             assertTrue(
-                "$name md5 is pinned (§128)",
+                "$name md5 is pinned (§129)",
                 file.exists() && md5Hex(file) == md5
             )
         }
 
-        // §128: the About log tops at v2.3.65, v2.3.64 is history.
+        // §129: the About log tops at v2.3.66, v2.3.65 is history.
         val meScreens = File(root, "ui/me/MeScreens.kt").readText()
         assertTrue(
-            "the About log must top at v2.3.65 with v2.3.64 as history (§128)",
-            meScreens.contains("Triple(\"v2.3.65\", true, R.string.about_log_2365)") &&
-                meScreens.contains("Triple(\"v2.3.64\", false, R.string.about_log_2364)")
+            "the About log must top at v2.3.66 with v2.3.65 as history (§129)",
+            meScreens.contains("Triple(\"v2.3.66\", true, R.string.about_log_2366)") &&
+                meScreens.contains("Triple(\"v2.3.65\", false, R.string.about_log_2365)")
         )
 
-        // §128: the new strings exist in both locales, same keys.
-        val zh65 = Regex("name=\"([^\"]+)\"")
-            .findAll(File(resDir, "values/strings_v2365.xml").readText())
+        // §129: the new strings exist in both locales, same keys.
+        val zh66 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2366.xml").readText())
             .map { it.groupValues[1] }.toSet()
-        val en65 = Regex("name=\"([^\"]+)\"")
-            .findAll(File(resDir, "values-en/strings_v2365.xml").readText())
+        val en66 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2366.xml").readText())
             .map { it.groupValues[1] }.toSet()
         assertTrue(
-            "strings_v2365 must exist in both locales with the same keys (§128)",
-            zh65.isNotEmpty() && zh65 == en65 &&
-                zh65.containsAll(
+            "strings_v2366 must exist in both locales with the same keys (§129)",
+            zh66.isNotEmpty() && zh66 == en66 &&
+                zh66.containsAll(
                     listOf(
-                        "about_log_2365"
+                        "about_log_2366"
                     )
                 )
         )
@@ -10749,6 +10749,36 @@ class StructureGuardTest {
                 logic.contains("raw.contains(\"tcpay_appreciat\")") ||
                 logic.contains("raw.contains(\"tcpay_open_wallet\")") ||
                 logic.contains("raw.contains(\"tcpay_checkin\")")
+        )
+    }
+
+    /**
+     * §129.1: a call start pauses the music (a user pause, so no
+     * auto-resume after the call). The controller fires its hook
+     * at the end of enterCallAudioMode — the single funnel dial
+     * and accept both pass through, share-only sessions never
+     * reach — and the Application wires that hook to
+     * musicPlayer.pause().
+     */
+    @Test
+    fun v2366_call_pauses_music() {
+        val root = mainSourceRoot()
+        val controller = File(root, "data/CallController.kt").readText()
+        assertTrue(
+            "enterCallAudioMode fires onCallAudioStarted at the end (§129.1)",
+            controller.contains("var onCallAudioStarted: (() -> Unit)? = null") &&
+                controller.contains("runCatching { onCallAudioStarted?.invoke() }")
+        )
+        val app = File(root, "TuxunChatApp.kt").readText()
+        assertTrue(
+            "the Application wires onCallAudioStarted to musicPlayer.pause() (§129.1)",
+            app.contains("callController.onCallAudioStarted = { runCatching { musicPlayer.pause() } }")
+        )
+        val player = File(root, "util/MusicPlayer.kt").readText()
+        assertTrue(
+            "pause() is a user pause: it clears the pending focus-loss resume (§129.1)",
+            player.contains("fun pause() = userPause()") &&
+                player.contains("private fun userPause() {\n        focusLoss = null\n        pauseInternal()\n    }")
         )
     }
 

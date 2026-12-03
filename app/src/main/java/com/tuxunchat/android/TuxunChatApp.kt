@@ -387,6 +387,12 @@ class TuxunChatApp : Application() {
         // §87.5: starting music stops any voice clip first — the
         // two never overlap on the same speaker.
         musicPlayer.onPlaybackStarted = { voicePlayer.stop() }
+        // §129.1: a call start is a deliberate music pause (a
+        // user pause clears the pending focus-loss resume, so a
+        // call under 60 s no longer auto-resumes the song when
+        // it ends — the user taps play to pick up at the
+        // breakpoint). No-op while nothing is playing.
+        callController.onCallAudioStarted = { runCatching { musicPlayer.pause() } }
         appLock = com.tuxunchat.android.util.AppLock(this)
         groupStore = GroupStore(this)
         groupKeyVault = GroupKeyVault(this)
