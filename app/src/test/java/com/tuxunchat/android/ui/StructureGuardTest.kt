@@ -9982,6 +9982,11 @@ class StructureGuardTest {
             scanner.contains("import androidx.compose.ui.graphics.StrokeCap") &&
                 !scanner.contains("drawscope.StrokeCap")
         )
+        assertTrue(
+            "the settings entry goes through SafeLaunch, never a raw startActivity (§22)",
+            scanner.contains("SafeLaunch.startActivity(context, intent)") &&
+                !scanner.contains("context.startActivity(intent)")
+        )
     }
 
     @Test
@@ -10033,7 +10038,7 @@ class StructureGuardTest {
         assertTrue(
             "the chat carries a ^ jump button to the pending transfer (§118.1)",
             chatScreen.contains("val pendingTransferMessageId = remember(") &&
-                chatScreen.contains("stringResource(R.string.jump_transfer)") &&
+                chatScreen.contains("com.tuxunchat.android.R.string.jump_transfer") &&
                 chatScreen.contains("Icons.Filled.KeyboardArrowUp")
         )
         val repo = File(root, "data/ChatRepository.kt").readText()

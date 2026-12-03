@@ -291,7 +291,7 @@ fun CodeScannerScreen(
                         ).apply {
                             data = Uri.fromParts("package", context.packageName, null)
                         }
-                        runCatching { context.startActivity(intent) }
+                        SafeLaunch.startActivity(context, intent)
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
