@@ -158,6 +158,15 @@ fun TcpayCollectionCreateScreen(
     var creating by remember { mutableStateOf(false) }
     var createError by remember { mutableStateOf<TcpayRepository.Failure?>(null) }
     var cardFailed by remember { mutableStateOf<TcpayRepository.CollectionCreated?>(null) }
+    // §132.1 F2: the title + amount the collection was created
+    // with — the card retry must send these, never the live form
+    // fields (they stay editable above the retry card; the user
+    // can change the title or clear the amount after the card
+    // fails, and the retry would then disagree with the server
+    // row). The transfer/packet pages fixed this same class with
+    // snapshots in §88 F-T5; this page never got one.
+    var cardFailedTitle by remember { mutableStateOf("") }
+    var cardFailedAmount by remember { mutableStateOf(0L) }
     var cardRetrying by remember { mutableStateOf(false) }
     var reloadTick by remember { mutableStateOf(0) }
 
@@ -289,7 +298,7 @@ fun TcpayCollectionCreateScreen(
                                     cardRetrying = true
                                     val ok = app.groups.sendCollection(
                                         groupId, created.collectionId,
-                                        title, amount ?: 0L
+                                        cardFailedTitle, cardFailedAmount
                                     )
                                     cardRetrying = false
                                     if (ok) {
@@ -331,6 +340,13 @@ fun TcpayCollectionCreateScreen(
                                     if (cardOk) {
                                         onSent()
                                     } else {
+                                        // §132.1 F2: snapshot the
+                                        // debited values with the
+                                        // failed card, so the retry
+                                        // above can never read the
+                                        // live fields.
+                                        cardFailedTitle = title
+                                        cardFailedAmount = amount!!
                                         cardFailed = created
                                     }
                                 }

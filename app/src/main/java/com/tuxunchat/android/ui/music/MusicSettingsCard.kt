@@ -549,6 +549,20 @@ fun MusicSettingsCard(
                                 profile.musicPath, profile.musicCoverPath
                             )) {
                                 is MomentsOutcome.Ok -> {
+                                    // §132.2 F7: deleting the song
+                                    // that is playing right now must
+                                    // stop it — otherwise the cached
+                                    // file keeps playing with no song
+                                    // left, and the notification opens
+                                    // a player page that only says
+                                    // "load failed".
+                                    if (playback.song?.key ==
+                                        MusicLogic.songKey(
+                                            profile.id, profile.musicPath
+                                        )
+                                    ) {
+                                        app.musicPlayer.stop()
+                                    }
                                     onProfileUpdated(
                                         profile.copy(
                                             musicTitle = null,

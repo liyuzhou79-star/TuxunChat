@@ -68,10 +68,16 @@ fun TcpayAppreciateSettingsScreen(
     var saveError by remember { mutableStateOf<TcpayRepository.Failure?>(null) }
     var saved by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf(false) }
+    // §132.1 F4: the ServerPending card's retry reloads the
+    // settings instead of leaving the page — it used to call
+    // onBack(), so "retry" just went back.
+    var reloadTick by remember { mutableStateOf(0) }
 
     val myId = app.chat.myId()
 
-    LaunchedEffect(myId) {
+    LaunchedEffect(myId, reloadTick) {
+        loading = true
+        loadFailure = null
         if (myId == null) {
             loading = false
             loadFailure = TcpayRepository.Failure.SESSION_EXPIRED
@@ -109,7 +115,9 @@ fun TcpayAppreciateSettingsScreen(
         }
         if (loadFailure == TcpayRepository.Failure.RPC_MISSING) {
             ScrollPage(padding) {
-                TcpayServerPendingCard(onRetry = { onBack() })
+                TcpayServerPendingCard(
+                    onRetry = { loading = true; loadFailure = null; reloadTick++ }
+                )
             }
             return@DetailScaffold
         }
@@ -372,8 +380,13 @@ fun TcpayAppreciatePayScreen(
     var sending by remember { mutableStateOf(false) }
     var sendError by remember { mutableStateOf<TcpayRepository.Failure?>(null) }
     var done by remember { mutableStateOf(false) }
+    // §132.1 F4: same as the settings screen — the ServerPending
+    // card's retry reloads instead of leaving the page.
+    var reloadTick by remember { mutableStateOf(0) }
 
-    LaunchedEffect(userId) {
+    LaunchedEffect(userId, reloadTick) {
+        loading = true
+        loadFailure = null
         scope.launch {
             when (val profiles = app.friends.loadProfiles(listOf(userId))) {
                 is RepoOutcome.Ok -> target = profiles.value[userId]
@@ -419,7 +432,9 @@ fun TcpayAppreciatePayScreen(
         }
         if (loadFailure == TcpayRepository.Failure.RPC_MISSING) {
             ScrollPage(padding) {
-                TcpayServerPendingCard(onRetry = { onBack() })
+                TcpayServerPendingCard(
+                    onRetry = { loading = true; loadFailure = null; reloadTick++ }
+                )
             }
             return@DetailScaffold
         }
@@ -564,6 +579,18 @@ fun TcpayAppreciatePayScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(stringResource(R.string.tcpay_confirm_pay))
+            }
+            // §132.1 F3: a tier above the single-payment cap
+            // (up to 10000 in settings, 1000 at pay time) leaves
+            // the pay button disabled with no explanation — say
+            // the limit out loud. Also covers a free amount typed
+            // past 1000.
+            if (TcpayLogic.appreciationExceedsSingleCap(amount)) {
+                Text(
+                    stringResource(R.string.tcpay_appreciate_over_limit),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error
+                )
             }
             if (sendError != null) {
                 Text(

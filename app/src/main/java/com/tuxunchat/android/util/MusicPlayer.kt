@@ -41,6 +41,20 @@ object MusicFocusLogic {
 
     fun shouldResumeOnGain(loss: Loss, lossDurationMs: Long): Boolean =
         loss == Loss.TRANSIENT && lossDurationMs in 0 until TRANSIENT_RESUME_WINDOW_MS
+
+    /**
+     * §132.2 F5: a focus loss only arms the auto-resume flag when
+     * it actually pauses a playing song. A loss arriving while the
+     * player is already paused must never arm it — the system's
+     * LOSS_TRANSIENT is delivered asynchronously, so a call's loss
+     * lands AFTER CallController's synchronous pause() already
+     * cleared the flag (the 66 F1 fix was order-dependent and the
+     * race goes the wrong way: a sub-60s call still auto-resumed
+     * the song). The same hole let a notification ding restart a
+     * song the user had deliberately paused.
+     */
+    fun armOnLoss(playing: Boolean, loss: Loss): Loss? =
+        if (playing) loss else null
 }
 
 /**
@@ -61,6 +75,23 @@ object MusicResumeLogic {
         persistedKey == songKey && persistedPositionMs > 0 -> persistedPositionMs
         else -> 0L
     }
+}
+
+/**
+ * §132.2 F6: seek-inside-the-loaded-song vs start-at-position.
+ * Seeking only works while the player is alive; after the
+ * ten-minute pause auto-stop (or an error) the player is gone,
+ * so a seek is a silent no-op and the drag must start playback
+ * from the dragged position instead — the rule the capsule's
+ * seekOrPlayFrom already follows, which the fullscreen slider
+ * did not.
+ */
+object MusicSeekLogic {
+    fun seekInsteadOfPlay(
+        isCurrent: Boolean,
+        playerAlive: Boolean,
+        error: Boolean
+    ): Boolean = isCurrent && playerAlive && !error
 }
 
 /** Thin SharedPreferences wrapper behind [MusicResumeLogic]. */
@@ -181,8 +212,12 @@ class MusicPlayer(
         when (change) {
             AudioManager.AUDIOFOCUS_LOSS -> {
                 // Another app took over for good — pause and stay
-                // paused (§87.5, unchanged).
-                focusLoss = MusicFocusLogic.Loss.PERMANENT
+                // paused (§87.5, unchanged). §132.2 F5: only arm
+                // the resume flag when this loss actually pauses
+                // a playing song (see armOnLoss).
+                focusLoss = MusicFocusLogic.armOnLoss(
+                    _state.value.playing, MusicFocusLogic.Loss.PERMANENT
+                )
                 focusLossAtMs = System.currentTimeMillis()
                 pauseInternal()
             }
@@ -190,7 +225,10 @@ class MusicPlayer(
                 // A notification ding, the Home transition: pause
                 // now, resume on gain only while it was brief
                 // (§127.9 ① — a long one is a call, never resume).
-                focusLoss = MusicFocusLogic.Loss.TRANSIENT
+                // §132.2 F5: same arming rule as above.
+                focusLoss = MusicFocusLogic.armOnLoss(
+                    _state.value.playing, MusicFocusLogic.Loss.TRANSIENT
+                )
                 focusLossAtMs = System.currentTimeMillis()
                 pauseInternal()
             }
@@ -421,7 +459,10 @@ class MusicPlayer(
      */
     fun seekOrPlayFrom(song: MusicSong, source: MusicSource, positionMs: Long) {
         val current = _state.value
-        if (current.isCurrent(song.key) && player != null && !current.error) {
+        if (MusicSeekLogic.seekInsteadOfPlay(
+                current.isCurrent(song.key), player != null, current.error
+            )
+        ) {
             seekTo(positionMs)
         } else {
             toggle(song, source, startPositionMs = positionMs)

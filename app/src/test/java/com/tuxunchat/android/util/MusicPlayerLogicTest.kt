@@ -100,4 +100,41 @@ class MusicPlayerLogicTest {
             )
         )
     }
+
+    @Test
+    fun focusLoss_armsResumeOnlyWhenItPausesPlayback() {
+        // §132.2 F5: a loss that pauses a playing song arms the
+        // resume flag; a loss arriving while already paused
+        // (a call starting after the deliberate pause, a
+        // notification ding) arms nothing, so GAIN never restarts
+        // a song nobody asked to play.
+        assertEquals(
+            MusicFocusLogic.Loss.TRANSIENT,
+            MusicFocusLogic.armOnLoss(true, MusicFocusLogic.Loss.TRANSIENT)
+        )
+        assertEquals(
+            MusicFocusLogic.Loss.PERMANENT,
+            MusicFocusLogic.armOnLoss(true, MusicFocusLogic.Loss.PERMANENT)
+        )
+        assertEquals(
+            null,
+            MusicFocusLogic.armOnLoss(false, MusicFocusLogic.Loss.TRANSIENT)
+        )
+        assertEquals(
+            null,
+            MusicFocusLogic.armOnLoss(false, MusicFocusLogic.Loss.PERMANENT)
+        )
+    }
+
+    @Test
+    fun seekDecision_seeksOnlyWithALivePlayer() {
+        // §132.2 F6: seek inside the loaded song only while the
+        // player is alive; after the ten-minute auto-stop (or an
+        // error) the drag must start playback from the position.
+        assertTrue(MusicSeekLogic.seekInsteadOfPlay(true, true, false))
+        assertFalse(MusicSeekLogic.seekInsteadOfPlay(true, false, false))
+        assertFalse(MusicSeekLogic.seekInsteadOfPlay(true, true, true))
+        assertFalse(MusicSeekLogic.seekInsteadOfPlay(false, true, false))
+        assertFalse(MusicSeekLogic.seekInsteadOfPlay(false, false, false))
+    }
 }

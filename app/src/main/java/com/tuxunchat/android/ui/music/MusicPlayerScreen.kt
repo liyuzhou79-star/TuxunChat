@@ -270,26 +270,25 @@ private fun MusicPlayerBody(
                 value = shownFraction,
                 onValueChange = { dragFraction = it },
                 onValueChangeFinished = {
-                    if (isCurrent) {
-                        app.musicPlayer.seekTo(shownPositionMs)
-                    } else {
-                        // §88 F-M6: dragging a song that never
-                        // played starts it at the dragged position
-                        // instead of snapping back to zero.
-                        val song = MusicSong(
-                            key = songKey,
-                            ownerId = profile.id,
-                            title = title,
-                            ownerName = profile.shownName,
-                            coverPath = profile.musicCoverPath,
-                            durationMs = profileDurationMs
-                        )
-                        app.musicPlayer.toggle(
-                            song,
-                            MusicSource.Remote(profile.musicPath ?: return@Slider),
-                            startPositionMs = shownPositionMs
-                        )
-                    }
+                    // §132.2 F6: seekOrPlayFrom, not a bare seek —
+                    // after the ten-minute pause auto-stop the
+                    // player is gone (but the song is still
+                    // current), so seekTo would silently do
+                    // nothing; starting from the dragged position
+                    // is the capsule's rule too (§88 F-M6).
+                    val song = MusicSong(
+                        key = songKey,
+                        ownerId = profile.id,
+                        title = title,
+                        ownerName = profile.shownName,
+                        coverPath = profile.musicCoverPath,
+                        durationMs = profileDurationMs
+                    )
+                    app.musicPlayer.seekOrPlayFrom(
+                        song,
+                        MusicSource.Remote(profile.musicPath ?: return@Slider),
+                        shownPositionMs
+                    )
                     dragFraction = -1f
                 },
                 modifier = Modifier.fillMaxWidth()

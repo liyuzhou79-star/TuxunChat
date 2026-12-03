@@ -864,6 +864,20 @@ class TcpayLogicTest {
     }
 
     @Test
+    fun `appreciation over the single cap is only past 1000 (§132.1 F3)`() {
+        // The settings page allows tiers up to 10000, but the
+        // server refuses a single appreciation over 1000 — the
+        // pay page shows the limit line exactly in that gap.
+        assertFalse(TcpayLogic.appreciationExceedsSingleCap(null))
+        assertFalse(TcpayLogic.appreciationExceedsSingleCap(0L))
+        assertFalse(TcpayLogic.appreciationExceedsSingleCap(1L))
+        assertFalse(TcpayLogic.appreciationExceedsSingleCap(1000L))
+        assertTrue(TcpayLogic.appreciationExceedsSingleCap(1001L))
+        assertTrue(TcpayLogic.appreciationExceedsSingleCap(5000L))
+        assertTrue(TcpayLogic.appreciationExceedsSingleCap(10000L))
+    }
+
+    @Test
     fun `cosmetic prices and keys`() {
         assertEquals(50L, TcpayLogic.cosmeticPrice("gold"))
         assertEquals(100L, TcpayLogic.cosmeticPrice("purple"))

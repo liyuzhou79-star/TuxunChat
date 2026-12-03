@@ -634,8 +634,14 @@ fun TcpayWalletScreen(
                             // §121.5: the monthly chart — last 6
                             // months, income vs expense, from the
                             // loaded rows only (the caption says so).
+                            // §132.1 F1: the chart reads the
+                            // FILTERED list like the months and the
+                            // export do — it used to take the raw
+                            // ledger, so an active type filter left
+                            // the chart showing the filtered-out
+                            // side as well.
                             item(key = "chart") {
-                                TcpayMonthChartCard(rows = current.ledger)
+                                TcpayMonthChartCard(rows = filtered)
                             }
                             // §121.4: the type filter chips.
                             item(key = "filters") {

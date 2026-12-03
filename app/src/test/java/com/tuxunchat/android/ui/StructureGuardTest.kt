@@ -10534,14 +10534,10 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §131: the nail moves to 2.3.68 / vc120 — the version
-        // pin lives only in the newest guard test.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.68 / versionCode 120 (§131)",
-            gradle.contains("versionCode = 120") &&
-                gradle.contains("versionName = \"2.3.68\"")
-        )
+        // §132: the nail moves to 2.3.69 / vc121 — the version
+        // pin lives only in the newest guard test (v2369_session).
+        // (The version assertion that used to live here moved
+        // with it; this guard keeps only the schema pins below.)
         val pinnedMd5 = mapOf(
             "schema-v19.sql" to "621d7c6783062518aeba0f17b6c67038",
             "schema-v20.sql" to "77f686eabb2257c1e33888cea2c6d6a2",
@@ -10569,13 +10565,8 @@ class StructureGuardTest {
             )
         }
 
-        // §131: the About log tops at v2.3.68, v2.3.67 is history.
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.68 with v2.3.67 as history (§131)",
-            meScreens.contains("Triple(\"v2.3.68\", true, R.string.about_log_2368)") &&
-                meScreens.contains("Triple(\"v2.3.67\", false, R.string.about_log_2367)")
-        )
+        // §132: the About log tops at v2.3.69 now — the top-entry
+        // assertion moved to v2369_session with the version pin.
 
         // §131: the new strings exist in both locales, same keys.
         val zh68 = Regex("name=\"([^\"]+)\"")
@@ -10592,6 +10583,228 @@ class StructureGuardTest {
                         "about_log_2368"
                     )
                 )
+        )
+    }
+
+    @Test
+    fun v2369_session() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §132: the nail moves to 2.3.69 / vc121 — the version
+        // pin lives only in the newest guard test.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.69 / versionCode 121 (§132)",
+            gradle.contains("versionCode = 121") &&
+                gradle.contains("versionName = \"2.3.69\"")
+        )
+        // §132: no new schema this version — the v19–v29 pins
+        // carry over unchanged from §131.
+        val pinnedMd5 = mapOf(
+            "schema-v19.sql" to "621d7c6783062518aeba0f17b6c67038",
+            "schema-v20.sql" to "77f686eabb2257c1e33888cea2c6d6a2",
+            "schema-v21.sql" to "58d2f78bb53913e3a1ab05d2ae53c0de",
+            "schema-v22.sql" to "e6a7325a2e833fb5f02b0e2e78e4851c",
+            "schema-v23.sql" to "fb85e00e4a82a3c96979533769deb747",
+            "schema-v24.sql" to "adaec838a6516c4680ebafe0e3e1a962",
+            "schema-v25.sql" to "15077a456f851c47f2fc4e5ef038f4b9",
+            "schema-v26.sql" to "f20c943325248cf1ffb78c2c33c49fe2",
+            "schema-v27.sql" to "6c5c6041c6f647195161e5cbe0e3721b",
+            "schema-v28.sql" to "bc372ecae760a63fefcd199f9fbe6d9c",
+            "schema-v29.sql" to "1ec006fe96a742e3019b04273fb94924"
+        )
+        for ((name, md5) in pinnedMd5) {
+            val file = File(projectRoot, name)
+            assertTrue(
+                "$name md5 is pinned (§132)",
+                file.exists() && md5Hex(file) == md5
+            )
+        }
+
+        // §132: the About log tops at v2.3.69, v2.3.68 is history.
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.69 with v2.3.68 as history (§132)",
+            meScreens.contains("Triple(\"v2.3.69\", true, R.string.about_log_2369)") &&
+                meScreens.contains("Triple(\"v2.3.68\", false, R.string.about_log_2368)")
+        )
+
+        // §132: the new strings exist in both locales, same keys.
+        val zh69 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2369.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en69 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2369.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2369 must exist in both locales with the same keys (§132)",
+            zh69.isNotEmpty() && zh69 == en69 &&
+                zh69.containsAll(
+                    listOf(
+                        "tcpay_appreciate_over_limit",
+                        "about_log_2369"
+                    )
+                )
+        )
+    }
+
+    /**
+     * §132.1 F1: the monthly chart reads the FILTERED ledger —
+     * §121.4 says the chips, the chart, the months and the
+     * export all read the filtered list, but the chart used to
+     * take the raw ledger, so an active type filter left the
+     * chart showing the filtered-out side as well.
+     */
+    @Test
+    fun v2369_wallet_chart_follows_filter() {
+        val root = mainSourceRoot()
+        val screens = File(root, "ui/tcpay/TcpayScreens.kt").readText()
+        assertTrue(
+            "the monthly chart card takes the filtered ledger (§132.1 F1)",
+            screens.contains("TcpayMonthChartCard(rows = filtered)")
+        )
+        assertFalse(
+            "the monthly chart card must not take the raw ledger (§132.1 F1)",
+            screens.contains("TcpayMonthChartCard(rows = current.ledger)")
+        )
+    }
+
+    /**
+     * §132.1 F2: a failed group-collection card retries from the
+     * snapshot taken at creation — the live title/amount fields
+     * stay editable above the retry card, so a retry that read
+     * them could send a title or amount (even 0) that disagrees
+     * with the server row. The transfer/packet pages fixed this
+     * same class with snapshots in §88 F-T5.
+     */
+    @Test
+    fun v2369_collection_retry_uses_snapshot() {
+        val root = mainSourceRoot()
+        val screens = File(root, "ui/tcpay/TcpayCollectionScreens.kt").readText()
+        assertTrue(
+            "the collection create screen snapshots the debited title and amount (§132.1 F2)",
+            screens.contains("cardFailedTitle = title") &&
+                screens.contains("cardFailedAmount = amount!!")
+        )
+        assertTrue(
+            "the card retry sends the snapshot, never the live fields (§132.1 F2)",
+            screens.contains("cardFailedTitle, cardFailedAmount")
+        )
+        assertFalse(
+            "the card retry must not read the live title/amount (§132.1 F2)",
+            screens.contains("title, amount ?: 0L")
+        )
+    }
+
+    /**
+     * §132.1 F3: a tier above the single-appreciation cap (up to
+     * 10000 in settings, 1000 at pay time) leaves the pay button
+     * disabled — the page says the limit out loud instead of
+     * leaving the button dead with no explanation.
+     */
+    @Test
+    fun v2369_appreciate_over_limit_hint() {
+        val root = mainSourceRoot()
+        val screens = File(root, "ui/tcpay/TcpayAppreciateScreens.kt").readText()
+        assertTrue(
+            "the pay page shows the limit line when the amount is over the single cap (§132.1 F3)",
+            screens.contains("TcpayLogic.appreciationExceedsSingleCap(amount)") &&
+                screens.contains("R.string.tcpay_appreciate_over_limit")
+        )
+    }
+
+    /**
+     * §132.1 F4: the ServerPending card's retry on both
+     * appreciation screens reloads the page — it used to call
+     * onBack(), so "retry" just left the page.
+     */
+    @Test
+    fun v2369_appreciate_retry_reloads() {
+        val root = mainSourceRoot()
+        val screens = File(root, "ui/tcpay/TcpayAppreciateScreens.kt").readText()
+        assertFalse(
+            "no appreciation ServerPending retry may go back (§132.1 F4)",
+            screens.contains("TcpayServerPendingCard(onRetry = { onBack() })")
+        )
+        assertTrue(
+            "both appreciation loads key on reloadTick (§132.1 F4)",
+            screens.contains("LaunchedEffect(myId, reloadTick)") &&
+                screens.contains("LaunchedEffect(userId, reloadTick)")
+        )
+        assertTrue(
+            "both appreciation retries reset the load and bump the tick (§132.1 F4)",
+            screens.contains("onRetry = { loading = true; loadFailure = null; reloadTick++ }")
+        )
+    }
+
+    /**
+     * §132.2 F5: a focus loss only arms the auto-resume flag when
+     * it actually pauses a playing song. The system's
+     * LOSS_TRANSIENT is delivered asynchronously, so a call's loss
+     * lands AFTER CallController's synchronous pause() already
+     * cleared the flag — the 66 F1 fix was order-dependent and a
+     * sub-60s call still auto-resumed the song.
+     */
+    @Test
+    fun v2369_focus_loss_arms_only_when_playing() {
+        val root = mainSourceRoot()
+        val player = File(root, "util/MusicPlayer.kt").readText()
+        assertTrue(
+            "the focus listener arms the resume flag through armOnLoss (§132.2 F5)",
+            player.contains("MusicFocusLogic.armOnLoss(") &&
+                player.contains("_state.value.playing, MusicFocusLogic.Loss.TRANSIENT") &&
+                player.contains("_state.value.playing, MusicFocusLogic.Loss.PERMANENT")
+        )
+        assertFalse(
+            "the focus listener must not arm the flag unconditionally (§132.2 F5)",
+            player.contains("focusLoss = MusicFocusLogic.Loss.TRANSIENT") ||
+                player.contains("focusLoss = MusicFocusLogic.Loss.PERMANENT")
+        )
+    }
+
+    /**
+     * §132.2 F6: the fullscreen slider drags through
+     * seekOrPlayFrom — after the ten-minute pause auto-stop the
+     * player is gone (but the song is still current), so a bare
+     * seekTo silently did nothing and the drag went nowhere.
+     */
+    @Test
+    fun v2369_slider_uses_seek_or_play() {
+        val root = mainSourceRoot()
+        val screen = File(root, "ui/music/MusicPlayerScreen.kt").readText()
+        assertTrue(
+            "the fullscreen slider finishes a drag with seekOrPlayFrom (§132.2 F6)",
+            screen.contains("app.musicPlayer.seekOrPlayFrom(")
+        )
+        assertFalse(
+            "the fullscreen slider must not bare-seek on release (§132.2 F6)",
+            screen.contains("app.musicPlayer.seekTo(shownPositionMs)")
+        )
+        val player = File(root, "util/MusicPlayer.kt").readText()
+        assertTrue(
+            "seekOrPlayFrom decides through MusicSeekLogic (§132.2 F6)",
+            player.contains("MusicSeekLogic.seekInsteadOfPlay(")
+        )
+    }
+
+    /**
+     * §132.2 F7: deleting the song that is playing right now
+     * stops the player — otherwise the cached file keeps playing
+     * with no song left, and the notification opens a player
+     * page that only says "load failed".
+     */
+    @Test
+    fun v2369_delete_song_stops_playback() {
+        val root = mainSourceRoot()
+        val card = File(root, "ui/music/MusicSettingsCard.kt").readText()
+        assertTrue(
+            "a successful delete stops the player when it holds the deleted song (§132.2 F7)",
+            card.contains("app.musicPlayer.stop()") &&
+                card.contains("MusicLogic.songKey(")
         )
     }
 

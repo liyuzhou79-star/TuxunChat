@@ -792,6 +792,18 @@ object TcpayLogic {
         return amounts.all { it in 1..10000 }
     }
 
+    /**
+     * §132.1 F3: the single-appreciation cap the server enforces
+     * (v29 tcpay_appreciate refuses over 1000) is LOWER than the
+     * highest tier the settings page allows (10000) — a tier of
+     * 2000/5000/10000 is tappable on the pay page but can never
+     * be paid. The pay button stays disabled in that case; the
+     * page shows the limit line instead of leaving the button
+     * dead with no explanation.
+     */
+    fun appreciationExceedsSingleCap(amount: Long?): Boolean =
+        amount != null && amount > MAX_TRANSFER
+
     /** Cosmetic frame prices (§121.17, server v29 literal mirror). */
     fun cosmeticPrice(key: String): Long? = when (key) {
         "gold" -> 50L
