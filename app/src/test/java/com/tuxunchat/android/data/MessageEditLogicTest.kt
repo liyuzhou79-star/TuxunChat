@@ -220,9 +220,13 @@ class MessageEditLogicTest {
 
     @Test
     fun editOutsideWindow_isDropped() {
+        // Target 400s old, edit stamped now — 400s past the
+        // target, well outside the 5-minute window. (An edit
+        // exactly 300s after its target is still inside: the
+        // window is inclusive, same as canEdit's <=.)
         val folded = MessageEditLogic.editsFor(
             mapOf("t-1" to target(createdMs = now - 400_000)),
-            listOf(edit(createdMs = now - 100_000))
+            listOf(edit(createdMs = now))
         )
         assertNull(folded["t-1"])
     }
