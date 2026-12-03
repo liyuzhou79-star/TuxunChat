@@ -213,9 +213,12 @@ class VoicePlayer(context: Context) {
             p.setDataSource(source)
             val speed = speedFor(conversationKey)
             p.setOnCompletionListener {
+                // §100.1: read the speed live — a mid-playback
+                // cycleSpeed must survive to the end of the clip,
+                // not be overwritten by the speed captured at start.
                 _state.value = VoicePlayback(
                     messageId = messageId, playing = false, progress = 1f,
-                    speed = speed, conversationKey = conversationKey
+                    speed = speedFor(conversationKey), conversationKey = conversationKey
                 )
                 stopTicker()
                 abandonFocus()
@@ -228,7 +231,7 @@ class VoicePlayer(context: Context) {
                 messageId = messageId, playing = true, progress = 0f,
                 speed = speed, conversationKey = conversationKey
             )
-            startTicker(p, messageId, speed, conversationKey)
+            startTicker(p, messageId, conversationKey)
         } catch (e: Exception) {
             releasePlayer()
             _state.value = VoicePlayback()
@@ -238,7 +241,6 @@ class VoicePlayer(context: Context) {
     private fun startTicker(
         p: MediaPlayer,
         messageId: String,
-        speed: Float,
         conversationKey: String
     ) {
         stopTicker()
@@ -251,12 +253,14 @@ class VoicePlayer(context: Context) {
                 if (duration > 0) {
                     // Carry the speed + conversation along: a bare
                     // VoicePlayback here would reset the pill to 1x
-                    // on every tick.
+                    // on every tick. The speed is read live (§100.1):
+                    // a mid-playback cycleSpeed must not be
+                    // overwritten by the speed captured at start.
                     _state.value = VoicePlayback(
                         messageId = messageId,
                         playing = p.isPlaying,
                         progress = (position.toFloat() / duration).coerceIn(0f, 1f),
-                        speed = speed,
+                        speed = speedFor(conversationKey),
                         conversationKey = conversationKey
                     )
                 }

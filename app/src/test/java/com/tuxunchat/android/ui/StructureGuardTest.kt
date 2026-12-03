@@ -7031,14 +7031,10 @@ class StructureGuardTest {
                 mainRaw.contains("if (summary.unread > 0) {")
         )
 
-        // §99.5/99.6: version bump, the bilingual string file, and
-        // the untouched schemas (this version adds no schema file).
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.37 / versionCode 89 (§99.6)",
-            gradle.contains("versionCode = 89") &&
-                gradle.contains("versionName = \"2.3.37\"")
-        )
+        // §99.5/99.6: the bilingual string file, and the untouched
+        // schemas (this version adds no schema file). The version
+        // nail (2.3.37 / vc89) retired to §100 — the version is
+        // pinned by the newest guard only.
         val resDir = File(root, "../../../../res").canonicalFile
         val zhKeys = Regex("name=\"([^\"]+)\"")
             .findAll(File(resDir, "values/strings_v2337.xml").readText())
@@ -7057,6 +7053,68 @@ class StructureGuardTest {
         )
         assertTrue(
             "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§99.6)",
+            File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
+                File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
+                File(projectRoot, "schema-v21.sql").readText()
+                    .contains("case when p_kind = 'gift' then 'gift_out'") &&
+                File(projectRoot, "schema-v22.sql").readText().contains("tcpay_checkins") &&
+                File(projectRoot, "schema-v23.sql").readText().contains("group_join_requests") &&
+                File(projectRoot, "schema-v24.sql").readText()
+                    .contains("group_transfer_ownership")
+        )
+    }
+
+    @Test
+    fun v2338_voiceSpeedPillStaysLive() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+
+        // §100.1: the ticker and the completion listener must read
+        // the speed live — a mid-playback cycleSpeed must survive
+        // to the end of the clip, not be overwritten by the speed
+        // captured when playback started.
+        val player = File(root, "util/VoicePlayer.kt").readText()
+        assertTrue(
+            "completion must write the live speed, not the start speed (§100.1)",
+            player.substringAfter("setOnCompletionListener")
+                .substringBefore("p.prepare()")
+                .contains("speed = speedFor(conversationKey)")
+        )
+        assertTrue(
+            "the ticker must write the live speed, not the start speed (§100.1)",
+            player.substringAfter("private fun startTicker(")
+                .substringBefore("private fun stopTicker()")
+                .contains("speed = speedFor(conversationKey)")
+        )
+        assertTrue(
+            "startTicker must not take a start-time speed parameter (§100.1)",
+            !player.substringAfter("private fun startTicker(")
+                .substringBefore(") {")
+                .contains("speed: Float")
+        )
+        assertTrue(
+            "cycleSpeed must still retune the live player at once (§100.1)",
+            player.contains("applySpeed(it, next)")
+        )
+
+        // §100.2: version bump; this patrol version adds no new
+        // strings, no new permissions and no schema file.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.38 / versionCode 90 (§100.2)",
+            gradle.contains("versionCode = 90") &&
+                gradle.contains("versionName = \"2.3.38\"")
+        )
+        val resDir = File(root, "../../../../res").canonicalFile
+        assertFalse(
+            "no strings_v2338 file: this version adds no new strings (§100.2)",
+            File(resDir, "values/strings_v2338.xml").exists() ||
+                File(resDir, "values-en/strings_v2338.xml").exists()
+        )
+        assertTrue(
+            "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§100.2)",
             File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
                 File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
                 File(projectRoot, "schema-v21.sql").readText()
