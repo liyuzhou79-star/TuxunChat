@@ -213,7 +213,10 @@ class GroupRepository(
      */
     suspend fun publicKeyOf(userId: String, forceRefresh: Boolean = false): ByteArray? {
         if (!forceRefresh) pubKeyCache[userId]?.let { return it }
-        val outcome = friends.profileById(userId)
+        // §120: the forceRefresh passes straight through to the
+        // profile read — sealing to a stale public key locks that
+        // member out silently (audit C2).
+        val outcome = friends.profileById(userId, forceRefresh = forceRefresh)
         val profile = (outcome as? RepoOutcome.Ok)?.value ?: return pubKeyCache[userId]
         if (profile.publicKey.isBlank()) return pubKeyCache[userId]
         val decoded = try {

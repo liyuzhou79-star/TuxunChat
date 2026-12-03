@@ -40,6 +40,34 @@ object SearchOrdering {
 class FriendsRepository {
 
     /**
+     * Unified profile cache (§120), wired by the app; null until
+     * then, and every read falls back to the direct fetch below.
+     */
+    var profileCache: ProfileCache? = null
+
+    /**
+     * The last fetch failure, for the plain-language message when
+     * a cached read has nothing to fall back on. Only the message
+     * text reads it — a concurrent fetch may overwrite it first,
+     * which can name the wrong cause but never changes the
+     * Failed outcome itself.
+     */
+    private val lastFetchError = java.util.concurrent.atomic.AtomicReference<Exception?>(null)
+
+    /** One profiles select; null when the backend is not configured or the fetch failed. */
+    private suspend fun fetchRows(ids: List<String>): Map<String, Profile>? {
+        val client = Backend.client ?: return null
+        return try {
+            client.from("profiles").select {
+                filter { isIn("id", ids) }
+            }.decodeList<Profile>().associateBy { it.id }
+        } catch (e: Exception) {
+            lastFetchError.set(e)
+            null
+        }
+    }
+
+    /**
      * §28.8 hook, wired by the app: every successful friendships
      * load is an observation for friend-establishment detection
      * (the local "new friend" conversation). Best-effort — a
@@ -63,11 +91,33 @@ class FriendsRepository {
         }
     }
 
-    /** Profiles for a set of ids, as a lookup map. */
+    /**
+     * Profiles for a set of ids, as a lookup map. §120: cached
+     * first — a reopen inside the fresh window costs no network
+     * at all, a stale row is shown at once and refreshed in the
+     * background, and a failed fetch still returns whatever the
+     * cache had instead of failing the whole screen.
+     */
     suspend fun loadProfiles(ids: Collection<String>): RepoOutcome<Map<String, Profile>> {
-        val client = Backend.client ?: return RepoOutcome.NotConfigured
         val wanted = ids.filter { it.isNotBlank() }.distinct()
         if (wanted.isEmpty()) return RepoOutcome.Ok(emptyMap())
+        val cache = profileCache ?: return loadProfilesDirect(wanted)
+        if (Backend.client == null) return RepoOutcome.NotConfigured
+        val resolved = cache.resolve(wanted) { fetchRows(it) }
+        if (resolved.rows.isEmpty() && resolved.fetchFailed) {
+            return RepoOutcome.Failed(
+                errorMessage(
+                    lastFetchError.get() ?: Exception(),
+                    Str.get(R.string.friends_profile_failed)
+                )
+            )
+        }
+        return RepoOutcome.Ok(resolved.rows)
+    }
+
+    /** The pre-§120 direct fetch, kept for the no-cache path. */
+    private suspend fun loadProfilesDirect(wanted: List<String>): RepoOutcome<Map<String, Profile>> {
+        val client = Backend.client ?: return RepoOutcome.NotConfigured
         return try {
             val rows = client.from("profiles").select {
                 filter { isIn("id", wanted) }
@@ -78,16 +128,40 @@ class FriendsRepository {
         }
     }
 
-    suspend fun profileById(id: String): RepoOutcome<Profile?> {
-        val client = Backend.client ?: return RepoOutcome.NotConfigured
-        return try {
-            val row = client.from("profiles").select {
-                filter { eq("id", id) }
-            }.decodeSingleOrNull<Profile>()
-            RepoOutcome.Ok(row)
-        } catch (e: Exception) {
-            RepoOutcome.Failed(errorMessage(e, Str.get(R.string.friends_profile_failed)))
+    /**
+     * One profile by id. §120: cached first, like [loadProfiles].
+     * Pass [forceRefresh] when the caller needs the live row, not
+     * a cached one — the public-key paths do (§120.0: a stale key
+     * seals messages or group keys to a dead key). A "user does
+     * not exist" answer is never cached.
+     */
+    suspend fun profileById(id: String, forceRefresh: Boolean = false): RepoOutcome<Profile?> {
+        val cache = profileCache
+        if (cache == null || forceRefresh) {
+            val client = Backend.client ?: return RepoOutcome.NotConfigured
+            // The cache put stays outside the try: a cancelled put
+            // must propagate as cancellation, never land as Failed.
+            val row = try {
+                client.from("profiles").select {
+                    filter { eq("id", id) }
+                }.decodeSingleOrNull<Profile>()
+            } catch (e: Exception) {
+                return RepoOutcome.Failed(errorMessage(e, Str.get(R.string.friends_profile_failed)))
+            }
+            if (row != null && cache != null) cache.put(row)
+            return RepoOutcome.Ok(row)
         }
+        if (Backend.client == null) return RepoOutcome.NotConfigured
+        val resolved = cache.resolve(listOf(id)) { fetchRows(it) }
+        if (resolved.rows.isEmpty() && resolved.fetchFailed) {
+            return RepoOutcome.Failed(
+                errorMessage(
+                    lastFetchError.get() ?: Exception(),
+                    Str.get(R.string.friends_profile_failed)
+                )
+            )
+        }
+        return RepoOutcome.Ok(resolved.rows[id])
     }
 
     /** Exact profile lookup by username (scan flow). Null when absent. */

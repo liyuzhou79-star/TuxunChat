@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.57 (§120): friend profiles are cached on this phone. -->
+<resources>
+    <string name="about_log_2357">Friends\' avatars and names are now kept on this phone, so opening a friend\'s profile, Moments or the conversation list no longer reloads them every time; when someone changes their avatar or name, the refresh catches up.</string>
+</resources>

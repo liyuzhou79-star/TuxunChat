@@ -65,6 +65,8 @@ object AccountScope {
             "chat_bg_$uid.jpg",
             // §59.21: the cold-start profile cache is per-account too.
             "profile_cache_$uid.json",
+            // §120: the cached friend profiles are per-account too.
+            com.tuxunchat.android.util.ProfileCacheLogic.fileNameFor(uid),
             // §59.10: message reminders are per-account too.
             "reminders_$uid.json",
             // §59.25: channel subscriptions are per-account too.

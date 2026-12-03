@@ -23,6 +23,19 @@ import io.github.jan.supabase.storage.storage
  */
 class ProfileRepository {
 
+    /**
+     * Unified profile cache (§120), wired by the app; null until
+     * then. Every successful own-profile mutation below clears my
+     * cached row through it, so the next read fetches the live row
+     * instead of serving the name/avatar I just replaced.
+     */
+    var profileCache: ProfileCache? = null
+
+    /** Clears my cached row after a successful own-profile write (§120). */
+    private fun noteOwnChanged(me: String) {
+        profileCache?.invalidateAsync(me)
+    }
+
     fun myId(): String? =
         Backend.client?.auth?.currentUserOrNull()?.id
 
@@ -36,6 +49,7 @@ class ProfileRepository {
             }) {
                 filter { eq("id", me) }
             }
+            noteOwnChanged(me)
             MomentsOutcome.Ok(Unit)
         } catch (e: Exception) {
             classify(e, Str.get(R.string.profile_name_failed))
@@ -60,6 +74,7 @@ class ProfileRepository {
             }) {
                 filter { eq("id", me) }
             }
+            noteOwnChanged(me)
             MomentsOutcome.Ok(Unit)
         } catch (e: Exception) {
             val rest = e as? RestException
@@ -92,6 +107,7 @@ class ProfileRepository {
             }) {
                 filter { eq("id", me) }
             }
+            noteOwnChanged(me)
             MomentsOutcome.Ok(Unit)
         } catch (e: Exception) {
             val rest = e as? RestException
@@ -123,6 +139,7 @@ class ProfileRepository {
             }) {
                 filter { eq("id", me) }
             }
+            noteOwnChanged(me)
             MomentsOutcome.Ok(Unit)
         } catch (e: Exception) {
             val rest = e as? RestException
@@ -163,6 +180,7 @@ class ProfileRepository {
             }) {
                 filter { eq("id", me) }
             }
+            noteOwnChanged(me)
             MomentsOutcome.Ok(Unit)
         } catch (e: Exception) {
             val rest = e as? RestException
@@ -196,6 +214,7 @@ class ProfileRepository {
             }) {
                 filter { eq("id", me) }
             }
+            noteOwnChanged(me)
             MomentsOutcome.Ok(Unit)
         } catch (e: Exception) {
             val rest = e as? RestException
@@ -226,6 +245,7 @@ class ProfileRepository {
             }) {
                 filter { eq("id", me) }
             }
+            noteOwnChanged(me)
             MomentsOutcome.Ok(Unit)
         } catch (e: Exception) {
             val rest = e as? RestException
@@ -249,6 +269,7 @@ class ProfileRepository {
             }) {
                 filter { eq("id", me) }
             }
+            noteOwnChanged(me)
             MomentsOutcome.Ok(Unit)
         } catch (e: Exception) {
             val rest = e as? RestException
@@ -283,6 +304,7 @@ class ProfileRepository {
             }) {
                 filter { eq("id", me) }
             }
+            noteOwnChanged(me)
             true
         }.getOrDefault(false)
     }
@@ -305,6 +327,7 @@ class ProfileRepository {
             }) {
                 filter { eq("id", me) }
             }
+            noteOwnChanged(me)
             MomentsOutcome.Ok(Unit)
         } catch (e: Exception) {
             val rest = e as? RestException
@@ -358,6 +381,7 @@ class ProfileRepository {
             }) {
                 filter { eq("id", me) }
             }
+            noteOwnChanged(me)
             if (ProfileMediaPaths.isAvatarFileOf(previousPath, me) && previousPath != path) {
                 runCatching {
                     client.storage.from(MomentsRepository.BUCKET)

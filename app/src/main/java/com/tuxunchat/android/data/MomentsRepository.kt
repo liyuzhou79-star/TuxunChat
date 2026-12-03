@@ -66,6 +66,38 @@ sealed interface AuthorMomentsOutcome {
  */
 class MomentsRepository {
 
+    /**
+     * Unified profile cache (§120), wired by the app; null until
+     * then, and every read below falls back to the direct fetch.
+     */
+    var profileCache: ProfileCache? = null
+
+    /**
+     * Actor profiles for a feed/interaction load (§120): cached
+     * first, missing ids fetched in the same foreground load (the
+     * feed is already waiting on the network), stale rows refreshed
+     * in the background. Without a cache this is the direct select
+     * the four call sites used to inline.
+     */
+    private suspend fun actorProfiles(ids: Collection<String>): Map<String, Profile> {
+        val wanted = ids.filter { it.isNotBlank() }.distinct()
+        if (wanted.isEmpty()) return emptyMap()
+        val cache = profileCache ?: return fetchActorRows(wanted)
+        return cache.resolve(wanted) { fetchActorRows(it) }.rows
+    }
+
+    /** One profiles select; empty when the backend is not configured or the fetch failed. */
+    private suspend fun fetchActorRows(ids: List<String>): Map<String, Profile> {
+        val client = Backend.client ?: return emptyMap()
+        return try {
+            client.from("profiles").select {
+                filter { isIn("id", ids) }
+            }.decodeList<Profile>().associateBy { it.id }
+        } catch (e: Exception) {
+            emptyMap()
+        }
+    }
+
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.Default +
             com.tuxunchat.android.util.CrashGuard.backgroundHandler
@@ -257,9 +289,7 @@ class MomentsRepository {
             // not an author must have a real name on the first frame,
             // not a generic stand-in that corrects itself later.
             val actorIds = MomentsLogic.feedActorIds(moments, likes, comments)
-            val profiles = client.from("profiles").select {
-                filter { isIn("id", actorIds.toList()) }
-            }.decodeList<Profile>().associateBy { it.id }
+            val profiles = actorProfiles(actorIds.toList())
             // §59.7 second layer: each author's own time range
             // filters their moments out of MY feed (the v15 RLS
             // already gated the read; this keeps a stale server
@@ -324,9 +354,7 @@ class MomentsRepository {
                 filter { isIn("moment_id", ids) }
             }.decodeList<MomentComment>()
             val actorIds = MomentsLogic.feedActorIds(moments, likes, comments)
-            val profiles = client.from("profiles").select {
-                filter { isIn("id", actorIds.toList()) }
-            }.decodeList<Profile>().associateBy { it.id }
+            val profiles = actorProfiles(actorIds.toList())
             // §59.7 second layer, same as the feed.
             val nowMs = System.currentTimeMillis()
             val rangedMoments = moments.filter { moment ->
@@ -389,11 +417,7 @@ class MomentsRepository {
             val authorRange = if (authorId == me) {
                 null
             } else {
-                runCatching {
-                    client.from("profiles").select {
-                        filter { eq("id", authorId) }
-                    }.decodeList<Profile>().firstOrNull()?.momentsRange
-                }.getOrNull()
+                actorProfiles(listOf(authorId))[authorId]?.momentsRange
             }
             val nowMs = System.currentTimeMillis()
             val rangedMoments = moments.filter { moment ->
@@ -476,13 +500,7 @@ class MomentsRepository {
                 items + MomentsLogic.buildReminders(me, gatedReminded)
             )
             val actorIds = items.map { it.actorId }.distinct()
-            val profiles = if (actorIds.isEmpty()) {
-                emptyMap()
-            } else {
-                client.from("profiles").select {
-                    filter { isIn("id", actorIds) }
-                }.decodeList<Profile>().associateBy { it.id }
-            }
+            val profiles = actorProfiles(actorIds)
             MomentsOutcome.Ok(MomentsInteractionsData(items, profiles))
         } catch (e: Exception) {
             classify(e, Str.get(R.string.moments_interactions_failed))

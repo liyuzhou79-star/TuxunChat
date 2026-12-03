@@ -208,7 +208,9 @@ class ChatRepository(
         ) {
             return cached
         }
-        val outcome = friends.profileById(peerId)
+        // §120: the key itself is always read live — a cached
+        // publicKey from before a rotation would seal to a dead key.
+        val outcome = friends.profileById(peerId, forceRefresh = true)
         val profile = (outcome as? RepoOutcome.Ok)?.value ?: return cached
         if (profile.publicKey.isBlank()) return cached
         val decoded = try {
@@ -998,7 +1000,9 @@ class ChatRepository(
         runCatching {
             val local = store.messages.value.firstOrNull { it.id == row.id }
                 ?: return@runCatching
-            val profile = (friends.profileById(row.senderId) as? RepoOutcome.Ok)?.value
+            // §120: the sender's key for decrypting a share request
+            // is read live, never from the profile cache.
+            val profile = (friends.profileById(row.senderId, forceRefresh = true) as? RepoOutcome.Ok)?.value
                 ?: return@runCatching
             val keyBytes = runCatching {
                 java.util.Base64.getDecoder().decode(profile.publicKey)

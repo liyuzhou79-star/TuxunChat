@@ -246,6 +246,17 @@ fun ChatScreen(
         headerLoaded = true
         app.chat.openConversation(peerId)
     }
+    // §120: a background profile refresh for this peer re-reads
+    // the header (a pure cache hit now, zero network), so a
+    // changed name or avatar appears without leaving the chat.
+    LaunchedEffect(Unit) {
+        app.profileCache.updates.collect { ids ->
+            if (peerId in ids && !isSelfChat) {
+                val outcome = app.friends.profileById(peerId)
+                if (outcome is RepoOutcome.Ok) peer = outcome.value
+            }
+        }
+    }
     DisposableEffect(peerId) {
         onDispose {
             app.chat.closeConversation()

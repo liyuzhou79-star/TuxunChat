@@ -84,6 +84,9 @@ class TuxunChatApp : Application() {
         private set
     lateinit var remarks: com.tuxunchat.android.data.RemarksStore
         private set
+    /** Cached friend profiles (§120): names and avatar paths, per account. */
+    lateinit var profileCache: com.tuxunchat.android.data.ProfileCache
+        private set
     lateinit var tags: com.tuxunchat.android.data.TagsStore
         private set
     lateinit var forwarder: com.tuxunchat.android.data.Forwarder
@@ -241,6 +244,10 @@ class TuxunChatApp : Application() {
         pinnedMessages.bindAccount(uid)
         recalledTexts.bindAccount(uid)
         remarks.bindAccount(uid)
+        // §120: the profile cache follows the account like every
+        // other store — the incoming account reads its own file,
+        // never the outgoing account's names and avatars.
+        profileCache.bindAccount(uid)
         // §119: the push token follows the account like every
         // other store; a token that arrived before login (fresh
         // install) is re-uploaded now that a session exists.
@@ -325,6 +332,14 @@ class TuxunChatApp : Application() {
         pendingTransfers = com.tuxunchat.android.data.PendingTransfersStore(this)
         tempRoomPrefs = com.tuxunchat.android.data.TempRoomPrefsStore(this)
         profileRepo = ProfileRepository()
+        // §120: one profile cache feeds every reader — the list,
+        // the feed, the profile pages and the auth flows all read
+        // through it instead of fetching on every open.
+        profileCache = com.tuxunchat.android.data.ProfileCache(this)
+        friends.profileCache = profileCache
+        auth.profileCache = profileCache
+        moments.profileCache = profileCache
+        profileRepo.profileCache = profileCache
         music = com.tuxunchat.android.data.MusicRepository(profileRepo)
         notifier = MessageNotifier(this)
         notifier.ensureChannel()

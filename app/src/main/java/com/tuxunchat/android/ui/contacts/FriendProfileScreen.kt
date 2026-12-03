@@ -207,6 +207,24 @@ fun FriendProfileScreen(
         }
     }
 
+    // §120: a background profile refresh for this friend re-runs
+    // the load (a pure cache hit now, zero network), so a changed
+    // name or avatar appears without leaving the page. A failing
+    // refresh never blanks the page — the stale profile stays and
+    // the next open retries (same U11 shape as the entry load,
+    // minus the Failed state: there is already content on screen).
+    LaunchedEffect(Unit) {
+        app.profileCache.updates.collect { ids ->
+            if (userId in ids) {
+                try {
+                    load()
+                } catch (e: Throwable) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                }
+            }
+        }
+    }
+
     fun afterAction(message: String, level: HapticLevel, reload: Boolean = true, pop: Boolean = false) {
         app.haptics.perform(level)
         toast(message)

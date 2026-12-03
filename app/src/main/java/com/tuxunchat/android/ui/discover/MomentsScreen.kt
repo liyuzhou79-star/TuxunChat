@@ -260,6 +260,21 @@ fun MomentsScreen(
 
     LaunchedEffect(Unit) { load() }
 
+    // §120: a background profile refresh lands here — re-read the
+    // refreshed actor ids (a pure cache hit now, zero network) and
+    // merge them, so a renamed author's new name appears in the
+    // feed without a reload.
+    LaunchedEffect(Unit) {
+        app.profileCache.updates.collect { ids ->
+            val wanted = ids.filter { it in profiles }
+            if (wanted.isEmpty()) return@collect
+            val loaded = app.friends.loadProfiles(wanted)
+            if (loaded is RepoOutcome.Ok && loaded.value.isNotEmpty()) {
+                profiles = profiles + loaded.value
+            }
+        }
+    }
+
     // Coming back (e.g. from composing) refreshes the feed.
     val lifecycleOwner = LocalLifecycleOwner.current
     var firstResume by remember { mutableStateOf(true) }

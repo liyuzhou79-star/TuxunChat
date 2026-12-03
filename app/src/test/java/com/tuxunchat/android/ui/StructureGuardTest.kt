@@ -9629,8 +9629,8 @@ class StructureGuardTest {
         val resDir = File(root, "../../../../res").canonicalFile
 
         // §117.3, retired in §118: the version pin lives only
-        // in the newest guard test — 2.3.56 / versionCode 108 is
-        // pinned by v2356_session below, and this §117 test no
+        // in the newest guard test — 2.3.57 / versionCode 109 is
+        // pinned by v2357_session below, and this §117 test no
         // longer gets to claim the tree is 2.3.54.
         // (The schema-untouched nail stays, and the schema-v25
         // md5 nail stays.)
@@ -9654,8 +9654,8 @@ class StructureGuardTest {
         )
 
         // §117.3, retired in §118: the About-top pin lives only
-        // in the newest guard test — the log now tops at v2.3.56
-        // (pinned by v2356_session below), v2.3.55 is history.
+        // in the newest guard test — the log now tops at v2.3.57
+        // (pinned by v2357_session below), v2.3.56 is history.
 
         // §117.3: the new strings exist in both locales, same keys.
         val zh54 = Regex("name=\"([^\"]+)\"")
@@ -9880,22 +9880,22 @@ class StructureGuardTest {
      * USE_FULL_SCREEN_INTENT; v19–v25 untouched.
      */
     @Test
-    fun v2356_session() {
+    fun v2357_session() {
         val root = mainSourceRoot()
         var projectRoot = root
         repeat(7) { projectRoot = projectRoot.parentFile!! }
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §119.3: version bump; v19–v25 untouched.
+        // §120.3: version bump; v19–v25 untouched.
         val gradle = File(projectRoot, "app/build.gradle.kts").readText()
         assertTrue(
-            "version is 2.3.56 / versionCode 108 (§119.3)",
-            gradle.contains("versionCode = 108") &&
-                gradle.contains("versionName = \"2.3.56\"")
+            "version is 2.3.57 / versionCode 109 (§120.3)",
+            gradle.contains("versionCode = 109") &&
+                gradle.contains("versionName = \"2.3.57\"")
         )
         assertTrue(
-            "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§119.3)",
+            "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§120.3)",
             File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
                 File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
                 File(projectRoot, "schema-v21.sql").readText()
@@ -9907,41 +9907,33 @@ class StructureGuardTest {
         )
         val v25 = File(projectRoot, "schema-v25.sql")
         assertTrue(
-            "schema-v25.sql is in place with create_group_with_members and the pinned md5 (§119.3)",
+            "schema-v25.sql is in place with create_group_with_members and the pinned md5 (§120.3)",
             v25.exists() &&
                 v25.readText().contains("create_group_with_members") &&
                 md5Hex(v25) == "15077a456f851c47f2fc4e5ef038f4b9"
         )
 
-        // §119.3: the About log tops at v2.3.56, v2.3.55 is history.
+        // §120.3: the About log tops at v2.3.57, v2.3.56 is history.
         val meScreens = File(root, "ui/me/MeScreens.kt").readText()
         assertTrue(
-            "the About log must top at v2.3.56 with v2.3.55 as history (§119.3)",
-            meScreens.contains("Triple(\"v2.3.56\", true, R.string.about_log_2356)") &&
-                meScreens.contains("Triple(\"v2.3.55\", false, R.string.about_log_2355)")
+            "the About log must top at v2.3.57 with v2.3.56 as history (§120.3)",
+            meScreens.contains("Triple(\"v2.3.57\", true, R.string.about_log_2357)") &&
+                meScreens.contains("Triple(\"v2.3.56\", false, R.string.about_log_2356)")
         )
 
-        // §118.3: the new strings exist in both locales, same keys.
-        val zh55 = Regex("name=\"([^\"]+)\"")
-            .findAll(File(resDir, "values/strings_v2355.xml").readText())
+        // §120.3: the new strings exist in both locales, same keys.
+        val zh57 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2357.xml").readText())
             .map { it.groupValues[1] }.toSet()
-        val en55 = Regex("name=\"([^\"]+)\"")
-            .findAll(File(resDir, "values-en/strings_v2355.xml").readText())
+        val en57 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2357.xml").readText())
             .map { it.groupValues[1] }.toSet()
         assertTrue(
-            "strings_v2355 must exist in both locales with the same keys (§118.3)",
-            zh55.isNotEmpty() && zh55 == en55 &&
-                zh55.containsAll(
+            "strings_v2357 must exist in both locales with the same keys (§120.3)",
+            zh57.isNotEmpty() && zh57 == en57 &&
+                zh57.containsAll(
                     listOf(
-                        "about_log_2355",
-                        "temp_destroy",
-                        "temp_destroy_confirm",
-                        "temp_pin",
-                        "temp_unpin",
-                        "scan_hint",
-                        "scan_hint_sub",
-                        "scan_open_settings",
-                        "jump_transfer"
+                        "about_log_2357"
                     )
                 )
         )
@@ -9970,6 +9962,101 @@ class StructureGuardTest {
         assertTrue(
             "the §106 no-nested-scroll guard is retained (§118.3)",
             guardSelf.contains("fun v2343_crashHotfix_noNestedScroll()")
+        )
+    }
+
+    @Test
+    fun v2357_cache_wired() {
+        val root = mainSourceRoot()
+        val app = File(root, "TuxunChatApp.kt").readText()
+        assertTrue(
+            "the app builds one ProfileCache and binds it per account (§120.1)",
+            app.contains("profileCache = com.tuxunchat.android.data.ProfileCache(this)") &&
+                app.contains("profileCache.bindAccount(uid)")
+        )
+        assertTrue(
+            "all four readers share the one cache (§120.1)",
+            app.contains("friends.profileCache = profileCache") &&
+                app.contains("auth.profileCache = profileCache") &&
+                app.contains("moments.profileCache = profileCache") &&
+                app.contains("profileRepo.profileCache = profileCache")
+        )
+        val scope = File(root, "data/AccountScope.kt").readText()
+        assertTrue(
+            "removing an account deletes its cached profiles (§120.1)",
+            scope.contains("ProfileCacheLogic.fileNameFor(uid)")
+        )
+    }
+
+    @Test
+    fun v2357_loadProfiles_cached() {
+        val root = mainSourceRoot()
+        val friends = File(root, "data/FriendsRepository.kt").readText()
+        assertTrue(
+            "loadProfiles and profileById read through the cache resolve (§120.1)",
+            friends.contains("cache.resolve(wanted)") &&
+                friends.contains("cache.resolve(listOf(id))") &&
+                friends.contains("private suspend fun loadProfilesDirect")
+        )
+        val moments = File(root, "data/MomentsRepository.kt").readText()
+        assertTrue(
+            "all four moments profile reads go through actorProfiles (§120.1)",
+            moments.contains("val profiles = actorProfiles(actorIds.toList())") &&
+                moments.contains("actorProfiles(listOf(authorId))") &&
+                moments.contains("val profiles = actorProfiles(actorIds)") &&
+                moments.contains("cache.resolve(wanted)")
+        )
+    }
+
+    @Test
+    fun v2357_auth_forces_fresh() {
+        val root = mainSourceRoot()
+        val auth = File(root, "data/AuthRepository.kt").readText()
+        // Every internal profile read is live: register, redeem
+        // re-read, login, backup reads, key rotation, email login
+        // and account switch (4 outcome reads + 3 uid reads + 3
+        // profile-id reads), plus the cold-start gate's own read.
+        assertTrue(
+            "every internal AuthRepository profile read forces fresh (§120.1)",
+            Regex("fetchProfileOutcome\\(uid, forceRefresh = true\\)")
+                .findAll(auth).count() == 5 &&
+                Regex("fetchProfile\\(uid, forceRefresh = true\\)")
+                    .findAll(auth).count() == 3 &&
+                Regex("fetchProfile\\(profile\\.id, forceRefresh = true\\)")
+                    .findAll(auth).count() == 3 &&
+                !auth.contains("fetchProfileOutcome(uid)\n") &&
+                !auth.contains("fetchProfile(uid)\n") &&
+                !auth.contains("fetchProfile(profile.id)\n")
+        )
+        val activation = File(root, "ui/auth/ActivationScreen.kt").readText()
+        assertTrue(
+            "the activation page always reads the live activated flag (§120.1)",
+            Regex("currentProfile\\(forceRefresh = true\\)")
+                .findAll(activation).count() == 3 &&
+                !activation.contains("app.auth.currentProfile()")
+        )
+    }
+
+    @Test
+    fun v2357_own_edit_invalidates() {
+        val root = mainSourceRoot()
+        val repo = File(root, "data/ProfileRepository.kt").readText()
+        assertTrue(
+            "every successful own-profile write clears my cached row (§120.1)",
+            repo.contains("private fun noteOwnChanged(me: String)") &&
+                repo.contains("profileCache?.invalidateAsync(me)") &&
+                Regex("noteOwnChanged\\(me\\)").findAll(repo).count() == 11
+        )
+    }
+
+    @Test
+    fun v2357_no_key_in_cache() {
+        val root = mainSourceRoot()
+        val cache = File(root, "data/ProfileCache.kt").readText()
+        assertTrue(
+            "the cache strips the key backup from my own row before storing it (§120.1)",
+            cache.contains("profile.copy(keyBackup = null)") &&
+                cache.contains("stripKeyMaterial(profile)")
         )
     }
 

@@ -62,7 +62,7 @@ fun ActivationScreen(
     val retryText = stringResource(R.string.auth_activation_retry)
 
     LaunchedEffect(Unit) {
-        val fresh = app.auth.currentProfile()
+        val fresh = app.auth.currentProfile(forceRefresh = true)
         checking = false
         if (fresh?.activated == true) {
             onActivated()
@@ -137,12 +137,12 @@ fun ActivationScreen(
                     // already used". One delayed second re-read
                     // covers commit-visibility lag on the UNKNOWN
                     // path before any message is shown.
-                    var fresh = app.auth.currentProfile()
+                    var fresh = app.auth.currentProfile(forceRefresh = true)
                     if (fresh?.activated != true &&
                         call == com.tuxunchat.android.data.RedeemLogic.CallResult.UNKNOWN
                     ) {
                         kotlinx.coroutines.delay(700)
-                        fresh = app.auth.currentProfile()
+                        fresh = app.auth.currentProfile(forceRefresh = true)
                     }
                     working = false
                     when (

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.57 (§120): friend profiles are cached on this phone. -->
+<resources>
+    <string name="about_log_2357">好友的头像和名字现在会存在这台手机上，打开好友资料、朋友圈、会话列表不用每次都重新加载；对方改了头像或名字，刷新后会跟上。</string>
+</resources>

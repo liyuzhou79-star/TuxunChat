@@ -127,6 +127,15 @@ class AuthRepository(
      */
     var onRegistryRecovered: (() -> Unit)? = null
 
+    /**
+     * Unified profile cache (§120), wired by the app; null until
+     * then, and every read below falls back to the direct fetch.
+     * The cache never holds key material: a row is stored with
+     * its keyBackup stripped (see ProfileCache), so flows that
+     * need the backup always read live via [forceRefresh].
+     */
+    var profileCache: ProfileCache? = null
+
     suspend fun register(
         username: String,
         password: String,
@@ -225,7 +234,7 @@ class AuthRepository(
         val uid = client.auth.currentUserOrNull()?.id
             ?: return AuthOutcome.Failure(Str.get(R.string.auth_register_failed))
         vault.bindAccount(uid)
-        return when (val lookup = fetchProfileOutcome(uid)) {
+        return when (val lookup = fetchProfileOutcome(uid, forceRefresh = true)) {
             is ProfileLookup.Found -> {
                 // §24.1: the password just signed in successfully, so
                 // an existing profile row is OUR OWN interrupted
@@ -345,7 +354,7 @@ class AuthRepository(
         // already consumed — necessarily failed as "already used".
         // The code is collected exactly once, here; its outcome
         // travels with the returned profile.
-        val fresh = fetchProfile(uid)
+        val fresh = fetchProfile(uid, forceRefresh = true)
         val base = fresh ?: profile
         return AuthOutcome.Success(
             base.copy(activated = base.activated || redeemed),
@@ -458,7 +467,7 @@ class AuthRepository(
         // A1: from here on, every key/store operation belongs to
         // THIS account, never to whoever used the phone before.
         vault.bindAccount(uid)
-        val profile = when (val lookup = fetchProfileOutcome(uid)) {
+        val profile = when (val lookup = fetchProfileOutcome(uid, forceRefresh = true)) {
             is ProfileLookup.Found -> lookup.profile
             is ProfileLookup.Failed -> return AuthOutcome.Failure(lookup.message)
             ProfileLookup.NotFound -> {
@@ -484,7 +493,7 @@ class AuthRepository(
                 Str.get(R.string.auth_key_sync_failed)
             )
         }
-        val settledLogin = fetchProfile(uid) ?: profile
+        val settledLogin = fetchProfile(uid, forceRefresh = true) ?: profile
         // §75.10 migration: mint the account code for the existing
         // key, best-effort and off the login path.
         sessionScope.launch { runCatching { ensureAccountCode(settledLogin) } }
@@ -573,7 +582,7 @@ class AuthRepository(
         if (!vault.hasIdentity()) return null
         vault.accountCode()?.let { return it }
         val pair = vault.loadKeyPair() ?: return null
-        val fresh = fetchProfile(profile.id) ?: profile
+        val fresh = fetchProfile(profile.id, forceRefresh = true) ?: profile
         val code = com.tuxunchat.android.crypto.AccountCodeLogic.generate()
         val blob = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             com.tuxunchat.android.crypto.KeyBackup.encrypt(pair.secretKey, code)
@@ -605,7 +614,7 @@ class AuthRepository(
     suspend fun restoreWithCode(profile: Profile, rawCode: String): CodeRestoreResult {
         val code = com.tuxunchat.android.crypto.AccountCodeLogic.normalize(rawCode)
             ?: return CodeRestoreResult.WrongCode
-        val fresh = fetchProfile(profile.id) ?: profile
+        val fresh = fetchProfile(profile.id, forceRefresh = true) ?: profile
         val entries = com.tuxunchat.android.crypto.KeyBackupList.parse(fresh.keyBackup)
         if (entries.isEmpty()) return CodeRestoreResult.WrongCode
         val tag = com.tuxunchat.android.crypto.AccountCodeLogic.tag(code)
@@ -673,7 +682,7 @@ class AuthRepository(
         val blob = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             com.tuxunchat.android.crypto.KeyBackup.encrypt(newPair.secretKey, code)
         }
-        val fresh = fetchProfile(profile.id) ?: profile
+        val fresh = fetchProfile(profile.id, forceRefresh = true) ?: profile
         val entries = com.tuxunchat.android.crypto.KeyBackupList.parse(fresh.keyBackup)
         val next = com.tuxunchat.android.crypto.KeyBackupList.upsert(
             entries,
@@ -724,7 +733,7 @@ class AuthRepository(
         val uid = client.auth.currentUserOrNull()?.id
             ?: return AuthOutcome.Failure(Str.get(R.string.auth_login_failed))
         vault.bindAccount(uid)
-        val profile = when (val lookup = fetchProfileOutcome(uid)) {
+        val profile = when (val lookup = fetchProfileOutcome(uid, forceRefresh = true)) {
             is ProfileLookup.Found -> lookup.profile
             is ProfileLookup.Failed -> return AuthOutcome.Failure(lookup.message)
             ProfileLookup.NotFound ->
@@ -743,7 +752,7 @@ class AuthRepository(
                 Str.get(R.string.auth_key_sync_failed)
             )
         }
-        val settled = fetchProfile(uid) ?: profile
+        val settled = fetchProfile(uid, forceRefresh = true) ?: profile
         sessionScope.launch { runCatching { ensureAccountCode(settled) } }
         return AuthOutcome.Success(settled)
     }
@@ -983,11 +992,35 @@ class AuthRepository(
         }
     }
 
-    /** Three-state profile lookup (audit B5); see [ProfileLookup]. */
-    suspend fun fetchProfileOutcome(userId: String): ProfileLookup {
+    /**
+     * Three-state profile lookup (audit B5); see [ProfileLookup].
+     * §120: a fresh cached row answers without a network round
+     * trip; a stale row is ignored here (the caller re-reads live),
+     * and a failed live read falls back to whatever the cache has
+     * instead of failing the screen. Pass [forceRefresh] when the
+     * caller needs the live row — every auth flow inside this file
+     * does, because the key backup and the activated flag must
+     * never come from a cache.
+     */
+    suspend fun fetchProfileOutcome(userId: String, forceRefresh: Boolean = false): ProfileLookup {
+        if (!forceRefresh) {
+            val cache = profileCache
+            if (cache != null) {
+                val cached = cache.snapshot(listOf(userId))[userId]
+                val fetchedAt = cache.fetchedMs(userId) ?: 0L
+                if (cached != null && com.tuxunchat.android.util.ProfileCacheLogic.isFresh(
+                        fetchedAt, System.currentTimeMillis()
+                    )
+                ) {
+                    return ProfileLookup.Found(cached)
+                }
+            }
+        }
         val client = Backend.client
             ?: return ProfileLookup.Failed(Str.get(R.string.admin_not_configured))
-        return try {
+        // The cache put stays outside the try: a cancelled put
+        // must propagate as cancellation, never land as Failed.
+        val outcome: ProfileLookup = try {
             val row = client.from("profiles").select {
                 filter { eq("id", userId) }
             }.decodeSingleOrNull<Profile>()
@@ -997,8 +1030,14 @@ class AuthRepository(
                 ProfileLookup.Found(withOwnSecret(client, row))
             }
         } catch (e: Exception) {
+            if (!forceRefresh) {
+                val stale = profileCache?.snapshot(listOf(userId))?.get(userId)
+                if (stale != null) return ProfileLookup.Found(stale)
+            }
             ProfileLookup.Failed(profileErrorMessage(e))
         }
+        if (outcome is ProfileLookup.Found) profileCache?.put(outcome.profile)
+        return outcome
     }
 
     /**
@@ -1023,22 +1062,26 @@ class AuthRepository(
         }
     }
 
-    suspend fun fetchProfile(userId: String): Profile? =
-        (fetchProfileOutcome(userId) as? ProfileLookup.Found)?.profile
+    suspend fun fetchProfile(userId: String, forceRefresh: Boolean = false): Profile? =
+        (fetchProfileOutcome(userId, forceRefresh) as? ProfileLookup.Found)?.profile
 
-    suspend fun currentProfile(): Profile? {
+    suspend fun currentProfile(forceRefresh: Boolean = false): Profile? {
         val client = Backend.client ?: return null
         val uid = client.auth.currentUserOrNull()?.id ?: return null
-        return fetchProfile(uid)
+        return fetchProfile(uid, forceRefresh)
     }
 
-    /** Cold-start variant of [currentProfile] that keeps the error state (B5). */
+    /**
+     * Cold-start variant of [currentProfile] that keeps the error state (B5).
+     * §120: never cached — the cold-start gate (MainActivity) must
+     * verify liveness against the server, not trust a stored row.
+     */
     suspend fun currentProfileOutcome(): ProfileLookup {
         val client = Backend.client
             ?: return ProfileLookup.Failed(Str.get(R.string.admin_not_configured))
         val uid = client.auth.currentUserOrNull()?.id
             ?: return ProfileLookup.NotFound
-        return fetchProfileOutcome(uid)
+        return fetchProfileOutcome(uid, forceRefresh = true)
     }
 
     fun hasSession(): Boolean =
@@ -1344,7 +1387,7 @@ class AuthRepository(
         val live = client.auth.currentSessionOrNull() ?: session
         updateSessionSnapshot(uid, live)
         vault.bindAccount(uid)
-        return when (val lookup = fetchProfileOutcome(uid)) {
+        return when (val lookup = fetchProfileOutcome(uid, forceRefresh = true)) {
             is ProfileLookup.Found -> {
                 rememberAccount(lookup.profile)
                 SwitchResult.Ok(lookup.profile)

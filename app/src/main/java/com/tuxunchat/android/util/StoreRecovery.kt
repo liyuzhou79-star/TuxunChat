@@ -49,12 +49,14 @@ object StoreRecovery {
     const val PENDING_TRANSFERS = "pending_transfers"
     /** §118.1: temporary-room pins and destructions. */
     const val TEMP_ROOM_PREFS = "temp_room_prefs"
+    /** §120: cached friend profiles (names, avatar paths). */
+    const val PROFILES = "profiles"
 
     /** Display order for the notice (roughly: most important first). */
     val ALL_LABELS = listOf(
         CHAT, GROUP, FAVORITES, DRAFTS, REMARKS, STICKERS, TAGS,
         DESTROY, ACCOUNTS, SETTINGS, VIDEO_SUBS, REMINDERS, MOMENTS_DRAFT, PINS,
-        RECALLED, PENDING_TRANSFERS, TEMP_ROOM_PREFS
+        RECALLED, PENDING_TRANSFERS, TEMP_ROOM_PREFS, PROFILES
     )
 
     private const val FILE = "store_recovery"

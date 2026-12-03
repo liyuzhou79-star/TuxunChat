@@ -977,6 +977,25 @@ private fun ChatsTab(
         if (chatFriendshipChanges > 0) loadProfiles()
     }
 
+    // §120: a background profile refresh lands here — re-read the
+    // refreshed ids (a pure cache hit now, zero network) and merge
+    // them into the list state, so a renamed friend's new name
+    // appears without reopening the page.
+    LaunchedEffect(Unit) {
+        app.profileCache.updates.collect { ids ->
+            val loaded = app.friends.loadProfiles(ids)
+            if (loaded is RepoOutcome.Ok && loaded.value.isNotEmpty()) {
+                profiles = profiles + loaded.value
+                if (groupProfiles.isNotEmpty()) {
+                    groupProfiles = groupProfiles.mapValues { (_, m) ->
+                        val fresh = loaded.value.filterKeys { it in m }
+                        if (fresh.isEmpty()) m else m + fresh
+                    }
+                }
+            }
+        }
+    }
+
     // Member profiles per group, for the collage avatars and the
     // "sender: preview" prefix on group rows. §67 F7: member ids
     // of ALL groups are fetched in one batched loadProfiles call
