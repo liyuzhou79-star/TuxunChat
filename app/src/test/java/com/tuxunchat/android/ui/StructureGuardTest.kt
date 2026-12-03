@@ -3983,7 +3983,9 @@ class StructureGuardTest {
             manage.contains("canSetRole: Boolean = false") &&
                 manage.contains("canMuteMember: Boolean = false") &&
                 manage.contains("canSetRole = iAmOwner &&") &&
-                manage.contains("canMuteMember = cell.first.userId != myId &&")
+                // §97.5: the mute gate moved into GroupLogic.canMute
+                // (same matrix, now unit-tested next to canKick).
+                manage.contains("GroupLogic.canMute(")
         )
         assertTrue(
             "Transfer is open to any member (§72 F6)",
@@ -3994,9 +3996,11 @@ class StructureGuardTest {
             "The mute menu carries durations and an unmute (§72 F7)",
             manage.contains("onToggleMuteMember(cell.first, until)") &&
                 manage.contains("onToggleMuteMember(null)") &&
-                manage.contains("600_000L") &&
-                manage.contains("3_600_000L") &&
-                manage.contains("86_400_000L") &&
+                // §97.1: the three finite durations moved into
+                // GroupMuteLogic.DURATIONS_MS (single source, pinned
+                // by GroupMuteLogicTest and the §97 guard); the menu
+                // loops the table instead of hardcoding them.
+                manage.contains("DURATIONS_MS") &&
                 manage.contains("onToggleMuteMember: (GroupMemberRow, Long?) -> Unit")
         )
 
