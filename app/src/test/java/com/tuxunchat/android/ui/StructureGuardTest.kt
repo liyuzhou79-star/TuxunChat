@@ -2125,16 +2125,20 @@ class StructureGuardTest {
         )
 
         // F2: hiding a conversation drops its notification (four row actions).
+        // Since §99 the four actions funnel through deleteConversation,
+        // the cancels are pinned there once per side, and the four entry
+        // points are pinned by their onRequestDelete() calls.
         val mainScreen = stripCommentsAndStrings(
             File(root, "ui/main/MainScreen.kt").readText()
         )
         assertTrue(
             "MainScreen: peer hide actions cancel the peer notification (§53 F2)",
-            occurrences(mainScreen, "app.notifier.cancelFor(summary.peerId)") >= 2
+            occurrences(mainScreen, "app.notifier.cancelFor(conv.summary.peerId)") == 1 &&
+                occurrences(mainScreen, "onRequestDelete()") == 4
         )
         assertTrue(
             "MainScreen: group hide actions cancel the group notification (§53 F2)",
-            occurrences(mainScreen, "app.notifier.cancelForGroup(groupId)") >= 2
+            occurrences(mainScreen, "app.notifier.cancelForGroup(conv.summary.groupId)") == 1
         )
         assertTrue(
             "MainScreen: group mark-read goes through the repository (§53 F1)",
@@ -2401,15 +2405,19 @@ class StructureGuardTest {
         )
 
         // F1: deleting a conversation clears its draft at all four
-        // list spots (peer/group × swipe/menu).
+        // list spots (peer/group × swipe/menu). Since §99 the four
+        // spots funnel through deleteConversation, so the draft
+        // clear is pinned there once per side, and the four entry
+        // points are pinned by their onRequestDelete() calls.
         val mainScreen = stripCommentsAndStrings(
             File(root, "ui/main/MainScreen.kt").readText()
         )
         assertTrue(
             "Conversation deletion clears the draft at all four spots (§55 F1)",
-            occurrences(mainScreen, "app.drafts.setDraft(") >= 4 &&
-                occurrences(mainScreen, "DraftLogic.peerKey(summary.peerId)") >= 2 &&
-                occurrences(mainScreen, "DraftLogic.groupKey(groupId)") >= 2
+            occurrences(mainScreen, "app.drafts.setDraft(") == 2 &&
+                mainScreen.contains("DraftLogic.peerKey(conv.summary.peerId)") &&
+                mainScreen.contains("DraftLogic.groupKey(conv.summary.groupId)") &&
+                occurrences(mainScreen, "onRequestDelete()") == 4
         )
 
         // F2: group removal clears the group draft via the hook.
