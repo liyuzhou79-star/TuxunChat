@@ -3208,8 +3208,12 @@ private fun GroupMessageBubble(
                         // (`Decoded.isPlainText` — kind == null);
                         // the old per-kind exclusion list is retired
                         // (it missed cards, locations, polls, chains
-                        // and share rows — all carry a kind).
-                        if (actionable && decoded?.isPlainText == true) {
+                        // and share rows — all carry a kind). The
+                        // `plain != null` stays: it is redundant
+                        // (isPlainText already implies a decoded
+                        // body) but the compiler needs it to
+                        // smart-cast plain for translate below.
+                        if (actionable && plain != null && decoded?.isPlainText == true) {
                             // §59.6: translation, on-device only —
                             // same honest degradation as the 1:1 menu.
                             DropdownMenuItem(

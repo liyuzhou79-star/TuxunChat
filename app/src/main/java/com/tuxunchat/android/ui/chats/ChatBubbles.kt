@@ -1364,7 +1364,11 @@ fun MessageBubble(
                     // transfer/packet cards, pat and system lines
                     // all carry a kind, so they never offer it;
                     // media never decodes, so it never offered it.
-                    if (actionable && decoded?.isPlainText == true) {
+                    // The `plain != null` stays: it is redundant
+                    // (isPlainText already implies a decoded body)
+                    // but the compiler needs it to smart-cast plain
+                    // for the translate call below.
+                    if (actionable && plain != null && decoded?.isPlainText == true) {
                         // §59.6 translation: on-device only; the
                         // honest unavailable text is what shows on
                         // devices without an approved engine.
