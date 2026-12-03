@@ -8734,14 +8734,10 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §112.3: version bump; v19–v24 untouched; schema-v25 in
-        // place with the pinned md5.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.49 / versionCode 101 (§112.3)",
-            gradle.contains("versionCode = 101") &&
-                gradle.contains("versionName = \"2.3.49\"")
-        )
+        // §112.3, retired in §113: the version pin lives only in
+        // the newest guard test — 2.3.50 / versionCode 102 is
+        // pinned by v2350_messageEdit below, and this §112 test
+        // no longer gets to claim the tree is 2.3.49.
         assertTrue(
             "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§112.3)",
             File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
@@ -8761,13 +8757,9 @@ class StructureGuardTest {
                 md5Hex(v25) == "15077a456f851c47f2fc4e5ef038f4b9"
         )
 
-        // §112.3: the About log tops at v2.3.49, v2.3.48 is history.
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.49 with v2.3.48 as history (§112.3)",
-            meScreens.contains("Triple(\"v2.3.49\", true, R.string.about_log_2349)") &&
-                meScreens.contains("Triple(\"v2.3.48\", false, R.string.about_log_2348)")
-        )
+        // §112.3, retired in §113: the About-top pin lives only
+        // in the newest guard test — the log now tops at v2.3.50
+        // (pinned by v2350_messageEdit below), v2.3.49 is history.
 
         // §112.3: the new strings exist in both locales, same keys.
         val zh49 = Regex("name=\"([^\"]+)\"")
@@ -8989,6 +8981,247 @@ class StructureGuardTest {
         ).readText()
         assertTrue(
             "the §106 no-nested-scroll guard is retained (§112.3)",
+            guardSelf.contains("fun v2343_crashHotfix_noNestedScroll()")
+        )
+    }
+
+    /**
+     * v2.3.50 (§113): message editing — long-press an own plain
+     * text message inside 5 minutes, tap Edit, change the words
+     * in the input bar and send; the message updates in place on
+     * both sides with a small "Edited" mark. The edit rides the
+     * existing end-to-end channel as a msgedit row (target id in
+     * "ei", new text as the body); receivers fold the latest valid
+     * edit onto the target locally, old builds render the edit
+     * row as plain text showing the new text. Pictures, voice,
+     * cards, burn rows, temp-room rows, spoilers and recalled rows
+     * never edit. No new schema, no new permissions, no
+     * create_group_with_members call (the function is still
+     * unrunned server-side — see §110.3). Version nail is
+     * 2.3.50 / vc102. Payment surfaces are verified in place (§113.6).
+     */
+    @Test
+    fun v2350_messageEdit() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §113.3: version bump; v19–v24 untouched; schema-v25 in
+        // place with the pinned md5.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.50 / versionCode 102 (§113.3)",
+            gradle.contains("versionCode = 102") &&
+                gradle.contains("versionName = \"2.3.50\"")
+        )
+        assertTrue(
+            "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§113.3)",
+            File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
+                File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
+                File(projectRoot, "schema-v21.sql").readText()
+                    .contains("case when p_kind = 'gift' then 'gift_out'") &&
+                File(projectRoot, "schema-v22.sql").readText().contains("tcpay_checkins") &&
+                File(projectRoot, "schema-v23.sql").readText().contains("group_join_requests") &&
+                File(projectRoot, "schema-v24.sql").readText()
+                    .contains("group_transfer_ownership")
+        )
+        val v25 = File(projectRoot, "schema-v25.sql")
+        assertTrue(
+            "schema-v25.sql is in place with create_group_with_members and the pinned md5 (§113.3)",
+            v25.exists() &&
+                v25.readText().contains("create_group_with_members") &&
+                md5Hex(v25) == "15077a456f851c47f2fc4e5ef038f4b9"
+        )
+
+        // §113.3: the About log tops at v2.3.50, v2.3.49 is history.
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.50 with v2.3.49 as history (§113.3)",
+            meScreens.contains("Triple(\"v2.3.50\", true, R.string.about_log_2350)") &&
+                meScreens.contains("Triple(\"v2.3.49\", false, R.string.about_log_2349)")
+        )
+
+        // §113.3: the new strings exist in both locales, same keys.
+        val zh50 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2350.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en50 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2350.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2350 must exist in both locales with the same keys (§113.3)",
+            zh50.isNotEmpty() && zh50 == en50
+        )
+        assertTrue(
+            "strings_v2350 must carry the message-edit keys (§113.3)",
+            zh50.containsAll(
+                listOf(
+                    "chat_edit", "chat_edited_label", "chat_editing",
+                    "chat_edit_expired", "about_log_2350"
+                )
+            )
+        )
+
+        // §113.1: the envelope carries the msgedit kind, the
+        // target-id field under "ei" and the encoder; an empty
+        // target id is not an edit; group data rows count it.
+        val envelope = File(root, "data/TextEnvelope.kt").readText()
+        assertTrue(
+            "the envelope registers msgedit and its target field (§113.1)",
+            envelope.contains("KIND_MSG_EDIT = \"msgedit\"") &&
+                envelope.contains("val editTargetId: String? = null") &&
+                envelope.contains("fun encodeMsgEdit(") &&
+                envelope.contains("val isMsgEdit: Boolean") &&
+                envelope.contains("isMsgEdit")
+        )
+        assertTrue(
+            "isGroupDataRow counts msgedit rows (§113.1)",
+            envelope.contains("|| isMsgEdit")
+        )
+
+        // §113.1: the pure fold carries the 5-minute window, the
+        // clock-skew tolerance, the gate and the fold itself.
+        val editLogic = File(root, "data/MessageEditLogic.kt").readText()
+        assertTrue(
+            "MessageEditLogic carries the window, the gate and the fold (§113.1)",
+            editLogic.contains("EDIT_WINDOW_MS = 300000") &&
+                editLogic.contains("SKEW_TOLERANCE_MS = 60000") &&
+                editLogic.contains("fun canEdit(") &&
+                editLogic.contains("fun editsFor(") &&
+                editLogic.contains("data class EditedBody(") &&
+                editLogic.contains("data class Target(") &&
+                editLogic.contains("data class EditRow(")
+        )
+
+        // §113.1: both repositories send edit rows, and the client
+        // still does not call create_group_with_members (§110.3).
+        val chatRepo = File(root, "data/ChatRepository.kt").readText()
+        assertTrue(
+            "ChatRepository carries sendMsgEdit (§113.1)",
+            chatRepo.contains("fun sendMsgEdit(") &&
+                chatRepo.contains("encodeMsgEdit")
+        )
+        val groupRepo = File(root, "data/GroupRepository.kt").readText()
+        assertTrue(
+            "GroupRepository carries sendGroupMsgEdit (§113.1)",
+            groupRepo.contains("fun sendGroupMsgEdit(") &&
+                groupRepo.contains("encodeMsgEdit")
+        )
+        assertTrue(
+            "the client still does not call create_group_with_members (§110.3)",
+            !groupRepo.contains("create_group_with_members")
+        )
+
+        // §113.1: forwarding takes the edited text on both sides.
+        val intents = File(root, "data/ChatIntents.kt").readText()
+        assertTrue(
+            "ForwardSource carries editedBody (§113.1)",
+            intents.contains("editedBody: String? = null")
+        )
+        val forwarder = File(root, "data/Forwarder.kt").readText()
+        assertTrue(
+            "Forwarder prefers the edited body (§113.1)",
+            forwarder.contains("editedBody ?: decoded.body") ||
+                forwarder.contains("source.editedBody ?: decoded.body")
+        )
+
+        // §113.1: both bubbles show the folded text, the "Edited"
+        // mark and the menu Edit item; the input bar carries the
+        // editing strip.
+        val bubbles = File(root, "ui/chats/ChatBubbles.kt").readText()
+        assertTrue(
+            "MessageBubble carries editedBody, onEdit and the Edited mark (§113.1)",
+            bubbles.contains("editedBody: String? = null") &&
+                bubbles.contains("onEdit: (LocalMessage) -> Unit") &&
+                bubbles.contains("R.string.chat_edited_label") &&
+                bubbles.contains("R.string.chat_edit") &&
+                bubbles.contains("editLabel: String? = null") &&
+                bubbles.contains("onClearEdit: () -> Unit") &&
+                bubbles.contains("R.string.chat_editing")
+        )
+        val groupScreen = File(root, "ui/groups/GroupChatScreen.kt").readText()
+        assertTrue(
+            "GroupMessageBubble carries editedBody, onEdit and the Edited mark (§113.1)",
+            groupScreen.contains("editedBody: String? = null") &&
+                groupScreen.contains("onEdit: (LocalGroupMessage) -> Unit") &&
+                groupScreen.contains("R.string.chat_edited_label") &&
+                groupScreen.contains("R.string.chat_edit")
+        )
+
+        // §113.1: both screens fold edits in one decrypt pass,
+        // keep edit rows out of the timeline and selection, and
+        // run the edit-mode state machine (start / confirm /
+        // cancel, with the window re-checked at send time).
+        val chatScreen = File(root, "ui/chats/ChatScreen.kt").readText()
+        assertTrue(
+            "ChatScreen folds edits and runs edit mode (§113.1)",
+            chatScreen.contains("var editMap by remember") &&
+                chatScreen.contains("var editRowIds by remember") &&
+                chatScreen.contains("fun startEdit(") &&
+                chatScreen.contains("fun confirmEdit(") &&
+                chatScreen.contains("fun cancelEdit(") &&
+                chatScreen.contains("editLabel = editingLabel") &&
+                chatScreen.contains("editedPreviews = editMap.mapValues")
+        )
+        assertTrue(
+            "GroupChatScreen folds edits and runs edit mode (§113.1)",
+            groupScreen.contains("var editMap by remember") &&
+                groupScreen.contains("var editRowIds by remember") &&
+                groupScreen.contains("fun startEdit(") &&
+                groupScreen.contains("fun confirmEdit(") &&
+                groupScreen.contains("fun cancelEdit(") &&
+                groupScreen.contains("editLabel = editingLabel") &&
+                groupScreen.contains("editedPreviews = editMap.mapValues")
+        )
+
+        // §113.1: the pinned bar and sheet show the edited
+        // preview; history and search follow the edited text.
+        val pinnedBar = File(root, "ui/chats/PinnedBar.kt").readText()
+        assertTrue(
+            "PinnedBar and PinnedListSheet take editedPreviews (§113.1)",
+            pinnedBar.contains("editedPreviews: Map<String, String> = emptyMap()") &&
+                pinnedBar.contains("editedPreviews[latest.messageId] ?: latest.preview") &&
+                pinnedBar.contains("editedPreviews[pin.messageId] ?: pin.preview")
+        )
+        val history = File(root, "ui/chats/ChatHistoryScreen.kt").readText()
+        assertTrue(
+            "history items take the folded edit map (§113.1)",
+            history.contains("edits: Map<String, com.tuxunchat.android.data.MessageEditLogic.EditedBody> = emptyMap()") &&
+                history.contains("edits[message.id]?.body ?: decoded.body")
+        )
+        val search = File(root, "ui/chats/SearchScreen.kt").readText()
+        assertTrue(
+            "search matches and previews on the edited text (§113.1)",
+            search.contains("peerEditMap") &&
+                search.contains("groupEditMap") &&
+                search.contains("if (decoded.isMsgEdit) continue")
+        )
+
+        // §113.3: the new unit tests exist.
+        assertTrue(
+            "MessageEditLogicTest carries the fold matrix (§113.3)",
+            File(
+                projectRoot,
+                "app/src/test/java/com/tuxunchat/android/data/MessageEditLogicTest.kt"
+            ).readText().contains("repeatedEdit_keepsEditingWithinWindow")
+        )
+        assertTrue(
+            "TextEnvelopeTest carries the §113 msgedit tests (§113.3)",
+            File(
+                projectRoot,
+                "app/src/test/java/com/tuxunchat/android/data/TextEnvelopeTest.kt"
+            ).readText().contains("msgEdit_roundtrip")
+        )
+
+        // §113.3: the §106 no-nested-scroll guard is retained.
+        val guardSelf = File(
+            projectRoot,
+            "app/src/test/java/com/tuxunchat/android/ui/StructureGuardTest.kt"
+        ).readText()
+        assertTrue(
+            "the §106 no-nested-scroll guard is retained (§113.3)",
             guardSelf.contains("fun v2343_crashHotfix_noNestedScroll()")
         )
     }

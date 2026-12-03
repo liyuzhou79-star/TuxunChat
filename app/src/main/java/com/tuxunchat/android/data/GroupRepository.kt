@@ -1993,6 +1993,20 @@ class GroupRepository(
         TextEnvelope.encodeChainJoin(chainId, text)
     )
 
+    /**
+     * Edits one of my group text messages (§113.1): the group
+     * mirror of [ChatRepository.sendMsgEdit] — a data row naming
+     * the target and carrying the replacement text.
+     */
+    suspend fun sendGroupMsgEdit(
+        groupId: String,
+        targetId: String,
+        newText: String
+    ): Boolean = sendGroupEnvelope(
+        groupId,
+        TextEnvelope.encodeMsgEdit(targetId, newText)
+    )
+
     /** Leaves a chain (§111.1): my line is removed. */
     suspend fun sendChainLeave(groupId: String, chainId: String): Boolean =
         sendGroupEnvelope(groupId, TextEnvelope.encodeChainLeave(chainId))

@@ -377,6 +377,44 @@ class TextEnvelopeTest {
     }
 
     @Test
+    fun msgEdit_roundtrip() {
+        // §113.1: an edit row carries the target id under "ei"
+        // and the new text as its body; the fold can find it.
+        val encoded = TextEnvelope.encodeMsgEdit("msg-1", "改好了")
+        val decoded = TextEnvelope.decode(encoded)
+        assertTrue(decoded.isMsgEdit)
+        assertEquals("msg-1", decoded.editTargetId)
+        assertEquals("改好了", decoded.body)
+        // The group data-row gate counts edit rows, so the group
+        // timeline, history and search all skip them (§113.1).
+        assertTrue(decoded.isGroupDataRow)
+    }
+
+    @Test
+    fun msgEdit_emptyTargetIdNotRecognised() {
+        // §113.1: a kind with no target id is a damaged envelope,
+        // not an edit — it renders as plain text and folds onto
+        // nothing.
+        val wire = TextEnvelope.PREFIX +
+            """{"b":"改好了","k":"msgedit","ei":""}"""
+        val decoded = TextEnvelope.decode(wire)
+        assertEquals("改好了", decoded.body)
+        assertFalse(decoded.isMsgEdit)
+    }
+
+    @Test
+    fun msgEdit_previewSummaryReturnsNewText() {
+        // §113.1: the list preview of an edit row is its new text
+        // — that is what makes the conversation-list preview follow
+        // an edit with no extra code (the edit row is always the
+        // newest row of the conversation).
+        val decoded = TextEnvelope.decode(
+            TextEnvelope.encodeMsgEdit("msg-1", "改好了")
+        )
+        assertEquals("改好了", decoded.previewSummary(""))
+    }
+
+    @Test
     fun pollPayload_decodesOnOldShapeUnknownKeysIgnored() {
         // An envelope carrying keys this build does not know must
         // still decode (env2 ignores unknown keys) — the property

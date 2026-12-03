@@ -100,7 +100,7 @@ class Forwarder(
                 val decoded = chat.decryptEnvelope(message, peerKey) ?: return null
                 MergeItem(
                     MergeForwardLogic.ITEM_TEXT, senderName, message.createdMs,
-                    body = decoded.body
+                    body = source.editedBody ?: decoded.body
                 )
             }
         }
@@ -146,7 +146,7 @@ class Forwarder(
                 val decoded = groups.decryptEnvelope(message) ?: return null
                 MergeItem(
                     MergeForwardLogic.ITEM_TEXT, senderName, message.createdMs,
-                    body = decoded.body
+                    body = source.editedBody ?: decoded.body
                 )
             }
         }
@@ -207,8 +207,11 @@ class Forwarder(
             else -> {
                 // §67 F3: the spoiler ranges ride along — a
                 // forwarded spoiler stays covered at the target.
+                // §113.1: an edited source forwards its new text
+                // (the ranges belong to the original body, and
+                // edited rows never carry spoilers anyway).
                 val decoded = chat.decryptEnvelope(message, peerKey) ?: return false
-                sendText(target, decoded.body, decoded.spoilerRanges)
+                sendText(target, source.editedBody ?: decoded.body, decoded.spoilerRanges)
             }
         }
     }
@@ -238,8 +241,9 @@ class Forwarder(
             }
             else -> {
                 // §67 F3: ranges ride along, as on the peer path.
+                // §113.1: an edited source forwards its new text.
                 val decoded = groups.decryptEnvelope(message) ?: return false
-                sendText(target, decoded.body, decoded.spoilerRanges)
+                sendText(target, source.editedBody ?: decoded.body, decoded.spoilerRanges)
             }
         }
     }

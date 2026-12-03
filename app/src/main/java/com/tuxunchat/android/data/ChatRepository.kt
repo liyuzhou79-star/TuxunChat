@@ -1345,6 +1345,15 @@ class ChatRepository(
         sendEnvelopePlaintext(peerId, TextEnvelope.encodeCallLog(subKind, durationSec))
 
     /** Sends a screen-share request card (§79): the row's own id becomes the request id. */
+    /**
+     * Edits one of my text messages (§113.1): sends a data row
+     * naming the target and carrying the replacement text. The
+     * row itself never renders — every client holding the rows
+     * folds the latest valid edit onto the target locally.
+     */
+    suspend fun sendMsgEdit(peerId: String, targetId: String, newText: String): Boolean =
+        sendEnvelopePlaintext(peerId, TextEnvelope.encodeMsgEdit(targetId, newText))
+
     suspend fun sendShareReq(peerId: String): Boolean =
         sendEnvelopePlaintext(peerId, TextEnvelope.encodeShareReq())
 

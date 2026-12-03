@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.50 (§113): message editing — long-press a text message you
+     sent within the last 5 minutes, tap Edit, change the words in
+     the input bar and send; the message updates in place on both
+     sides with a small "Edited" mark. Pictures, voice, cards,
+     burn-after-reading and temp-room messages can't be edited. -->
+<resources>
+    <string name="chat_edit">Edit</string>
+    <string name="chat_edited_label">Edited</string>
+    <string name="chat_editing">Editing</string>
+    <string name="chat_edit_expired">It\'s been over 5 minutes — this message can\'t be edited anymore</string>
+    <string name="about_log_2350">You can now edit messages: long-press a text message you sent within the last 5 minutes, tap Edit, change the words and send — the message updates in place with a small "Edited" mark, on the other side too. Pictures, voice and red packets can\'t be edited, and neither can recalled messages.</string>
+</resources>

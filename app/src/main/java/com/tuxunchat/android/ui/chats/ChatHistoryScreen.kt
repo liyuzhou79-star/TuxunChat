@@ -139,10 +139,45 @@ fun ChatHistoryScreen(
         items = withContext(Dispatchers.Default) {
             // §60 F5: temp-room rows (§59.17) are not part of the
             // ordinary conversation's history either.
-            allMessages.filter { it.peerId(myProfile.id) == peerId && it.tempId == null }
-                .mapNotNull { message ->
-                    peerHistoryItem(app, message, key, myProfile.id, mine, peerName)
+            val filtered = allMessages.filter {
+                it.peerId(myProfile.id) == peerId && it.tempId == null
+            }
+            // §113: one edit map for this conversation, computed
+            // in the same traversal — history rows show the edited
+            // text, edit rows themselves never appear.
+            val targets = filtered.associate { message ->
+                message.id to com.tuxunchat.android.data.MessageEditLogic.Target(
+                    messageId = message.id,
+                    senderId = message.senderId,
+                    createdMs = message.createdMs,
+                    isText = message.msgType == com.tuxunchat.android.data.MessageRow.TYPE_TEXT,
+                    burnSeconds = message.burnSeconds,
+                    recalledAt = message.recalledAt
+                )
+            }
+            val edits = filtered.mapNotNull { message ->
+                if (message.msgType != com.tuxunchat.android.data.MessageRow.TYPE_TEXT) {
+                    return@mapNotNull null
                 }
+                val decoded = app.chat.decryptEnvelope(message, key)
+                if (decoded?.isMsgEdit == true && decoded.editTargetId != null) {
+                    com.tuxunchat.android.data.MessageEditLogic.EditRow(
+                        messageId = message.id,
+                        senderId = message.senderId,
+                        createdMs = message.createdMs,
+                        failed = message.failed,
+                        targetId = decoded.editTargetId,
+                        newBody = decoded.body
+                    )
+                } else {
+                    null
+                }
+            }
+            val editMap = com.tuxunchat.android.data.MessageEditLogic
+                .editsFor(targets, edits)
+            filtered.mapNotNull { message ->
+                peerHistoryItem(app, message, key, myProfile.id, mine, peerName, editMap)
+            }
         }
         built = true
     }
@@ -210,8 +245,41 @@ fun GroupChatHistoryScreen(
     var built by remember { mutableStateOf(false) }
     LaunchedEffect(allMessages, names) {
         items = withContext(Dispatchers.Default) {
-            allMessages.filter { it.groupId == groupId }
-                .mapNotNull { message -> groupHistoryItem(app, message, names) }
+            val filtered = allMessages.filter { it.groupId == groupId }
+            // §113: one edit map for this conversation — history
+            // rows show the edited text, edit rows never appear
+            // (isGroupDataRow already covers them below).
+            val targets = filtered.associate { message ->
+                message.id to com.tuxunchat.android.data.MessageEditLogic.Target(
+                    messageId = message.id,
+                    senderId = message.senderId,
+                    createdMs = message.createdMs,
+                    isText = message.msgType == com.tuxunchat.android.data.MessageRow.TYPE_TEXT,
+                    burnSeconds = message.burnSeconds,
+                    recalledAt = message.recalledAt
+                )
+            }
+            val edits = filtered.mapNotNull { message ->
+                if (message.msgType != com.tuxunchat.android.data.MessageRow.TYPE_TEXT) {
+                    return@mapNotNull null
+                }
+                val decoded = app.groups.decryptEnvelope(message)
+                if (decoded?.isMsgEdit == true && decoded.editTargetId != null) {
+                    com.tuxunchat.android.data.MessageEditLogic.EditRow(
+                        messageId = message.id,
+                        senderId = message.senderId,
+                        createdMs = message.createdMs,
+                        failed = message.failed,
+                        targetId = decoded.editTargetId,
+                        newBody = decoded.body
+                    )
+                } else {
+                    null
+                }
+            }
+            val editMap = com.tuxunchat.android.data.MessageEditLogic
+                .editsFor(targets, edits)
+            filtered.mapNotNull { message -> groupHistoryItem(app, message, names, editMap) }
         }
         built = true
     }
@@ -247,7 +315,9 @@ private fun peerHistoryItem(
     peerKey: ByteArray,
     myId: String,
     myName: String,
-    peerName: String
+    peerName: String,
+    /** §113: the conversation's folded edit map (target id -> new text). */
+    edits: Map<String, com.tuxunchat.android.data.MessageEditLogic.EditedBody> = emptyMap()
 ): HItem? {
     if (message.isRecalled || message.isFriendNotice() ||
         message.pending || message.failed
@@ -276,16 +346,20 @@ private fun peerHistoryItem(
             if (decoded.isPat || decoded.isCallLog) return null
             // §79: share rows are system rows, not history entries.
             if (decoded.isShareRow) return null
+            // §113: edit rows never appear; their target shows the
+            // edited text (and the summary follows it).
+            if (decoded.isMsgEdit) return null
+            val body = edits[message.id]?.body ?: decoded.body
             HItem(
                 entry = HistoryLogic.Entry(
                     id = message.id,
                     createdMs = message.createdMs,
                     senderId = message.senderId,
                     kind = decoded.kind,
-                    body = decoded.body
+                    body = body
                 ),
                 senderName = name,
-                summary = historySummary(decoded)
+                summary = historySummary(decoded.copy(body = body))
             )
         }
     }
@@ -295,7 +369,9 @@ private fun peerHistoryItem(
 private fun groupHistoryItem(
     app: TuxunChatApp,
     message: LocalGroupMessage,
-    names: Map<String, String>
+    names: Map<String, String>,
+    /** §113: the conversation's folded edit map (target id -> new text). */
+    edits: Map<String, com.tuxunchat.android.data.MessageEditLogic.EditedBody> = emptyMap()
 ): HItem? {
     if (message.isRecalled || message.pending || message.failed) return null
     val name = names[message.senderId]
@@ -322,16 +398,20 @@ private fun groupHistoryItem(
             // (a join would list its raw line; a ballot would list
             // an empty row).
             if (decoded.isGroupDataRow) return null
+            // §113: the target shows the edited text (and the
+            // summary follows it); edit rows are data rows, so
+            // they never appear (the check above).
+            val body = edits[message.id]?.body ?: decoded.body
             HItem(
                 entry = HistoryLogic.Entry(
                     id = message.id,
                     createdMs = message.createdMs,
                     senderId = message.senderId,
                     kind = decoded.kind,
-                    body = decoded.body
+                    body = body
                 ),
                 senderName = name,
-                summary = historySummary(decoded)
+                summary = historySummary(decoded.copy(body = body))
             )
         }
     }

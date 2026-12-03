@@ -280,6 +280,14 @@ fun GroupChatScreen(
     var input by remember { mutableStateOf(TextFieldValue("")) }
     var attachOpen by remember { mutableStateOf(false) }
     var emojiOpen by remember { mutableStateOf(false) }
+
+    // ---- §113 message editing: the row being edited (null = not
+    // editing), the input's content from before edit mode (so
+    // cancelling restores the draft exactly), and the bar label
+    // (the target's display text at entry time).
+    var editingTarget by remember { mutableStateOf<LocalGroupMessage?>(null) }
+    var editDraftBefore by remember { mutableStateOf("") }
+    var editingLabel by remember { mutableStateOf<String?>(null) }
     var quoteTarget by remember {
         mutableStateOf<com.tuxunchat.android.data.QuoteData?>(null)
     }
@@ -415,6 +423,8 @@ fun GroupChatScreen(
         com.tuxunchat.android.R.string.input_too_long,
         com.tuxunchat.android.util.TextLimits.MESSAGE_MAX
     )
+    // §113: the edit expired while the user was typing it.
+    val editExpiredText = stringResource(com.tuxunchat.android.R.string.chat_edit_expired)
     val favAddedText = stringResource(com.tuxunchat.android.R.string.chat_fav_added)
     val favDuplicateText = stringResource(com.tuxunchat.android.R.string.chat_fav_duplicate)
     val favFailedText = stringResource(com.tuxunchat.android.R.string.chat_fav_failed)
@@ -435,6 +445,12 @@ fun GroupChatScreen(
     }
 
     fun sendText() {
+        // §113: in edit mode the send button confirms the edit
+        // instead of sending a new message.
+        if (editingTarget != null) {
+            confirmEdit(editingTarget!!)
+            return
+        }
         val text = input.text.trim()
         // §55.3 F7: zero-width-only text is blank too.
         if (com.tuxunchat.android.util.TextLimits.isEffectivelyBlank(text)) return
@@ -498,6 +514,87 @@ fun GroupChatScreen(
         }
     }
 
+    // ---- §113 message editing ----
+
+    /**
+     * Enters edit mode for [message]: the input is filled with the
+     * message's current display text (the folded edit, when one
+     * exists), the quote is dropped (edit and quote are mutually
+     * exclusive), and the panels close. The pre-edit draft is kept
+     * so cancelling restores it exactly.
+     */
+    fun startEdit(message: LocalGroupMessage) {
+        val current = editMap[message.id]?.body
+            ?: app.groups.decryptEnvelope(message)?.body
+            ?: return
+        editDraftBefore = input.text
+        editingTarget = message
+        editingLabel = current
+        quoteTarget = null
+        attachOpen = false
+        emojiOpen = false
+        input = TextFieldValue(current, TextRange(current.length))
+    }
+
+    /** Leaves edit mode and restores the draft from before it. */
+    fun cancelEdit() {
+        input = TextFieldValue(editDraftBefore)
+        editingTarget = null
+        editingLabel = null
+    }
+
+    /**
+     * Sends the edited text for [target]. Blank edits do nothing;
+     * over-limit edits refuse with the same snackbar as a new
+     * message and stay in edit mode. The 5-minute window is
+     * re-checked at send time — typing past it expires the edit,
+     * restores the draft and says so. No failure dialog: a failed
+     * edit row is excluded by the fold, so the original text
+     * comes back honestly.
+     */
+    fun confirmEdit(target: LocalGroupMessage) {
+        val text = input.text.trim()
+        if (com.tuxunchat.android.util.TextLimits.isEffectivelyBlank(text)) return
+        if (com.tuxunchat.android.util.TextLimits.overLimit(
+                text, com.tuxunchat.android.util.TextLimits.MESSAGE_MAX
+            )
+        ) {
+            app.haptics.perform(HapticLevel.L4)
+            scope.launch { snackbar.showSnackbar(tooLongText) }
+            return
+        }
+        val stillEditable = com.tuxunchat.android.data.MessageEditLogic.canEdit(
+            true,
+            target.msgType == com.tuxunchat.android.data.MessageRow.TYPE_TEXT,
+            app.groups.decryptEnvelope(target),
+            target.createdMs,
+            target.recalledAt,
+            target.burnSeconds,
+            false,
+            target.pending,
+            target.failed,
+            System.currentTimeMillis()
+        )
+        if (!stillEditable) {
+            input = TextFieldValue(editDraftBefore)
+            editingTarget = null
+            editingLabel = null
+            app.haptics.perform(HapticLevel.L4)
+            scope.launch { snackbar.showSnackbar(editExpiredText) }
+            return
+        }
+        input = TextFieldValue("")
+        app.drafts.setDraft(draftKey, "")
+        attachOpen = false
+        emojiOpen = false
+        editingTarget = null
+        editingLabel = null
+        app.haptics.perform(HapticLevel.L2)
+        scope.launch {
+            app.groups.sendGroupMsgEdit(groupId, target.id, text)
+        }
+    }
+
     // ---- quote / forward / favorite (§12) ----
 
     fun senderNameOf(message: LocalGroupMessage): String =
@@ -508,7 +605,9 @@ fun GroupChatScreen(
             message = message,
             groupId = groupId,
             groupName = group?.displayName ?: groupFallback,
-            senderName = senderNameOf(message)
+            senderName = senderNameOf(message),
+            // §113: forwarding takes the edited text.
+            editedBody = editMap[message.id]?.body
         )
 
     fun forwardMessage(message: LocalGroupMessage) {
@@ -579,8 +678,9 @@ fun GroupChatScreen(
                     } else {
                         // §67 F3: spoiler ranges ride along, as on
                         // the one-to-one favorite path.
+                        // §113: a favorite keeps the edited text.
                         base.copy(
-                            body = decoded.body,
+                            body = editMap[message.id]?.body ?: decoded.body,
                             spoiler = com.tuxunchat.android.data.TextEnvelope
                                 .encodeRangeList(decoded.spoilerRanges)
                         ) to null
@@ -956,10 +1056,20 @@ fun GroupChatScreen(
                 .toSet()
         }
     }
-    val selectableIds = remember(messages, systemTextIds) {
+    // §113: the folded edit map for this conversation (target id ->
+    // replacement text) and the edit rows' own ids. Declared here,
+    // before selectableIds (which excludes edit rows) — local
+    // vals cannot be forward-referenced from an immediately
+    // evaluated remember(). The LaunchedEffect that fills them
+    // lives below with the poll/chain effect.
+    var editMap by remember {
+        mutableStateOf<Map<String, com.tuxunchat.android.data.MessageEditLogic.EditedBody>>(emptyMap())
+    }
+    var editRowIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val selectableIds = remember(messages, systemTextIds, editRowIds) {
         messages.filter { message ->
             !message.isRecalled && !message.pending && !message.failed &&
-                message.id !in systemTextIds
+                message.id !in systemTextIds && message.id !in editRowIds
         }.map { it.id }.toSet()
     }
 
@@ -1083,6 +1193,50 @@ fun GroupChatScreen(
         }
         pollTallies = computed.first
         chainStates = computed.second
+    }
+
+    // §113: the folded edit map for this conversation (target id ->
+    // replacement text) and the edit rows' own ids — one decrypt
+    // pass over the messages, off the main thread, mirroring the
+    // one-to-one screen's edit pass. (The state vars are declared
+    // above selectableIds.)
+    LaunchedEffect(messages) {
+        val computed = kotlinx.coroutines.withContext(
+            kotlinx.coroutines.Dispatchers.Default
+        ) {
+            val targets = messages.associate { message ->
+                message.id to com.tuxunchat.android.data.MessageEditLogic.Target(
+                    messageId = message.id,
+                    senderId = message.senderId,
+                    createdMs = message.createdMs,
+                    isText = message.msgType == com.tuxunchat.android.data.MessageRow.TYPE_TEXT,
+                    burnSeconds = message.burnSeconds,
+                    recalledAt = message.recalledAt
+                )
+            }
+            val edits = messages.mapNotNull { message ->
+                if (message.msgType != com.tuxunchat.android.data.MessageRow.TYPE_TEXT) {
+                    return@mapNotNull null
+                }
+                val decoded = app.groups.decryptEnvelope(message)
+                if (decoded?.isMsgEdit == true && decoded.editTargetId != null) {
+                    com.tuxunchat.android.data.MessageEditLogic.EditRow(
+                        messageId = message.id,
+                        senderId = message.senderId,
+                        createdMs = message.createdMs,
+                        failed = message.failed,
+                        targetId = decoded.editTargetId,
+                        newBody = decoded.body
+                    )
+                } else {
+                    null
+                }
+            }
+            com.tuxunchat.android.data.MessageEditLogic.editsFor(targets, edits) to
+                edits.map { it.messageId }.toSet()
+        }
+        editMap = computed.first
+        editRowIds = computed.second
     }
 
     fun castVote(header: LocalGroupMessage, selection: List<Int>) {
@@ -1460,6 +1614,10 @@ fun GroupChatScreen(
                     emojiOpen = !emojiOpen
                     if (emojiOpen) attachOpen = false
                 },
+                // §113: in edit mode the bar shows the editing
+                // strip and the send button confirms the edit.
+                editLabel = editingLabel,
+                onClearEdit = { cancelEdit() },
                 onSend = { sendText() },
                 onPickAlbum = {
                     com.tuxunchat.android.util.SafeLaunch.launch(
@@ -1578,7 +1736,12 @@ fun GroupChatScreen(
                         com.tuxunchat.android.ui.chats.PinnedBar(
                             pins = convPins,
                             onJump = { id -> pinJumpId = id },
-                            onOpenList = { showPinList = true }
+                            onOpenList = { showPinList = true },
+                            // §113: a pin taken before an edit
+                            // shows the new text.
+                            editedPreviews = editMap.mapValues {
+                                com.tuxunchat.android.data.TextEnvelope.summarizeText(it.value.body)
+                            }
                         )
                     }
                     Box(modifier = Modifier.weight(1f)) {
@@ -1711,7 +1874,13 @@ fun GroupChatScreen(
                             // §110: pin ids for the bubble menu state.
                             pinnedIds = convPins.map { it.messageId }.toSet(),
                             onPinEntry = { entry -> app.pinnedMessages.pin(pinConvKey, entry) },
-                            onUnpinEntry = { id -> app.pinnedMessages.unpin(pinConvKey, id) }
+                            onUnpinEntry = { id -> app.pinnedMessages.unpin(pinConvKey, id) },
+                            // §113: message editing — the folded edit
+                            // map and edit-row ids from the decrypt
+                            // pass, and the action that opens edit mode.
+                            editMap = editMap,
+                            editRowIds = editRowIds,
+                            onEdit = { message -> startEdit(message) }
                         )
                         val announcementText = group?.announcement?.trim().orEmpty()
                         if (announcementText.isNotEmpty()) {
@@ -1768,7 +1937,11 @@ fun GroupChatScreen(
                 pinJumpId = id
             },
             onUnpin = { id -> app.pinnedMessages.unpin(pinConvKey, id) },
-            onDismiss = { showPinList = false }
+            onDismiss = { showPinList = false },
+            // §113: same live edited previews as the bar.
+            editedPreviews = editMap.mapValues {
+                com.tuxunchat.android.data.TextEnvelope.summarizeText(it.value.body)
+            }
         )
     }
 
@@ -2511,7 +2684,14 @@ private fun GroupMessageList(
     // the store calls (the bar and sheet live in the host).
     pinnedIds: Set<String> = emptySet(),
     onPinEntry: (com.tuxunchat.android.data.PinnedEntry) -> Unit = {},
-    onUnpinEntry: (String) -> Unit = {}
+    onUnpinEntry: (String) -> Unit = {},
+    // §113: message editing — the host screen's folded edit map
+    // (target id -> replacement text) and edit-row ids, plus the
+    // action that opens edit mode for a row. New params before the
+    // lambda params (trailing-lambda rule).
+    editMap: Map<String, com.tuxunchat.android.data.MessageEditLogic.EditedBody> = emptyMap(),
+    editRowIds: Set<String> = emptySet(),
+    onEdit: (LocalGroupMessage) -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     // §108: text selection state — at most one message selecting
@@ -2533,9 +2713,12 @@ private fun GroupMessageList(
         com.tuxunchat.android.R.string.group_member_fallback
     )
     val timeLabels = com.tuxunchat.android.ui.common.rememberTimeLabels()
-    val timeline = remember(messages) {
+    // §113: edit rows never enter the timeline — the fold shows
+    // the new text on the target row itself.
+    val timeline = remember(messages, editRowIds) {
         GroupLogic.buildTimeline(
-            messages, ZoneId.systemDefault(), System.currentTimeMillis(), timeLabels
+            messages.filter { it.id !in editRowIds },
+            ZoneId.systemDefault(), System.currentTimeMillis(), timeLabels
         )
     }
     val initialIds = remember { mutableStateOf<Set<String>?>(null) }
@@ -2733,6 +2916,10 @@ private fun GroupMessageList(
                             isPinned = item.message.id in pinnedIds,
                             onPin = { entry -> onPinEntry(entry) },
                             onUnpin = { onUnpinEntry(item.message.id) },
+                            // §113: the folded edit for this row +
+                            // the action that opens edit mode.
+                            editedBody = editMap[item.message.id]?.body,
+                            onEdit = onEdit,
                             onPatAvatar = { onPatAvatar(item.message) },
                             onPatSelf = onPatSelf,
                             onAddSticker = { onAddSticker(item.message) },
@@ -2837,6 +3024,15 @@ private fun GroupMessageBubble(
     onPin: (com.tuxunchat.android.data.PinnedEntry) -> Unit = {},
     onUnpin: () -> Unit = {},
     /**
+     * §113: message editing — [editedBody] is this row's folded
+     * replacement text from the host screen's edit map (null =
+     * not edited); [onEdit] opens the edit mode for this row.
+     * New params go before the lambda params below
+     * (trailing-lambda rule).
+     */
+    editedBody: String? = null,
+    onEdit: (LocalGroupMessage) -> Unit = {},
+    /**
      * §108: text selection (WeChat-style). [textSelection] is the
      * range this message holds (null = not selecting);
      * [selectionActive] is true while any message in the list is
@@ -2868,7 +3064,10 @@ private fun GroupMessageBubble(
         } else {
             null
         }
-    val plain: String? = decoded?.body
+    // §113: the displayed body is the folded edit when one
+    // exists — copy / translate / quote / text selection all read
+    // `plain`, so they follow the edited text for free.
+    val plain: String? = editedBody ?: decoded?.body
     // Audit P11: same remember treatment as the one-to-one bubble.
     val forwarded = remember(message.id, message.ciphertext, decoded) {
         when {
@@ -2907,7 +3106,7 @@ private fun GroupMessageBubble(
             summary = com.tuxunchat.android.data.TextEnvelope.summarize(
                 isVoice = message.isVoice(),
                 isImage = message.isImage(),
-                textBody = decoded?.body,
+                textBody = plain,
                 isVideo = message.isVideo(),
                 hasSpoiler = decoded?.hasSpoiler == true,
                 // §86.1: quoting a packet card quotes its kind
@@ -3366,6 +3565,22 @@ private fun GroupMessageBubble(
                                     }
                                 }
                             }
+                            if (editedBody != null) {
+                                // §113: the "Edited" mark — a small
+                                // muted line under the text, inside
+                                // the bubble. Only text rows can be
+                                // edited, so media bubbles never show it.
+                                Text(
+                                    text = stringResource(
+                                        com.tuxunchat.android.R.string.chat_edited_label
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(
+                                        start = 14.dp, end = 14.dp, bottom = 8.dp
+                                    )
+                                )
+                            }
                             if (translating || (translation != null && translationShown)) {
                                 Column(
                                     modifier = Modifier.padding(
@@ -3448,6 +3663,31 @@ private fun GroupMessageBubble(
                                 onClick = {
                                     menuOpen = false
                                     onRecall()
+                                }
+                            )
+                        }
+                        // §113: edit — own plain text inside the
+                        // 5-minute window only (MessageEditLogic
+                        // owns the gate; group rows have no temp
+                        // room, so tempRoom is false here).
+                        if (actionable && com.tuxunchat.android.data.MessageEditLogic.canEdit(
+                                mine,
+                                message.msgType == com.tuxunchat.android.data.MessageRow.TYPE_TEXT,
+                                decoded,
+                                message.createdMs,
+                                message.recalledAt,
+                                message.burnSeconds,
+                                false,
+                                message.pending,
+                                message.failed,
+                                System.currentTimeMillis()
+                            )
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(com.tuxunchat.android.R.string.chat_edit)) },
+                                onClick = {
+                                    menuOpen = false
+                                    onEdit(message)
                                 }
                             )
                         }

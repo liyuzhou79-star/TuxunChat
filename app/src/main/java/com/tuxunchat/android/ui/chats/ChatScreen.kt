@@ -372,6 +372,14 @@ fun ChatScreen(
     var attachOpen by remember { mutableStateOf(false) }
     var emojiOpen by remember { mutableStateOf(false) }
 
+    // ---- §113 message editing: the row being edited (null = not
+    // editing), the input's content from before edit mode (so
+    // cancelling restores the draft exactly), and the bar label
+    // (the target's display text at entry time).
+    var editingTarget by remember { mutableStateOf<LocalMessage?>(null) }
+    var editDraftBefore by remember { mutableStateOf("") }
+    var editingLabel by remember { mutableStateOf<String?>(null) }
+
     // ---- §59.18 spoiler typing: closed segments + the open one ----
     var spoilerOn by remember { mutableStateOf(false) }
     var spoilerSegs by remember { mutableStateOf<List<IntRange>>(emptyList()) }
@@ -554,6 +562,8 @@ fun ChatScreen(
     val transferForwardSkippedAllText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.tcpay_forward_skipped_all)
     val packetForwardSkippedAllText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.tcpay_packet_forward_skipped_all)
     val mergeForwardAllBlockedText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.merge_forward_all_blocked)
+    // §113: the edit expired while the user was typing it.
+    val editExpiredSnackText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_edit_expired)
 
     fun reportSendFailure() {
         app.haptics.perform(HapticLevel.L4)
@@ -570,6 +580,12 @@ fun ChatScreen(
     }
 
     fun sendText() {
+        // §113: in edit mode the send button confirms the edit
+        // instead of sending a new message.
+        if (editingTarget != null) {
+            confirmEdit(editingTarget!!)
+            return
+        }
         val text = input.text.trim()
         // §55.3 F7: zero-width-only text is blank too — never send
         // an invisible message.
@@ -615,6 +631,87 @@ fun ChatScreen(
         }
     }
 
+    // ---- §113 message editing ----
+
+    /**
+     * Enters edit mode for [message]: the input is filled with the
+     * message's current display text (the folded edit, when one
+     * exists), the quote is dropped (edit and quote are mutually
+     * exclusive), and the panels close. The pre-edit draft is kept
+     * so cancelling restores it exactly.
+     */
+    fun startEdit(message: LocalMessage) {
+        val current = editMap[message.id]?.body
+            ?: peerKey?.let { app.chat.decryptEnvelope(message, it)?.body }
+            ?: return
+        editDraftBefore = input.text
+        editingTarget = message
+        editingLabel = current
+        quoteTarget = null
+        attachOpen = false
+        emojiOpen = false
+        input = TextFieldValue(current, TextRange(current.length))
+    }
+
+    /** Leaves edit mode and restores the draft from before it. */
+    fun cancelEdit() {
+        input = TextFieldValue(editDraftBefore)
+        editingTarget = null
+        editingLabel = null
+    }
+
+    /**
+     * Sends the edited text for [target]. Blank edits do nothing;
+     * over-limit edits refuse with the same snackbar as a new
+     * message and stay in edit mode. The 5-minute window is
+     * re-checked at send time — typing past it expires the edit,
+     * restores the draft and says so. No failure dialog: a failed
+     * edit row is excluded by the fold, so the original text
+     * comes back honestly.
+     */
+    fun confirmEdit(target: LocalMessage) {
+        val text = input.text.trim()
+        if (com.tuxunchat.android.util.TextLimits.isEffectivelyBlank(text)) return
+        if (com.tuxunchat.android.util.TextLimits.overLimit(
+                text, com.tuxunchat.android.util.TextLimits.MESSAGE_MAX
+            )
+        ) {
+            app.haptics.perform(HapticLevel.L4)
+            scope.launch { snackbar.showSnackbar(tooLongSnackText) }
+            return
+        }
+        val stillEditable = com.tuxunchat.android.data.MessageEditLogic.canEdit(
+            true,
+            target.msgType == com.tuxunchat.android.data.MessageRow.TYPE_TEXT,
+            peerKey?.let { app.chat.decryptEnvelope(target, it) },
+            target.createdMs,
+            target.recalledAt,
+            target.burnSeconds,
+            false,
+            target.pending,
+            target.failed,
+            System.currentTimeMillis()
+        )
+        if (!stillEditable) {
+            input = TextFieldValue(editDraftBefore)
+            editingTarget = null
+            editingLabel = null
+            app.haptics.perform(HapticLevel.L4)
+            scope.launch { snackbar.showSnackbar(editExpiredSnackText) }
+            return
+        }
+        input = TextFieldValue("")
+        app.drafts.setDraft(draftKey, "")
+        attachOpen = false
+        emojiOpen = false
+        editingTarget = null
+        editingLabel = null
+        app.haptics.perform(HapticLevel.L2)
+        scope.launch {
+            app.chat.sendMsgEdit(peerId, target.id, text)
+        }
+    }
+
     // ---- quote / forward / favorite (§12) ----
 
     fun forwardSourceOf(message: LocalMessage) =
@@ -626,7 +723,9 @@ fun ChatScreen(
                 myProfile.shownName
             } else {
                 peerDisplay?.shownName ?: com.tuxunchat.android.data.DisplayNames.UNKNOWN
-            }
+            },
+            // §113: forwarding takes the edited text.
+            editedBody = editMap[message.id]?.body
         )
 
     fun forwardMessage(message: LocalMessage) {
@@ -711,8 +810,9 @@ fun ChatScreen(
                         // §67 F3: a spoiler favorite keeps its
                         // ranges, so the favorites page can hold
                         // the cover instead of the plaintext.
+                        // §113: a favorite keeps the edited text.
                         base.copy(
-                            body = decoded.body,
+                            body = editMap[message.id]?.body ?: decoded.body,
                             spoiler = com.tuxunchat.android.data.TextEnvelope
                                 .encodeRangeList(decoded.spoilerRanges)
                         ) to null
@@ -1098,27 +1198,63 @@ fun ChatScreen(
     // exclusions (recalled, friend notice, pending, failed) are
     // applied on top in selectableIds.
     var systemTextIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    // §113: the folded edit map for this conversation (target id ->
+    // replacement text) and the edit rows' own ids, computed in the
+    // SAME decrypt pass as systemTextIds — one pass, three outputs.
+    var editMap by remember {
+        mutableStateOf<Map<String, com.tuxunchat.android.data.MessageEditLogic.EditedBody>>(emptyMap())
+    }
+    var editRowIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     LaunchedEffect(messages, peerKey) {
         val key = peerKey
-        systemTextIds = kotlinx.coroutines.withContext(
+        val computed = kotlinx.coroutines.withContext(
             kotlinx.coroutines.Dispatchers.Default
         ) {
-            messages.asSequence()
-                .filter {
-                    it.msgType == com.tuxunchat.android.data.MessageRow.TYPE_TEXT &&
-                        !it.isFriendNotice()
+            val targets = messages.associate { message ->
+                message.id to com.tuxunchat.android.data.MessageEditLogic.Target(
+                    messageId = message.id,
+                    senderId = message.senderId,
+                    createdMs = message.createdMs,
+                    isText = message.msgType == com.tuxunchat.android.data.MessageRow.TYPE_TEXT,
+                    burnSeconds = message.burnSeconds,
+                    recalledAt = message.recalledAt
+                )
+            }
+            val systemIds = mutableSetOf<String>()
+            val edits = mutableListOf<com.tuxunchat.android.data.MessageEditLogic.EditRow>()
+            for (message in messages) {
+                if (message.msgType != com.tuxunchat.android.data.MessageRow.TYPE_TEXT ||
+                    message.isFriendNotice()
+                ) continue
+                val decoded = key?.let { app.chat.decryptEnvelope(message, it) }
+                if (decoded == null || decoded.isPat || decoded.isCallLog ||
+                    decoded.isBurnSet || decoded.isTempInvite ||
+                    // §79: share cards and their outcome lines
+                    // are system rows too — never selectable.
+                    decoded.isShareRow
+                ) {
+                    systemIds += message.id
                 }
-                .filter { message ->
-                    val decoded = key?.let { app.chat.decryptEnvelope(message, it) }
-                    decoded == null || decoded.isPat || decoded.isCallLog ||
-                        decoded.isBurnSet || decoded.isTempInvite ||
-                        // §79: share cards and their outcome lines
-                        // are system rows too — never selectable.
-                        decoded.isShareRow
+                if (decoded?.isMsgEdit == true && decoded.editTargetId != null) {
+                    edits += com.tuxunchat.android.data.MessageEditLogic.EditRow(
+                        messageId = message.id,
+                        senderId = message.senderId,
+                        createdMs = message.createdMs,
+                        failed = message.failed,
+                        targetId = decoded.editTargetId,
+                        newBody = decoded.body
+                    )
                 }
-                .map { it.id }
-                .toSet()
+            }
+            Triple(
+                systemIds.toSet(),
+                com.tuxunchat.android.data.MessageEditLogic.editsFor(targets, edits),
+                edits.map { it.messageId }.toSet()
+            )
         }
+        systemTextIds = computed.first
+        editMap = computed.second
+        editRowIds = computed.third
     }
     // §79: share-card states, derived off the main thread from the
     // same rows both sides hold (ShareLogic) — plus a slow ticker
@@ -1231,13 +1367,13 @@ fun ChatScreen(
             app.tcpay.refreshPendingPackets(ids)
         }
     }
-    val selectableIds = remember(messages, systemTextIds) {
+    val selectableIds = remember(messages, systemTextIds, editRowIds) {
         messages.filter { message ->
             !message.isRecalled && !message.isFriendNotice() &&
                 !message.isWipeNotice() && !message.isKeyGateCard() &&
                 !message.isKeyRotationNotice() &&
                 !message.pending && !message.failed &&
-                message.id !in systemTextIds
+                message.id !in systemTextIds && message.id !in editRowIds
         }.map { it.id }.toSet()
     }
 
@@ -1662,6 +1798,10 @@ fun ChatScreen(
                     emojiOpen = !emojiOpen
                     if (emojiOpen) attachOpen = false
                 },
+                // §113: in edit mode the bar shows the editing
+                // strip and the send button confirms the edit.
+                editLabel = editingLabel,
+                onClearEdit = { cancelEdit() },
                 onSend = { sendText() },
                 onPickAlbum = {
                     com.tuxunchat.android.util.SafeLaunch.launch(
@@ -1982,7 +2122,13 @@ fun ChatScreen(
                         app.pinnedMessages.prune(
                             com.tuxunchat.android.data.DraftLogic.peerKey(peerId), recalledIds
                         )
-                    }
+                    },
+                    // §113: message editing — the folded edit map
+                    // and edit-row ids from the decrypt pass, and
+                    // the action that opens edit mode.
+                    editMap = editMap,
+                    editRowIds = editRowIds,
+                    onEdit = { message -> startEdit(message) }
                 )
             }
         }
@@ -2629,7 +2775,14 @@ private fun MessageList(
     pins: List<com.tuxunchat.android.data.PinnedEntry> = emptyList(),
     onPinEntry: (com.tuxunchat.android.data.PinnedEntry) -> Unit = {},
     onUnpinEntry: (String) -> Unit = {},
-    onPruneRecalled: (Set<String>) -> Unit = {}
+    onPruneRecalled: (Set<String>) -> Unit = {},
+    // §113: message editing — the host screen's folded edit map
+    // (target id -> replacement text) and edit-row ids, plus the
+    // action that opens edit mode for a row. New params before the
+    // lambda params (trailing-lambda rule).
+    editMap: Map<String, com.tuxunchat.android.data.MessageEditLogic.EditedBody> = emptyMap(),
+    editRowIds: Set<String> = emptySet(),
+    onEdit: (LocalMessage) -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     // §108: text selection state — at most one message selecting
@@ -2656,9 +2809,12 @@ private fun MessageList(
     val ownBubblePaint =
         com.tuxunchat.android.util.rememberOwnBubblePaint(bubbleColorId)
     val timeLabels = com.tuxunchat.android.ui.common.rememberTimeLabels()
-    val timeline = remember(messages) {
+    // §113: edit rows never enter the timeline — the fold shows
+    // the new text on the target row itself.
+    val timeline = remember(messages, editRowIds) {
         ChatLogic.buildTimeline(
-            messages, ZoneId.systemDefault(), System.currentTimeMillis(), timeLabels
+            messages.filter { it.id !in editRowIds },
+            ZoneId.systemDefault(), System.currentTimeMillis(), timeLabels
         )
     }
     // Ids present at first composition must not pop in; only later arrivals do.
@@ -2758,7 +2914,12 @@ private fun MessageList(
                 onJump = { id ->
                     if (!locateMessage(id)) onQuoteMissing()
                 },
-                onOpenList = { showPinList = true }
+                onOpenList = { showPinList = true },
+                // §113: a pin taken before an edit shows the new
+                // text (the bar's preview is a live override).
+                editedPreviews = editMap.mapValues {
+                    com.tuxunchat.android.data.TextEnvelope.summarizeText(it.value.body)
+                }
             )
         }
         LazyColumn(
@@ -2854,6 +3015,10 @@ private fun MessageList(
                         isPinned = item.message.id in pinnedIds,
                         onPin = { entry -> onPinEntry(entry) },
                         onUnpin = { msg -> onUnpinEntry(msg.id) },
+                        // §113: the folded edit for this row +
+                        // the action that opens edit mode.
+                        editedBody = editMap[item.message.id]?.body,
+                        onEdit = onEdit,
                         onPatAvatar = onPatAvatar,
                         onAddSticker = onAddSticker,
                         onRemind = onRemind,
@@ -2896,7 +3061,11 @@ private fun MessageList(
                 showPinList = false
                 if (!locateMessage(id)) onQuoteMissing()
             },
-            onUnpin = { id -> onUnpinEntry(id) }
+            onUnpin = { id -> onUnpinEntry(id) },
+            // §113: same live edited previews as the bar.
+            editedPreviews = editMap.mapValues {
+                com.tuxunchat.android.data.TextEnvelope.summarizeText(it.value.body)
+            }
         )
     }
     }

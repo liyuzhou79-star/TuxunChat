@@ -38,7 +38,14 @@ import com.tuxunchat.android.data.PinnedEntry
 fun PinnedBar(
     pins: List<PinnedEntry>,
     onJump: (String) -> Unit,
-    onOpenList: () -> Unit
+    onOpenList: () -> Unit,
+    /**
+     * §113: live edited previews by message id (already
+     * summarized by the caller). A pin taken before an edit shows
+     * the new text here; pins without an entry keep their
+     * snapshot.
+     */
+    editedPreviews: Map<String, String> = emptyMap()
 ) {
     val latest = pins.firstOrNull() ?: return
     Surface(
@@ -70,7 +77,7 @@ fun PinnedBar(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    latest.preview,
+                    editedPreviews[latest.messageId] ?: latest.preview,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -100,7 +107,9 @@ fun PinnedListSheet(
     pins: List<PinnedEntry>,
     onDismiss: () -> Unit,
     onJump: (String) -> Unit,
-    onUnpin: (String) -> Unit
+    onUnpin: (String) -> Unit,
+    /** §113: same live edited previews as [PinnedBar]. */
+    editedPreviews: Map<String, String> = emptyMap()
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Text(
@@ -129,7 +138,7 @@ fun PinnedListSheet(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            pin.preview,
+                            editedPreviews[pin.messageId] ?: pin.preview,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.50 (§113): message editing — long-press a text message you
+     sent within the last 5 minutes, tap Edit, change the words in
+     the input bar and send; the message updates in place on both
+     sides with a small "Edited" mark. Pictures, voice, cards,
+     burn-after-reading and temp-room messages can't be edited. -->
+<resources>
+    <string name="chat_edit">编辑</string>
+    <string name="chat_edited_label">已编辑</string>
+    <string name="chat_editing">正在编辑</string>
+    <string name="chat_edit_expired">超过 5 分钟，不能再编辑了</string>
+    <string name="about_log_2350">消息可以编辑了：5 分钟内自己发的文字消息，长按点「编辑」就能改，改完原地换成新内容，还带一个「已编辑」小标记；对方那边也一样。图片、语音、红包这些不能改，撤回了的也不能改。</string>
+</resources>

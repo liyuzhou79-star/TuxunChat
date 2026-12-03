@@ -139,7 +139,14 @@ private data class EnvelopeJson(
     /** Merged forward (§112.1): the record's items, in send order. */
     @SerialName("mf") val mergeItems: List<MergeItem> = emptyList(),
     /** Merged forward (§112.1): the source conversation's display-name snapshot. */
-    @SerialName("sn") val mergeSourceName: String? = null
+    @SerialName("sn") val mergeSourceName: String? = null,
+    /**
+     * Message edit (§113.1): the id of the message this row
+     * rewrites. The new text rides in [body] itself, so builds
+     * from before 2.3.50 — which render the row as plain text —
+     * still see the corrected text instead of an empty bubble.
+     */
+    @SerialName("ei") val editTargetId: String? = null
 )
 
 /** A location payload carried by a kind="loc" envelope (§18.11). */
@@ -233,7 +240,9 @@ object TextEnvelope {
         /** Merged forward (§112.1): the record's items, in send order. */
         val mergeItems: List<MergeItem> = emptyList(),
         /** Merged forward (§112.1): the source conversation's display-name snapshot. */
-        val mergeSourceName: String? = null
+        val mergeSourceName: String? = null,
+        /** Message edit (§113.1): the id of the message this row rewrites. */
+        val editTargetId: String? = null
     ) {
         val isPat: Boolean get() = kind == KIND_PAT
         val isCard: Boolean get() = kind == KIND_CARD && card != null
@@ -272,6 +281,15 @@ object TextEnvelope {
         val isMergeForward: Boolean
             get() = kind == KIND_MERGE_FORWARD && mergeItems.isNotEmpty()
 
+        /**
+         * §113.1: a message-edit row. A missing target id never
+         * counts — a damaged or hand-made envelope with the kind
+         * but no target rewrites nothing.
+         */
+        /** Message edit (§113.1): a msgedit row with a real target id. */
+        val isMsgEdit: Boolean
+            get() = kind == KIND_MSG_EDIT && !editTargetId.isNullOrBlank()
+
         /** §79: any screen-share row (the request card or one of its outcome lines). */
         val isShareRow: Boolean
             get() = isShareReq || isShareRej || isShareBegin || isShareEnd
@@ -294,7 +312,7 @@ object TextEnvelope {
          * they are.
          */
         val isGroupDataRow: Boolean get() = isPollVote || isPollClose || isChainJoin ||
-            isChainClose || isChainLeave
+            isChainClose || isChainLeave || isMsgEdit
 
         /**
          * §67 F3: the one-line summary any surface outside the
@@ -344,6 +362,7 @@ object TextEnvelope {
     const val GIFT_SUMMARY = "[礼物]"
     const val KIND_MERGE_FORWARD = "mergefwd"
     const val MERGE_SUMMARY = "[聊天记录]"
+    const val KIND_MSG_EDIT = "msgedit"
     const val LOCATION_SUMMARY = "[位置]"
     const val CALL_SUMMARY = "[通话]"
     const val POLL_SUMMARY = "[投票]"
@@ -663,6 +682,23 @@ object TextEnvelope {
             )
         )
 
+    /**
+     * A message edit (§113.1): [newText] is the replacement body
+     * for the message with id [targetId]. The body carries the new
+     * text itself (not a label), so builds from before 2.3.50 —
+     * which render the envelope as plain text — show the corrected
+     * text as its own bubble while the original stays untouched.
+     */
+    fun encodeMsgEdit(targetId: String, newText: String): String =
+        PREFIX + json.encodeToString(
+            EnvelopeJson.serializer(),
+            EnvelopeJson(
+                body = newText.trim(),
+                kind = KIND_MSG_EDIT,
+                editTargetId = targetId
+            )
+        )
+
     /** A contact-card message (§17.6): the profile snapshot rides the envelope. */
     fun encodeCard(card: ContactCard): String =
         PREFIX + json.encodeToString(
@@ -780,7 +816,8 @@ object TextEnvelope {
                 packetSkin = parsed.packetSkin,
                 packetBlessing = parsed.packetBlessing,
                 mergeItems = parsed.mergeItems,
-                mergeSourceName = parsed.mergeSourceName
+                mergeSourceName = parsed.mergeSourceName,
+                editTargetId = parsed.editTargetId
             )
         }
     }

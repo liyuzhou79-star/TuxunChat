@@ -20,7 +20,13 @@ sealed interface ForwardSource {
         val message: LocalMessage,
         val peerId: String,
         val peerName: String,
-        override val senderName: String
+        override val senderName: String,
+        /**
+         * §113.1: the message's edited body when the source screen
+         * knows one (null = not edited). Text forwards carry the
+         * edited text, not the stale original.
+         */
+        val editedBody: String? = null
     ) : ForwardSource {
         override val sourceKind: String get() = FavoriteEntry.SOURCE_PEER
         override val sourceId: String get() = peerId
@@ -31,7 +37,9 @@ sealed interface ForwardSource {
         val message: LocalGroupMessage,
         val groupId: String,
         val groupName: String,
-        override val senderName: String
+        override val senderName: String,
+        /** §113.1: same as [Peer.editedBody] — the edited text when known. */
+        val editedBody: String? = null
     ) : ForwardSource {
         override val sourceKind: String get() = FavoriteEntry.SOURCE_GROUP
         override val sourceId: String get() = groupId

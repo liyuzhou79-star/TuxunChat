@@ -253,6 +253,50 @@ fun SearchScreen(
             val rows = mutableListOf<RecordRow>()
             val media = mutableListOf<MediaHit>()
             var scanned = 0
+            // §113: one edit map across all conversations
+            // (message ids are globally unique), built in a first
+            // decrypt pass — edit rows never match, targets match
+            // on their edited text.
+            val editTargets = messages.associate { message ->
+                message.id to com.tuxunchat.android.data.MessageEditLogic.Target(
+                    messageId = message.id,
+                    senderId = message.senderId,
+                    createdMs = message.createdMs,
+                    isText = message.msgType == com.tuxunchat.android.data.MessageRow.TYPE_TEXT,
+                    burnSeconds = message.burnSeconds,
+                    recalledAt = message.recalledAt
+                )
+            }
+            var editScanned = 0
+            val editRows = messages.mapNotNull { message ->
+                if (++editScanned % 64 == 0) currentCoroutineContext().ensureActive()
+                if (message.msgType != com.tuxunchat.android.data.MessageRow.TYPE_TEXT ||
+                    message.tempId != null || message.pending || message.failed ||
+                    message.isRecalled
+                ) {
+                    return@mapNotNull null
+                }
+                val peer = peers[message.peerId(profile.id)] ?: return@mapNotNull null
+                val peerKey = peer.publicKey
+                    .takeIf { it.isNotBlank() }
+                    ?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }
+                    ?: return@mapNotNull null
+                val decoded = app.chat.decryptEnvelope(message, peerKey)
+                if (decoded?.isMsgEdit == true && decoded.editTargetId != null) {
+                    com.tuxunchat.android.data.MessageEditLogic.EditRow(
+                        messageId = message.id,
+                        senderId = message.senderId,
+                        createdMs = message.createdMs,
+                        failed = message.failed,
+                        targetId = decoded.editTargetId,
+                        newBody = decoded.body
+                    )
+                } else {
+                    null
+                }
+            }
+            val peerEditMap = com.tuxunchat.android.data.MessageEditLogic
+                .editsFor(editTargets, editRows)
             for (message in messages) {
                 if (++scanned % 64 == 0) currentCoroutineContext().ensureActive()
                 // §60 F5: temp-room rows (§59.17) are not ordinary
@@ -292,16 +336,20 @@ fun SearchScreen(
                     ?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }
                     ?: continue
                 val decoded = app.chat.decryptEnvelope(message, peerKey) ?: continue
+                // §113: edit rows never surface; a target matches
+                // and previews on its edited text.
+                if (decoded.isMsgEdit) continue
+                val body = peerEditMap[message.id]?.body ?: decoded.body
                 // §67 F3: matching still runs on the real body (a
                 // spoiler stays findable), but the hit carries the
                 // masked summary — the snippet never shows the
                 // covered text.
-                if (SearchLogic.matches(decoded.body, trimmed)) {
+                if (SearchLogic.matches(body, trimmed)) {
                     rows.add(
                         RecordRow.Peer(
                             RecordHit(
                                 message, peer,
-                                decoded.previewSummary(spoilerMask)
+                                decoded.copy(body = body).previewSummary(spoilerMask)
                             )
                         )
                     )
@@ -312,6 +360,44 @@ fun SearchScreen(
             // never become hits, undecryptable rows are skipped.
             val groupsById = myGroups.associateBy { it.id }
             val groupHits = mutableListOf<GroupRecordHit>()
+            // §113: the group edit map, same shape as the
+            // one-to-one pass above (edit rows are data rows, so
+            // the loop below already skips them; targets match on
+            // their edited text).
+            val groupEditTargets = groupMessages.associate { message ->
+                message.id to com.tuxunchat.android.data.MessageEditLogic.Target(
+                    messageId = message.id,
+                    senderId = message.senderId,
+                    createdMs = message.createdMs,
+                    isText = message.msgType == com.tuxunchat.android.data.MessageRow.TYPE_TEXT,
+                    burnSeconds = message.burnSeconds,
+                    recalledAt = message.recalledAt
+                )
+            }
+            var groupEditScanned = 0
+            val groupEditRows = groupMessages.mapNotNull { message ->
+                if (++groupEditScanned % 64 == 0) currentCoroutineContext().ensureActive()
+                if (message.msgType != com.tuxunchat.android.data.MessageRow.TYPE_TEXT ||
+                    message.pending || message.failed || message.isRecalled
+                ) {
+                    return@mapNotNull null
+                }
+                val decoded = app.groups.decryptEnvelope(message)
+                if (decoded?.isMsgEdit == true && decoded.editTargetId != null) {
+                    com.tuxunchat.android.data.MessageEditLogic.EditRow(
+                        messageId = message.id,
+                        senderId = message.senderId,
+                        createdMs = message.createdMs,
+                        failed = message.failed,
+                        targetId = decoded.editTargetId,
+                        newBody = decoded.body
+                    )
+                } else {
+                    null
+                }
+            }
+            val groupEditMap = com.tuxunchat.android.data.MessageEditLogic
+                .editsFor(groupEditTargets, groupEditRows)
             scanned = 0
             for (message in groupMessages) {
                 if (++scanned % 64 == 0) currentCoroutineContext().ensureActive()
@@ -345,11 +431,14 @@ fun SearchScreen(
                 if (decoded.isGroupDataRow) continue
                 // §79: share rows are system rows, not searchable text.
                 if (decoded.isShareRow) continue
-                if (SearchLogic.matches(decoded.body, trimmed)) {
+                // §113: a target matches and previews on its edited
+                // text (edit rows are data rows, skipped above).
+                val body = groupEditMap[message.id]?.body ?: decoded.body
+                if (SearchLogic.matches(body, trimmed)) {
                     groupHits.add(
                         GroupRecordHit(
                             message, group.displayName, "",
-                            decoded.previewSummary(spoilerMask)
+                            decoded.copy(body = body).previewSummary(spoilerMask)
                         )
                     )
                 }

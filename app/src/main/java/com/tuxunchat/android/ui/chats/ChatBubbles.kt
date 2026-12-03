@@ -628,6 +628,15 @@ fun MessageBubble(
     packetStates: Map<String, com.tuxunchat.android.data.TcpayRepository.PacketState> = emptyMap(),
     /** §86.4: tapping a packet card opens its claim sheet. */
     onOpenPacket: (String) -> Unit = {},
+    /**
+     * §113: message editing — [editedBody] is this row's folded
+     * replacement text from the host screen's edit map (null =
+     * not edited); [onEdit] opens the edit mode for this row.
+     * New params go before the lambda params below
+     * (trailing-lambda rule).
+     */
+    editedBody: String? = null,
+    onEdit: (LocalMessage) -> Unit = {},
     /** §112.1: tapping a merged-forward card opens its record detail. */
     onOpenMergedRecord: (LocalMessage) -> Unit = {},
     /**
@@ -654,7 +663,10 @@ fun MessageBubble(
         } else {
             null
         }
-    val plain: String? = decoded?.body
+    // §113: the displayed body is the folded edit when one
+    // exists — copy / translate / quote / text selection all read
+    // `plain`, so they follow the edited text for free.
+    val plain: String? = editedBody ?: decoded?.body
     // Audit P11: the payload parses below used to re-run on every
     // recomposition of every visible bubble; they only depend on
     // the ciphertext (and the already-remembered decode).
@@ -715,7 +727,7 @@ fun MessageBubble(
             summary = com.tuxunchat.android.data.TextEnvelope.summarize(
                 isVoice = message.isVoice(),
                 isImage = message.isImage(),
-                textBody = decoded?.body,
+                textBody = plain,
                 isVideo = message.isVideo(),
                 hasSpoiler = decoded?.hasSpoiler == true,
                 // §85.3: quoting a transfer card quotes its kind
@@ -814,6 +826,14 @@ fun MessageBubble(
                 }
             }
         }
+        return
+    }
+    // §113: an edit row never renders — it only folds onto its
+    // target (the host screen filters it from the timeline too;
+    // this is belt-and-braces for the first frames before the
+    // screen's edit effect lands).
+    if (decoded?.isMsgEdit == true) {
+        Box(Modifier.size(0.dp))
         return
     }
     if (message.isRecalled) {
@@ -1254,6 +1274,22 @@ fun MessageBubble(
                                 }
                             }
                         }
+                        if (editedBody != null) {
+                            // §113: the "Edited" mark — a small
+                            // muted line under the text, inside
+                            // the bubble. Only text rows can be
+                            // edited, so media bubbles never show it.
+                            Text(
+                                text = androidx.compose.ui.res.stringResource(
+                                    com.tuxunchat.android.R.string.chat_edited_label
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = bodyVariantColor,
+                                modifier = Modifier.padding(
+                                    start = 14.dp, end = 14.dp, bottom = 8.dp
+                                )
+                            )
+                        }
                         if (translating || (translation != null && translationShown)) {
                             Column(
                                 modifier = Modifier.padding(
@@ -1371,6 +1407,37 @@ fun MessageBubble(
                             onClick = {
                                 menuOpen = false
                                 onRecall(message)
+                            }
+                        )
+                    }
+                    // §113: edit — own plain text inside the
+                    // 5-minute window only (MessageEditLogic owns
+                    // the gate: no media, no cards, no spoiler,
+                    // no burn, no temp room, no recalled rows).
+                    if (actionable && com.tuxunchat.android.data.MessageEditLogic.canEdit(
+                            mine,
+                            message.msgType == com.tuxunchat.android.data.MessageRow.TYPE_TEXT,
+                            decoded,
+                            message.createdMs,
+                            message.recalledAt,
+                            message.burnSeconds,
+                            tempRoom,
+                            message.pending,
+                            message.failed,
+                            System.currentTimeMillis()
+                        )
+                    ) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    androidx.compose.ui.res.stringResource(
+                                        com.tuxunchat.android.R.string.chat_edit
+                                    )
+                                )
+                            },
+                            onClick = {
+                                menuOpen = false
+                                onEdit(message)
                             }
                         )
                     }
@@ -2602,6 +2669,11 @@ fun ChatInputBar(
     quoteSender: String? = null,
     quoteSummary: String? = null,
     onClearQuote: () -> Unit = {},
+    // §113: the edit bar — same slot as the quote bar, mutually
+    // exclusive with it. [editLabel] is the target's current
+    // display text (one line); null hides the bar.
+    editLabel: String? = null,
+    onClearEdit: () -> Unit = {},
     // §59.16: the burn-timer stopwatch sits at the input's right.
     // null hides it entirely (feature not probed / not offered).
     burnSeconds: Int? = null,
@@ -2837,6 +2909,50 @@ fun ChatInputBar(
                     }
                 }
             }
+            // Edit bar (§113): same slot and motion as the quote
+            // bar above; the two never show together (the host
+            // screen clears the quote when entering edit mode).
+            AnimatedVisibility(
+                visible = editLabel != null && quoteSummary == null,
+                enter = expandVertically(spring()) + androidx.compose.animation.fadeIn(),
+                exit = shrinkVertically(spring()) + androidx.compose.animation.fadeOut()
+            ) {
+                if (editLabel != null && quoteSummary == null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .padding(horizontal = 16.dp, vertical = 2.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .height(26.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(MaterialTheme.colorScheme.primary)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            "${androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_editing)}${androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.label_separator)}$editLabel",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = onClearEdit
+                        ) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_cancel_quote),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
             AnimatedVisibility(
                 visible = recording.active,
                 enter = expandVertically(spring()) + androidx.compose.animation.fadeIn(),
@@ -2965,16 +3081,21 @@ fun ChatInputBar(
                     .padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.Bottom
             ) {
-                IconButton(
-                    onClick = { toggleVoiceMode() },
-                    enabled = blockedReason == null
-                ) {
-                    Icon(
-                        if (voiceMode) Icons.Filled.Keyboard else Icons.Filled.Mic,
-                        contentDescription = if (voiceMode) androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_voice_keyboard) else androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_voice_mode)
-                    )
+                // §113: the voice/text toggle hides while editing —
+                // an edit is always typed, and flipping modes
+                // mid-edit would strand the text.
+                if (editLabel == null) {
+                    IconButton(
+                        onClick = { toggleVoiceMode() },
+                        enabled = blockedReason == null
+                    ) {
+                        Icon(
+                            if (voiceMode) Icons.Filled.Keyboard else Icons.Filled.Mic,
+                            contentDescription = if (voiceMode) androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_voice_keyboard) else androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_voice_mode)
+                        )
+                    }
                 }
-                if (voiceMode) {
+                if (voiceMode && editLabel == null) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
