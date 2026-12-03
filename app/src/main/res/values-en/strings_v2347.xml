@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.47 (§110): message pinning — long-press to pin a message to
+     the top of the conversation, jump back from the pinned bar,
+     multiple pins open as a list; pins live only on this phone and
+     a recalled message unpins itself. -->
+<resources>
+    <string name="chat_pin">Pin</string>
+    <string name="chat_unpin">Unpin</string>
+    <string name="chat_pinned_title">Pinned messages</string>
+    <string name="chat_pinned_count">%1$d pinned</string>
+    <string name="about_log_2347">You can now pin messages: long-press a message and tap Pin to keep it at the top of the chat — tap it to jump back. Multiple pins open as a list you can jump through or unpin one by one. Pins live only on this phone, and a recalled message unpins itself.</string>
+</resources>

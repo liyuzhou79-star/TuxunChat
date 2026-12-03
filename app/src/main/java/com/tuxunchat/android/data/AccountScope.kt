@@ -70,7 +70,9 @@ object AccountScope {
             // §59.25: channel subscriptions are per-account too.
             "video_subs_$uid.json",
             // §96.2: an unfinished moments post is per-account too.
-            "moments_draft_$uid.json"
+            "moments_draft_$uid.json",
+            // §110.1: pinned messages are per-account too.
+            "pins_$uid.json"
         )
         for (name in fileNames) {
             runCatching { File(filesDir, name).delete() }

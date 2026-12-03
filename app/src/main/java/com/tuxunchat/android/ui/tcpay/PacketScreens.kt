@@ -1174,6 +1174,16 @@ fun TcpayPacketDetailScreen(
         }
         val packet = state
         if (packet == null) {
+            // §110.6: RPC_MISSING maps to the ServerPending card
+            // like every other payment surface — the generic
+            // failure page below buries the "server still one
+            // step away" copy under a failure title.
+            if (loadFailure == TcpayRepository.Failure.RPC_MISSING) {
+                ScrollPage(padding) {
+                    TcpayServerPendingCard(onRetry = { load() })
+                }
+                return@DetailScaffold
+            }
             // §106: a bounded Box, not ScrollPage — EmptyState
             // scrolls itself, and a scrollable measured with an
             // infinite height throws on the first frame.

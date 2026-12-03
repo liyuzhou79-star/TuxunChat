@@ -1855,6 +1855,27 @@ fun ChatScreen(
                     packetStates = packetStates,
                     onOpenPacket = { packetId ->
                         openPacketId = packetId
+                    },
+                    // §110: message pinning — the key is DraftLogic's
+                    // peer: shape, shared with drafts.
+                    convKey = com.tuxunchat.android.data.DraftLogic.peerKey(peerId),
+                    pins = app.pinnedMessages.pins.collectAsState().value[
+                        com.tuxunchat.android.data.DraftLogic.peerKey(peerId)
+                    ] ?: emptyList(),
+                    onPinEntry = { entry ->
+                        app.pinnedMessages.pin(
+                            com.tuxunchat.android.data.DraftLogic.peerKey(peerId), entry
+                        )
+                    },
+                    onUnpinEntry = { id ->
+                        app.pinnedMessages.unpin(
+                            com.tuxunchat.android.data.DraftLogic.peerKey(peerId), id
+                        )
+                    },
+                    onPruneRecalled = { recalledIds ->
+                        app.pinnedMessages.prune(
+                            com.tuxunchat.android.data.DraftLogic.peerKey(peerId), recalledIds
+                        )
                     }
                 )
             }
@@ -2490,7 +2511,16 @@ private fun MessageList(
     onOpenWallet: () -> Unit = {},
     // §86.4: packet-card states by packet id + tap opens the sheet.
     packetStates: Map<String, com.tuxunchat.android.data.TcpayRepository.PacketState> = emptyMap(),
-    onOpenPacket: (String) -> Unit = {}
+    onOpenPacket: (String) -> Unit = {},
+    // §110: message pinning — the conversation key (from the host
+    // screen, never re-derived here), the pins for this conversation,
+    // and the store actions. All call sites use named arguments, so
+    // appending here cannot rebind a trailing lambda.
+    convKey: String = "",
+    pins: List<com.tuxunchat.android.data.PinnedEntry> = emptyList(),
+    onPinEntry: (com.tuxunchat.android.data.PinnedEntry) -> Unit = {},
+    onUnpinEntry: (String) -> Unit = {},
+    onPruneRecalled: (Set<String>) -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     // §108: text selection state — at most one message selecting
@@ -2532,6 +2562,21 @@ private fun MessageList(
     val seen = initialIds.value
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     var highlightId by remember { mutableStateOf<String?>(null) }
+
+    // §110: pinned bar + list sheet state.
+    var showPinList by remember { mutableStateOf(false) }
+    val pinnedIds = remember(pins) { pins.map { it.messageId }.toSet() }
+    // §110: a recalled pin unpins itself — the only prune path
+    // (recall success and peer recalls both land here through the
+    // messages flow; absence from the timeline never prunes).
+    LaunchedEffect(messages) {
+        val recalled = messages.filter { it.isRecalled }.map { it.id }.toSet()
+        if (recalled.isNotEmpty()) onPruneRecalled(recalled)
+    }
+    // §110: the sheet closes itself once its last pin is gone.
+    LaunchedEffect(pins.isEmpty()) {
+        if (pins.isEmpty()) showPinList = false
+    }
 
     // §55.3 F8: my own newest message always lands in view — even
     // when I hit send while scrolled up reading history. The first
@@ -2596,16 +2641,28 @@ private fun MessageList(
         }
     }
 
-    LazyColumn(
-        state = listState,
-        reverseLayout = true,
-        // §108: selection locks the scroll (WeChat), and a tap on
-        // the list's empty area dismisses the selection — bubbles
-        // eat their own taps first, so only empty space reaches here.
-        userScrollEnabled = textSelection == null,
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 12.dp)
+    Column(modifier = Modifier.fillMaxSize()) {
+        // §110: the pinned bar sits above the list, never inside it.
+        if (pins.isNotEmpty()) {
+            PinnedBar(
+                pins = pins,
+                onJump = { id ->
+                    if (!locateMessage(id)) onQuoteMissing()
+                },
+                onOpenList = { showPinList = true }
+            )
+        }
+        LazyColumn(
+            state = listState,
+            reverseLayout = true,
+            // §108: selection locks the scroll (WeChat), and a tap on
+            // the list's empty area dismisses the selection — bubbles
+            // eat their own taps first, so only empty space reaches here.
+            userScrollEnabled = textSelection == null,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp)
             .clickable(
                 enabled = textSelection != null,
                 indication = null,
@@ -2683,6 +2740,10 @@ private fun MessageList(
                         onOpenVideo = onOpenVideo,
                         onMultiSelect = onMultiSelect,
                         onRecall = onRecall,
+                        // §110: message pinning.
+                        isPinned = item.message.id in pinnedIds,
+                        onPin = { entry -> onPinEntry(entry) },
+                        onUnpin = { msg -> onUnpinEntry(msg.id) },
                         onPatAvatar = onPatAvatar,
                         onAddSticker = onAddSticker,
                         onRemind = onRemind,
@@ -2715,5 +2776,18 @@ private fun MessageList(
                 }
             }
         }
+    }
+    // §110: the pinned-messages list sheet.
+    if (showPinList) {
+        PinnedListSheet(
+            pins = pins,
+            onDismiss = { showPinList = false },
+            onJump = { id ->
+                showPinList = false
+                if (!locateMessage(id)) onQuoteMissing()
+            },
+            onUnpin = { id -> onUnpinEntry(id) }
+        )
+    }
     }
 }

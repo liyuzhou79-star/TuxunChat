@@ -44,6 +44,15 @@ class StructureGuardTest {
         error("unreachable")
     }
 
+    /** §110: lowercase hex MD5 of a file, for pinning shipped files by content. */
+    private fun md5Hex(file: File): String {
+        val digest = java.security.MessageDigest.getInstance("MD5")
+        val bytes = digest.digest(file.readBytes())
+        // Bytes are signed in Kotlin — mask before formatting, or
+        // 0xFF would come out as "ffffffff".
+        return bytes.joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+    }
+
     private fun mainKotlinFiles(): List<File> =
         mainSourceRoot().walkTopDown().filter { it.isFile && it.name.endsWith(".kt") }.toList()
 
@@ -7960,9 +7969,15 @@ class StructureGuardTest {
         // longer gets to claim the tree is 2.3.45.
         // (The no-new-permissions / no-new-schema nail stays
         // implicit: no schema file is added in this version.)
+        // §110: the "no schema-v25" nail below was flipped in
+        // place — schema-v25.sql shipped with v2.3.47 (written by
+        // the main session: create_group_with_members), so the
+        // non-existence claim is false now; the md5 nail lives
+        // in v2347_messagePin.
         assertTrue(
-            "no schema-v25 was added by this version (§108.3)",
-            !File(projectRoot, "schema-v25.sql").exists()
+            "schema-v25.sql is in place with create_group_with_members (§110)",
+            File(projectRoot, "schema-v25.sql").readText()
+                .contains("create_group_with_members")
         )
         assertTrue(
             "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§108.3)",
@@ -8143,7 +8158,8 @@ class StructureGuardTest {
      * switch-account rows are compact and show the TChatID;
      * status cards are full-width with the right verb; the
      * notification settings state the killed-process limit.
-     * Version nail is 2.3.46 / vc98; no new schema, no new
+     * Version nail was 2.3.46 / vc98 (retired in §110 — the pin
+     * lives only in the newest guard test); no new schema, no new
      * permissions. Wallet / payment / group-create are
      * deliberately untouched (verified in place, §109.0).
      */
@@ -8155,17 +8171,18 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §109.3: version bump; no new schema file, no new
-        // permissions; v19–v24 untouched.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        // §109.3, retired in §110: the version pin lives only
+        // in the newest guard test — 2.3.47 / versionCode 99 is
+        // pinned by v2347_messagePin below, and this §109 test no
+        // longer gets to claim the tree is 2.3.46.
+        // §110: the "no schema-v25" nail was flipped in place —
+        // schema-v25.sql shipped with v2.3.47 (written by the main
+        // session: create_group_with_members); the md5 nail lives
+        // in v2347_messagePin.
         assertTrue(
-            "version is 2.3.46 / versionCode 98 (§109.3)",
-            gradle.contains("versionCode = 98") &&
-                gradle.contains("versionName = \"2.3.46\"")
-        )
-        assertTrue(
-            "no schema-v25 was added by this version (§109.3)",
-            !File(projectRoot, "schema-v25.sql").exists()
+            "schema-v25.sql is in place with create_group_with_members (§110)",
+            File(projectRoot, "schema-v25.sql").readText()
+                .contains("create_group_with_members")
         )
         assertTrue(
             "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§109.3)",
@@ -8179,13 +8196,10 @@ class StructureGuardTest {
                     .contains("group_transfer_ownership")
         )
 
-        // §109.3: the About log tops at v2.3.46, v2.3.45 is history.
+        // §109.3, retired in §110: the About-top pin lives only
+        // in the newest guard test — the log now tops at v2.3.47
+        // (pinned by v2347_messagePin below), v2.3.46 is history.
         val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.46 with v2.3.45 as history (§109.3)",
-            meScreens.contains("Triple(\"v2.3.46\", true, R.string.about_log_2346)") &&
-                meScreens.contains("Triple(\"v2.3.45\", false, R.string.about_log_2345)")
-        )
         val zh46 = Regex("name=\"([^\"]+)\"")
             .findAll(File(resDir, "values/strings_v2346.xml").readText())
             .map { it.groupValues[1] }.toSet()
@@ -8334,6 +8348,163 @@ class StructureGuardTest {
         ).readText()
         assertTrue(
             "the §106 no-nested-scroll guard is retained (§109.3)",
+            guardSelf.contains("fun v2343_crashHotfix_noNestedScroll()")
+        )
+    }
+
+    /**
+     * §110 guards (v2.3.47): message pinning. Long-press a message
+     * to pin it to the top of the conversation; the pinned bar
+     * shows the preview, jumps to the message and pulses it; more
+     * than one pin opens a list sheet with per-row jump and unpin.
+     * Pins are per conversation and per account, local-only, and a
+     * recalled message unpins itself. The 1:1 bar lives inside
+     * MessageList; the group bar lives in the GroupChatScreen host
+     * (the announcement banner floats over the list top and would
+     * cover a bar drawn inside it), and group jumps go through the
+     * existing jumpMessageId channel with a jumpSettled reset so a
+     * repeat tap on the same pin still jumps. Version nail is
+     * 2.3.47 / vc99; no new schema, no new permissions.
+     * schema-v25.sql ships with this version (written by the main
+     * session: create_group_with_members); the client does not call
+     * it until the schema has run.
+     */
+    @Test
+    fun v2347_messagePin() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §110.3: version bump; v19–v24 untouched; schema-v25 in
+        // place with the pinned md5.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.47 / versionCode 99 (§110.3)",
+            gradle.contains("versionCode = 99") &&
+                gradle.contains("versionName = \"2.3.47\"")
+        )
+        assertTrue(
+            "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§110.3)",
+            File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
+                File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
+                File(projectRoot, "schema-v21.sql").readText()
+                    .contains("case when p_kind = 'gift' then 'gift_out'") &&
+                File(projectRoot, "schema-v22.sql").readText().contains("tcpay_checkins") &&
+                File(projectRoot, "schema-v23.sql").readText().contains("group_join_requests") &&
+                File(projectRoot, "schema-v24.sql").readText()
+                    .contains("group_transfer_ownership")
+        )
+        val v25 = File(projectRoot, "schema-v25.sql")
+        assertTrue(
+            "schema-v25.sql is in place with create_group_with_members and the pinned md5 (§110.3)",
+            v25.exists() &&
+                v25.readText().contains("create_group_with_members") &&
+                md5Hex(v25) == "15077a456f851c47f2fc4e5ef038f4b9"
+        )
+
+        // §110.3: the About log tops at v2.3.47, v2.3.46 is history.
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.47 with v2.3.46 as history (§110.3)",
+            meScreens.contains("Triple(\"v2.3.47\", true, R.string.about_log_2347)") &&
+                meScreens.contains("Triple(\"v2.3.46\", false, R.string.about_log_2346)")
+        )
+        val zh47 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2347.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en47 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2347.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2347 must exist in both locales with the same 5 keys (§110.3)",
+            zh47.isNotEmpty() && zh47 == en47 &&
+                zh47.contains("chat_pin") &&
+                zh47.contains("chat_unpin") &&
+                zh47.contains("chat_pinned_title") &&
+                zh47.contains("chat_pinned_count") &&
+                zh47.contains("about_log_2347")
+        )
+
+        // §110.0/110.1: the pure pin logic and its per-account store.
+        val logic = File(root, "data/PinnedMessages.kt").readText()
+        assertTrue(
+            "PinnedMessagesLogic holds pin, unpin, pruneRecalled and isPinnable (§110.1)",
+            logic.contains("fun pin(") &&
+                logic.contains("fun unpin(") &&
+                logic.contains("fun pruneRecalled(") &&
+                logic.contains("fun isPinnable(")
+        )
+        assertTrue(
+            "PinnedMessagesStore keeps pins_<uid>.json per account and binds on account switch (§110.1)",
+            logic.contains("pins_") &&
+                logic.contains("fun bindAccount(")
+        )
+        val app = File(root, "TuxunChatApp.kt").readText()
+        assertTrue(
+            "TuxunChatApp owns pinnedMessages and binds it in the account chain (§110.1)",
+            app.contains("pinnedMessages") &&
+                app.contains("pinnedMessages.bindAccount(")
+        )
+        val scope = File(root, "data/AccountScope.kt").readText()
+        assertTrue(
+            "AccountScope deletes the pins file when an account is removed (§110.1)",
+            scope.contains("pins_")
+        )
+
+        // §110.1: the 1:1 list carries the bar, the sheet and the
+        // prune effect; the group host carries the same three (the
+        // group bar cannot live in the list — the announcement
+        // banner floats over the list top).
+        val chatScreen = File(root, "ui/chats/ChatScreen.kt").readText()
+        assertTrue(
+            "the 1:1 list shows the pinned bar, the pinned sheet and the recalled-prune effect (§110.1)",
+            chatScreen.contains("PinnedBar(") &&
+                chatScreen.contains("PinnedListSheet(") &&
+                chatScreen.contains("onPruneRecalled(recalled)")
+        )
+        val groupScreen = File(root, "ui/groups/GroupChatScreen.kt").readText()
+        assertTrue(
+            "the group host shows the pinned bar, the pinned sheet and the recalled-prune effect (§110.1)",
+            groupScreen.contains("PinnedBar(") &&
+                groupScreen.contains("PinnedListSheet(") &&
+                groupScreen.contains("app.pinnedMessages.prune(pinConvKey, recalled)")
+        )
+        assertTrue(
+            "the group jump channel resets jumpSettled so a repeat tap on the same pin still jumps (§110.1)",
+            groupScreen.contains("if (jumpMessageId == null) jumpSettled = null")
+        )
+
+        // §110.1: both long-press menus offer pin/unpin, gated on
+        // burn messages (they vanish on their own).
+        val bubbles = File(root, "ui/chats/ChatBubbles.kt").readText()
+        assertTrue(
+            "both long-press menus offer pin/unpin and never pin burn messages (§110.1)",
+            bubbles.contains("R.string.chat_pin") &&
+                bubbles.contains("R.string.chat_unpin") &&
+                bubbles.contains("message.burnSeconds == null") &&
+                groupScreen.contains("R.string.chat_pin") &&
+                groupScreen.contains("R.string.chat_unpin") &&
+                groupScreen.contains("message.burnSeconds == null")
+        )
+
+        // §110.3: the new unit tests exist.
+        assertTrue(
+            "PinnedMessagesLogicTest exists (§110.3)",
+            File(
+                projectRoot,
+                "app/src/test/java/com/tuxunchat/android/data/PinnedMessagesLogicTest.kt"
+            ).exists()
+        )
+
+        // §110.3: the §106 no-nested-scroll guard is retained.
+        val guardSelf = File(
+            projectRoot,
+            "app/src/test/java/com/tuxunchat/android/ui/StructureGuardTest.kt"
+        ).readText()
+        assertTrue(
+            "the §106 no-nested-scroll guard is retained (§110.3)",
             guardSelf.contains("fun v2343_crashHotfix_noNestedScroll()")
         )
     }

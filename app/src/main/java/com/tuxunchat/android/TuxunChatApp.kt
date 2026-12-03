@@ -76,6 +76,9 @@ class TuxunChatApp : Application() {
     /** Whether the pinned section of the list is expanded (§103.4). */
     lateinit var pinnedFold: com.tuxunchat.android.data.PinnedFoldStore
         private set
+    /** Pinned messages, kept per conversation on this device only (§110.1). */
+    lateinit var pinnedMessages: com.tuxunchat.android.data.PinnedMessagesStore
+        private set
     lateinit var remarks: com.tuxunchat.android.data.RemarksStore
         private set
     lateinit var tags: com.tuxunchat.android.data.TagsStore
@@ -221,6 +224,7 @@ class TuxunChatApp : Application() {
         drafts.bindAccount(uid)
         momentsDrafts.bindAccount(uid)
         pinnedFold.bindAccount(uid)
+        pinnedMessages.bindAccount(uid)
         remarks.bindAccount(uid)
         tags.bindAccount(uid)
         // §66 F2: reminder alarms follow the account. Alarms are
@@ -417,6 +421,7 @@ class TuxunChatApp : Application() {
         drafts = com.tuxunchat.android.data.DraftsStore(this)
         momentsDrafts = com.tuxunchat.android.data.MomentsDraftStore(this)
         pinnedFold = com.tuxunchat.android.data.PinnedFoldStore(this)
+        pinnedMessages = com.tuxunchat.android.data.PinnedMessagesStore(this)
         remarks = com.tuxunchat.android.data.RemarksStore(this)
         tags = com.tuxunchat.android.data.TagsStore(this)
         forwarder = com.tuxunchat.android.data.Forwarder(chat, groups, messageCrypto)

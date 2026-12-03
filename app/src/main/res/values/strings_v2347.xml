@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.47 (§110): message pinning — long-press to pin a message to
+     the top of the conversation, jump back from the pinned bar,
+     multiple pins open as a list; pins live only on this phone and
+     a recalled message unpins itself. -->
+<resources>
+    <string name="chat_pin">置顶</string>
+    <string name="chat_unpin">取消置顶</string>
+    <string name="chat_pinned_title">置顶消息</string>
+    <string name="chat_pinned_count">共 %1$d 条</string>
+    <string name="about_log_2347">消息能置顶了：长按一条消息点「置顶」，它就固定在会话顶部，点一下跳回去；多条置顶可以展开列表逐条看、逐条取消；置顶只存在这台手机上，撤回的消息会自动取消置顶。</string>
+</resources>

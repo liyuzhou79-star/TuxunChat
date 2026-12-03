@@ -603,6 +603,16 @@ fun MessageBubble(
     /** §79: the share card's Agree (opens the risk page) / Refuse actions. */
     onAgreeShare: (String) -> Unit = {},
     onRefuseShare: (String) -> Unit = {},
+    /**
+     * §110: message pinning — [isPinned] is true when this row is
+     * pinned in this conversation; [onPin] carries the entry the
+     * bubble snapshots at pin time (quote summary + sender name),
+     * [onUnpin] carries the message itself. New params go before
+     * the lambda params below (trailing-lambda rule).
+     */
+    isPinned: Boolean = false,
+    onPin: (com.tuxunchat.android.data.PinnedEntry) -> Unit = {},
+    onUnpin: (LocalMessage) -> Unit = {},
     /** §85.3: transfer-card states by transfer id (the TCPay cache — server reads). */
     transferStates: Map<String, com.tuxunchat.android.data.TcpayRepository.TransferState> = emptyMap(),
     /** §85.3: transfer ids whose claim RPC is in flight right now. */
@@ -1422,6 +1432,37 @@ fun MessageBubble(
                             onClick = {
                                 menuOpen = false
                                 onRemind(message)
+                            }
+                        )
+                    }
+                    // §110: pin / unpin — actionable rows only, never
+                    // burn messages (they vanish on their own) and
+                    // never recalled rows (they render as system lines
+                    // already; the gate is belt-and-braces).
+                    if (actionable && !message.isRecalled && message.burnSeconds == null) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    androidx.compose.ui.res.stringResource(
+                                        if (isPinned) {
+                                            com.tuxunchat.android.R.string.chat_unpin
+                                        } else {
+                                            com.tuxunchat.android.R.string.chat_pin
+                                        }
+                                    )
+                                )
+                            },
+                            onClick = {
+                                menuOpen = false
+                                if (isPinned) {
+                                    onUnpin(message)
+                                } else {
+                                    onPin(
+                                        com.tuxunchat.android.data.PinnedMessagesLogic.entryOf(
+                                            message.id, message.senderId, quoteData()
+                                        )
+                                    )
+                                }
                             }
                         )
                     }

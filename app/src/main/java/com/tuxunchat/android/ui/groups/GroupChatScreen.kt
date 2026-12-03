@@ -161,6 +161,27 @@ fun GroupChatScreen(
             .sortedWith(compareBy<LocalGroupMessage> { it.createdMs }.thenBy { it.id })
     }
 
+    // §110: message pinning — the bar lives in this host, not in
+    // the list: the announcement banner floats over the list top
+    // in the outer Box and would cover a bar drawn inside it.
+    // Jumps go through the existing jumpMessageId channel.
+    val pinConvKey = com.tuxunchat.android.data.DraftLogic.groupKey(groupId)
+    val pins by app.pinnedMessages.pins.collectAsState()
+    val convPins = pins[pinConvKey] ?: emptyList()
+    var pinJumpId by remember { mutableStateOf<String?>(null) }
+    var showPinList by remember { mutableStateOf(false) }
+    // §110: a recalled pin unpins itself (the only prune path).
+    LaunchedEffect(messages) {
+        val recalled = messages.filter { it.isRecalled }.map { it.id }.toSet()
+        if (recalled.isNotEmpty()) {
+            app.pinnedMessages.prune(pinConvKey, recalled)
+        }
+    }
+    // §110: the sheet closes itself once its last pin is gone.
+    LaunchedEffect(convPins.isEmpty()) {
+        if (convPins.isEmpty()) showPinList = false
+    }
+
     // Sender names honour my local remarks (§13.2).
     val remarks by app.remarks.remarks.collectAsState()
     val senderDisplay = remember(senderProfiles, remarks) {
@@ -1428,166 +1449,203 @@ fun GroupChatScreen(
                         }
                     }
                 }
-                else -> GroupMessageList(
-                    app = app,
-                    myId = myProfile.id,
-                    myName = myProfile.shownName,
-                    messages = messages,
-                    ownBubblePaint = ownBubblePaint,
-                    senderProfiles = senderDisplay,
-                    hasKey = hasKey,
-                    multiSelect = multiSelect,
-                    selectedIds = selectedIds,
-                    selectableIds = selectableIds,
-                    onToggleSelect = { message -> toggleSelect(message) },
-                    onMultiSelect = { message -> enterMultiSelect(message) },
-                    onOpenVideo = onOpenVideo,
-                    onRetry = { message ->
-                        scope.launch {
-                            if (!app.groups.retrySend(message)) reportSendFailure()
-                        }
-                    },
-                    onDelete = { message ->
-                        scope.launch {
-                            app.groupStore.deleteLocal(message.id)
-                            snackbar.showSnackbar(com.tuxunchat.android.util.Str.get(R.string.group_deleted_local))
-                        }
-                    },
-                    onOpenImage = onOpenImage,
-                    onQuote = { quote ->
-                        quoteTarget = quote
-                        app.haptics.perform(HapticLevel.L1)
-                    },
-                    onForward = { message -> forwardMessage(message) },
-                    onFavorite = { message -> favoriteMessage(message) },
-                    onRemind = { message -> remindTarget = message },
-                    myProfile = myProfile,
-                    onQuoteMissing = {
-                        app.haptics.perform(HapticLevel.L4)
-                        scope.launch { snackbar.showSnackbar(quoteMissingText) }
-                    },
-                    onRecall = { message ->
-                        scope.launch {
-                            // §74.3: the recall Boolean used to be
-                            // discarded — a failed recall silently
-                            // left the message standing.
-                            if (!app.groups.recall(message)) {
-                                snackbar.showSnackbar(recallFailedText)
-                            }
-                        }
-                    },
-                    onPatAvatar = { message ->
-                        val targetName = groupDisplayName(message.senderId)
-                        scope.launch {
-                            // §29.3: snapshot the target's suffix.
-                            val suffix = if (message.senderId == myProfile.id) {
-                                myProfile.shownPatSuffix
-                            } else {
-                                senderProfiles[message.senderId]?.shownPatSuffix
-                            }
-                            // §76.5: and the target's verb (§29.3's twin).
-                            val verb = if (message.senderId == myProfile.id) {
-                                myProfile.shownPatVerb
-                            } else {
-                                senderProfiles[message.senderId]?.shownPatVerb
-                            }
-                            app.groups.sendPat(
-                                groupId,
-                                myProfile.shownName,
-                                targetName,
-                                message.senderId,
-                                suffix,
-                                verb
-                            )
-                        }
-                    },
-                    onPatSelf = {
-                        scope.launch {
-                            app.groups.sendPat(
-                                groupId,
-                                myProfile.shownName,
-                                myProfile.shownName,
-                                myProfile.id,
-                                myProfile.shownPatSuffix,
-                                myProfile.shownPatVerb
-                            )
-                        }
-                    },
-                    onAddSticker = { message ->
-                        scope.launch {
-                            val bytes = app.groups.imagePlainBytes(message)
-                            if (bytes != null && app.stickers.add(bytes) != null) {
-                                snackbar.showSnackbar(stickerAddedText)
-                            }
-                        }
-                    },
-                    onOpenCardProfile = onOpenCardProfile,
-                    groupNicknames = groupNicknames,
-                    members = members,
-                    pollTallies = pollTallies,
-                    chainStates = chainStates,
-                    packetStates = packetStates,
-                    onOpenPacket = { packetId -> openPacket(packetId) },
-                    onVote = { message, selection -> castVote(message, selection) },
-                    onClosePoll = { message -> closePoll(message) },
-                    onJoinChain = { message, text -> joinChain(message, text) },
-                    onOpenLocation = { location ->
-                        com.tuxunchat.android.data.LocationViewBus.set(location)
-                        onOpenLocationView()
-                    },
-                    mentionNames = members.associate {
-                        it.userId to groupDisplayName(it.userId)
-                    },
-                    jumpMessageId = jumpTarget
-                        ?.takeIf { it.isGroup && it.conversationId == groupId }
-                        ?.messageId,
-                    onJumpHandled = {
-                        jumpTarget?.let {
-                            com.tuxunchat.android.data.ChatJumpBus.consume(it)
-                        }
+                else -> Column(modifier = Modifier.fillMaxSize()) {
+                    // §110: the pinned bar sits above the list Box —
+                    // the announcement banner floats over the list
+                    // top and would cover a bar drawn inside it.
+                    if (convPins.isNotEmpty()) {
+                        com.tuxunchat.android.ui.chats.PinnedBar(
+                            pins = convPins,
+                            onJump = { id -> pinJumpId = id },
+                            onOpenList = { showPinList = true }
+                        )
                     }
-                )
-            }
-            val announcementText = group?.announcement?.trim().orEmpty()
-            if (announcementText.isNotEmpty()) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.tertiaryContainer,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                        .fillMaxWidth()
-                        .combinedClickable(onClick = {
-                            app.haptics.perform(HapticLevel.L1)
-                            onOpenManage()
-                        }, onLongClick = {})
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                    ) {
-                        Icon(
-                            Icons.Filled.Campaign,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.onTertiaryContainer
+                    Box(modifier = Modifier.weight(1f)) {
+                        GroupMessageList(
+                            app = app,
+                            myId = myProfile.id,
+                            myName = myProfile.shownName,
+                            messages = messages,
+                            ownBubblePaint = ownBubblePaint,
+                            senderProfiles = senderDisplay,
+                            hasKey = hasKey,
+                            multiSelect = multiSelect,
+                            selectedIds = selectedIds,
+                            selectableIds = selectableIds,
+                            onToggleSelect = { message -> toggleSelect(message) },
+                            onMultiSelect = { message -> enterMultiSelect(message) },
+                            onOpenVideo = onOpenVideo,
+                            onRetry = { message ->
+                                scope.launch {
+                                    if (!app.groups.retrySend(message)) reportSendFailure()
+                                }
+                            },
+                            onDelete = { message ->
+                                scope.launch {
+                                    app.groupStore.deleteLocal(message.id)
+                                    snackbar.showSnackbar(com.tuxunchat.android.util.Str.get(R.string.group_deleted_local))
+                                }
+                            },
+                            onOpenImage = onOpenImage,
+                            onQuote = { quote ->
+                                quoteTarget = quote
+                                app.haptics.perform(HapticLevel.L1)
+                            },
+                            onForward = { message -> forwardMessage(message) },
+                            onFavorite = { message -> favoriteMessage(message) },
+                            onRemind = { message -> remindTarget = message },
+                            myProfile = myProfile,
+                            onQuoteMissing = {
+                                app.haptics.perform(HapticLevel.L4)
+                                scope.launch { snackbar.showSnackbar(quoteMissingText) }
+                            },
+                            onRecall = { message ->
+                                scope.launch {
+                                    // §74.3: the recall Boolean used to be
+                                    // discarded — a failed recall silently
+                                    // left the message standing.
+                                    if (!app.groups.recall(message)) {
+                                        snackbar.showSnackbar(recallFailedText)
+                                    }
+                                }
+                            },
+                            onPatAvatar = { message ->
+                                val targetName = groupDisplayName(message.senderId)
+                                scope.launch {
+                                    // §29.3: snapshot the target's suffix.
+                                    val suffix = if (message.senderId == myProfile.id) {
+                                        myProfile.shownPatSuffix
+                                    } else {
+                                        senderProfiles[message.senderId]?.shownPatSuffix
+                                    }
+                                    // §76.5: and the target's verb (§29.3's twin).
+                                    val verb = if (message.senderId == myProfile.id) {
+                                        myProfile.shownPatVerb
+                                    } else {
+                                        senderProfiles[message.senderId]?.shownPatVerb
+                                    }
+                                    app.groups.sendPat(
+                                        groupId,
+                                        myProfile.shownName,
+                                        targetName,
+                                        message.senderId,
+                                        suffix,
+                                        verb
+                                    )
+                                }
+                            },
+                            onPatSelf = {
+                                scope.launch {
+                                    app.groups.sendPat(
+                                        groupId,
+                                        myProfile.shownName,
+                                        myProfile.shownName,
+                                        myProfile.id,
+                                        myProfile.shownPatSuffix,
+                                        myProfile.shownPatVerb
+                                    )
+                                }
+                            },
+                            onAddSticker = { message ->
+                                scope.launch {
+                                    val bytes = app.groups.imagePlainBytes(message)
+                                    if (bytes != null && app.stickers.add(bytes) != null) {
+                                        snackbar.showSnackbar(stickerAddedText)
+                                    }
+                                }
+                            },
+                            onOpenCardProfile = onOpenCardProfile,
+                            groupNicknames = groupNicknames,
+                            members = members,
+                            pollTallies = pollTallies,
+                            chainStates = chainStates,
+                            packetStates = packetStates,
+                            onOpenPacket = { packetId -> openPacket(packetId) },
+                            onVote = { message, selection -> castVote(message, selection) },
+                            onClosePoll = { message -> closePoll(message) },
+                            onJoinChain = { message, text -> joinChain(message, text) },
+                            onOpenLocation = { location ->
+                                com.tuxunchat.android.data.LocationViewBus.set(location)
+                                onOpenLocationView()
+                            },
+                            mentionNames = members.associate {
+                                it.userId to groupDisplayName(it.userId)
+                            },
+                            jumpMessageId = pinJumpId
+                                ?: jumpTarget
+                                    ?.takeIf { it.isGroup && it.conversationId == groupId }
+                                    ?.messageId,
+                            onJumpHandled = {
+                                if (pinJumpId != null) {
+                                    pinJumpId = null
+                                } else {
+                                    jumpTarget?.let {
+                                        com.tuxunchat.android.data.ChatJumpBus.consume(it)
+                                    }
+                                }
+                            },
+                            // §110: pin ids for the bubble menu state.
+                            pinnedIds = convPins.map { it.messageId }.toSet(),
+                            onPinEntry = { entry -> app.pinnedMessages.pin(pinConvKey, entry) },
+                            onUnpinEntry = { id -> app.pinnedMessages.unpin(pinConvKey, id) }
                         )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            stringResource(
-                                com.tuxunchat.android.R.string.group_announcement
-                            ) + stringResource(
-                                com.tuxunchat.android.R.string.label_separator
-                            ) + announcementText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer,
-                            maxLines = 2,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                        )
+                        val announcementText = group?.announcement?.trim().orEmpty()
+                        if (announcementText.isNotEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.tertiaryContainer,
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    .fillMaxWidth()
+                                    .combinedClickable(onClick = {
+                                        app.haptics.perform(HapticLevel.L1)
+                                        onOpenManage()
+                                    }, onLongClick = {})
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Campaign,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                        tint = MaterialTheme.colorScheme.onTertiaryContainer
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        stringResource(
+                                            com.tuxunchat.android.R.string.group_announcement
+                                        ) + stringResource(
+                                            com.tuxunchat.android.R.string.label_separator
+                                        ) + announcementText,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        maxLines = 2,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+
+    // §110: the pinned-messages sheet (host-owned; the bar and
+    // the sheet both live here because of the announcement overlay).
+    if (showPinList) {
+        com.tuxunchat.android.ui.chats.PinnedListSheet(
+            pins = convPins,
+            onJump = { id ->
+                showPinList = false
+                pinJumpId = id
+            },
+            onUnpin = { id -> app.pinnedMessages.unpin(pinConvKey, id) },
+            onDismiss = { showPinList = false }
+        )
     }
 
     if (mentionPickerOpen) {
@@ -2304,7 +2362,12 @@ private fun GroupMessageList(
      * sender's role and mute state from here. */
     members: List<com.tuxunchat.android.data.GroupMemberRow> = emptyList(),
     jumpMessageId: String? = null,
-    onJumpHandled: () -> Unit = {}
+    onJumpHandled: () -> Unit = {},
+    // §110: message pinning — ids for the bubble menu state and
+    // the store calls (the bar and sheet live in the host).
+    pinnedIds: Set<String> = emptySet(),
+    onPinEntry: (com.tuxunchat.android.data.PinnedEntry) -> Unit = {},
+    onUnpinEntry: (String) -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     // §108: text selection state — at most one message selecting
@@ -2391,6 +2454,12 @@ private fun GroupMessageList(
             jumpSettled = target
             onJumpHandled()
         }
+    }
+    // §110: a settled jump must not block a repeat jump to the
+    // same message — the pin bar re-sends the same id on every
+    // tap, so clear the marker once no target is pending.
+    LaunchedEffect(jumpMessageId) {
+        if (jumpMessageId == null) jumpSettled = null
     }
     LaunchedEffect(jumpMessageId) {
         val target = jumpMessageId ?: return@LaunchedEffect
@@ -2512,6 +2581,10 @@ private fun GroupMessageList(
                             onOpenVideo = onOpenVideo,
                             onMultiSelect = onMultiSelect,
                             onRecall = { onRecall(item.message) },
+                            // §110: message pinning.
+                            isPinned = item.message.id in pinnedIds,
+                            onPin = { entry -> onPinEntry(entry) },
+                            onUnpin = { onUnpinEntry(item.message.id) },
                             onPatAvatar = { onPatAvatar(item.message) },
                             onPatSelf = onPatSelf,
                             onAddSticker = { onAddSticker(item.message) },
@@ -2598,6 +2671,17 @@ private fun GroupMessageBubble(
      * Null when the sender is no longer a member: the name then
      * renders bare, no badge invented. */
     senderMember: com.tuxunchat.android.data.GroupMemberRow? = null,
+    /**
+     * §110: message pinning — [isPinned] is true when this row is
+     * pinned in this conversation; [onPin] carries the entry the
+     * bubble snapshots at pin time, [onUnpin] unpins this row
+     * (group bubbles use no-arg closures, like onRecall).
+     * New params go before the lambda params below
+     * (trailing-lambda rule).
+     */
+    isPinned: Boolean = false,
+    onPin: (com.tuxunchat.android.data.PinnedEntry) -> Unit = {},
+    onUnpin: () -> Unit = {},
     /**
      * §108: text selection (WeChat-style). [textSelection] is the
      * range this message holds (null = not selecting);
@@ -3261,6 +3345,38 @@ private fun GroupMessageBubble(
                                 onClick = {
                                     menuOpen = false
                                     onRemind(message)
+                                }
+                            )
+                        }
+                        // §110: pin / unpin — actionable rows only,
+                        // never burn messages (they vanish on their
+                        // own) and never recalled rows (they render
+                        // as system lines already; the gate is
+                        // belt-and-braces).
+                        if (actionable && !message.isRecalled && message.burnSeconds == null) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        stringResource(
+                                            if (isPinned) {
+                                                com.tuxunchat.android.R.string.chat_unpin
+                                            } else {
+                                                com.tuxunchat.android.R.string.chat_pin
+                                            }
+                                        )
+                                    )
+                                },
+                                onClick = {
+                                    menuOpen = false
+                                    if (isPinned) {
+                                        onUnpin()
+                                    } else {
+                                        onPin(
+                                            com.tuxunchat.android.data.PinnedMessagesLogic.entryOf(
+                                                message.id, message.senderId, quoteData()
+                                            )
+                                        )
+                                    }
                                 }
                             )
                         }
