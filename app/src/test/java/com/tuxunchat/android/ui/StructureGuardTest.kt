@@ -10623,9 +10623,10 @@ class StructureGuardTest {
             repo.contains("it.copy(expired = true, sessionJson = \"\")")
         )
         assertTrue(
-            "the expired-row gate still skips blank sessions on import (§131.1)",
-            repo.contains("if (it.expired) continue") &&
-                repo.contains("if (it.sessionJson.isBlank()) continue")
+            "the cold-start gate never imports an expired row, and a blank session decodes to NO_SESSION (§131.1)",
+            File(root, "MainActivity.kt").readText()
+                .contains("if (entry == null || entry.expired)") &&
+                repo.contains("return SnapshotImportOutcome.NO_SESSION")
         )
     }
 
