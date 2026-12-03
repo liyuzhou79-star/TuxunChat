@@ -444,77 +444,19 @@ fun GroupChatScreen(
         scope.launch { snackbar.showSnackbar(sendFailedText) }
     }
 
-    fun sendText() {
-        // §113: in edit mode the send button confirms the edit
-        // instead of sending a new message.
-        if (editingTarget != null) {
-            confirmEdit(editingTarget!!)
-            return
-        }
-        val text = input.text.trim()
-        // §55.3 F7: zero-width-only text is blank too.
-        if (com.tuxunchat.android.util.TextLimits.isEffectivelyBlank(text)) return
-        // §55.3 F6: over the cap the send is refused with plain
-        // words; the text and its draft stay exactly as they are.
-        if (com.tuxunchat.android.util.TextLimits.overLimit(
-                text, com.tuxunchat.android.util.TextLimits.MESSAGE_MAX
-            )
-        ) {
-            app.haptics.perform(HapticLevel.L4)
-            scope.launch { snackbar.showSnackbar(tooLongText) }
-            return
-        }
-        // §59.18: snapshot the spoiler ranges before the box
-        // clears, re-based onto the trimmed text being sent.
-        // §72 F1: this snapshot must run BEFORE the input is
-        // cleared — the group page used to clear first and
-        // snapshot after, so the ranges were computed against an
-        // empty string and every group spoiler went out
-        // uncovered. Same order as the one-to-one page.
-        val spoilerRanges = com.tuxunchat.android.util.SpoilerRanges
-            .shiftForTrimmedText(input.text, currentSpoilerRanges())
-        spoilerSegs = emptyList()
-        spoilerFrom = null
-        spoilerOn = false
-        input = TextFieldValue("")
-        app.drafts.setDraft(draftKey, "")
-        attachOpen = false
-        emojiOpen = false
-        // §55.3 F3: a quote whose target was recalled after being
-        // picked is dropped here, not re-published.
-        val quote = com.tuxunchat.android.data.TextEnvelope.liveQuote(
-            quoteTarget,
-            quoteTarget?.let { q ->
-                messages.any { it.id == q.messageId && it.isRecalled }
-            } ?: false
-        )
-        quoteTarget = null
-        // §55.3 F4: pending mentions are keyed by userId (display
-        // names can collide); an entry survives only while its
-        // "@name" text is still in the message.
-        val mentionIds = pendingMentions
-            .filterValues { name -> text.contains("@$name") }
-            .keys.toList()
-        pendingMentions = emptyMap()
-        // §59.4: @所有人 survives only while its label text is
-        // still in the message (same delete-voids rule as @name).
-        val mentionAll = mentionAllArmed && mentionAllLabel.isNotEmpty() &&
-            text.contains(mentionAllLabel)
-        mentionAllArmed = false
-        mentionAllLabel = ""
-        app.haptics.perform(HapticLevel.L2)
-        scope.launch {
-            if (!app.groups.sendText(
-                    groupId, text, quote = quote, mentions = mentionIds,
-                    mentionAll = mentionAll, spoilerRanges = spoilerRanges
-                )
-            ) {
-                reportSendFailure()
-            }
-        }
-    }
-
     // ---- §113 message editing ----
+    // The folded edit map (target id -> replacement text) and the
+    // edit rows' own ids. Declared HERE, before sendText /
+    // forwardSourceOf / favoriteOne — Kotlin local functions must
+    // be declared before anything that references them, and a
+    // delegated `var ... by remember` cannot be forward-referenced
+    // from an earlier local fun (CI round 1: "Unresolved reference
+    // 'editMap'" at the forward/favorite sites). The LaunchedEffect
+    // that fills the map stays below with the poll/chain effect.
+    var editMap by remember {
+        mutableStateOf<Map<String, com.tuxunchat.android.data.MessageEditLogic.EditedBody>>(emptyMap())
+    }
+    var editRowIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     /**
      * Enters edit mode for [message]: the input is filled with the
@@ -592,6 +534,76 @@ fun GroupChatScreen(
         app.haptics.perform(HapticLevel.L2)
         scope.launch {
             app.groups.sendGroupMsgEdit(groupId, target.id, text)
+        }
+    }
+
+    fun sendText() {
+        // §113: in edit mode the send button confirms the edit
+        // instead of sending a new message.
+        if (editingTarget != null) {
+            confirmEdit(editingTarget!!)
+            return
+        }
+        val text = input.text.trim()
+        // §55.3 F7: zero-width-only text is blank too.
+        if (com.tuxunchat.android.util.TextLimits.isEffectivelyBlank(text)) return
+        // §55.3 F6: over the cap the send is refused with plain
+        // words; the text and its draft stay exactly as they are.
+        if (com.tuxunchat.android.util.TextLimits.overLimit(
+                text, com.tuxunchat.android.util.TextLimits.MESSAGE_MAX
+            )
+        ) {
+            app.haptics.perform(HapticLevel.L4)
+            scope.launch { snackbar.showSnackbar(tooLongText) }
+            return
+        }
+        // §59.18: snapshot the spoiler ranges before the box
+        // clears, re-based onto the trimmed text being sent.
+        // §72 F1: this snapshot must run BEFORE the input is
+        // cleared — the group page used to clear first and
+        // snapshot after, so the ranges were computed against an
+        // empty string and every group spoiler went out
+        // uncovered. Same order as the one-to-one page.
+        val spoilerRanges = com.tuxunchat.android.util.SpoilerRanges
+            .shiftForTrimmedText(input.text, currentSpoilerRanges())
+        spoilerSegs = emptyList()
+        spoilerFrom = null
+        spoilerOn = false
+        input = TextFieldValue("")
+        app.drafts.setDraft(draftKey, "")
+        attachOpen = false
+        emojiOpen = false
+        // §55.3 F3: a quote whose target was recalled after being
+        // picked is dropped here, not re-published.
+        val quote = com.tuxunchat.android.data.TextEnvelope.liveQuote(
+            quoteTarget,
+            quoteTarget?.let { q ->
+                messages.any { it.id == q.messageId && it.isRecalled }
+            } ?: false
+        )
+        quoteTarget = null
+        // §55.3 F4: pending mentions are keyed by userId (display
+        // names can collide); an entry survives only while its
+        // "@name" text is still in the message.
+        val mentionIds = pendingMentions
+            .filterValues { name -> text.contains("@$name") }
+            .keys.toList()
+        pendingMentions = emptyMap()
+        // §59.4: @所有人 survives only while its label text is
+        // still in the message (same delete-voids rule as @name).
+        val mentionAll = mentionAllArmed && mentionAllLabel.isNotEmpty() &&
+            text.contains(mentionAllLabel)
+        mentionAllArmed = false
+        mentionAllLabel = ""
+        app.haptics.perform(HapticLevel.L2)
+        scope.launch {
+            if (!app.groups.sendText(
+                    groupId, text, quote = quote, mentions = mentionIds,
+                    mentionAll = mentionAll, spoilerRanges = spoilerRanges
+                )
+            ) {
+                reportSendFailure()
+            }
         }
     }
 
@@ -1056,16 +1068,9 @@ fun GroupChatScreen(
                 .toSet()
         }
     }
-    // §113: the folded edit map for this conversation (target id ->
-    // replacement text) and the edit rows' own ids. Declared here,
-    // before selectableIds (which excludes edit rows) — local
-    // vals cannot be forward-referenced from an immediately
-    // evaluated remember(). The LaunchedEffect that fills them
-    // lives below with the poll/chain effect.
-    var editMap by remember {
-        mutableStateOf<Map<String, com.tuxunchat.android.data.MessageEditLogic.EditedBody>>(emptyMap())
-    }
-    var editRowIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    // §113: editMap / editRowIds are declared above sendText
+    // (forward-reference rule — see there); selectableIds only
+    // reads them, and the effect below only fills them.
     val selectableIds = remember(messages, systemTextIds, editRowIds) {
         messages.filter { message ->
             !message.isRecalled && !message.pending && !message.failed &&
@@ -1199,7 +1204,7 @@ fun GroupChatScreen(
     // replacement text) and the edit rows' own ids — one decrypt
     // pass over the messages, off the main thread, mirroring the
     // one-to-one screen's edit pass. (The state vars are declared
-    // above selectableIds.)
+    // above sendText — forward-reference rule, see there.)
     LaunchedEffect(messages) {
         val computed = kotlinx.coroutines.withContext(
             kotlinx.coroutines.Dispatchers.Default

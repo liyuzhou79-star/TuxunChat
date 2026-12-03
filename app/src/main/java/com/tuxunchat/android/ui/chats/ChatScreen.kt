@@ -579,59 +579,19 @@ fun ChatScreen(
         scope.launch { snackbar.showSnackbar(text) }
     }
 
-    fun sendText() {
-        // §113: in edit mode the send button confirms the edit
-        // instead of sending a new message.
-        if (editingTarget != null) {
-            confirmEdit(editingTarget!!)
-            return
-        }
-        val text = input.text.trim()
-        // §55.3 F7: zero-width-only text is blank too — never send
-        // an invisible message.
-        if (com.tuxunchat.android.util.TextLimits.isEffectivelyBlank(text)) return
-        // §55.3 F6: over the cap the send is refused with plain
-        // words; the text and its draft stay exactly as they are.
-        if (com.tuxunchat.android.util.TextLimits.overLimit(
-                text, com.tuxunchat.android.util.TextLimits.MESSAGE_MAX
-            )
-        ) {
-            app.haptics.perform(HapticLevel.L4)
-            scope.launch { snackbar.showSnackbar(tooLongSnackText) }
-            return
-        }
-        // §59.18: snapshot the spoiler ranges before the box
-        // clears, re-based onto the trimmed text being sent.
-        val spoilerRanges = com.tuxunchat.android.util.SpoilerRanges
-            .shiftForTrimmedText(input.text, currentSpoilerRanges())
-        input = TextFieldValue("")
-        spoilerSegs = emptyList()
-        spoilerFrom = null
-        spoilerOn = false
-        app.drafts.setDraft(draftKey, "")
-        attachOpen = false
-        emojiOpen = false
-        // §55.3 F3: a quote whose target was recalled after being
-        // picked is dropped here, not re-published.
-        val quote = com.tuxunchat.android.data.TextEnvelope.liveQuote(
-            quoteTarget,
-            quoteTarget?.let { q ->
-                messages.any { it.id == q.messageId && it.isRecalled }
-            } ?: false
-        )
-        quoteTarget = null
-        app.haptics.perform(HapticLevel.L2)
-        scope.launch {
-            if (!app.chat.sendText(
-                    peerId, text, quote = quote, spoilerRanges = spoilerRanges
-                )
-            ) {
-                reportSendFailure()
-            }
-        }
-    }
-
     // ---- §113 message editing ----
+    // The folded edit map (target id -> replacement text) and the
+    // edit rows' own ids. Declared HERE, before sendText /
+    // forwardSourceOf / favoriteOne — Kotlin local functions must
+    // be declared before anything that references them, and a
+    // delegated `var ... by remember` cannot be forward-referenced
+    // from an earlier local fun (CI round 1: "Unresolved reference
+    // 'editMap'" at the forward/favorite sites). The LaunchedEffect
+    // that fills the map stays below with the systemTextIds pass.
+    var editMap by remember {
+        mutableStateOf<Map<String, com.tuxunchat.android.data.MessageEditLogic.EditedBody>>(emptyMap())
+    }
+    var editRowIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     /**
      * Enters edit mode for [message]: the input is filled with the
@@ -709,6 +669,58 @@ fun ChatScreen(
         app.haptics.perform(HapticLevel.L2)
         scope.launch {
             app.chat.sendMsgEdit(peerId, target.id, text)
+        }
+    }
+
+    fun sendText() {
+        // §113: in edit mode the send button confirms the edit
+        // instead of sending a new message.
+        if (editingTarget != null) {
+            confirmEdit(editingTarget!!)
+            return
+        }
+        val text = input.text.trim()
+        // §55.3 F7: zero-width-only text is blank too — never send
+        // an invisible message.
+        if (com.tuxunchat.android.util.TextLimits.isEffectivelyBlank(text)) return
+        // §55.3 F6: over the cap the send is refused with plain
+        // words; the text and its draft stay exactly as they are.
+        if (com.tuxunchat.android.util.TextLimits.overLimit(
+                text, com.tuxunchat.android.util.TextLimits.MESSAGE_MAX
+            )
+        ) {
+            app.haptics.perform(HapticLevel.L4)
+            scope.launch { snackbar.showSnackbar(tooLongSnackText) }
+            return
+        }
+        // §59.18: snapshot the spoiler ranges before the box
+        // clears, re-based onto the trimmed text being sent.
+        val spoilerRanges = com.tuxunchat.android.util.SpoilerRanges
+            .shiftForTrimmedText(input.text, currentSpoilerRanges())
+        input = TextFieldValue("")
+        spoilerSegs = emptyList()
+        spoilerFrom = null
+        spoilerOn = false
+        app.drafts.setDraft(draftKey, "")
+        attachOpen = false
+        emojiOpen = false
+        // §55.3 F3: a quote whose target was recalled after being
+        // picked is dropped here, not re-published.
+        val quote = com.tuxunchat.android.data.TextEnvelope.liveQuote(
+            quoteTarget,
+            quoteTarget?.let { q ->
+                messages.any { it.id == q.messageId && it.isRecalled }
+            } ?: false
+        )
+        quoteTarget = null
+        app.haptics.perform(HapticLevel.L2)
+        scope.launch {
+            if (!app.chat.sendText(
+                    peerId, text, quote = quote, spoilerRanges = spoilerRanges
+                )
+            ) {
+                reportSendFailure()
+            }
         }
     }
 
@@ -1198,13 +1210,10 @@ fun ChatScreen(
     // exclusions (recalled, friend notice, pending, failed) are
     // applied on top in selectableIds.
     var systemTextIds by remember { mutableStateOf<Set<String>>(emptySet()) }
-    // §113: the folded edit map for this conversation (target id ->
-    // replacement text) and the edit rows' own ids, computed in the
-    // SAME decrypt pass as systemTextIds — one pass, three outputs.
-    var editMap by remember {
-        mutableStateOf<Map<String, com.tuxunchat.android.data.MessageEditLogic.EditedBody>>(emptyMap())
-    }
-    var editRowIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    // §113: the folded edit map and edit-row ids are declared
+    // above sendText (forward-reference rule — see there); this
+    // effect only fills them, in the same decrypt pass as
+    // systemTextIds — one pass, three outputs.
     LaunchedEffect(messages, peerKey) {
         val key = peerKey
         val computed = kotlinx.coroutines.withContext(
