@@ -468,23 +468,32 @@ class MainActivity : ComponentActivity() {
         // §59.24: a video link shared INTO the app (ACTION_SEND).
         // The text is external input — VideoLinkLogic's batch
         // parse is the gate; nothing recognised means nothing
-        // happens. The same text is handled once per process: an
-        // intent can be re-delivered on activity recreation.
+        // happens. §138.3 F1/F2: the old shape deduped by a
+        // process-lifetime set of text hash codes and overwrote
+        // the pending batch — a repeat share of the same link was
+        // silently swallowed, and a second batch shared while the
+        // first was still unconsumed clobbered it. The pending
+        // batch now merges (append + dedupe by (platform,
+        // videoId), ShareIntakeLogic): a re-delivered intent
+        // merges into an identical list (StateFlow does not
+        // re-emit an equal value), a genuine repeat share files
+        // once through the idempotent repository (§69 F11), and
+        // two different batches accumulate.
         if (intent?.action == android.content.Intent.ACTION_SEND &&
             intent.type?.startsWith("text/") == true
         ) {
             val sharedText = intent.getStringExtra(
                 android.content.Intent.EXTRA_TEXT
             )
-            if (!sharedText.isNullOrBlank() &&
-                com.tuxunchat.android.util.SharedVideoBus
-                    .handledTextKeys.add(sharedText.hashCode())
-            ) {
+            if (!sharedText.isNullOrBlank()) {
                 val batch =
                     com.tuxunchat.android.util.VideoLinkLogic.extractBatch(sharedText)
                 if (batch.supported.isNotEmpty()) {
                     com.tuxunchat.android.util.SharedVideoBus.pending.value =
-                        batch.supported
+                        com.tuxunchat.android.util.ShareIntakeLogic.mergeBatches(
+                            com.tuxunchat.android.util.SharedVideoBus.pending.value,
+                            batch.supported
+                        )
                 } else {
                     // §69 F10: the user explicitly chose this
                     // app as the share target — "nothing

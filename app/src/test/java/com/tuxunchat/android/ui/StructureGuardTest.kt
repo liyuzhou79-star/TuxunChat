@@ -10708,8 +10708,8 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §137: the nail moves to 2.3.74 / vc126 — the version
-        // pin lives only in the newest guard test (v2374_session).
+        // §138: the nail moves to 2.3.75 / vc127 — the version
+        // pin lives only in the newest guard test (v2375_session).
         // (The version assertion that used to live here moved
         // with it; this guard keeps only the schema pins below.)
         // §135: no new schema this version — the v19–v29 pins
@@ -10736,7 +10736,7 @@ class StructureGuardTest {
         }
 
         // §137: the About log tops at v2.3.74 now — the top-entry
-        // assertion moved to v2374_session with the version pin.
+        // assertion moved to v2375_session with the version pin.
 
         // §135: the new strings exist in both locales, same keys.
         val zh72 = Regex("name=\"([^\"]+)\"")
@@ -10764,8 +10764,8 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §137: the nail moves to 2.3.74 / vc126 — the version
-        // pin lives only in the newest guard test (v2374_session).
+        // §138: the nail moves to 2.3.75 / vc127 — the version
+        // pin lives only in the newest guard test (v2375_session).
         // (The version and About-top assertions that used to live
         // here moved with it; this guard keeps only the schema
         // pins and the strings check below.)
@@ -10792,7 +10792,7 @@ class StructureGuardTest {
             )
         }
 
-        // §137: the About-top assertion moved to v2374_session
+        // §138: the About-top assertion moved to v2375_session
         // with the version pin.
 
         // §136: the new strings exist in both locales, same keys.
@@ -10821,14 +10821,10 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §137: the nail moves to 2.3.74 / vc126 — the version
-        // pin lives only in the newest guard test.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.74 / versionCode 126 (§137)",
-            gradle.contains("versionCode = 126") &&
-                gradle.contains("versionName = \"2.3.74\"")
-        )
+        // §138: the nail moves to 2.3.75 / vc127 — the version
+        // pin lives only in the newest guard test (v2375_session).
+        // (The version assertion that used to live here moved
+        // with it; this guard keeps only the schema pins below.)
         // §137: no new schema this version — the v19–v29 pins
         // carry over unchanged from §133.
         val pinnedMd5 = mapOf(
@@ -10852,13 +10848,8 @@ class StructureGuardTest {
             )
         }
 
-        // §137: the About log tops at v2.3.74, v2.3.73 is history.
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.74 with v2.3.73 as history (§137)",
-            meScreens.contains("Triple(\"v2.3.74\", true, R.string.about_log_2374)") &&
-                meScreens.contains("Triple(\"v2.3.73\", false, R.string.about_log_2373)")
-        )
+        // §138: the About-top assertion moved to v2375_session
+        // with the version pin.
 
         // §137: the new strings exist in both locales, same keys.
         val zh74 = Regex("name=\"([^\"]+)\"")
@@ -10875,6 +10866,105 @@ class StructureGuardTest {
                         "about_log_2374"
                     )
                 )
+        )
+    }
+
+    @Test
+    fun v2375_session() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §138: the nail moves to 2.3.75 / vc127 — the version
+        // pin lives only in the newest guard test.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.75 / versionCode 127 (§138)",
+            gradle.contains("versionCode = 127") &&
+                gradle.contains("versionName = \"2.3.75\"")
+        )
+        // §138: no new schema this version — the v19–v29 pins
+        // carry over unchanged from §133.
+        val pinnedMd5 = mapOf(
+            "schema-v19.sql" to "621d7c6783062518aeba0f17b6c67038",
+            "schema-v20.sql" to "77f686eabb2257c1e33888cea2c6d6a2",
+            "schema-v21.sql" to "58d2f78bb53913e3a1ab05d2ae53c0de",
+            "schema-v22.sql" to "e6a7325a2e833fb5f02b0e2e78e4851c",
+            "schema-v23.sql" to "fb85e00e4a82a3c96979533769deb747",
+            "schema-v24.sql" to "adaec838a6516c4680ebafe0e3e1a962",
+            "schema-v25.sql" to "15077a456f851c47f2fc4e5ef038f4b9",
+            "schema-v26.sql" to "f20c943325248cf1ffb78c2c33c49fe2",
+            "schema-v27.sql" to "6c5c6041c6f647195161e5cbe0e3721b",
+            "schema-v28.sql" to "bc372ecae760a63fefcd199f9fbe6d9c",
+            "schema-v29.sql" to "1ec006fe96a742e3019b04273fb94924"
+        )
+        for ((name, md5) in pinnedMd5) {
+            val file = File(projectRoot, name)
+            assertTrue(
+                "$name md5 is pinned (§133)",
+                file.exists() && md5Hex(file) == md5
+            )
+        }
+
+        // §138: the About log tops at v2.3.75, v2.3.74 is history.
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.75 with v2.3.74 as history (§138)",
+            meScreens.contains("Triple(\"v2.3.75\", true, R.string.about_log_2375)") &&
+                meScreens.contains("Triple(\"v2.3.74\", false, R.string.about_log_2374)")
+        )
+
+        // §138: the new strings exist in both locales, same keys.
+        val zh75 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2375.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en75 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2375.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2375 must exist in both locales with the same keys (§138)",
+            zh75.isNotEmpty() && zh75 == en75 &&
+                zh75.containsAll(
+                    listOf(
+                        "about_log_2375"
+                    )
+                )
+        )
+    }
+
+    /**
+     * §138.3 F1/F2: the system-share intake used to dedupe by a
+     * process-lifetime set of text hash codes and overwrite the
+     * pending batch — a repeat share of the same link was silently
+     * swallowed, and a second batch shared while the first was
+     * still unconsumed clobbered it. Intake now merges through
+     * ShareIntakeLogic.mergeBatches (append + dedupe by
+     * (platform, videoId)); the hash set is gone.
+     */
+    @Test
+    fun v2375_share_intake_merges() {
+        val root = mainSourceRoot()
+        val activity = File(root, "MainActivity.kt").readText()
+        assertTrue(
+            "share intake must merge batches, not overwrite pending (§138.3 F1/F2)",
+            activity.contains("ShareIntakeLogic.mergeBatches(") &&
+                activity.contains("SharedVideoBus.pending.value,") &&
+                !Regex("pending\\.value\\s*=\\s*\\n\\s*batch\\.supported")
+                    .containsMatchIn(activity)
+        )
+        assertTrue(
+            "the process-lifetime share dedup set must be gone (§138.3 F1)",
+            !activity.contains("handledTextKeys") &&
+                !File(root, "util/InteractionNotifier.kt").readText()
+                    .contains("handledTextKeys")
+        )
+        val logic = File(root, "util/ShareIntakeLogic.kt").readText()
+        assertTrue(
+            "mergeBatches must dedupe by (platform, videoId) (§138.3 F1/F2)",
+            logic.contains("fun mergeBatches(") &&
+                logic.contains("distinctBy { it.platform to it.videoId }")
         )
     }
 

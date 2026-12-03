@@ -82,13 +82,18 @@ object OpenStatusBus {
  * with VideoLinkLogic.extractBatch and the recognised links wait
  * here. MainScreen navigates to the video page when this is
  * non-empty; the page files them and reports back out loud.
- * [handledTextKeys] dedupes ACTION_SEND re-delivery (an intent
- * can come back on activity recreation) inside this process.
+ * §138.3 F1/F2: intake MERGES into this batch
+ * (ShareIntakeLogic.mergeBatches — append + dedupe by (platform,
+ * videoId)) instead of overwriting it, and there is no longer a
+ * process-lifetime hash set of handled texts — that set silently
+ * swallowed a genuine repeat share of the same link. Re-delivery
+ * of one intent on recreation merges into an identical list
+ * (StateFlow does not re-emit an equal value); the repository
+ * itself is idempotent per (author, video) (§69 F11).
  */
 object SharedVideoBus {
     val pending =
         MutableStateFlow<List<VideoLinkLogic.Parsed.Supported>>(emptyList())
-    val handledTextKeys = mutableSetOf<Int>()
 }
 
 /**
