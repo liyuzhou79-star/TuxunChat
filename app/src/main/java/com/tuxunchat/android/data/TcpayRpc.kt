@@ -134,14 +134,22 @@ object TcpayRpc {
     /** Set / change the payment PIN (§121.1). */
     fun setPayPassword(oldPassword: String?, newPassword: String): JsonObject =
         buildJsonObject {
-            put("p_old", oldPassword ?: "")
-            put("p_new", newPassword)
+            // §127.0 P0: PostgREST matches arguments BY NAME —
+            // the server function is tcpay_set_pay_password(
+            // p_old_password, p_new_password). The short names
+            // p_old / p_new matched nothing, so every set/change
+            // came back 404 PGRST202 and the PIN page showed the
+            // "server not ready yet" card.
+            put("p_old_password", oldPassword ?: "")
+            put("p_new_password", newPassword)
         }
 
     /** Forgot-PIN reset (§121.1): requires a fresh login server-side. */
     fun resetPayPassword(newPassword: String): JsonObject =
         buildJsonObject {
-            put("p_new", newPassword)
+            // §127.0 P0: same name mismatch as setPayPassword —
+            // the server wants p_new_password, not p_new.
+            put("p_new_password", newPassword)
         }
 
     /** Transfer via the PIN wrapper (§121.1/§121.17): empty password when unset. */

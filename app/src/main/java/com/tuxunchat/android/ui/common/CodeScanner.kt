@@ -8,6 +8,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -40,6 +42,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.FlashlightOff
+import androidx.compose.material.icons.filled.FlashlightOn
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -100,6 +104,10 @@ fun CodeScannerScreen(
     }
     var asked by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
+    // §127.1: torch (§27.1 has it on the friend scanner; this
+    // shared key/login scanner had none — a login code is often
+    // scanned in the dark).
+    var torchOn by remember { mutableStateOf(false) }
     val noCodeText = stringResource(R.string.scan_album_no_code)
     val unreadableText = stringResource(R.string.scan_album_unreadable)
     val paused = remember { AtomicBoolean(false) }
@@ -119,6 +127,9 @@ fun CodeScannerScreen(
     fun deliver(content: String) {
         if (paused.get()) return
         paused.set(true)
+        // §127.1: a result lands — the torch goes off, same as
+        // the friend scanner.
+        torchOn = false
         app.haptics.perform(HapticLevel.L2)
         onDecoded(content)
     }
@@ -159,6 +170,7 @@ fun CodeScannerScreen(
         when {
             hasPermission -> CodeCameraPreview(
                 paused = paused,
+                torchOn = torchOn,
                 onDecoded = { content -> scope.launch { deliver(content) } }
             )
             // Denied: the frame and guide still show — the page
@@ -261,6 +273,22 @@ fun CodeScannerScreen(
                 color = Color.White,
                 style = MaterialTheme.typography.titleMedium
             )
+            // §127.1: torch, top-right — only once the camera is
+            // actually running, so the button is never dead.
+            if (hasPermission) {
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = {
+                    app.haptics.perform(HapticLevel.L1)
+                    torchOn = !torchOn
+                }) {
+                    Icon(
+                        if (torchOn) Icons.Filled.FlashlightOn
+                        else Icons.Filled.FlashlightOff,
+                        contentDescription = stringResource(R.string.scan_torch),
+                        tint = Color.White
+                    )
+                }
+            }
         }
         Column(
             modifier = Modifier
@@ -325,11 +353,17 @@ fun CodeScannerScreen(
 @Composable
 private fun CodeCameraPreview(
     paused: AtomicBoolean,
+    torchOn: Boolean,
     onDecoded: (String) -> Unit
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var previewView by remember { mutableStateOf<PreviewView?>(null) }
+    // §127.1: the bound camera, so the torch can be switched.
+    var boundCamera by remember { mutableStateOf<Camera?>(null) }
+    LaunchedEffect(torchOn, boundCamera) {
+        runCatching { boundCamera?.cameraControl?.enableTorch(torchOn) }
+    }
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
     val analyzer = remember {
         CodeQrAnalyzer(paused) { content -> onDecoded(content) }
@@ -363,7 +397,7 @@ private fun CodeCameraPreview(
                             .build()
                             .also { it.setAnalyzer(analysisExecutor, analyzer) }
                         cameraProvider.unbindAll()
-                        cameraProvider.bindToLifecycle(
+                        boundCamera = cameraProvider.bindToLifecycle(
                             lifecycleOwner,
                             CameraSelector.DEFAULT_BACK_CAMERA,
                             preview,
@@ -382,6 +416,7 @@ private fun CodeCameraPreview(
             } catch (e: Exception) {
                 // Nothing beyond this to clean.
             }
+            boundCamera = null
         }
     }
     DisposableEffect(Unit) {

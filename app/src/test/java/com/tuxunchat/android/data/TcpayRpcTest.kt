@@ -107,20 +107,31 @@ class TcpayRpcTest {
 
     @Test
     fun `set pay password sends old and new, empty old for a first set`() {
+        // §127.0 P0: the server function is
+        // tcpay_set_pay_password(p_old_password, p_new_password)
+        // (schema-v27.sql:139-142). The short names p_old / p_new
+        // matched nothing — PostgREST answered 404 PGRST202 and
+        // the PIN page showed the "server not ready yet" card.
+        // The old test pinned the wrong names, so CI stayed green
+        // while the real call failed; the names below were read
+        // off the schema file, not from the builder.
         val first = TcpayRpc.setPayPassword(null, "123456")
-        assertEquals(setOf("p_old", "p_new"), first.keys)
-        assertEquals(JsonPrimitive(""), first["p_old"])
-        assertEquals(JsonPrimitive("123456"), first["p_new"])
+        assertEquals(setOf("p_old_password", "p_new_password"), first.keys)
+        assertEquals(JsonPrimitive(""), first["p_old_password"])
+        assertEquals(JsonPrimitive("123456"), first["p_new_password"])
         val change = TcpayRpc.setPayPassword("000000", "654321")
-        assertEquals(JsonPrimitive("000000"), change["p_old"])
-        assertEquals(JsonPrimitive("654321"), change["p_new"])
+        assertEquals(JsonPrimitive("000000"), change["p_old_password"])
+        assertEquals(JsonPrimitive("654321"), change["p_new_password"])
     }
 
     @Test
     fun `reset pay password sends only the new one`() {
+        // §127.0 P0: the server function is
+        // tcpay_reset_pay_password(p_new_password)
+        // (schema-v27.sql:181-183) — not p_new.
         val params = TcpayRpc.resetPayPassword("654321")
-        assertEquals(setOf("p_new"), params.keys)
-        assertEquals(JsonPrimitive("654321"), params["p_new"])
+        assertEquals(setOf("p_new_password"), params.keys)
+        assertEquals(JsonPrimitive("654321"), params["p_new_password"])
     }
 
     @Test

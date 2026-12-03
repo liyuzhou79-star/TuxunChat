@@ -10522,25 +10522,25 @@ class StructureGuardTest {
     }
 
     /**
-     * §124: deep-flow bug sweep — version nail
-     * is 2.3.61 / vc113; schemas v19–v29 untouched; the About log
-     * tops at v2.3.61.
+     * §127: input-bar / media / settings bug sweep — version nail
+     * is 2.3.64 / vc116; schemas v19–v29 untouched; the About log
+     * tops at v2.3.64.
      */
     @Test
-    fun v2363_session() {
+    fun v2364_session() {
         val root = mainSourceRoot()
         var projectRoot = root
         repeat(7) { projectRoot = projectRoot.parentFile!! }
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §125: the nail moves to 2.3.63 / vc115 — the version
+        // §127: the nail moves to 2.3.64 / vc116 — the version
         // pin lives only in the newest guard test.
         val gradle = File(projectRoot, "app/build.gradle.kts").readText()
         assertTrue(
-            "version is 2.3.63 / versionCode 115 (§126)",
-            gradle.contains("versionCode = 115") &&
-                gradle.contains("versionName = \"2.3.63\"")
+            "version is 2.3.64 / versionCode 116 (§127)",
+            gradle.contains("versionCode = 116") &&
+                gradle.contains("versionName = \"2.3.64\"")
         )
         val pinnedMd5 = mapOf(
             "schema-v19.sql" to "621d7c6783062518aeba0f17b6c67038",
@@ -10558,32 +10558,32 @@ class StructureGuardTest {
         for ((name, md5) in pinnedMd5) {
             val file = File(projectRoot, name)
             assertTrue(
-                "$name is untouched by v2.3.63 (§126)",
+                "$name is untouched by v2.3.64 (§127)",
                 file.exists() && md5Hex(file) == md5
             )
         }
 
-        // §125: the About log tops at v2.3.63, v2.3.62 is history.
+        // §127: the About log tops at v2.3.64, v2.3.63 is history.
         val meScreens = File(root, "ui/me/MeScreens.kt").readText()
         assertTrue(
-            "the About log must top at v2.3.63 with v2.3.62 as history (§126)",
-            meScreens.contains("Triple(\"v2.3.63\", true, R.string.about_log_2363)") &&
-                meScreens.contains("Triple(\"v2.3.62\", false, R.string.about_log_2362)")
+            "the About log must top at v2.3.64 with v2.3.63 as history (§127)",
+            meScreens.contains("Triple(\"v2.3.64\", true, R.string.about_log_2364)") &&
+                meScreens.contains("Triple(\"v2.3.63\", false, R.string.about_log_2363)")
         )
 
-        // §126: the new strings exist in both locales, same keys.
-        val zh63 = Regex("name=\"([^\"]+)\"")
-            .findAll(File(resDir, "values/strings_v2363.xml").readText())
+        // §127: the new strings exist in both locales, same keys.
+        val zh64 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2364.xml").readText())
             .map { it.groupValues[1] }.toSet()
-        val en63 = Regex("name=\"([^\"]+)\"")
-            .findAll(File(resDir, "values-en/strings_v2363.xml").readText())
+        val en64 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2364.xml").readText())
             .map { it.groupValues[1] }.toSet()
         assertTrue(
-            "strings_v2363 must exist in both locales with the same keys (§126)",
-            zh63.isNotEmpty() && zh63 == en63 &&
-                zh63.containsAll(
+            "strings_v2364 must exist in both locales with the same keys (§127)",
+            zh64.isNotEmpty() && zh64 == en64 &&
+                zh64.containsAll(
                     listOf(
-                        "about_log_2363"
+                        "about_log_2364"
                     )
                 )
         )
@@ -10680,6 +10680,101 @@ class StructureGuardTest {
             recall.contains("fun segmentValid") &&
                 recall.contains("fun templateValid") &&
                 recall.contains("fun composeStored")
+        )
+    }
+
+    /**
+     * §127.2: voice and stickers are server media too — when the
+     * media quota BLOCKEDs sending, they must be gated like images
+     * and videos. All six send sites (voice + sticker on the 1:1,
+     * group and temp screens) route through mediaGate; the Direct
+     * bodies only ever run behind that gate (or from the >10 MB
+     * dialog's deferred proceed, which voice/stickers never reach).
+     */
+    @Test
+    fun v2364_media_gate_voice_sticker() {
+        val root = mainSourceRoot()
+        val chat = File(root, "ui/chats/ChatScreen.kt").readText()
+        assertTrue(
+            "1:1 voice and sticker send through mediaGate (§127.2)",
+            chat.contains("fun sendVoiceBytesDirect(bytes: ByteArray, durationSec: Int)") &&
+                chat.contains("if (!mediaGate(bytes.size) { sendVoiceBytesDirect(bytes, durationSec) }) return") &&
+                chat.contains("fun sendStickerBytesDirect(bytes: ByteArray)") &&
+                chat.contains("if (!mediaGate(bytes.size) { sendStickerBytesDirect(bytes) }) return")
+        )
+        val group = File(root, "ui/groups/GroupChatScreen.kt").readText()
+        assertTrue(
+            "group voice and sticker send through mediaGate (§127.2)",
+            group.contains("fun sendVoiceBytesDirect(bytes: ByteArray, durationSec: Int)") &&
+                group.contains("if (!mediaGate(bytes.size) { sendVoiceBytesDirect(bytes, durationSec) }) return") &&
+                group.contains("fun sendGroupStickerBytesDirect(bytes: ByteArray)") &&
+                group.contains("if (!mediaGate(bytes.size) { sendGroupStickerBytesDirect(bytes) }) return")
+        )
+        val temp = File(root, "ui/chats/TempChatScreen.kt").readText()
+        assertTrue(
+            "temp-room voice and sticker send through mediaGate (§127.2)",
+            temp.contains("fun sendVoiceBytesDirect(bytes: ByteArray, durationSec: Int)") &&
+                temp.contains("if (!mediaGate(bytes.size) { sendVoiceBytesDirect(bytes, durationSec) }) return") &&
+                temp.contains("fun sendStickerBytesDirect(bytes: ByteArray)") &&
+                temp.contains("if (!mediaGate(bytes.size) { sendStickerBytesDirect(bytes) }) return")
+        )
+    }
+
+    /**
+     * §127.1: the shared key/login code scanner has a torch, like
+     * the friend scanner (§27.1) — a login code is often scanned
+     * in the dark. The torch state lives on the screen, the preview
+     * holds the bound camera, and a decoded result switches the
+     * torch off again.
+     */
+    @Test
+    fun v2364_codescanner_torch() {
+        val root = mainSourceRoot()
+        val scanner = File(root, "ui/common/CodeScanner.kt").readText()
+        assertTrue(
+            "the code scanner has a torch toggle (§127.1)",
+            scanner.contains("var torchOn by remember { mutableStateOf(false) }") &&
+                scanner.contains("Icons.Filled.FlashlightOn") &&
+                scanner.contains("torchOn = !torchOn")
+        )
+        assertTrue(
+            "the torch drives the bound camera and goes off on decode (§127.1)",
+            scanner.contains("boundCamera?.cameraControl?.enableTorch(torchOn)") &&
+                scanner.contains("torchOn = false")
+        )
+    }
+
+    /**
+     * §127.0 P0: the payment-PIN builders must send the server's
+     * parameter names — PostgREST matches arguments BY NAME, and
+     * the short names p_old / p_new matched nothing, so every
+     * set/change/reset came back 404 PGRST202 and the PIN page
+     * showed the "server not ready yet" card. The unit test
+     * (TcpayRpcTest) pinned the wrong names too, so only this
+     * guard — which reads the names off the schema file's own
+     * function signatures — would have caught the drift.
+     */
+    @Test
+    fun v2364_pay_password_param_names() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val schema27 = File(projectRoot, "schema-v27.sql").readText()
+        assertTrue(
+            "the server wants p_old_password / p_new_password (§127.0)",
+            schema27.contains("p_old_password text") &&
+                schema27.contains("p_new_password text")
+        )
+        val rpc = File(root, "data/TcpayRpc.kt").readText()
+        assertTrue(
+            "setPayPassword sends the server names (§127.0)",
+            rpc.contains("put(\"p_old_password\", oldPassword ?: \"\")") &&
+                rpc.contains("put(\"p_new_password\", newPassword)")
+        )
+        assertTrue(
+            "the short names p_old / p_new are gone from TcpayRpc (§127.0)",
+            !rpc.contains("\"p_old\"") && !rpc.contains("\"p_new\"")
         )
     }
 

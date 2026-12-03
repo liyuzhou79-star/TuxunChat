@@ -404,7 +404,7 @@ fun TempChatScreen(
         sendImageBytesDirect(bytes)
     }
 
-    fun sendVoiceBytes(bytes: ByteArray, durationSec: Int) {
+    fun sendVoiceBytesDirect(bytes: ByteArray, durationSec: Int) {
         val pid = peerId ?: return
         app.haptics.perform(HapticLevel.L2)
         scope.launch {
@@ -419,7 +419,16 @@ fun TempChatScreen(
         }
     }
 
-    fun sendStickerBytes(bytes: ByteArray) {
+    fun sendVoiceBytes(bytes: ByteArray, durationSec: Int) {
+        // §127.2: voice is server media too — the quota block
+        // gates it like images (a 60s clip is ~480 KB, never
+        // >10 MB, so in practice only the BLOCKED door is added).
+        if (peerId == null) return
+        if (!mediaGate(bytes.size) { sendVoiceBytesDirect(bytes, durationSec) }) return
+        sendVoiceBytesDirect(bytes, durationSec)
+    }
+
+    fun sendStickerBytesDirect(bytes: ByteArray) {
         val pid = peerId ?: return
         app.haptics.perform(HapticLevel.L2)
         scope.launch {
@@ -432,6 +441,15 @@ fun TempChatScreen(
                 reportSendFailure()
             }
         }
+    }
+
+    fun sendStickerBytes(bytes: ByteArray) {
+        // §127.2: stickers are server media too — the quota block
+        // gates them like images (never >10 MB, so in practice
+        // only the BLOCKED door is added here).
+        if (peerId == null) return
+        if (!mediaGate(bytes.size) { sendStickerBytesDirect(bytes) }) return
+        sendStickerBytesDirect(bytes)
     }
 
     fun sendVideoBytesDirect(bytes: ByteArray, thumbBytes: ByteArray, durationSec: Int) {

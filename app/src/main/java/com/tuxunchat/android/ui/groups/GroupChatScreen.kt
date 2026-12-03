@@ -796,11 +796,19 @@ fun GroupChatScreen(
         sendImageBytesDirect(bytes)
     }
 
-    fun sendGroupStickerBytes(bytes: ByteArray) {
-        app.haptics.perform(HapticLevel.L2)
+    fun sendGroupStickerBytesDirect(bytes: ByteArray) {
         scope.launch {
             if (!app.groups.sendSticker(groupId, bytes)) reportSendFailure()
         }
+    }
+
+    fun sendGroupStickerBytes(bytes: ByteArray) {
+        // §127.2: stickers are server media too — the quota block
+        // gates them like images (never >10 MB, so in practice
+        // only the BLOCKED door is added here).
+        app.haptics.perform(HapticLevel.L2)
+        if (!mediaGate(bytes.size) { sendGroupStickerBytesDirect(bytes) }) return
+        sendGroupStickerBytesDirect(bytes)
     }
 
     val pickGroupSticker = rememberLauncherForActivityResult(
@@ -860,11 +868,19 @@ fun GroupChatScreen(
         }
     }
 
-    fun sendVoiceBytes(bytes: ByteArray, durationSec: Int) {
-        app.haptics.perform(HapticLevel.L2)
+    fun sendVoiceBytesDirect(bytes: ByteArray, durationSec: Int) {
         scope.launch {
             if (!app.groups.sendVoice(groupId, bytes, durationSec)) reportSendFailure()
         }
+    }
+
+    fun sendVoiceBytes(bytes: ByteArray, durationSec: Int) {
+        // §127.2: voice is server media too — the quota block
+        // gates it like images (a 60s clip is ~480 KB, never
+        // >10 MB, so in practice only the BLOCKED door is added).
+        app.haptics.perform(HapticLevel.L2)
+        if (!mediaGate(bytes.size) { sendVoiceBytesDirect(bytes, durationSec) }) return
+        sendVoiceBytesDirect(bytes, durationSec)
     }
 
     // §59.3: send-original toggle (the input bar's checkbox).

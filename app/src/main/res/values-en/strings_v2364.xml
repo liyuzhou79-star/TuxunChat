@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.64 (§127): P0 payment PIN setup fixed (wrong client parameter names); input bar + media + settings bug sweep — voice and stickers now pass the media-quota gate; the login-code scanner gains a torch. -->
+<resources>
+    <string name="about_log_2364">Payment PIN setup fixed: setting, changing or resetting the PIN used to show the "server not ready yet" card because the app sent the wrong parameter names — the server was fine. Plus a bug sweep: once the media quota blocks sending, voice messages and stickers are blocked too; the login-code scanner has a torch in the top-right corner, so codes can be scanned in the dark.</string>
+</resources>
