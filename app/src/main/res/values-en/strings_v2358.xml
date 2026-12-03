@@ -40,7 +40,7 @@
     <string name="tcpay_pin_locked_hint">The PIN is locked — try again after it unlocks</string>
 
     <!-- §121.17: send confirm page. -->
-    <string name="tcpay_confirm_title">Confirm sending</string>
+    <string name="tcpay_confirm_send_title">Confirm sending</string>
     <string name="tcpay_confirm_to">To</string>
     <string name="tcpay_confirm_amount">Amount</string>
     <string name="tcpay_confirm_note">Note</string>

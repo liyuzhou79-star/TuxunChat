@@ -62,7 +62,6 @@
     <string name="tcpay_card_send_failed">The coins were deducted, but the card didn\'t go out</string>
     <string name="tcpay_retry_card">Retry sending the card</string>
     <string name="tcpay_confirm_send">Confirm transfer</string>
-    <string name="tcpay_confirm_title">Confirm transfer</string>
     <string name="tcpay_confirm_body">Send %1$d coins to %2$s?</string>
     <string name="tcpay_confirm_yes">Confirm</string>
     <string name="tcpay_transfer_boundary">TCPay is virtual coins: no top-ups, no withdrawals, no cash exchange.</string>

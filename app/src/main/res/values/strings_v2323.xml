@@ -62,7 +62,6 @@
     <string name="tcpay_card_send_failed">转账已扣账，但卡片没发出去</string>
     <string name="tcpay_retry_card">重试发卡片</string>
     <string name="tcpay_confirm_send">确认转账</string>
-    <string name="tcpay_confirm_title">确认转账</string>
     <string name="tcpay_confirm_body">给 %2$s 转 %1$d 金币？</string>
     <string name="tcpay_confirm_yes">确认</string>
     <string name="tcpay_transfer_boundary">TCPay 是虚拟金币，不能充值、不能提现、不能兑换现金。</string>

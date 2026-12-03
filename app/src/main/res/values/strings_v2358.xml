@@ -40,7 +40,7 @@
     <string name="tcpay_pin_locked_hint">密码被锁住了，等锁解开再试</string>
 
     <!-- §121.17: 发送前二次确认。 -->
-    <string name="tcpay_confirm_title">确认发送</string>
+    <string name="tcpay_confirm_send_title">确认发送</string>
     <string name="tcpay_confirm_to">发给</string>
     <string name="tcpay_confirm_amount">金额</string>
     <string name="tcpay_confirm_note">备注</string>

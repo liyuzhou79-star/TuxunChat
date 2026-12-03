@@ -1964,7 +1964,7 @@ fun TcpayTransferScreen(
     DetailScaffold(
         title = stringResource(
             if (showConfirm) {
-                R.string.tcpay_confirm_title
+                R.string.tcpay_confirm_send_title
             } else {
                 R.string.tcpay_transfer_title
             }
