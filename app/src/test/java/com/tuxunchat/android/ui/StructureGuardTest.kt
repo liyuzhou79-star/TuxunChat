@@ -6892,7 +6892,9 @@ class StructureGuardTest {
             chatRaw.contains("senderMember") &&
                 chatRaw.contains("GroupRoleBadge(senderMember.role)") &&
                 chatRaw.contains("gmanage_muted_until") &&
-                chatRaw.contains("gmanage_muted_indefinite")
+                chatRaw.contains("gmanage_muted_indefinite") &&
+                chatRaw.contains("members: List<com.tuxunchat.android.data.GroupMemberRow>") &&
+                chatRaw.contains("members = members,")
         )
 
         // §98.5/98.6: version bump, the bilingual string file, and

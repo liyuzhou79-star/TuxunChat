@@ -1523,6 +1523,7 @@ fun GroupChatScreen(
                     },
                     onOpenCardProfile = onOpenCardProfile,
                     groupNicknames = groupNicknames,
+                    members = members,
                     pollTallies = pollTallies,
                     chainStates = chainStates,
                     packetStates = packetStates,
@@ -2299,6 +2300,9 @@ private fun GroupMessageList(
     /** §74.7: the host's own-bubble colour paint, threaded to each bubble. */
     ownBubblePaint: com.tuxunchat.android.util.OwnBubbleColors.Paint? = null,
     myProfile: Profile? = null,
+    /** §98.3: the member rows — the bubble name row reads the
+     * sender's role and mute state from here. */
+    members: List<com.tuxunchat.android.data.GroupMemberRow> = emptyList(),
     jumpMessageId: String? = null,
     onJumpHandled: () -> Unit = {}
 ) {
