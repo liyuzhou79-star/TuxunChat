@@ -10337,10 +10337,18 @@ class StructureGuardTest {
                 repo.contains("TcpayRpc.recallTransfer(") &&
                 repo.contains("TcpayRpc.pendingIncoming(")
         )
+        // §123.1: the passwordless send builders are back, but
+        // only as the legacy fallback — one call each, inside the
+        // sendTransfer / sendPacket fallback branch that only runs
+        // when the _pin wrapper is missing and no PIN was entered
+        // (a PIN cannot exist before schema-v27 runs). The _pin /
+        // _pw calls stay first; the fallback is gated by
+        // TcpayLogic.fallbackToLegacySend.
         assertTrue(
-            "the client never calls the passwordless send builders (§121.1)",
-            !repo.contains("TcpayRpc.transfer(") &&
-                !repo.contains("TcpayRpc.sendPacket(")
+            "the passwordless send builders are only the §123.1 fallback, one call each (§123.1)",
+            repo.split("TcpayRpc.transfer(").size - 1 == 1 &&
+                repo.split("TcpayRpc.sendPacket(").size - 1 == 1 &&
+                repo.contains("TcpayLogic.fallbackToLegacySend(failure, payPassword, null)")
         )
 
         // The packet send page: a password field and the full-page
