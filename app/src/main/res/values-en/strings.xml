@@ -541,7 +541,7 @@
     <string name="search_recent">Recent searches</string>
     <string name="search_recent_clear">Clear</string>
     <string name="search_empty_title">Try searching for something</string>
-    <string name="search_empty_sub">Search friend names, or words you\'ve chatted about — searching happens after decrypting on this device, never on the server</string>
+    <string name="search_empty_sub">Search friend names or words you\'ve chatted about — and find images, files and links by conversation. Everything is decrypted on this device, never on the server</string>
     <string name="search_none_title">No results for \"%1$s\"</string>
     <string name="search_none_sub">Try another word, or chat a bit first — more history makes search better</string>
     <string name="search_contacts">Friends</string>

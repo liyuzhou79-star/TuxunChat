@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.40 (§102): search by type — messages / images / files /
+     links filters, per-type empty copy, voice media label. -->
+<resources>
+    <!-- §102: search type filters. -->
+    <string name="search_filter_messages">消息</string>
+    <string name="search_filter_images">图片</string>
+    <string name="search_filter_files">文件</string>
+    <string name="search_filter_links">链接</string>
+    <string name="search_none_typed_title">在%2$s里没找到「%1$s」</string>
+    <string name="search_media_voice">语音消息</string>
+</resources>

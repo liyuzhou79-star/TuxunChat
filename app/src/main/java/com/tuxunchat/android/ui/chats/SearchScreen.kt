@@ -9,14 +9,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -90,16 +96,44 @@ private sealed interface RecordRow {
     val createdMs: Long
     val rowKey: String
 
+    /** Plain (spoiler-masked) text the row matched on (§67 F3). */
+    val plain: String
+
     data class Peer(val hit: RecordHit) : RecordRow {
         override val createdMs: Long get() = hit.message.createdMs
         override val rowKey: String get() = "r-" + hit.message.id
+        override val plain: String get() = hit.plain
     }
 
     data class Group(val hit: GroupRecordHit) : RecordRow {
         override val createdMs: Long get() = hit.message.createdMs
         override val rowKey: String get() = "g-" + hit.message.id
+        override val plain: String get() = hit.plain
     }
 }
+
+/**
+ * One image / video / voice row matched by conversation name
+ * (§102.1): attachment rows carry no searchable text, so the match
+ * key is the conversation's display name. [kind] is IMAGE for
+ * pictures; VIDEO / VOICE are the FILES type.
+ */
+private data class MediaHit(
+    val messageId: String,
+    val isGroup: Boolean,
+    val conversationId: String,
+    val title: String,
+    val kind: SearchLogic.AttachmentKind,
+    val createdMs: Long
+) {
+    val rowKey: String get() = "m-" + messageId
+}
+
+/** What one debounced scan pass returns (§102.4). */
+private data class ScanResult(
+    val records: List<RecordRow>,
+    val media: List<MediaHit>
+)
 
 /**
  * Global search (design card §9): contacts by name, and chat records
@@ -117,8 +151,9 @@ fun SearchScreen(
     onBack: () -> Unit
 ) {
     var query by remember { mutableStateOf("") }
-    // Result filter (§18.14): all / contacts / records / favorites.
-    var filter by remember { mutableStateOf(0) }
+    // Result filter (§18.14, §102.1): all / contacts / messages /
+    // images / files / links / favorites.
+    var filter by remember { mutableStateOf(SearchLogic.SearchFilter.ALL) }
     val favoriteEntries by app.favorites.entries.collectAsState()
     val focusRequester = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
@@ -133,6 +168,7 @@ fun SearchScreen(
     // friendsById alone; this map only feeds the records scan.
     var extraProfiles by remember { mutableStateOf<Map<String, Profile>>(emptyMap()) }
     var recordHits by remember { mutableStateOf<List<RecordRow>>(emptyList()) }
+    var mediaHits by remember { mutableStateOf<List<MediaHit>>(emptyList()) }
     val zone = remember { ZoneId.systemDefault() }
     val timeLabels = com.tuxunchat.android.ui.common.rememberTimeLabels()
     val friendFallback = stringResource(R.string.notif_friend_fallback)
@@ -192,9 +228,12 @@ fun SearchScreen(
 
     // Chat records: decrypt locally, match, newest first. One-to-one
     // and group records share the section, merged by time (§56 F2).
+    // Attachment rows ride the same pass, matched by conversation
+    // name (§102.1) — they never decrypt.
     LaunchedEffect(trimmed, messages, groupMessages, friendsById, extraProfiles, myGroups) {
         if (trimmed.isEmpty()) {
             recordHits = emptyList()
+            mediaHits = emptyList()
             recordHitsQuery = ""
             searchingRecords = false
             return@LaunchedEffect
@@ -204,7 +243,7 @@ fun SearchScreen(
         // before the expensive decrypt scan even starts, and the
         // loops below bail out cooperatively when cancelled.
         delay(200)
-        recordHits = withContext(Dispatchers.Default) {
+        val scan = withContext(Dispatchers.Default) {
             val peers = friendsById + extraProfiles
             // §67 F3: the mask every spoiler hit displays instead
             // of its covered body.
@@ -212,18 +251,42 @@ fun SearchScreen(
                 com.tuxunchat.android.R.string.chat_spoiler_preview
             ).ifEmpty { com.tuxunchat.android.data.TextEnvelope.SPOILER_SUMMARY }
             val rows = mutableListOf<RecordRow>()
+            val media = mutableListOf<MediaHit>()
             var scanned = 0
             for (message in messages) {
                 if (++scanned % 64 == 0) currentCoroutineContext().ensureActive()
                 // §60 F5: temp-room rows (§59.17) are not ordinary
                 // chat records — they never surface in search.
                 if (message.tempId != null) continue
-                if (message.isImage() || message.isVoice() || message.pending || message.failed) continue
+                if (message.pending || message.failed) continue
                 // §56 F1: a recalled message's text is gone — it must
                 // not surface here either (the history pages already
                 // skip recalled rows).
                 if (message.isRecalled) continue
                 val peer = peers[message.peerId(profile.id)] ?: continue
+                // §102.1: attachment rows carry no searchable text —
+                // they match by conversation name, and never decrypt.
+                if (message.isImage() || message.isVoice() ||
+                    message.isVideo() || message.isSticker()
+                ) {
+                    val kind = SearchLogic.attachmentKind(
+                        message.isImage(), message.isVoice(),
+                        message.isVideo(), message.isSticker()
+                    )
+                    if (kind != null &&
+                        SearchLogic.matches(app.displayName(peer), trimmed)
+                    ) {
+                        media.add(
+                            MediaHit(
+                                message.id, false,
+                                message.peerId(profile.id),
+                                app.displayName(peer), kind,
+                                message.createdMs
+                            )
+                        )
+                    }
+                    continue
+                }
                 val peerKey = peer.publicKey
                     .takeIf { it.isNotBlank() }
                     ?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }
@@ -252,13 +315,28 @@ fun SearchScreen(
             scanned = 0
             for (message in groupMessages) {
                 if (++scanned % 64 == 0) currentCoroutineContext().ensureActive()
-                if (message.isImage() || message.isVoice() || message.isVideo() ||
-                    message.isSticker() || message.pending || message.failed ||
-                    message.isRecalled
+                if (message.pending || message.failed || message.isRecalled) continue
+                val group = groupsById[message.groupId] ?: continue
+                // §102.1: attachment rows match by group name, never decrypt.
+                if (message.isImage() || message.isVoice() ||
+                    message.isVideo() || message.isSticker()
                 ) {
+                    val kind = SearchLogic.attachmentKind(
+                        message.isImage(), message.isVoice(),
+                        message.isVideo(), message.isSticker()
+                    )
+                    if (kind != null &&
+                        SearchLogic.matches(group.displayName, trimmed)
+                    ) {
+                        media.add(
+                            MediaHit(
+                                message.id, true, message.groupId,
+                                group.displayName, kind, message.createdMs
+                            )
+                        )
+                    }
                     continue
                 }
-                val group = groupsById[message.groupId] ?: continue
                 val decoded = app.groups.decryptEnvelope(message) ?: continue
                 if (decoded.isPat || decoded.isCallLog) continue
                 // §77 F1: poll/chain data rows are not records — a
@@ -293,8 +371,13 @@ fun SearchScreen(
                     rows.add(RecordRow.Group(hit.copy(senderName = senderName)))
                 }
             }
-            rows.sortedByDescending { it.createdMs }
+            ScanResult(
+                rows.sortedByDescending { it.createdMs },
+                media.sortedByDescending { it.createdMs }
+            )
         }
+        recordHits = scan.records
+        mediaHits = scan.media
         recordHitsQuery = trimmed
         searchingRecords = false
     }
@@ -302,6 +385,20 @@ fun SearchScreen(
     // Hits of a previous query never render under the current one.
     val visibleRecordHits =
         if (recordHitsQuery == trimmed) recordHits else emptyList()
+
+    // Media hits share the record scan's query gate (§102.4).
+    val visibleMediaHits =
+        if (recordHitsQuery == trimmed) mediaHits else emptyList()
+    val imageHits = remember(visibleMediaHits) {
+        visibleMediaHits.filter { it.kind == SearchLogic.AttachmentKind.IMAGE }
+    }
+    val fileHits = remember(visibleMediaHits) {
+        visibleMediaHits.filter { it.kind != SearchLogic.AttachmentKind.IMAGE }
+    }
+    // Link rows are text rows whose body carries a URL (§102.1).
+    val linkHits = remember(visibleRecordHits) {
+        visibleRecordHits.filter { SearchLogic.containsUrl(it.plain) }
+    }
 
     val favoriteHits = remember(trimmed, favoriteEntries) {
         if (trimmed.isEmpty()) {
@@ -314,14 +411,26 @@ fun SearchScreen(
             }
         }
     }
-    val showContacts = filter == 0 || filter == 1
-    val showRecords = filter == 0 || filter == 2
-    val showFavorites = filter == 0 || filter == 3
+    val showContacts = filter == SearchLogic.SearchFilter.ALL ||
+        filter == SearchLogic.SearchFilter.CONTACTS
+    val showMessages = filter == SearchLogic.SearchFilter.ALL ||
+        filter == SearchLogic.SearchFilter.MESSAGES
+    val showImages = filter == SearchLogic.SearchFilter.ALL ||
+        filter == SearchLogic.SearchFilter.IMAGES
+    val showFiles = filter == SearchLogic.SearchFilter.ALL ||
+        filter == SearchLogic.SearchFilter.FILES
+    val showLinks = filter == SearchLogic.SearchFilter.ALL ||
+        filter == SearchLogic.SearchFilter.LINKS
+    val showFavorites = filter == SearchLogic.SearchFilter.ALL ||
+        filter == SearchLogic.SearchFilter.FAVORITES
     // While the record search for this query is still running, the
     // page shows a "searching" state — never "nothing found".
     val nothingFound = !searchingRecords &&
         (!showContacts || contactHits.isEmpty()) &&
-        (!showRecords || visibleRecordHits.isEmpty()) &&
+        (!showMessages || visibleRecordHits.isEmpty()) &&
+        (!showImages || imageHits.isEmpty()) &&
+        (!showFiles || fileHits.isEmpty()) &&
+        (!showLinks || linkHits.isEmpty()) &&
         (!showFavorites || favoriteHits.isEmpty())
 
     fun rememberAndGo(action: () -> Unit) {
@@ -359,19 +468,15 @@ fun SearchScreen(
             if (trimmed.isNotEmpty()) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(horizontal = 16.dp)
+                    modifier = Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp)
                 ) {
-                    val labels = listOf(
-                        stringResource(com.tuxunchat.android.R.string.search_filter_all),
-                        stringResource(com.tuxunchat.android.R.string.search_filter_contacts),
-                        stringResource(com.tuxunchat.android.R.string.search_filter_records),
-                        stringResource(com.tuxunchat.android.R.string.search_filter_favorites)
-                    )
-                    labels.forEachIndexed { index, label ->
+                    SearchLogic.SearchFilter.values().forEach { type ->
                         androidx.compose.material3.FilterChip(
-                            selected = filter == index,
-                            onClick = { filter = index },
-                            label = { Text(label) }
+                            selected = filter == type,
+                            onClick = { filter = type },
+                            label = { Text(stringResource(type.labelRes)) }
                         )
                     }
                 }
@@ -426,7 +531,8 @@ fun SearchScreen(
                     }
                 }
                 searchingRecords && contactHits.isEmpty() &&
-                    favoriteHits.isEmpty() && visibleRecordHits.isEmpty() -> Box(
+                    favoriteHits.isEmpty() && visibleRecordHits.isEmpty() &&
+                    imageHits.isEmpty() && fileHits.isEmpty() -> Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
@@ -444,13 +550,26 @@ fun SearchScreen(
                 }
                 nothingFound -> EmptyState(
                     icon = Icons.Filled.Search,
-                    title = stringResource(R.string.search_none_title, trimmed),
+                    title = if (filter == SearchLogic.SearchFilter.ALL) {
+                        stringResource(R.string.search_none_title, trimmed)
+                    } else {
+                        // §102.3: say which type came up empty.
+                        stringResource(
+                            R.string.search_none_typed_title,
+                            trimmed,
+                            stringResource(filter.labelRes)
+                        )
+                    },
                     subtitle = stringResource(R.string.search_none_sub)
                 )
                 else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
                     if (showContacts && contactHits.isNotEmpty()) {
                         item(key = "contacts-header") {
-                            SectionHeader(stringResource(R.string.search_contacts))
+                            SectionHeader(
+                                stringResource(R.string.search_contacts),
+                                contactHits.size,
+                                onClick = { filter = SearchLogic.SearchFilter.CONTACTS }
+                            )
                         }
                         itemsIndexed(contactHits, key = { _, item -> "c-" + item.id }) { index, friend ->
                             Column {
@@ -481,120 +600,105 @@ fun SearchScreen(
                             }
                         }
                     }
-                    if (showRecords && visibleRecordHits.isNotEmpty()) {
+                    if (showMessages && visibleRecordHits.isNotEmpty()) {
                         item(key = "records-header") {
-                            SectionHeader(stringResource(R.string.search_records))
+                            SectionHeader(
+                                stringResource(R.string.search_filter_messages),
+                                visibleRecordHits.size,
+                                onClick = { filter = SearchLogic.SearchFilter.MESSAGES }
+                            )
                         }
                         itemsIndexed(visibleRecordHits, key = { _, item -> item.rowKey }) { index, row ->
                             Column {
-                                when (row) {
-                                    is RecordRow.Peer -> {
-                                        val hit = row.hit
-                                        val peer = hit.peer
-                                        ListItem(
-                                            headlineContent = {
-                                                Text(
-                                                    peer?.let { app.displayName(it) } ?: friendFallback,
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    fontWeight = FontWeight.Bold,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            },
-                                            supportingContent = {
-                                                HighlightedText(
-                                                    text = SearchLogic.makeSnippet(hit.plain, trimmed),
-                                                    query = trimmed,
-                                                    style = MaterialTheme.typography.bodyMedium
-                                                )
-                                            },
-                                            leadingContent = {
-                                                AvatarBlock(
-                                                    displayName = peer?.let { app.displayName(it) } ?: "?",
-                                                    username = peer?.username ?: hit.message.peerId(profile.id),
-                                                    size = 44,
-                                                    avatarPath = peer?.avatarPath
-                                                )
-                                            },
-                                            trailingContent = {
-                                                Text(
-                                                    ChatLogic.listTimeLabel(
-                                                        hit.message.createdMs, zone,
-                                                        System.currentTimeMillis(), timeLabels
-                                                    ),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            },
-                                            modifier = Modifier
-                                                .animateItem()
-                                                .clickableRow {
-                                                    rememberAndGo {
-                                                        // §56 F3: land on the message
-                                                        // itself, like the history pages.
-                                                        ChatJumpBus.request(
-                                                            isGroup = false,
-                                                            conversationId = hit.message.peerId(profile.id),
-                                                            messageId = hit.message.id
-                                                        )
-                                                        onOpenChat(hit.message.peerId(profile.id))
-                                                    }
-                                                }
-                                        )
-                                    }
-                                    is RecordRow.Group -> {
-                                        val hit = row.hit
-                                        ListItem(
-                                            headlineContent = {
-                                                Text(
-                                                    hit.groupName,
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    fontWeight = FontWeight.Bold,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            },
-                                            supportingContent = {
-                                                HighlightedText(
-                                                    text = hit.senderName + ": " +
-                                                        SearchLogic.makeSnippet(hit.plain, trimmed),
-                                                    query = trimmed,
-                                                    style = MaterialTheme.typography.bodyMedium
-                                                )
-                                            },
-                                            leadingContent = {
-                                                AvatarBlock(
-                                                    displayName = hit.groupName,
-                                                    username = hit.message.groupId,
-                                                    size = 44
-                                                )
-                                            },
-                                            trailingContent = {
-                                                Text(
-                                                    ChatLogic.listTimeLabel(
-                                                        hit.message.createdMs, zone,
-                                                        System.currentTimeMillis(), timeLabels
-                                                    ),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            },
-                                            modifier = Modifier
-                                                .animateItem()
-                                                .clickableRow {
-                                                    rememberAndGo {
-                                                        ChatJumpBus.request(
-                                                            isGroup = true,
-                                                            conversationId = hit.message.groupId,
-                                                            messageId = hit.message.id
-                                                        )
-                                                        onOpenGroupChat(hit.message.groupId)
-                                                    }
-                                                }
-                                        )
-                                    }
-                                }
+                                RecordRowItem(
+                                    row = row,
+                                    app = app,
+                                    profile = profile,
+                                    friendFallback = friendFallback,
+                                    timeLabels = timeLabels,
+                                    zone = zone,
+                                    trimmed = trimmed,
+                                    rememberAndGo = ::rememberAndGo,
+                                    onOpenChat = onOpenChat,
+                                    onOpenGroupChat = onOpenGroupChat
+                                )
                                 if (index < visibleRecordHits.lastIndex) {
+                                    GroupDivider(72.dp)
+                                }
+                            }
+                        }
+                    }
+                    if (showImages && imageHits.isNotEmpty()) {
+                        item(key = "images-header") {
+                            SectionHeader(
+                                stringResource(R.string.search_filter_images),
+                                imageHits.size,
+                                onClick = { filter = SearchLogic.SearchFilter.IMAGES }
+                            )
+                        }
+                        itemsIndexed(imageHits, key = { _, item -> item.rowKey }) { index, hit ->
+                            Column {
+                                MediaRowItem(
+                                    hit = hit,
+                                    timeLabels = timeLabels,
+                                    zone = zone,
+                                    rememberAndGo = ::rememberAndGo,
+                                    onOpenChat = onOpenChat,
+                                    onOpenGroupChat = onOpenGroupChat
+                                )
+                                if (index < imageHits.lastIndex) {
+                                    GroupDivider(72.dp)
+                                }
+                            }
+                        }
+                    }
+                    if (showFiles && fileHits.isNotEmpty()) {
+                        item(key = "files-header") {
+                            SectionHeader(
+                                stringResource(R.string.search_filter_files),
+                                fileHits.size,
+                                onClick = { filter = SearchLogic.SearchFilter.FILES }
+                            )
+                        }
+                        itemsIndexed(fileHits, key = { _, item -> item.rowKey }) { index, hit ->
+                            Column {
+                                MediaRowItem(
+                                    hit = hit,
+                                    timeLabels = timeLabels,
+                                    zone = zone,
+                                    rememberAndGo = ::rememberAndGo,
+                                    onOpenChat = onOpenChat,
+                                    onOpenGroupChat = onOpenGroupChat
+                                )
+                                if (index < fileHits.lastIndex) {
+                                    GroupDivider(72.dp)
+                                }
+                            }
+                        }
+                    }
+                    if (showLinks && linkHits.isNotEmpty()) {
+                        item(key = "links-header") {
+                            SectionHeader(
+                                stringResource(R.string.search_filter_links),
+                                linkHits.size,
+                                onClick = { filter = SearchLogic.SearchFilter.LINKS }
+                            )
+                        }
+                        itemsIndexed(linkHits, key = { _, item -> item.rowKey }) { index, row ->
+                            Column {
+                                RecordRowItem(
+                                    row = row,
+                                    app = app,
+                                    profile = profile,
+                                    friendFallback = friendFallback,
+                                    timeLabels = timeLabels,
+                                    zone = zone,
+                                    trimmed = trimmed,
+                                    rememberAndGo = ::rememberAndGo,
+                                    onOpenChat = onOpenChat,
+                                    onOpenGroupChat = onOpenGroupChat
+                                )
+                                if (index < linkHits.lastIndex) {
                                     GroupDivider(72.dp)
                                 }
                             }
@@ -602,7 +706,11 @@ fun SearchScreen(
                     }
                     if (showFavorites && favoriteHits.isNotEmpty()) {
                         item(key = "favorites-header") {
-                            SectionHeader(stringResource(com.tuxunchat.android.R.string.search_filter_favorites))
+                            SectionHeader(
+                                stringResource(com.tuxunchat.android.R.string.search_filter_favorites),
+                                favoriteHits.size,
+                                onClick = { filter = SearchLogic.SearchFilter.FAVORITES }
+                            )
                         }
                         itemsIndexed(favoriteHits, key = { _, item -> "f-" + item.id }) { index, entry ->
                             Column {
@@ -658,13 +766,225 @@ fun SearchScreen(
     }
 }
 
+/**
+ * One text record row (§56 F2/F3): the same rendering the messages
+ * section used inline, shared with the links section (§102.2) so
+ * both kinds of text hits jump to the message the same way.
+ */
 @Composable
-private fun SectionHeader(text: String) {
+private fun LazyItemScope.RecordRowItem(
+    row: RecordRow,
+    app: TuxunChatApp,
+    profile: Profile,
+    friendFallback: String,
+    timeLabels: ChatLogic.TimeLabels,
+    zone: ZoneId,
+    trimmed: String,
+    rememberAndGo: (() -> Unit) -> Unit,
+    onOpenChat: (String) -> Unit,
+    onOpenGroupChat: (String) -> Unit
+) {
+    when (row) {
+        is RecordRow.Peer -> {
+            val hit = row.hit
+            val peer = hit.peer
+            ListItem(
+                headlineContent = {
+                    Text(
+                        peer?.let { app.displayName(it) } ?: friendFallback,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                supportingContent = {
+                    HighlightedText(
+                        text = SearchLogic.makeSnippet(hit.plain, trimmed),
+                        query = trimmed,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                },
+                leadingContent = {
+                    AvatarBlock(
+                        displayName = peer?.let { app.displayName(it) } ?: "?",
+                        username = peer?.username ?: hit.message.peerId(profile.id),
+                        size = 44,
+                        avatarPath = peer?.avatarPath
+                    )
+                },
+                trailingContent = {
+                    Text(
+                        ChatLogic.listTimeLabel(
+                            hit.message.createdMs, zone,
+                            System.currentTimeMillis(), timeLabels
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                },
+                modifier = Modifier
+                    .animateItem()
+                    .clickableRow {
+                        rememberAndGo {
+                            // §56 F3: land on the message
+                            // itself, like the history pages.
+                            ChatJumpBus.request(
+                                isGroup = false,
+                                conversationId = hit.message.peerId(profile.id),
+                                messageId = hit.message.id
+                            )
+                            onOpenChat(hit.message.peerId(profile.id))
+                        }
+                    }
+            )
+        }
+        is RecordRow.Group -> {
+            val hit = row.hit
+            ListItem(
+                headlineContent = {
+                    Text(
+                        hit.groupName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                supportingContent = {
+                    HighlightedText(
+                        text = hit.senderName + ": " +
+                            SearchLogic.makeSnippet(hit.plain, trimmed),
+                        query = trimmed,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                },
+                leadingContent = {
+                    AvatarBlock(
+                        displayName = hit.groupName,
+                        username = hit.message.groupId,
+                        size = 44
+                    )
+                },
+                trailingContent = {
+                    Text(
+                        ChatLogic.listTimeLabel(
+                            hit.message.createdMs, zone,
+                            System.currentTimeMillis(), timeLabels
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                },
+                modifier = Modifier
+                    .animateItem()
+                    .clickableRow {
+                        rememberAndGo {
+                            ChatJumpBus.request(
+                                isGroup = true,
+                                conversationId = hit.message.groupId,
+                                messageId = hit.message.id
+                            )
+                            onOpenGroupChat(hit.message.groupId)
+                        }
+                    }
+            )
+        }
+    }
+}
+
+/**
+ * One image / video / voice row (§102.2): the headline is the
+ * conversation the attachment came from — the match key — with the
+ * kind and the time beside it. Tapping jumps to the message, like
+ * a record row.
+ */
+@Composable
+private fun LazyItemScope.MediaRowItem(
+    hit: MediaHit,
+    timeLabels: ChatLogic.TimeLabels,
+    zone: ZoneId,
+    rememberAndGo: (() -> Unit) -> Unit,
+    onOpenChat: (String) -> Unit,
+    onOpenGroupChat: (String) -> Unit
+) {
+    val kindLabel = when (hit.kind) {
+        SearchLogic.AttachmentKind.IMAGE ->
+            stringResource(R.string.chat_image_desc)
+        SearchLogic.AttachmentKind.VIDEO ->
+            stringResource(R.string.chat_video_desc)
+        SearchLogic.AttachmentKind.VOICE ->
+            stringResource(R.string.search_media_voice)
+    }
+    val kindIcon = when (hit.kind) {
+        SearchLogic.AttachmentKind.IMAGE -> Icons.Filled.Image
+        SearchLogic.AttachmentKind.VIDEO -> Icons.Filled.Videocam
+        SearchLogic.AttachmentKind.VOICE -> Icons.Filled.Mic
+    }
+    ListItem(
+        headlineContent = {
+            Text(
+                hit.title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        supportingContent = {
+            Text(
+                kindLabel,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        leadingContent = {
+            Icon(kindIcon, contentDescription = null)
+        },
+        trailingContent = {
+            Text(
+                ChatLogic.listTimeLabel(
+                    hit.createdMs, zone,
+                    System.currentTimeMillis(), timeLabels
+                ),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        },
+        modifier = Modifier
+            .animateItem()
+            .clickableRow {
+                rememberAndGo {
+                    ChatJumpBus.request(
+                        isGroup = hit.isGroup,
+                        conversationId = hit.conversationId,
+                        messageId = hit.messageId
+                    )
+                    if (hit.isGroup) onOpenGroupChat(hit.conversationId)
+                    else onOpenChat(hit.conversationId)
+                }
+            }
+    )
+}
+
+/**
+ * Section header with a hit count (§102.2): "好友（3）". Tapping
+ * jumps to that type's filter; in single-type mode the header is
+ * already that type, so [onClick] is only set in the grouped view.
+ */
+@Composable
+private fun SectionHeader(
+    text: String,
+    count: Int,
+    onClick: (() -> Unit)? = null
+) {
+    val base = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
     Text(
-        text = text,
+        text = "$text（$count）",
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+        modifier = if (onClick != null) base.clickableRow(onClick) else base
     )
 }
 

@@ -583,7 +583,7 @@
     <string name="search_recent">最近搜索</string>
     <string name="search_recent_clear">清除</string>
     <string name="search_empty_title">搜点什么试试</string>
-    <string name="search_empty_sub">能搜好友的名字，也能搜你们聊过的话——在本机解密后搜，不经过服务器</string>
+    <string name="search_empty_sub">能搜好友的名字、聊过的话，也能按会话找图片、文件和链接——在本机解密后搜，不经过服务器</string>
     <string name="search_none_title">没找到「%1$s」</string>
     <string name="search_none_sub">换个词试试，或者先去聊几句，记录攒起来就好搜了</string>
     <string name="search_contacts">好友</string>

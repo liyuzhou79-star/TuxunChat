@@ -7,6 +7,64 @@ package com.tuxunchat.android.data
  */
 object SearchLogic {
 
+    /**
+     * Result-type filter for the global search page (§102.1).
+     * ALL is the grouped view; every other value shows one section
+     * only. [labelRes] points at the chip/section label strings
+     * (new keys live in strings_v2340.xml; ALL / CONTACTS /
+     * FAVORITES reuse the §18.14 keys).
+     */
+    enum class SearchFilter(val labelRes: Int) {
+        ALL(com.tuxunchat.android.R.string.search_filter_all),
+        CONTACTS(com.tuxunchat.android.R.string.search_filter_contacts),
+        MESSAGES(com.tuxunchat.android.R.string.search_filter_messages),
+        IMAGES(com.tuxunchat.android.R.string.search_filter_images),
+        FILES(com.tuxunchat.android.R.string.search_filter_files),
+        LINKS(com.tuxunchat.android.R.string.search_filter_links),
+        FAVORITES(com.tuxunchat.android.R.string.search_filter_favorites)
+    }
+
+    /**
+     * URL detector for the LINKS type (§102.1): same shape as
+     * VideoLinkLogic's inline pattern, kept here as the single
+     * source so search and the link cards never drift apart.
+     */
+    val URL_REGEX = Regex("https?://[^\\s<>\"'）】」]+")
+
+    /** True when [text] contains at least one http(s) URL. */
+    fun containsUrl(text: String): Boolean = URL_REGEX.containsMatchIn(text)
+
+    /** Every http(s) URL in [text], in order. */
+    fun extractUrls(text: String): List<String> =
+        URL_REGEX.findAll(text).map { it.value }.toList()
+
+    /**
+     * Attachment kinds for the IMAGES / FILES types (§102.1). This
+     * app has no document message type — attachments are image /
+     * video / voice / sticker only — so FILES means video + voice
+     * (the two non-image kinds on the chat-files page), and stickers
+     * belong to no search type at all.
+     */
+    enum class AttachmentKind { IMAGE, VIDEO, VOICE }
+
+    /**
+     * Classifies an attachment row from its type predicates, or null
+     * when the row is not a searchable attachment (sticker, or a
+     * plain text row passed in by mistake).
+     */
+    fun attachmentKind(
+        isImage: Boolean,
+        isVoice: Boolean,
+        isVideo: Boolean,
+        isSticker: Boolean
+    ): AttachmentKind? = when {
+        isSticker -> null
+        isVoice -> AttachmentKind.VOICE
+        isVideo -> AttachmentKind.VIDEO
+        isImage -> AttachmentKind.IMAGE
+        else -> null
+    }
+
     /** A run of text; [highlighted] runs are the matched keyword. */
     data class Segment(val text: String, val highlighted: Boolean)
 

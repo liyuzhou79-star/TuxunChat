@@ -142,4 +142,57 @@ class SearchLogicTest {
         val snippet = SearchLogic.makeSnippet(text, "ＫＥＹＷＯＲＤ", radius = 5)
         assertEquals("…aaaaaKEYWORDbbbbb…", snippet)
     }
+
+    // §102.1: URL detection for the LINKS type.
+
+    @Test
+    fun containsUrl_httpAndHttps() {
+        assertTrue(SearchLogic.containsUrl("看这个 https://example.com/a 很棒"))
+        assertTrue(SearchLogic.containsUrl("http://x.co"))
+        assertTrue(SearchLogic.containsUrl("先去 https://a.b/c 再回"))
+    }
+
+    @Test
+    fun containsUrl_noUrl() {
+        assertFalse(SearchLogic.containsUrl("今天天气很好"))
+        assertFalse(SearchLogic.containsUrl("ftp://x.co 不算"))
+        assertFalse(SearchLogic.containsUrl("example.com 没协议不算"))
+    }
+
+    @Test
+    fun containsUrl_empty() {
+        assertFalse(SearchLogic.containsUrl(""))
+        assertFalse(SearchLogic.containsUrl("   "))
+    }
+
+    @Test
+    fun extractUrls_truncatesAtChinesePunctuation() {
+        assertEquals(
+            listOf("https://example.com/x"),
+            SearchLogic.extractUrls("看这个 https://example.com/x）好")
+        )
+        assertEquals(
+            listOf("https://a.b/c", "http://d.e/f"),
+            SearchLogic.extractUrls("https://a.b/c 和 http://d.e/f 两个")
+        )
+        assertEquals(emptyList<String>(), SearchLogic.extractUrls("没有链接"))
+    }
+
+    @Test
+    fun attachmentKind_branches() {
+        assertEquals(
+            SearchLogic.AttachmentKind.IMAGE,
+            SearchLogic.attachmentKind(true, false, false, false)
+        )
+        assertEquals(
+            SearchLogic.AttachmentKind.VIDEO,
+            SearchLogic.attachmentKind(false, false, true, false)
+        )
+        assertEquals(
+            SearchLogic.AttachmentKind.VOICE,
+            SearchLogic.attachmentKind(false, true, false, false)
+        )
+        assertEquals(null, SearchLogic.attachmentKind(false, false, false, true))
+        assertEquals(null, SearchLogic.attachmentKind(false, false, false, false))
+    }
 }

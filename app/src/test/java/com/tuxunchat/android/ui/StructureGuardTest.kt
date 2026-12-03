@@ -7200,15 +7200,113 @@ class StructureGuardTest {
             )
         }
 
-        // §101.2: version bump; no new permissions, no new schema.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.39 / versionCode 91 (§101.2)",
-            gradle.contains("versionCode = 91") &&
-                gradle.contains("versionName = \"2.3.39\"")
-        )
+        // §101.2: the version nail (2.3.39 / vc91) retired to
+        // §102 — the version is pinned by the newest guard only.
         assertTrue(
             "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§101.2)",
+            File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
+                File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
+                File(projectRoot, "schema-v21.sql").readText()
+                    .contains("case when p_kind = 'gift' then 'gift_out'") &&
+                File(projectRoot, "schema-v22.sql").readText().contains("tcpay_checkins") &&
+                File(projectRoot, "schema-v23.sql").readText().contains("group_join_requests") &&
+                File(projectRoot, "schema-v24.sql").readText()
+                    .contains("group_transfer_ownership")
+        )
+    }
+
+    /**
+     * §102 guards (v2.3.40): search by type — seven filter chips
+     * in order, section headers carry counts and jump to their
+     * filter, per-type empty copy, temp rows stay out of every
+     * type, links derive from text rows, and the new strings exist
+     * in both languages.
+     */
+    @Test
+    fun v2340_searchByTypeStaysWired() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §102.1: the filter enum — seven types in order, labels wired.
+        val logic = File(root, "data/SearchLogic.kt").readText()
+        assertTrue(
+            "SearchFilter lists all seven types in order (§102.1)",
+            logic.contains("enum class SearchFilter") &&
+                logic.indexOf("ALL(") < logic.indexOf("CONTACTS(") &&
+                logic.indexOf("CONTACTS(") < logic.indexOf("MESSAGES(") &&
+                logic.indexOf("MESSAGES(") < logic.indexOf("IMAGES(") &&
+                logic.indexOf("IMAGES(") < logic.indexOf("FILES(") &&
+                logic.indexOf("FILES(") < logic.indexOf("LINKS(") &&
+                logic.indexOf("LINKS(") < logic.indexOf("FAVORITES(")
+        )
+        assertTrue(
+            "URL detection and attachment classification live in SearchLogic (§102.1/§102.4)",
+            logic.contains("fun containsUrl(text: String): Boolean") &&
+                logic.contains("fun extractUrls(text: String): List<String>") &&
+                logic.contains("fun attachmentKind(") &&
+                logic.contains("enum class AttachmentKind")
+        )
+
+        // §102.2/§102.3: headers carry counts and jump to their filter;
+        // the per-type empty copy is used off ALL.
+        val screen = File(root, "ui/chats/SearchScreen.kt").readText()
+        assertTrue(
+            "section headers carry counts and jump to their filter (§102.2)",
+            screen.contains("private fun SectionHeader(") &&
+                screen.contains("text = \"\$text（\$count）\"") &&
+                screen.contains("onClick = { filter = SearchLogic.SearchFilter.MESSAGES }") &&
+                screen.contains("onClick = { filter = SearchLogic.SearchFilter.IMAGES }") &&
+                screen.contains("onClick = { filter = SearchLogic.SearchFilter.FILES }") &&
+                screen.contains("onClick = { filter = SearchLogic.SearchFilter.LINKS }")
+        )
+        assertTrue(
+            "per-type empty copy names the type (§102.3)",
+            screen.contains("search_none_typed_title") &&
+                screen.contains("stringResource(filter.labelRes)")
+        )
+        // §102.4: media rows ride the same scan pass; temp rows stay
+        // out of every type; links derive from text rows.
+        assertTrue(
+            "media hits come from the same scan pass (§102.4)",
+            screen.contains("data class ScanResult(") &&
+                screen.contains("mediaHits = scan.media")
+        )
+        assertTrue(
+            "temp rows never surface in search, any type (§60 F5)",
+            screen.contains("message.tempId != null")
+        )
+        assertTrue(
+            "link rows derive from text rows (§102.1)",
+            screen.contains("visibleRecordHits.filter { SearchLogic.containsUrl(it.plain) }")
+        )
+
+        // §102.5: the six new strings exist in both languages.
+        for (dirName in listOf("values", "values-en")) {
+            val text = File(resDir, "$dirName/strings_v2340.xml").readText()
+            for (key in listOf(
+                "search_filter_messages", "search_filter_images",
+                "search_filter_files", "search_filter_links",
+                "search_none_typed_title", "search_media_voice"
+            )) {
+                assertTrue(
+                    "strings_v2340 carries $key in $dirName (§102.5)",
+                    text.contains("name=\"$key\"")
+                )
+            }
+        }
+
+        // §102.6: version bump; no new permissions, no new schema.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.40 / versionCode 92 (§102.6)",
+            gradle.contains("versionCode = 92") &&
+                gradle.contains("versionName = \"2.3.40\"")
+        )
+        assertTrue(
+            "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§102.6)",
             File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
                 File(projectRoot, "schema-v20.sql").readText().contains("music_title") &&
                 File(projectRoot, "schema-v21.sql").readText()
