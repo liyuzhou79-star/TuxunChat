@@ -2232,7 +2232,7 @@ fun MergeForwardCard(
                 )
                 if (first != null) {
                     Text(
-                        "${first.senderName}：$firstSummary",
+                        "${first.senderName}${androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.label_separator)}$firstSummary",
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 2,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
