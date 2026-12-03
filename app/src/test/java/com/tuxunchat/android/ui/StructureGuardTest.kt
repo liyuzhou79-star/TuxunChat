@@ -9883,8 +9883,8 @@ class StructureGuardTest {
      * §119: FCM system push + group creation via RPC, finished —
      * the client calls create_group_with_members (schema-v25) and
      * uploads its push token to push_tokens (schema-v26). Version
-     * nail is 2.3.58 / vc110 (§121); new schemas v27/v28/v29;
-     * v19–v26 untouched.
+     * nail was 2.3.58 / vc110 (§121), moved to v2359_session in
+     * §122; new schemas v27/v28/v29; v19–v26 untouched.
      */
     @Test
     fun v2357_session() {
@@ -9895,14 +9895,9 @@ class StructureGuardTest {
         val resDir = File(root, "../../../../res").canonicalFile
 
         // §120.3: version bump; v19–v25 untouched.
-        // §121: the nail moves to 2.3.58 / vc110 — the version
-        // pin lives only in the newest guard test.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.58 / versionCode 110 (§121)",
-            gradle.contains("versionCode = 110") &&
-                gradle.contains("versionName = \"2.3.58\"")
-        )
+        // §122: the version nail moved to v2359_session — the pin
+        // lives only in the newest guard test, so this guard no
+        // longer pins a version.
         assertTrue(
             "schema-v19/v20/v21/v22/v23/v24 are untouched by this version (§120.3)",
             File(projectRoot, "schema-v19.sql").readText().contains("tcpay_wallets") &&
@@ -9922,14 +9917,8 @@ class StructureGuardTest {
                 md5Hex(v25) == "15077a456f851c47f2fc4e5ef038f4b9"
         )
 
-        // §120.3: the About log tops at v2.3.58, v2.3.57 is history.
-        // §121: the top moves with the version pin.
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.58 with v2.3.57 as history (§121)",
-            meScreens.contains("Triple(\"v2.3.58\", true, R.string.about_log_2358)") &&
-                meScreens.contains("Triple(\"v2.3.57\", false, R.string.about_log_2357)")
-        )
+        // §122: the About top moved to v2359_session with the
+        // version pin — v2.3.59 tops there, v2.3.58 is history.
 
         // §120.3: the new strings exist in both locales, same keys.
         val zh57 = Regex("name=\"([^\"]+)\"")
