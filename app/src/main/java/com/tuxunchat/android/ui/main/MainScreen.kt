@@ -11,6 +11,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -148,6 +149,7 @@ import com.tuxunchat.android.data.TempRoomListLogic
 import com.tuxunchat.android.data.TransferPendingLogic
 import com.tuxunchat.android.data.previewNeedsDecrypt
 import com.tuxunchat.android.util.DragBadgeLogic
+import com.tuxunchat.android.util.MutedDotLogic
 import java.time.ZoneId
 import java.util.Base64
 import kotlinx.coroutines.delay
