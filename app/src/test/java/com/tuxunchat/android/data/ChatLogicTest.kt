@@ -1,6 +1,7 @@
 package com.tuxunchat.android.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -286,6 +287,84 @@ class ChatLogicTest {
         val convs = ChatLogic.buildConversations(messages, me, states)
         assertEquals(1, convs.size)
         assertEquals("a1", convs[0].lastMessage.id)
+    }
+
+    // ---- two-way wipe notice in the conversation list (§142 F1) ----
+
+    @Test
+    fun conversations_wipeNoticeCreatesRow() {
+        // No friend notice at all (pre-§28.8 friendship): the row
+        // still exists, and its preview is the wipe line, not a
+        // vanished conversation.
+        val states = mapOf(peer to ConvState(wipeNoticeMs = 700))
+        val convs = ChatLogic.buildConversations(emptyList(), me, states)
+        assertEquals(1, convs.size)
+        assertEquals(peer, convs[0].peerId)
+        assertTrue(convs[0].lastMessage.isWipeNotice())
+        assertEquals(700L, convs[0].lastMessage.createdMs)
+        // The wipe notice never counts as unread.
+        assertEquals(0, convs[0].unread)
+    }
+
+    @Test
+    fun conversations_wipeNoticeBeatsFriendNotice() {
+        // The wipe is always later than the establishment, so the
+        // wipe line wins — never the stale "你们已是好友" preview
+        // at the old establishment time.
+        val states = mapOf(
+            peer to ConvState(friendNoticeMs = 500, wipeNoticeMs = 700)
+        )
+        val convs = ChatLogic.buildConversations(emptyList(), me, states)
+        assertEquals(1, convs.size)
+        assertTrue(convs[0].lastMessage.isWipeNotice())
+        assertFalse(convs[0].lastMessage.isFriendNotice())
+        assertEquals(700L, convs[0].lastMessage.createdMs)
+    }
+
+    @Test
+    fun conversations_wipeNoticeSortsByWipeTime() {
+        val messages = listOf(msg("b1", "other", me, 200))
+        val states = mapOf(peer to ConvState(wipeNoticeMs = 900))
+        val convs = ChatLogic.buildConversations(messages, me, states)
+        assertEquals(peer, convs[0].peerId) // wipe at 900 is newest
+        assertEquals("other", convs[1].peerId)
+    }
+
+    @Test
+    fun conversations_wipeNoticeStaysHiddenAfterDelete() {
+        // Deleted after the wipe: the hide stamp wins.
+        val hidden = mapOf(
+            peer to ConvState(wipeNoticeMs = 500, hiddenUntilMs = 800)
+        )
+        assertTrue(ChatLogic.buildConversations(emptyList(), me, hidden).isEmpty())
+        // A later wipe resurfaces it.
+        val reborn = mapOf(
+            peer to ConvState(wipeNoticeMs = 900, hiddenUntilMs = 800)
+        )
+        assertEquals(
+            1, ChatLogic.buildConversations(emptyList(), me, reborn).size
+        )
+    }
+
+    @Test
+    fun conversations_wipeNoticeYieldsToRealMessages() {
+        // A message sent after the wipe is the real summary — the
+        // wipe line stays inside the timeline, not in the list.
+        val messages = listOf(msg("a1", peer, me, 1000))
+        val states = mapOf(peer to ConvState(wipeNoticeMs = 900))
+        val convs = ChatLogic.buildConversations(messages, me, states)
+        assertEquals(1, convs.size)
+        assertEquals("a1", convs[0].lastMessage.id)
+    }
+
+    @Test
+    fun conversations_wipeNoticeMarkedUnread() {
+        val states = mapOf(
+            peer to ConvState(wipeNoticeMs = 700, markedUnread = true)
+        )
+        assertEquals(
+            1, ChatLogic.buildConversations(emptyList(), me, states)[0].unread
+        )
     }
 
     @Test

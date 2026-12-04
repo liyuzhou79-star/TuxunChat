@@ -144,13 +144,21 @@ class PreviewLedgerTest {
     @Test
     fun needsDecryptSkipsKindsWhoseLabelWins() {
         // Recall / video / voice / image / sticker / friend notice
-        // previews never read the decrypted body.
+        // / wipe notice previews never read the decrypted body.
         assertFalse(previewNeedsDecrypt(true, false, false, false, false, false))
         assertFalse(previewNeedsDecrypt(false, true, false, false, false, false))
         assertFalse(previewNeedsDecrypt(false, false, true, false, false, false))
         assertFalse(previewNeedsDecrypt(false, false, false, true, false, false))
         assertFalse(previewNeedsDecrypt(false, false, false, false, true, false))
         assertFalse(previewNeedsDecrypt(false, false, false, false, false, true))
+        // §142 F1: a wipe notice is an empty-ciphertext synthetic
+        // row — decrypting it would land on "cannot decrypt".
+        assertFalse(
+            previewNeedsDecrypt(
+                false, false, false, false, false, false,
+                isWipeNotice = true
+            )
+        )
         // A plain text row is the one case that needs the envelope.
         assertTrue(previewNeedsDecrypt(false, false, false, false, false, false))
     }

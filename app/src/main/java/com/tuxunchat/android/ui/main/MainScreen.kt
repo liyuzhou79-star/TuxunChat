@@ -1239,6 +1239,8 @@ private fun ChatsTab(
                     ),
                     muted = convStates[row.summary.peerId]?.muted == true,
                     zone = zone,
+                    // §142 F1: the wipe-notice preview reads who wiped.
+                    myId = profile.id,
                     // §118.1: this peer's unclaimed transfers +
                     // their server states — the red [转账] flag.
                     pendingTransfers =
@@ -1794,6 +1796,9 @@ private fun ConversationRow(
     peerState: Relations.PeerConvState,
     muted: Boolean,
     zone: ZoneId,
+    // §142 F1: the wipe-notice preview needs to know who wiped —
+    // the row's own wording differs per side.
+    myId: String,
     // §118.1: this peer's unclaimed transfers (transfer id ->
     // created ms) + their server states — the red [转账] flag
     // reads the store × the cache, and the last message's own
@@ -1825,7 +1830,8 @@ private fun ConversationRow(
     val previews by app.previews.states.collectAsState()
     val needsDecrypt = previewNeedsDecrypt(
         last.isRecalled, last.isVideo(), last.isVoice(),
-        last.isImage(), last.isSticker(), last.isFriendNotice()
+        last.isImage(), last.isSticker(), last.isFriendNotice(),
+        isWipeNotice = last.isWipeNotice()
     )
     val previewKey = PreviewKeys.peer(last.id)
     val previewToken = PreviewKeys.token(
@@ -1850,8 +1856,16 @@ private fun ConversationRow(
     val previewPending = needsDecrypt && previewEntry == null &&
         (peerKey != null || !peerAttempted)
     // §28.8: a notice-only conversation previews the notice itself.
+    // §142 F1: a wipe-notice row previews the wipe line — the
+    // wording differs per side (sender is the wiper by
+    // construction, so isMine reads it correctly on both ends).
     val summaryText = if (last.isFriendNotice()) {
         stringResource(R.string.chat_friend_notice)
+    } else if (last.isWipeNotice()) {
+        stringResource(
+            if (last.isMine(myId)) R.string.chat_wiped_by_me
+            else R.string.chat_wiped_by_peer
+        )
     } else if (previewPending) {
         ""
     } else {

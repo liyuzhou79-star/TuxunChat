@@ -11046,14 +11046,9 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §141: the nail moves to 2.3.78 / vc130 — the version
-        // pin lives only in the newest guard test.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.78 / versionCode 130 (§141)",
-            gradle.contains("versionCode = 130") &&
-                gradle.contains("versionName = \"2.3.78\"")
-        )
+        // §142: the version pin and the About-top pin moved to
+        // v2379_session with the version nail — this test keeps
+        // only the schema md5 pins and the strings pins.
         // §141: no new schema this version — the v19–v29 pins
         // carry over unchanged from §133.
         val pinnedMd5 = mapOf(
@@ -11077,13 +11072,8 @@ class StructureGuardTest {
             )
         }
 
-        // §141: the About log tops at v2.3.78, v2.3.77 is history.
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.78 with v2.3.77 as history (§141)",
-            meScreens.contains("Triple(\"v2.3.78\", true, R.string.about_log_2378)") &&
-                meScreens.contains("Triple(\"v2.3.77\", false, R.string.about_log_2377)")
-        )
+        // §142: the About-top pin moved to v2379_session with
+        // the version nail (2.3.78 is history now).
 
         // §141: the new strings exist in both locales, same keys.
         val zh78 = Regex("name=\"([^\"]+)\"")
@@ -11100,6 +11090,121 @@ class StructureGuardTest {
                         "about_log_2378"
                     )
                 )
+        )
+    }
+
+    @Test
+    fun v2379_session() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §142: the nail moves to 2.3.79 / vc131 — the version
+        // pin lives only in the newest guard test.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.79 / versionCode 131 (§142)",
+            gradle.contains("versionCode = 131") &&
+                gradle.contains("versionName = \"2.3.79\"")
+        )
+        // §142: no new schema this version — the v19–v29 pins
+        // carry over unchanged from §133.
+        val pinnedMd5 = mapOf(
+            "schema-v19.sql" to "621d7c6783062518aeba0f17b6c67038",
+            "schema-v20.sql" to "77f686eabb2257c1e33888cea2c6d6a2",
+            "schema-v21.sql" to "58d2f78bb53913e3a1ab05d2ae53c0de",
+            "schema-v22.sql" to "e6a7325a2e833fb5f02b0e2e78e4851c",
+            "schema-v23.sql" to "fb85e00e4a82a3c96979533769deb747",
+            "schema-v24.sql" to "adaec838a6516c4680ebafe0e3e1a962",
+            "schema-v25.sql" to "15077a456f851c47f2fc4e5ef038f4b9",
+            "schema-v26.sql" to "f20c943325248cf1ffb78c2c33c49fe2",
+            "schema-v27.sql" to "6c5c6041c6f647195161e5cbe0e3721b",
+            "schema-v28.sql" to "bc372ecae760a63fefcd199f9fbe6d9c",
+            "schema-v29.sql" to "1ec006fe96a742e3019b04273fb94924"
+        )
+        for ((name, md5) in pinnedMd5) {
+            val file = File(projectRoot, name)
+            assertTrue(
+                "$name md5 is pinned (§133)",
+                file.exists() && md5Hex(file) == md5
+            )
+        }
+
+        // §142: the About log tops at v2.3.79, v2.3.78 is history.
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.79 with v2.3.78 as history (§142)",
+            meScreens.contains("Triple(\"v2.3.79\", true, R.string.about_log_2379)") &&
+                meScreens.contains("Triple(\"v2.3.78\", false, R.string.about_log_2378)")
+        )
+
+        // §142: the new strings exist in both locales, same keys.
+        val zh79 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2379.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en79 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2379.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2379 must exist in both locales with the same keys (§142)",
+            zh79.isNotEmpty() && zh79 == en79 &&
+                zh79.containsAll(
+                    listOf(
+                        "about_log_2379"
+                    )
+                )
+        )
+    }
+
+    /**
+     * §142 F1: after a two-way wipe the conversation list showed
+     * the stale friend-establishment notice ("你们已是好友", old
+     * establishment time) — or no row at all when friendNoticeMs
+     * was 0 — because buildConversations only knew two row
+     * sources (real messages, friend notice) and never built a
+     * summary from wipeNoticeMs, even though applyWipe resets
+     * hiddenUntilMs to 0 precisely so the wipe line resurfaces.
+     * The fix is three-wired: buildConversations emits a wipe
+     * summary (wipe beats the friend notice, a delete after the
+     * wipe still hides the row), previewNeedsDecrypt skips wipe
+     * rows (empty ciphertext must never land on "cannot
+     * decrypt"), and the peer row previews the wipe line with
+     * the per-side wording (ConversationRow takes myId).
+     */
+    @Test
+    fun v2379_wipe_notice_in_list() {
+        val root = mainSourceRoot()
+        val chatLogic = File(root, "data/ChatLogic.kt").readText()
+        assertTrue(
+            "buildConversations must emit a wipe summary when the wipe is past the hide stamp (§142 F1)",
+            chatLogic.contains(
+                "if (state.wipeNoticeMs > 0L && state.wipeNoticeMs > state.hiddenUntilMs)"
+            ) && chatLogic.contains(
+                "peerId, myId, state.wipeNoticeMs, state.wipeNoticeByMe"
+            )
+        )
+        val assembler = File(root, "data/PreviewAssembler.kt").readText()
+        assertTrue(
+            "previewNeedsDecrypt must skip wipe notices (§142 F1)",
+            assembler.contains("isWipeNotice: Boolean = false") &&
+                assembler.contains("!isFriendNotice && !isWipeNotice")
+        )
+        val main = File(root, "ui/main/MainScreen.kt").readText()
+        assertTrue(
+            "the peer row must preview the wipe line with per-side wording (§142 F1)",
+            main.contains("isWipeNotice = last.isWipeNotice()") &&
+                main.contains("if (last.isMine(myId)) R.string.chat_wiped_by_me") &&
+                main.contains("else R.string.chat_wiped_by_peer")
+        )
+        assertTrue(
+            "ConversationRow must take myId for the wipe preview (§142 F1)",
+            main.contains(
+                "// §142 F1: the wipe-notice preview needs to know who wiped"
+            ) && main.contains(
+                "// §142 F1: the wipe-notice preview reads who wiped."
+            )
         )
     }
 

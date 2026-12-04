@@ -48,11 +48,11 @@ object PreviewKeys {
 
 /**
  * Whether a row's preview needs the decrypted envelope at all.
- * Kind labels (video / voice / image / sticker), the recall line
- * and the friend notice all win over the decoded body in
- * `summaryTextFor`, so those rows never decrypt and never pend —
- * the synchronous version computed them anyway and threw the
- * result away.
+ * Kind labels (video / voice / image / sticker), the recall line,
+ * the friend notice and the wipe notice all win over the decoded
+ * body in `summaryTextFor`, so those rows never decrypt and never
+ * pend — the synchronous version computed them anyway and threw
+ * the result away.
  */
 fun previewNeedsDecrypt(
     isRecalled: Boolean,
@@ -60,9 +60,13 @@ fun previewNeedsDecrypt(
     isVoice: Boolean,
     isImage: Boolean,
     isSticker: Boolean,
-    isFriendNotice: Boolean
+    isFriendNotice: Boolean,
+    // §142 F1: a wipe notice is an empty-ciphertext synthetic row —
+    // decrypting it would land on the "cannot decrypt" label.
+    isWipeNotice: Boolean = false
 ): Boolean =
-    !isRecalled && !isVideo && !isVoice && !isImage && !isSticker && !isFriendNotice
+    !isRecalled && !isVideo && !isVoice && !isImage && !isSticker &&
+        !isFriendNotice && !isWipeNotice
 
 /**
  * The pure bookkeeping behind [PreviewAssembler].

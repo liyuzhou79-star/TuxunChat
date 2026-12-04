@@ -436,6 +436,27 @@ object ChatLogic {
         val present = summaries.mapTo(HashSet()) { it.peerId }
         val noticeSummaries = convStates.entries.mapNotNull { (peerId, state) ->
             if (peerId == myId || peerId in present) return@mapNotNull null
+            // §142 F1: a two-way wipe leaves a list row too — the
+            // wipe notice itself. applyWipe resets hiddenUntilMs
+            // to 0 so the line resurfaces; without this branch
+            // the row fell through to the friend notice below
+            // (stale "你们已是好友" preview, old establishment
+            // time) or vanished entirely when friendNoticeMs was
+            // 0. The wipe is always later than the establishment,
+            // so it wins over the friend notice; a delete after
+            // the wipe (hiddenUntilMs past the wipe) still hides
+            // the row, same as the friend notice.
+            if (state.wipeNoticeMs > 0L && state.wipeNoticeMs > state.hiddenUntilMs) {
+                return@mapNotNull ConversationSummary(
+                    peerId = peerId,
+                    lastMessage = wipeNoticeMessage(
+                        peerId, myId, state.wipeNoticeMs, state.wipeNoticeByMe
+                    ),
+                    // §99.1: a notice-only row can be marked unread too.
+                    unread = if (state.markedUnread) 1 else 0,
+                    pinned = state.pinned
+                )
+            }
             if (state.friendNoticeMs <= 0L) return@mapNotNull null
             if (state.friendNoticeMs <= state.hiddenUntilMs) return@mapNotNull null
             ConversationSummary(
