@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.77 (§140): call + screen-share + account-security sweep — in a voice call, when both sides share their screens at once, the two chips no longer stack on top of each other; the call notification title now follows the call state instead of reading "in progress" while still ringing. Payment re-checked as every version: PIN, transfers, packets and the error classifier all as before. -->
+<resources>
+    <string name="about_log_2377">Call + screen-share + account-security sweep: in a voice call, when both sides share their screens at once, the two chips now stack one above the other instead of overlapping; the call notification title now follows the call state — "Voice call" while ringing, "Waiting for them to answer…" while dialling, and "Voice call in progress" only once connected. The whole call, screen-share and account-security chain was checked. Payment re-checked as every version: PIN, transfers, packets and the error classifier all as before.</string>
+</resources>

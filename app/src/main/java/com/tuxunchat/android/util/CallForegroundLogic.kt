@@ -1,5 +1,6 @@
 package com.tuxunchat.android.util
 
+import com.tuxunchat.android.R
 import com.tuxunchat.android.data.CallState
 
 /**
@@ -34,5 +35,27 @@ object CallForegroundLogic {
         is CallState.Incoming -> state.video
         is CallState.InCall -> state.video
         else -> false
+    }
+
+    /**
+     * §140.1 F2: the ongoing-call notification's title follows
+     * the call state, not just the video flag. Before this, a
+     * still-ringing call already read "Voice call in progress"
+     * in the shade — the call had not connected yet. Ringing
+     * states get their own wording; only a connected call says
+     * it is in progress. Idle/Ended fall back to the voice
+     * in-progress title (the service is stopped by then, so the
+     * value is never shown). All four strings already exist in
+     * both locales; no new copy is added.
+     */
+    fun notificationTitleRes(state: CallState): Int = when (state) {
+        is CallState.Incoming ->
+            if (state.video) R.string.call_video_incoming
+            else R.string.call_voice_incoming
+        is CallState.Outgoing -> R.string.call_waiting
+        is CallState.InCall ->
+            if (state.video) R.string.call_ongoing_title_video
+            else R.string.call_ongoing_title_voice
+        else -> R.string.call_ongoing_title_voice
     }
 }

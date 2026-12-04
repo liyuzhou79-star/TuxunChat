@@ -129,15 +129,9 @@ class CallForegroundService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(applicationInfo.icon)
-            .setContentTitle(
-                getString(
-                    if (CallForegroundLogic.isVideo(state)) {
-                        R.string.call_ongoing_title_video
-                    } else {
-                        R.string.call_ongoing_title_voice
-                    }
-                )
-            )
+            // §140.1 F2: the title follows the call state — a
+            // ringing call no longer reads as already in progress.
+            .setContentTitle(getString(CallForegroundLogic.notificationTitleRes(state)))
             .setContentText(getString(R.string.call_ongoing_body))
             .setContentIntent(openApp)
             .setOngoing(true)

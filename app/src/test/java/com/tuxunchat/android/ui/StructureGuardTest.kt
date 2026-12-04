@@ -10932,14 +10932,9 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §139: the nail moves to 2.3.76 / vc128 — the version
-        // pin lives only in the newest guard test.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.76 / versionCode 128 (§139)",
-            gradle.contains("versionCode = 128") &&
-                gradle.contains("versionName = \"2.3.76\"")
-        )
+        // §140: the version pin and the About-top pin moved to
+        // v2377_session with the version nail — this test keeps
+        // only the schema md5 pins and the strings pins.
         // §139: no new schema this version — the v19–v29 pins
         // carry over unchanged from §133.
         val pinnedMd5 = mapOf(
@@ -10963,13 +10958,8 @@ class StructureGuardTest {
             )
         }
 
-        // §139: the About log tops at v2.3.76, v2.3.75 is history.
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.76 with v2.3.75 as history (§139)",
-            meScreens.contains("Triple(\"v2.3.76\", true, R.string.about_log_2376)") &&
-                meScreens.contains("Triple(\"v2.3.75\", false, R.string.about_log_2375)")
-        )
+        // §140: the About-top pin moved to v2377_session with
+        // the version nail (2.3.76 is history now).
 
         // §139: the new strings exist in both locales, same keys.
         val zh76 = Regex("name=\"([^\"]+)\"")
@@ -10988,6 +10978,71 @@ class StructureGuardTest {
                         "call_ongoing_title_voice",
                         "call_ongoing_title_video",
                         "call_ongoing_body"
+                    )
+                )
+        )
+    }
+
+    @Test
+    fun v2377_session() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §140: the nail moves to 2.3.77 / vc129 — the version
+        // pin lives only in the newest guard test.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.77 / versionCode 129 (§140)",
+            gradle.contains("versionCode = 129") &&
+                gradle.contains("versionName = \"2.3.77\"")
+        )
+        // §140: no new schema this version — the v19–v29 pins
+        // carry over unchanged from §133.
+        val pinnedMd5 = mapOf(
+            "schema-v19.sql" to "621d7c6783062518aeba0f17b6c67038",
+            "schema-v20.sql" to "77f686eabb2257c1e33888cea2c6d6a2",
+            "schema-v21.sql" to "58d2f78bb53913e3a1ab05d2ae53c0de",
+            "schema-v22.sql" to "e6a7325a2e833fb5f02b0e2e78e4851c",
+            "schema-v23.sql" to "fb85e00e4a82a3c96979533769deb747",
+            "schema-v24.sql" to "adaec838a6516c4680ebafe0e3e1a962",
+            "schema-v25.sql" to "15077a456f851c47f2fc4e5ef038f4b9",
+            "schema-v26.sql" to "f20c943325248cf1ffb78c2c33c49fe2",
+            "schema-v27.sql" to "6c5c6041c6f647195161e5cbe0e3721b",
+            "schema-v28.sql" to "bc372ecae760a63fefcd199f9fbe6d9c",
+            "schema-v29.sql" to "1ec006fe96a742e3019b04273fb94924"
+        )
+        for ((name, md5) in pinnedMd5) {
+            val file = File(projectRoot, name)
+            assertTrue(
+                "$name md5 is pinned (§133)",
+                file.exists() && md5Hex(file) == md5
+            )
+        }
+
+        // §140: the About log tops at v2.3.77, v2.3.76 is history.
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.77 with v2.3.76 as history (§140)",
+            meScreens.contains("Triple(\"v2.3.77\", true, R.string.about_log_2377)") &&
+                meScreens.contains("Triple(\"v2.3.76\", false, R.string.about_log_2376)")
+        )
+
+        // §140: the new strings exist in both locales, same keys.
+        val zh77 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2377.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en77 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2377.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2377 must exist in both locales with the same keys (§140)",
+            zh77.isNotEmpty() && zh77 == en77 &&
+                zh77.containsAll(
+                    listOf(
+                        "about_log_2377"
                     )
                 )
         )
@@ -11092,6 +11147,68 @@ class StructureGuardTest {
             "the group repository must expose the (muted, strongReminder) gates (§139.2 F2)",
             groups.contains("fun notifyGatesFor(groupId: String): Pair<Boolean, Boolean>") &&
                 groups.contains("store.convStates.value[groupId]")
+        )
+    }
+
+    /**
+     * §140.1 F1: the two share chips on the in-call page used to
+     * be two separately positioned blocks at the same anchor
+     * (TopStart, start 16dp, top 76dp), so a two-way share in an
+     * audio call painted one over the other and the peer's chip
+     * vanished. They now live in one Column at that anchor, one
+     * chip per live condition, 8dp apart.
+     */
+    @Test
+    fun v2377_call_chips_stack() {
+        val root = mainSourceRoot()
+        val screens = File(root, "ui/call/CallScreens.kt").readText()
+        assertTrue(
+            "the two share chips must share one Column guarded by either condition (§140.1 F1)",
+            screens.contains("if ((remoteSharing && !state.video) || sharing) {") &&
+                screens.contains("verticalArrangement = Arrangement.spacedBy(8.dp)")
+        )
+        assertTrue(
+            "the stacked chips must keep the old anchor (§140.1 F1)",
+            Regex("top = 76\\.dp").findAll(screens).count() == 1 &&
+                screens.contains(".padding(start = 16.dp, top = 76.dp)")
+        )
+        assertTrue(
+            "both chips must still render their own copy (§140.1 F1)",
+            screens.contains("R.string.call_remote_sharing") &&
+                screens.contains("R.string.share_active_chip") &&
+                screens.contains("R.string.share_paused_chip")
+        )
+    }
+
+    /**
+     * §140.1 F2: the ongoing-call notification used to read
+     * "Voice call in progress" from the moment the service
+     * started — including while the call was still ringing. The
+     * title now follows the call state (incoming / waiting /
+     * in progress), decided by the pure
+     * CallForegroundLogic.notificationTitleRes, and the service
+     * builds its notification from it.
+     */
+    @Test
+    fun v2377_call_notif_title_by_state() {
+        val root = mainSourceRoot()
+        val logic = File(root, "util/CallForegroundLogic.kt").readText()
+        assertTrue(
+            "the title must be decided by state, not just the video flag (§140.1 F2)",
+            logic.contains("fun notificationTitleRes(state: CallState): Int") &&
+                logic.contains("is CallState.Incoming ->") &&
+                logic.contains("R.string.call_voice_incoming") &&
+                logic.contains("R.string.call_video_incoming") &&
+                logic.contains("is CallState.Outgoing -> R.string.call_waiting") &&
+                logic.contains("is CallState.InCall ->") &&
+                logic.contains("R.string.call_ongoing_title_video") &&
+                logic.contains("R.string.call_ongoing_title_voice")
+        )
+        val service = File(root, "data/CallForegroundService.kt").readText()
+        assertTrue(
+            "the service must build its notification title from notificationTitleRes (§140.1 F2)",
+            service.contains("CallForegroundLogic.notificationTitleRes(state)") &&
+                !service.contains("if (CallForegroundLogic.isVideo(state))")
         )
     }
 

@@ -1,6 +1,8 @@
 package com.tuxunchat.android.util
 
+import com.tuxunchat.android.R
 import com.tuxunchat.android.data.CallState
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -88,5 +90,73 @@ class CallForegroundLogicTest {
             )
         )
         assertFalse(CallForegroundLogic.isVideo(CallState.Idle))
+    }
+
+    /**
+     * §140.1 F2: the notification title follows the call state —
+     * a ringing call must not read as already in progress.
+     */
+    @Test
+    fun incomingVoiceTitleIsIncomingCall() {
+        assertEquals(
+            R.string.call_voice_incoming,
+            CallForegroundLogic.notificationTitleRes(
+                CallState.Incoming(peerId = "peer", video = false)
+            )
+        )
+    }
+
+    @Test
+    fun incomingVideoTitleIsIncomingCall() {
+        assertEquals(
+            R.string.call_video_incoming,
+            CallForegroundLogic.notificationTitleRes(
+                CallState.Incoming(peerId = "peer", video = true)
+            )
+        )
+    }
+
+    @Test
+    fun outgoingTitleIsWaiting() {
+        assertEquals(
+            R.string.call_waiting,
+            CallForegroundLogic.notificationTitleRes(
+                CallState.Outgoing(peerId = "peer", video = false)
+            )
+        )
+        assertEquals(
+            R.string.call_waiting,
+            CallForegroundLogic.notificationTitleRes(
+                CallState.Outgoing(peerId = "peer", video = true)
+            )
+        )
+    }
+
+    @Test
+    fun inCallVoiceTitleIsInProgress() {
+        assertEquals(
+            R.string.call_ongoing_title_voice,
+            CallForegroundLogic.notificationTitleRes(
+                CallState.InCall(peerId = "peer", video = false, startedMs = 1L)
+            )
+        )
+    }
+
+    @Test
+    fun inCallVideoTitleIsInProgress() {
+        assertEquals(
+            R.string.call_ongoing_title_video,
+            CallForegroundLogic.notificationTitleRes(
+                CallState.InCall(peerId = "peer", video = true, startedMs = 1L)
+            )
+        )
+    }
+
+    @Test
+    fun idleTitleFallsBackToVoiceInProgress() {
+        assertEquals(
+            R.string.call_ongoing_title_voice,
+            CallForegroundLogic.notificationTitleRes(CallState.Idle)
+        )
     }
 }

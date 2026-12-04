@@ -705,56 +705,67 @@ private fun InCallPage(
             )
         }
 
-        // Remote share label (§71 F2): an audio call page that just
-        // turned into a screen says why.
-        if (remoteSharing && !state.video) {
-            androidx.compose.material3.Surface(
-                color = MaterialTheme.colorScheme.primaryContainer,
-                shape = RoundedCornerShape(999.dp),
+        // §140.1 F1: the two share chips share one anchor. They
+        // used to be two separately positioned blocks at the same
+        // spot (TopStart, start 16dp, top 76dp), so a two-way
+        // share in an audio call painted one over the other and
+        // the peer's chip vanished. One Column now, one chip per
+        // live condition — with only one side sharing, the single
+        // chip sits exactly where it sat before.
+        if ((remoteSharing && !state.video) || sharing) {
+            Column(
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(start = 16.dp, top = 76.dp)
+                    .padding(start = 16.dp, top = 76.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalAlignment = Alignment.Start
             ) {
-                Text(
-                    stringResource(R.string.call_remote_sharing),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                )
-            }
-        }
-
-        // Sharing indicator (§59.12): while I share, a chip at the
-        // top says so — and says when a payment app auto-paused
-        // it — with a stop action right there (the notification
-        // and the floating bar are the other two stop doors).
-        if (sharing) {
-            androidx.compose.material3.Surface(
-                color = MaterialTheme.colorScheme.primaryContainer,
-                shape = RoundedCornerShape(999.dp),
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(start = 16.dp, top = 76.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(start = 12.dp, end = 4.dp)
-                ) {
-                    Text(
-                        stringResource(
-                            if (sharePaused) {
-                                R.string.share_paused_chip
-                            } else {
-                                R.string.share_active_chip
-                            }
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                    androidx.compose.material3.TextButton(
-                        onClick = { controller.stopScreenShare() }
+                // Remote share label (§71 F2): an audio call page that just
+                // turned into a screen says why.
+                if (remoteSharing && !state.video) {
+                    androidx.compose.material3.Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(999.dp)
                     ) {
-                        Text(stringResource(R.string.share_stop))
+                        Text(
+                            stringResource(R.string.call_remote_sharing),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+
+                // Sharing indicator (§59.12): while I share, a chip at the
+                // top says so — and says when a payment app auto-paused
+                // it — with a stop action right there (the notification
+                // and the floating bar are the other two stop doors).
+                if (sharing) {
+                    androidx.compose.material3.Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(start = 12.dp, end = 4.dp)
+                        ) {
+                            Text(
+                                stringResource(
+                                    if (sharePaused) {
+                                        R.string.share_paused_chip
+                                    } else {
+                                        R.string.share_active_chip
+                                    }
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            androidx.compose.material3.TextButton(
+                                onClick = { controller.stopScreenShare() }
+                            ) {
+                                Text(stringResource(R.string.share_stop))
+                            }
+                        }
                     }
                 }
             }
