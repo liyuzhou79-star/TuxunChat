@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_log_2391">Main screen and conversation list sweep: deleting a conversation with unread messages no longer leaves the chat tab badge stuck; a new message still revives the conversation and badges as usual. The main screen, previews, list actions, and refresh and cache were all checked; payment was re-checked as every version requires.</string>
+</resources>

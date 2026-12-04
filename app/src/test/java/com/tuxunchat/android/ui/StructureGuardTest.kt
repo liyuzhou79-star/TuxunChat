@@ -11715,14 +11715,10 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §153: the nail moves to 2.3.90 / vc142 — the version
-        // pin lives only in the newest guard test.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.90 / versionCode 142 (§153)",
-            gradle.contains("versionCode = 142") &&
-                gradle.contains("versionName = \"2.3.90\"")
-        )
+        // §154: shrunk per the per-version rule — the version and
+        // About-top pins moved to v2391_session; this keeps only
+        // the schema-v19–v29 md5 pins and the strings_v2390
+        // bilingual keys.
         // §153: no new schema this version — the v19–v29 pins
         // carry over unchanged from §133 (values copied from
         // v2389_session, not from memory).
@@ -11746,14 +11742,6 @@ class StructureGuardTest {
                 file.exists() && md5Hex(file) == md5
             )
         }
-
-        // §153: the About log tops at v2.3.90, v2.3.89 is history.
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.90 with v2.3.89 as history (§153)",
-            meScreens.contains("Triple(\"v2.3.90\", true, R.string.about_log_2390)") &&
-                meScreens.contains("Triple(\"v2.3.89\", false, R.string.about_log_2389)")
-        )
 
         // §153: the new strings exist in both locales, same keys.
         val zh90 = Regex("name=\"([^\"]+)\"")
@@ -11835,6 +11823,106 @@ class StructureGuardTest {
             "createScreenTrack carries the §153 F3 second-create guard (§153 F3)",
             controller.contains("// §153 F3: a second start while the first capture is") &&
                 controller.contains("if (_screenSharing.value) return")
+        )
+    }
+
+    /**
+     * §154 session pin: version 2.3.91 / vc143, the schema-v19–v29
+     * md5 pins (values copied from v2390_session, not from
+     * memory), the About log top, and the strings_v2391 bilingual
+     * keys. The 2.3.90 version and About-top pins moved here from
+     * v2390_session (which now keeps only md5 + strings).
+     */
+    @Test
+    fun v2391_session() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §154: the nail moves to 2.3.91 / vc143 — the version
+        // pin lives only in the newest guard test.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.91 / versionCode 143 (§154)",
+            gradle.contains("versionCode = 143") &&
+                gradle.contains("versionName = \"2.3.91\"")
+        )
+        // §154: no new schema this version — the v19–v29 pins
+        // carry over unchanged from §133 (values copied from
+        // v2390_session, not from memory).
+        val pinnedMd5 = mapOf(
+            "schema-v19.sql" to "621d7c6783062518aeba0f17b6c67038",
+            "schema-v20.sql" to "77f686eabb2257c1e33888cea2c6d6a2",
+            "schema-v21.sql" to "58d2f78bb53913e3a1ab05d2ae53c0de",
+            "schema-v22.sql" to "e6a7325a2e833fb5f02b0e2e78e4851c",
+            "schema-v23.sql" to "fb85e00e4a82a3c96979533769deb747",
+            "schema-v24.sql" to "adaec838a6516c4680ebafe0e3e1a962",
+            "schema-v25.sql" to "15077a456f851c47f2fc4e5ef038f4b9",
+            "schema-v26.sql" to "f20c943325248cf1ffb78c2c33c49fe2",
+            "schema-v27.sql" to "6c5c6041c6f647195161e5cbe0e3721b",
+            "schema-v28.sql" to "bc372ecae760a63fefcd199f9fbe6d9c",
+            "schema-v29.sql" to "1ec006fe96a742e3019b04273fb94924"
+        )
+        for ((name, md5) in pinnedMd5) {
+            val file = File(projectRoot, name)
+            assertTrue(
+                "$name md5 is pinned (§133)",
+                file.exists() && md5Hex(file) == md5
+            )
+        }
+
+        // §154: the About log tops at v2.3.91, v2.3.90 is history.
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.91 with v2.3.90 as history (§154)",
+            meScreens.contains("Triple(\"v2.3.91\", true, R.string.about_log_2391)") &&
+                meScreens.contains("Triple(\"v2.3.90\", false, R.string.about_log_2390)")
+        )
+
+        // §154: the new strings exist in both locales, same keys.
+        val zh91 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2391.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en91 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2391.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2391 must exist in both locales with the same keys (§154)",
+            zh91.isNotEmpty() && zh91 == en91 &&
+                zh91.containsAll(
+                    listOf(
+                        "about_log_2391"
+                    )
+                )
+        )
+    }
+
+    /**
+     * §154 F1: deleting a conversation hid its row but the nav
+     * badge kept counting its old unread — totalUnreadBadge's
+     * real-unread count never read hiddenUntilMs (only the
+     * markedUnread branch did), and the group badge's watermark
+     * never read it either. The fix floors both counts at the
+     * hide moment.
+     */
+    @Test
+    fun v2391_deleted_unread_badge() {
+        val root = mainSourceRoot()
+        val chatLogic = File(root, "data/ChatLogic.kt").readText()
+        assertTrue(
+            "totalUnreadBadge floors real unread at hiddenUntilMs (§154 F1)",
+            chatLogic.contains(
+                "it.createdMs > (convStates[it.peerId(myId)]?.hiddenUntilMs ?: 0L) &&"
+            )
+        )
+        val groupLogic = File(root, "data/GroupLogic.kt").readText()
+        assertTrue(
+            "totalGroupUnreadBadge raises the watermark to hiddenUntilMs (§154 F1)",
+            groupLogic.contains(
+                "maxOf(lastReadMs[it] ?: 0L, convStates[it]?.hiddenUntilMs ?: 0L),"
+            )
         )
     }
 

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_log_2391">主界面＋会话列表再扫：删除带未读的会话后，底部聊天角标不再卡住不掉；新消息仍会让会话复活、角标照常。主界面、预览、列表操作、刷新缓存各面都核对了一遍；支付面按每版的规矩复核了一遍。</string>
+</resources>

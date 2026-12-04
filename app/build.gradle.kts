@@ -18,8 +18,8 @@ android {
         applicationId = "com.tuxunchat.android"
         minSdk = 29
         targetSdk = 36
-        versionCode = 142
-        versionName = "2.3.90"
+        versionCode = 143
+        versionName = "2.3.91"
     }
 
     // §73.7 introduced a "twin" edition (same app under a second

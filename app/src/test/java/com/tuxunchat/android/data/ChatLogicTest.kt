@@ -664,6 +664,34 @@ class ChatLogicTest {
     }
 
     @Test
+    fun totalUnreadBadge_skipsDeletedConversationUnread() {
+        // §154 F1: deleting a conversation hides its row but does
+        // not mark its messages read — the old unread must not
+        // keep badging, or the badge can never be reconciled
+        // with anything on screen.
+        val messages = listOf(
+            msg("1", peer, me, 100),
+            msg("2", peer, me, 200),
+            msg("3", "other", me, 300)
+        )
+        assertEquals(3, ChatLogic.totalUnreadBadge(messages, me, emptyMap()))
+        // Peer's conversation deleted after both its messages:
+        // its two unread drop out, the other peer's one stays.
+        val hidden = mapOf(peer to ConvState(hiddenUntilMs = 500))
+        assertEquals(1, ChatLogic.totalUnreadBadge(messages, me, hidden))
+        // A newer message after the delete resurfaces the row and
+        // badges again — the hide moment is a floor, not a lid.
+        val revived = messages + msg("4", peer, me, 600)
+        assertEquals(2, ChatLogic.totalUnreadBadge(revived, me, hidden))
+        // Everything deleted: badge is zero.
+        val allHidden = mapOf(
+            peer to ConvState(hiddenUntilMs = 500),
+            "other" to ConvState(hiddenUntilMs = 500)
+        )
+        assertEquals(0, ChatLogic.totalUnreadBadge(messages, me, allHidden))
+    }
+
+    @Test
     fun expiredTempMessage_onlyPastLocalLifetime() {
         val now = ChatLogic.TEMP_LOCAL_LIFE_MS + 10_000L
         val old = msg("t3", peer, me, 5_000).copy(tempId = "room-1")

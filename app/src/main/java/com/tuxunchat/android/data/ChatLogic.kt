@@ -354,8 +354,15 @@ object ChatLogic {
         // list leaves them out and the room rows show no count,
         // so a badge share for them could never be reconciled
         // with anything on screen.
+        // §154 F1: a deleted conversation's old unread never
+        // badges either — the row is gone, so a share for it
+        // could never be reconciled either; the markedUnread
+        // branch below already read hiddenUntilMs this way.
+        // Messages newer than the hide moment still count: the
+        // row resurfaces with them, exactly like unreadFor.
         it.tempId == null && it.peerId(myId) != myId &&
             it.id !in dataRowIds &&
+            it.createdMs > (convStates[it.peerId(myId)]?.hiddenUntilMs ?: 0L) &&
             isUnreadIncoming(it, myId) && convStates[it.peerId(myId)]?.muted != true
     } + convStates.entries.count { (peerId, state) ->
         // §99.1: a conversation marked unread badges 1 even with

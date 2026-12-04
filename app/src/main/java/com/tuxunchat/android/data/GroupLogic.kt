@@ -325,7 +325,19 @@ object GroupLogic {
         .map { it.groupId }
         .distinct()
         .filter { convStates[it]?.muted != true }
-        .sumOf { groupUnread(messages, it, myId, lastReadMs[it] ?: 0L, dataRowIds) } +
+        .sumOf {
+            // §154 F1: a deleted group conversation's old unread
+            // never badges — the row is gone, so a share for it
+            // could never be reconciled with anything on screen.
+            // The hide moment raises the watermark like a read
+            // stamp; messages newer than it still count and the
+            // row resurfaces with them.
+            groupUnread(
+                messages, it, myId,
+                maxOf(lastReadMs[it] ?: 0L, convStates[it]?.hiddenUntilMs ?: 0L),
+                dataRowIds
+            )
+        } +
         convStates.entries.count { (groupId, state) ->
             // §99.1: a group marked unread badges 1 even with no
             // genuinely unread rows — but only when it has a visible

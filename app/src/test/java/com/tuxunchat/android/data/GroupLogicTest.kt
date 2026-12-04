@@ -582,6 +582,52 @@ class GroupLogicTest {
     }
 
     @Test
+    fun totalGroupUnreadBadge_skipsDeletedGroupUnread() {
+        // §154 F1: same as the one-to-one side — deleting a group
+        // conversation hides its row; its old unread must not
+        // keep badging.
+        val messages = listOf(
+            msg("1", sender = "alice", ms = 100),
+            msg("2", sender = "bob", ms = 300),
+            msg("4", groupId = "g2", sender = "alice", ms = 400)
+        )
+        val watermarks = mapOf("g1" to 0L, "g2" to 0L)
+        assertEquals(
+            3,
+            GroupLogic.totalGroupUnreadBadge(messages, "me", watermarks, emptyMap())
+        )
+        // g1 deleted after both its messages: only g2's one stays.
+        assertEquals(
+            1,
+            GroupLogic.totalGroupUnreadBadge(
+                messages, "me", watermarks,
+                mapOf("g1" to ConvState(hiddenUntilMs = 500))
+            )
+        )
+        // A newer message after the delete resurfaces the row and
+        // badges again.
+        val revived = messages + msg("5", sender = "alice", ms = 600)
+        assertEquals(
+            2,
+            GroupLogic.totalGroupUnreadBadge(
+                revived, "me", watermarks,
+                mapOf("g1" to ConvState(hiddenUntilMs = 500))
+            )
+        )
+        // Both deleted: badge is zero.
+        assertEquals(
+            0,
+            GroupLogic.totalGroupUnreadBadge(
+                messages, "me", watermarks,
+                mapOf(
+                    "g1" to ConvState(hiddenUntilMs = 500),
+                    "g2" to ConvState(hiddenUntilMs = 500)
+                )
+            )
+        )
+    }
+
+    @Test
     fun mergeRow_preservesBurnSeenStamp() {
         val local = msg("b6", sender = "alice", ms = 1000)
             .copy(burnSeconds = 60, burnSeenMs = 777)
