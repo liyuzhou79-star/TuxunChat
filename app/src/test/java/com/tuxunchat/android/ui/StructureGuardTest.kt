@@ -12258,11 +12258,121 @@ class StructureGuardTest {
     }
 
     /**
-     * §159 session pin: version 2.3.96 / vc148, the schema-v19–v29
-     * md5 pins (values copied from v2395_session, not from
-     * memory), the About log top, and the strings_v2396 bilingual
-     * keys. The 2.3.95 version and About-top pins moved here from
-     * v2395_session (which now keeps only md5 + strings).
+     * §160 F1: the peer changing the burn timer while the chat
+     * sat open never re-synced it — the 1:1 screen read conv_burn
+     * once on entry, the group screen followed a group row no
+     * realtime flow ever refreshed. Both screens now collect the
+     * burn-set rows their decrypt pass already sees and re-read
+     * from the server when a row they never saw arrives.
+     */
+    @Test
+    fun v2397_burn_follows_peer() {
+        val root = mainSourceRoot()
+        val chat = File(root, "ui/chats/ChatScreen.kt").readText()
+        assertTrue(
+            "the 1:1 screen must re-read conv_burn on a new burn-set row (§160 F1)",
+            chat.contains("seenBurnSetIds") &&
+                chat.contains("newBurnSetIds(seenBurnSetIds, computed.third)") &&
+                chat.contains("app.chat.refreshConvBurn(peerId)")
+        )
+        val group = File(root, "ui/groups/GroupChatScreen.kt").readText()
+        assertTrue(
+            "the group screen must re-read the group rows on a new burn-set row (§160 F1)",
+            group.contains("seenBurnSetIds") &&
+                group.contains("newBurnSetIds(seenBurnSetIds, computed.second)") &&
+                group.contains("app.groups.refreshMyGroups()")
+        )
+        val logic = File(root, "data/BurnSyncLogic.kt").readText()
+        assertTrue(
+            "BurnSyncLogic must seed silently and report only unseen ids (§160 F1)",
+            logic.contains(
+                "fun newBurnSetIds(seen: Set<String>?, current: Set<String>): Set<String>"
+            ) &&
+                logic.contains("if (seen == null) emptySet() else current - seen")
+        )
+    }
+
+    /**
+     * §160 session pin: version 2.3.97 / vc149, the schema-v19–v29
+     * md5 pins (values copied from v2396_session, not from
+     * memory), the About log top, and the strings_v2397 bilingual
+     * keys. The 2.3.96 version and About-top pins moved here from
+     * v2396_session (which now keeps only md5 + strings).
+     */
+    @Test
+    fun v2397_session() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §160: the nail moves to 2.3.97 / vc149 — the version
+        // pin lives only in the newest guard test.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.97 / versionCode 149 (§160)",
+            gradle.contains("versionCode = 149") &&
+                gradle.contains("versionName = \"2.3.97\"")
+        )
+        // §160: no new schema this version — the v19–v29 pins
+        // carry over unchanged from §133 (values copied from
+        // v2396_session, not from memory).
+        val pinnedMd5 = mapOf(
+            "schema-v19.sql" to "621d7c6783062518aeba0f17b6c67038",
+            "schema-v20.sql" to "77f686eabb2257c1e33888cea2c6d6a2",
+            "schema-v21.sql" to "58d2f78bb53913e3a1ab05d2ae53c0de",
+            "schema-v22.sql" to "e6a7325a2e833fb5f02b0e2e78e4851c",
+            "schema-v23.sql" to "fb85e00e4a82a3c96979533769deb747",
+            "schema-v24.sql" to "adaec838a6516c4680ebafe0e3e1a962",
+            "schema-v25.sql" to "15077a456f851c47f2fc4e5ef038f4b9",
+            "schema-v26.sql" to "f20c943325248cf1ffb78c2c33c49fe2",
+            "schema-v27.sql" to "6c5c6041c6f647195161e5cbe0e3721b",
+            "schema-v28.sql" to "bc372ecae760a63fefcd199f9fbe6d9c",
+            "schema-v29.sql" to "1ec006fe96a742e3019b04273fb94924"
+        )
+        for ((name, md5) in pinnedMd5) {
+            val file = File(projectRoot, name)
+            assertTrue(
+                "$name md5 is pinned (§133)",
+                file.exists() && md5Hex(file) == md5
+            )
+        }
+
+        // §160: the About log tops at v2.3.97, v2.3.96 is history.
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.97 with v2.3.96 as history (§160)",
+            meScreens.contains("Triple(\"v2.3.97\", true, R.string.about_log_2397)") &&
+                meScreens.contains("Triple(\"v2.3.96\", false, R.string.about_log_2396)")
+        )
+
+        // §160: the new strings exist in both locales, same keys.
+        val zh97 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2397.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en97 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2397.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2397 must exist in both locales with the same keys (§160)",
+            zh97.isNotEmpty() && zh97 == en97 &&
+                zh97.containsAll(
+                    listOf(
+                        "about_log_2397"
+                    )
+                )
+        )
+    }
+
+    /**
+     * §160: shrunk per the per-version rule — the version
+     * and About-top pins moved to v2397_session; this keeps
+     * only the schema-v19–v29 md5 pins and the strings_v2396
+     * bilingual keys.
+     * §159: no new schema this version — the v19–v29 pins
+     * carry over unchanged from §133 (values copied from
+     * v2395_session, not from memory).
      */
     @Test
     fun v2396_session() {
@@ -12272,14 +12382,6 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §159: the nail moves to 2.3.96 / vc148 — the version
-        // pin lives only in the newest guard test.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.96 / versionCode 148 (§159)",
-            gradle.contains("versionCode = 148") &&
-                gradle.contains("versionName = \"2.3.96\"")
-        )
         // §159: no new schema this version — the v19–v29 pins
         // carry over unchanged from §133 (values copied from
         // v2395_session, not from memory).
@@ -12303,14 +12405,6 @@ class StructureGuardTest {
                 file.exists() && md5Hex(file) == md5
             )
         }
-
-        // §159: the About log tops at v2.3.96, v2.3.95 is history.
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.96 with v2.3.95 as history (§159)",
-            meScreens.contains("Triple(\"v2.3.96\", true, R.string.about_log_2396)") &&
-                meScreens.contains("Triple(\"v2.3.95\", false, R.string.about_log_2395)")
-        )
 
         // §159: the new strings exist in both locales, same keys.
         val zh96 = Regex("name=\"([^\"]+)\"")

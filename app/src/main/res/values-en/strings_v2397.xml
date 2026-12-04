@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_log_2397">Temporary sessions, two-way delete, burn-after-reading and chat records sweep: fixed the other side changing the burn timer while the chat sat open without this side following, so a newly arrived timer-change line now triggers a re-read from the server and later messages stamp the new timer, fixed on both one-to-one and group chats; the other areas were checked; payment was re-checked as every version requires.</string>
+</resources>

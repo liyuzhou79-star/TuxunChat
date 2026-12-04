@@ -1097,16 +1097,25 @@ fun GroupChatScreen(
     // changes; groups have no call-log rows. Row-level exclusions
     // (recalled, pending, failed) are applied on top.
     var systemTextIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    // §160 F1: burn-set rows this screen has already seen —
+    // null until the first decrypt pass seeds it, so the rows
+    // already on screen at entry (history) never trigger a
+    // re-read; only a row arriving after entry does.
+    var seenBurnSetIds by remember(groupId) { mutableStateOf<Set<String>?>(null) }
     LaunchedEffect(messages) {
-        systemTextIds = kotlinx.coroutines.withContext(
+        val computed = kotlinx.coroutines.withContext(
             kotlinx.coroutines.Dispatchers.Default
         ) {
-            messages.asSequence()
+            val burnSets = mutableSetOf<String>()
+            val ids = messages.asSequence()
                 .filter {
                     it.msgType == com.tuxunchat.android.data.MessageRow.TYPE_TEXT
                 }
                 .filter { message ->
                     val decoded = app.groups.decryptEnvelope(message)
+                    // §160 F1: collect the burn-set rows so a row
+                    // arriving after entry can re-sync the timer.
+                    if (decoded?.isBurnSet == true) burnSets += message.id
                     // §59.16: burn-set lines are system rows too.
                     // §76.3: poll/chain data rows (ballots, closes,
                     // joins) never render and never join selection.
@@ -1117,6 +1126,19 @@ fun GroupChatScreen(
                 }
                 .map { it.id }
                 .toSet()
+            ids to burnSets.toSet()
+        }
+        systemTextIds = computed.first
+        // §160 F1: a burn-set row this screen never saw means
+        // someone changed the group timer while the chat sat open
+        // — re-read the group rows from the server; burnSecs
+        // follows the live group row on its own effect. First
+        // run only seeds: the entry refresh already synced.
+        val freshBurnSets = com.tuxunchat.android.data.BurnSyncLogic
+            .newBurnSetIds(seenBurnSetIds, computed.second)
+        seenBurnSetIds = (seenBurnSetIds ?: emptySet()) + computed.second
+        if (freshBurnSets.isNotEmpty()) {
+            app.groups.refreshMyGroups()
         }
     }
     // §113: editMap / editRowIds are declared above sendText

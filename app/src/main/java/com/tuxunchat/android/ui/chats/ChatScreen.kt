@@ -454,6 +454,11 @@ fun ChatScreen(
     var burnKnown by remember { mutableStateOf(false) }
     var burnSecs by remember { mutableStateOf(0) }
     var burnSheetOpen by remember { mutableStateOf(false) }
+    // §160 F1: burn-set rows this screen has already seen —
+    // null until the first decrypt pass seeds it, so the rows
+    // already on screen at entry (history) never trigger a
+    // re-read; only a row arriving after entry does.
+    var seenBurnSetIds by remember(peerId) { mutableStateOf<Set<String>?>(null) }
     LaunchedEffect(peerId) {
         app.chat.refreshConvBurn(peerId)
         burnSecs = app.chat.cachedConvBurn(peerId)
@@ -1360,6 +1365,7 @@ fun ChatScreen(
         ) {
             val rows = mutableListOf<com.tuxunchat.android.data.ShareLogic.Row>()
             val centered = mutableSetOf<String>()
+            val burnSets = mutableSetOf<String>()
             for (message in messages) {
                 // Local flags need no decrypt.
                 if (message.isFriendNotice() || message.isKeyRotationNotice() ||
@@ -1374,6 +1380,9 @@ fun ChatScreen(
                         message.id, message.senderId, message.createdMs, decoded
                     )
                 }
+                // §160 F1: collect the burn-set rows so a row
+                // arriving after entry can re-sync the timer.
+                if (decoded.isBurnSet) burnSets += message.id
                 if (decoded.isTempInvite || decoded.isBurnSet ||
                     decoded.isShareRej || decoded.isShareBegin ||
                     decoded.isShareEnd || decoded.isPat || decoded.isCallLog
@@ -1393,10 +1402,23 @@ fun ChatScreen(
                             )
                     }
             }
-            states to centered.toSet()
+            Triple(states, centered.toSet(), burnSets.toSet())
         }
         shareStates = computed.first
         centeredIds = computed.second
+        // §160 F1: a burn-set row this screen never saw means
+        // the peer changed the timer while the chat sat open —
+        // re-read the timer from the server (the value never
+        // comes from the row). First run only seeds: the entry
+        // refresh already synced, history rows are not news.
+        val freshBurnSets = com.tuxunchat.android.data.BurnSyncLogic
+            .newBurnSetIds(seenBurnSetIds, computed.third)
+        seenBurnSetIds = (seenBurnSetIds ?: emptySet()) + computed.third
+        if (freshBurnSets.isNotEmpty()) {
+            app.chat.refreshConvBurn(peerId)
+            burnSecs = app.chat.cachedConvBurn(peerId)
+            burnKnown = true
+        }
     }
     // §85.3: transfer-card states live in the TCPay cache (server
     // reads). On entry and on new messages, re-read every
