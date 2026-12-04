@@ -12302,6 +12302,139 @@ class StructureGuardTest {
     }
 
     /**
+     * §163 F1: the group sticker bubble used to draw only the
+     * first frame of an animated sticker and nothing at all on
+     * failure — no spinner, no broken-image icon, no retry —
+     * while the 1:1 sticker bubble and the group image bubble
+     * both animate and retry. It now matches them.
+     */
+    @Test
+    fun v2399_group_sticker_bubble() {
+        val root = mainSourceRoot()
+        val group = File(root, "ui/groups/GroupChatScreen.kt").readText()
+            .substringAfter("private fun GroupStickerBubbleContent(")
+        assertTrue(
+            "the group sticker bubble must animate, show failure and retry (§163 F1)",
+            group.contains("§163 F1") &&
+                group.contains("AnimDetect.isAnimated") &&
+                group.contains("AnimatableImage") &&
+                group.contains("retryTick") &&
+                group.contains("Icons.Filled.BrokenImage") &&
+                group.contains("CircularProgressIndicator")
+        )
+    }
+
+    /**
+     * §163 F2: a failed 1:1 sticker used to be a dead end — the
+     * broken-image icon showed but the tap did nothing, while
+     * the image and video bubbles next to it retry on tap.
+     * The effect now keys on retryTick and the tap re-runs it.
+     */
+    @Test
+    fun v2399_sticker_retry() {
+        val root = mainSourceRoot()
+        val bubbles = File(root, "ui/chats/ChatBubbles.kt").readText()
+            .substringAfter("private fun StickerBubbleContent(")
+        assertTrue(
+            "the 1:1 sticker bubble must retry on tap after failure (§163 F2)",
+            bubbles.contains("§163 F2") &&
+                bubbles.contains("LaunchedEffect(message.id, peerKey, retryTick)") &&
+                bubbles.contains("if (failed) retryTick++")
+        )
+    }
+
+    /**
+     * §163 F3: an unreadable video in a temp room used to
+     * report the generic send failure, while the 1:1 and group
+     * pages already say the video is unreadable with the same
+     * string. The temp-room branch now uses it too.
+     */
+    @Test
+    fun v2399_temp_video_copy() {
+        val root = mainSourceRoot()
+        val temp = File(root, "ui/chats/TempChatScreen.kt").readText()
+            .substringAfter("fun handleVideoUri(")
+        assertTrue(
+            "the temp-room unreadable-video branch must use the specific copy (§163 F3)",
+            temp.contains("§163 F3") &&
+                temp.contains("chat_video_unreadable")
+        )
+    }
+
+    /**
+     * §163 session pin: version 2.3.99 / vc151, the schema-v19–v29
+     * md5 pins (values copied from v2398_session, not from
+     * memory), the About log top, and the strings_v2399 bilingual
+     * keys. The 2.3.98 version and About-top pins moved here from
+     * v2398_session (which now keeps only md5 + strings).
+     */
+    @Test
+    fun v2399_session() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §163: the nail moves to 2.3.99 / vc151 — the version
+        // pin lives only in the newest guard test.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.99 / versionCode 151 (§163)",
+            gradle.contains("versionCode = 151") &&
+                gradle.contains("versionName = \"2.3.99\"")
+        )
+        // §163: no new schema this version — the v19–v29 pins
+        // carry over unchanged from §133 (values copied from
+        // v2398_session, not from memory).
+        val pinnedMd5 = mapOf(
+            "schema-v19.sql" to "621d7c6783062518aeba0f17b6c67038",
+            "schema-v20.sql" to "77f686eabb2257c1e33888cea2c6d6a2",
+            "schema-v21.sql" to "58d2f78bb53913e3a1ab05d2ae53c0de",
+            "schema-v22.sql" to "e6a7325a2e833fb5f02b0e2e78e4851c",
+            "schema-v23.sql" to "fb85e00e4a82a3c96979533769deb747",
+            "schema-v24.sql" to "adaec838a6516c4680ebafe0e3e1a962",
+            "schema-v25.sql" to "15077a456f851c47f2fc4e5ef038f4b9",
+            "schema-v26.sql" to "f20c943325248cf1ffb78c2c33c49fe2",
+            "schema-v27.sql" to "6c5c6041c6f647195161e5cbe0e3721b",
+            "schema-v28.sql" to "bc372ecae760a63fefcd199f9fbe6d9c",
+            "schema-v29.sql" to "1ec006fe96a742e3019b04273fb94924"
+        )
+        for ((name, md5) in pinnedMd5) {
+            val file = File(projectRoot, name)
+            assertTrue(
+                "$name md5 is pinned (§133)",
+                file.exists() && md5Hex(file) == md5
+            )
+        }
+
+        // §163: the About log tops at v2.3.99, v2.3.98 is history.
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.99 with v2.3.98 as history (§163)",
+            meScreens.contains("Triple(\"v2.3.99\", true, R.string.about_log_2399)") &&
+                meScreens.contains("Triple(\"v2.3.98\", false, R.string.about_log_2398)")
+        )
+
+        // §163: the new strings exist in both locales, same keys.
+        val zh99 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2399.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en99 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2399.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2399 must exist in both locales with the same keys (§163)",
+            zh99.isNotEmpty() && zh99 == en99 &&
+                zh99.containsAll(
+                    listOf(
+                        "about_log_2399"
+                    )
+                )
+        )
+    }
+
+    /**
      * §161 F1: the contacts tab used to reload only on a remark
      * change or on re-entry — a friendship change arriving
      * while the tab sat open left the list stale even though
@@ -12327,11 +12460,13 @@ class StructureGuardTest {
     }
 
     /**
-     * §161 session pin: version 2.3.98 / vc150, the schema-v19–v29
-     * md5 pins (values copied from v2397_session, not from
-     * memory), the About log top, and the strings_v2398 bilingual
-     * keys. The 2.3.97 version and About-top pins moved here from
-     * v2397_session (which now keeps only md5 + strings).
+     * §163: shrunk per the per-version rule — the version
+     * and About-top pins moved to v2399_session; this keeps
+     * only the schema-v19–v29 md5 pins and the strings_v2398
+     * bilingual keys.
+     * §161: no new schema this version — the v19–v29 pins
+     * carry over unchanged from §133 (values copied from
+     * v2397_session, not from memory).
      */
     @Test
     fun v2398_session() {
@@ -12341,14 +12476,6 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §161: the nail moves to 2.3.98 / vc150 — the version
-        // pin lives only in the newest guard test.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.98 / versionCode 150 (§161)",
-            gradle.contains("versionCode = 150") &&
-                gradle.contains("versionName = \"2.3.98\"")
-        )
         // §161: no new schema this version — the v19–v29 pins
         // carry over unchanged from §133 (values copied from
         // v2397_session, not from memory).
@@ -12372,14 +12499,6 @@ class StructureGuardTest {
                 file.exists() && md5Hex(file) == md5
             )
         }
-
-        // §161: the About log tops at v2.3.98, v2.3.97 is history.
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.98 with v2.3.97 as history (§161)",
-            meScreens.contains("Triple(\"v2.3.98\", true, R.string.about_log_2398)") &&
-                meScreens.contains("Triple(\"v2.3.97\", false, R.string.about_log_2397)")
-        )
 
         // §161: the new strings exist in both locales, same keys.
         val zh98 = Regex("name=\"([^\"]+)\"")

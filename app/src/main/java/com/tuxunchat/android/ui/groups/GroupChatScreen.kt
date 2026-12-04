@@ -4717,9 +4717,22 @@ private fun GroupStickerBubbleContent(
     message: LocalGroupMessage,
     onLongPress: () -> Unit = {}
 ) {
+    var retryTick by remember(message.id) { mutableIntStateOf(0) }
     var bytes by remember(message.id) { mutableStateOf<ByteArray?>(null) }
-    LaunchedEffect(message.id) {
-        bytes = app.groups.stickerPlainBytes(message)
+    var failed by remember(message.id) { mutableStateOf(false) }
+    // §163 F1: this bubble used to draw only the first frame of
+    // an animated sticker and nothing at all on failure — no
+    // spinner, no broken-image icon, no retry. Now it matches
+    // the 1:1 sticker bubble and the group image bubble:
+    // animated stickers move, failures show and retry on tap.
+    LaunchedEffect(message.id, retryTick) {
+        failed = false
+        val loaded = app.groups.stickerPlainBytes(message)
+        if (loaded == null) {
+            failed = true
+        } else {
+            bytes = loaded
+        }
     }
     val bitmap = remember(bytes) {
         bytes?.let {
@@ -4732,11 +4745,25 @@ private fun GroupStickerBubbleContent(
     Box(
         modifier = Modifier
             .size(120.dp)
-            .combinedClickable(onClick = {}, onLongClick = onLongPress),
+            .combinedClickable(
+                onClick = { if (failed) retryTick++ },
+                onLongClick = onLongPress
+            ),
         contentAlignment = Alignment.Center
     ) {
-        if (bitmap != null) {
-            Image(
+        when {
+            // §163 F1: animated stickers actually move in group
+            // bubbles too — same branch as the 1:1 sticker bubble
+            // and the group image bubble.
+            bytes != null && com.tuxunchat.android.util.AnimDetect.isAnimated(bytes!!) ->
+                com.tuxunchat.android.util.AnimatableImage(
+                    bytes = bytes!!,
+                    bound = 512,
+                    contentDescription = stringResource(R.string.main_summary_sticker),
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(120.dp)
+                )
+            bitmap != null -> Image(
                 bitmap = bitmap,
                 // §39.6: match the one-to-one sticker bubble,
                 // which already describes itself with this string.
@@ -4744,6 +4771,12 @@ private fun GroupStickerBubbleContent(
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize()
             )
+            failed -> Icon(
+                Icons.Filled.BrokenImage,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            else -> CircularProgressIndicator(modifier = Modifier.size(24.dp))
         }
     }
 }

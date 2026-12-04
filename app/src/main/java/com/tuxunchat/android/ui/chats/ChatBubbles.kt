@@ -1759,13 +1759,19 @@ private fun StickerBubbleContent(
     peerKey: ByteArray?,
     onLongPress: () -> Unit = {}
 ) {
+    var retryTick by remember(message.id) { mutableIntStateOf(0) }
     var bytes by remember(message.id) { mutableStateOf<ByteArray?>(null) }
     var failed by remember(message.id) { mutableStateOf(false) }
-    LaunchedEffect(message.id, peerKey) {
+    // §163 F2: a failed sticker used to be a dead end — the
+    // broken-image icon showed but the tap did nothing, while
+    // the image and video bubbles next to it retry on tap.
+    // The effect now keys on retryTick and the tap re-runs it.
+    LaunchedEffect(message.id, peerKey, retryTick) {
         if (peerKey == null) {
             failed = true
             return@LaunchedEffect
         }
+        failed = false
         val loaded = app.chat.stickerPlainBytes(message, peerKey)
         if (loaded == null) failed = true else bytes = loaded
     }
@@ -1781,7 +1787,10 @@ private fun StickerBubbleContent(
     Box(
         modifier = Modifier
             .size(120.dp)
-            .combinedClickable(onClick = {}, onLongClick = onLongPress),
+            .combinedClickable(
+                onClick = { if (failed) retryTick++ },
+                onLongClick = onLongPress
+            ),
         contentAlignment = Alignment.Center
     ) {
         when {

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_log_2399">Voice, media messages and attachments sweep: fixed group sticker bubbles freezing animated stickers and showing a blank box on failure, failed stickers in one-to-one chats can now be retried by tapping, and an unreadable video in a temp room now says so plainly; the other areas were checked; payment was re-checked as every version requires.</string>
+</resources>

@@ -492,7 +492,12 @@ fun TempChatScreen(
                 }
                 com.tuxunchat.android.util.VideoIntake.Result.Failed -> {
                     app.haptics.perform(HapticLevel.L4)
-                    snackbar.showSnackbar(sendFailedText)
+                    // §163 F3: an unreadable video is unreadable,
+                    // not a failed send — the 1:1 and group pages
+                    // already say so with this exact string.
+                    snackbar.showSnackbar(
+                        com.tuxunchat.android.util.Str.get(R.string.chat_video_unreadable)
+                    )
                 }
             }
             deleteAfter?.let { runCatching { it.delete() } }
