@@ -12790,7 +12790,7 @@ class StructureGuardTest {
             main.contains("OrderCodeContent.parseCode(uri)") &&
                 main.contains("OpenOrderPayBus.pending.value = it") &&
                 main.contains("route = \"tcpay_order_pay/{code}\"") &&
-                main.contains("navController.navigate(\"tcpay_order_pay/$code\")")
+                main.contains("navController.navigate(\"tcpay_order_pay/\$code\")")
         )
         val mainScreen = File(root, "ui/main/MainScreen.kt").readText()
         assertTrue(
