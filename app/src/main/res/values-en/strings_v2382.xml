@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.82 (§145): Group chat, group management and group messages sweep — group creation, invite links and join requests, ownership transfer, admin roles, kicks, mutes, announcements, polls, chains, group collections, group red packets, mentions and pins were checked end to end; nothing was found broken. Payment was re-checked as every version requires; payment password, transfers, red packets and the error classifier all behave as before. -->
+<resources>
+    <string name="about_log_2382">Group chat, group management and group messages sweep: group creation, invite links and join requests, ownership transfer, admin roles, kicks, mutes, announcements, polls, chains, group collections, group red packets, mentions and pins were checked end to end; nothing was found broken. Payment was re-checked as every version requires; payment password, transfers, red packets and the error classifier all behave as before.</string>
+</resources>

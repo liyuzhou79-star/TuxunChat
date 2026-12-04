@@ -11280,12 +11280,11 @@ class StructureGuardTest {
     }
 
     /**
-     * §144: 2.3.81 (vc133) — version nail, schema-v19–v29 md5
-     * pins (the files were not touched this version; the md5s
-     * must still be exactly these), About top entry, and the
-     * v2.3.81 strings file in both locales with the same keys.
-     * The 2.3.80 version and About-top pins moved here from
-     * v2380_session (which now keeps only md5 + strings).
+     * §145: the version pin and the About-top pin moved to
+     * v2382_session — this guard keeps only the schema md5
+     * pins and the strings_v2381 pins.
+     * §144: the files were not touched this version; the md5s
+     * must still be exactly these.
      */
     @Test
     fun v2381_session() {
@@ -11295,14 +11294,6 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §144: the nail moves to 2.3.81 / vc133 — the version
-        // pin lives only in the newest guard test.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.81 / versionCode 133 (§144)",
-            gradle.contains("versionCode = 133") &&
-                gradle.contains("versionName = \"2.3.81\"")
-        )
         // §144: no new schema this version — the v19–v29 pins
         // carry over unchanged from §133 (values copied from
         // v2380_session, not from memory).
@@ -11327,14 +11318,6 @@ class StructureGuardTest {
             )
         }
 
-        // §144: the About log tops at v2.3.81, v2.3.80 is history.
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.81 with v2.3.80 as history (§144)",
-            meScreens.contains("Triple(\"v2.3.81\", true, R.string.about_log_2381)") &&
-                meScreens.contains("Triple(\"v2.3.80\", false, R.string.about_log_2380)")
-        )
-
         // §144: the new strings exist in both locales, same keys.
         val zh81 = Regex("name=\"([^\"]+)\"")
             .findAll(File(resDir, "values/strings_v2381.xml").readText())
@@ -11348,6 +11331,82 @@ class StructureGuardTest {
                 zh81.containsAll(
                     listOf(
                         "about_log_2381"
+                    )
+                )
+        )
+    }
+
+    /**
+     * §145: 2.3.82 (vc134) — version nail, schema-v19–v29 md5
+     * pins (the files were not touched this version; the md5s
+     * must still be exactly these), About top entry, and the
+     * v2.3.82 strings file in both locales with the same keys.
+     * The 2.3.81 version and About-top pins moved here from
+     * v2381_session (which now keeps only md5 + strings).
+     * This version is a clean group sweep: zero business-code
+     * changes, so the session guard is the only new test.
+     */
+    @Test
+    fun v2382_session() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §145: the nail moves to 2.3.82 / vc134 — the version
+        // pin lives only in the newest guard test.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.82 / versionCode 134 (§145)",
+            gradle.contains("versionCode = 134") &&
+                gradle.contains("versionName = \"2.3.82\"")
+        )
+        // §145: no new schema this version — the v19–v29 pins
+        // carry over unchanged from §133 (values copied from
+        // v2381_session, not from memory).
+        val pinnedMd5 = mapOf(
+            "schema-v19.sql" to "621d7c6783062518aeba0f17b6c67038",
+            "schema-v20.sql" to "77f686eabb2257c1e33888cea2c6d6a2",
+            "schema-v21.sql" to "58d2f78bb53913e3a1ab05d2ae53c0de",
+            "schema-v22.sql" to "e6a7325a2e833fb5f02b0e2e78e4851c",
+            "schema-v23.sql" to "fb85e00e4a82a3c96979533769deb747",
+            "schema-v24.sql" to "adaec838a6516c4680ebafe0e3e1a962",
+            "schema-v25.sql" to "15077a456f851c47f2fc4e5ef038f4b9",
+            "schema-v26.sql" to "f20c943325248cf1ffb78c2c33c49fe2",
+            "schema-v27.sql" to "6c5c6041c6f647195161e5cbe0e3721b",
+            "schema-v28.sql" to "bc372ecae760a63fefcd199f9fbe6d9c",
+            "schema-v29.sql" to "1ec006fe96a742e3019b04273fb94924"
+        )
+        for ((name, md5) in pinnedMd5) {
+            val file = File(projectRoot, name)
+            assertTrue(
+                "$name md5 is pinned (§133)",
+                file.exists() && md5Hex(file) == md5
+            )
+        }
+
+        // §145: the About log tops at v2.3.82, v2.3.81 is history.
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.82 with v2.3.81 as history (§145)",
+            meScreens.contains("Triple(\"v2.3.82\", true, R.string.about_log_2382)") &&
+                meScreens.contains("Triple(\"v2.3.81\", false, R.string.about_log_2381)")
+        )
+
+        // §145: the new strings exist in both locales, same keys.
+        val zh82 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2382.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en82 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2382.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2382 must exist in both locales with the same keys (§145)",
+            zh82.isNotEmpty() && zh82 == en82 &&
+                zh82.containsAll(
+                    listOf(
+                        "about_log_2382"
                     )
                 )
         )
