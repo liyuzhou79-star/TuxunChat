@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_log_2398">Friends, contacts and profile sweep: fixed the contacts list not following friendship changes, so when the other side accepts my friend request elsewhere the list now refreshes while it sits open, no need to switch away and back; the other areas were checked; payment was re-checked as every version requires.</string>
+</resources>

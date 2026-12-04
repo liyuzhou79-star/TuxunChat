@@ -2610,6 +2610,21 @@ private fun ContactsTab(
 
     LaunchedEffect(remarksMap) { load() }
 
+    // §161 F1: the list used to reload only on a remark change or
+    // on re-entry — a request accepted elsewhere (or a friend
+    // deleting me) while this tab sat open left the list stale
+    // even though the tab badge already followed the same signal
+    // (C11). The new-friends page (73 F1) and the conversation
+    // list's profile reload (C11) both follow friendshipChanges;
+    // the contacts tab now does the same. load() never blanks
+    // the list first, so the live reload does not flicker, and
+    // the LazyColumn keeps its scroll position.
+    val friendshipChanges by app.chat.friendshipChanges.collectAsState()
+    LaunchedEffect(friendshipChanges) {
+        if (friendshipChanges == 0) return@LaunchedEffect
+        load()
+    }
+
     // §26: the whole tab is ONE LazyColumn — the entry card, the
     // tag filter row, the letter sections and the empty/failed
     // states are all items of the same list, so the page scrolls
