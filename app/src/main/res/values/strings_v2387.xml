@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_log_2387">扫码、分享与系统入口扫查修 bug：好友扫码页扫到登录码、密钥码时不再把凭证原文当普通内容展示，改出专门的说明卡、不带复制按钮；只写 www. 网址的外国码也能点了「打开链接」。扫码四入口、五种二维码、系统分享、桌面快捷方式、角标、通知渠道、最近任务隐藏与应用锁都核对了一遍；支付面按每版的规矩复核了一遍，支付密码、转账红包、分类器都照常。</string>
+    <string name="scan_login_code_title">这是登录码</string>
+    <string name="scan_login_code_body">登录码是用来在新设备上登录的，在这里扫登不上。在要登录的那台设备上打开登录页，点「扫登录码登录」再扫一次。</string>
+    <string name="scan_key_code_title">这是密钥恢复码</string>
+    <string name="scan_key_code_body">32 位密钥恢复码是用来在新设备上恢复密钥的，在登录后的恢复页里用，不要把它发给别人。</string>
+</resources>

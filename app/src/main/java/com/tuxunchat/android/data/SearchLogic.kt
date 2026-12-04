@@ -38,6 +38,19 @@ object SearchLogic {
     /** True when [text] contains at least one http(s) URL or bare www. host. */
     fun containsUrl(text: String): Boolean = URL_REGEX.containsMatchIn(text)
 
+    /**
+     * True when the whole [text] is one URL on its own (§150 F2):
+     * an http(s) URL or a bare www. host, nothing else. The
+     * foreign-code card's "open" button uses this — containsUrl
+     * would also match a URL embedded in a longer sentence, which
+     * the card cannot open.
+     */
+    fun isSingleUrl(text: String): Boolean {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return false
+        return URL_REGEX.find(trimmed)?.value == trimmed
+    }
+
     /** Every http(s) URL or bare www. host in [text], in order. */
     fun extractUrls(text: String): List<String> =
         URL_REGEX.findAll(text).map { it.value }.toList()

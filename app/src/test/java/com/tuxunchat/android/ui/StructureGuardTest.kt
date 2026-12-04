@@ -11587,6 +11587,133 @@ class StructureGuardTest {
     }
 
     /**
+     * §150 session pin: version 2.3.87 / vc139, the schema-v19–v29
+     * md5 pins (values copied from v2386_session, not from
+     * memory), the About log top, and the strings_v2387 bilingual
+     * keys. The 2.3.86 version and About-top pins moved here from
+     * v2386_session (which now keeps only md5 + strings).
+     */
+    @Test
+    fun v2387_session() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §150: the nail moves to 2.3.87 / vc139 — the version
+        // pin lives only in the newest guard test.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.87 / versionCode 139 (§150)",
+            gradle.contains("versionCode = 139") &&
+                gradle.contains("versionName = \"2.3.87\"")
+        )
+        // §150: no new schema this version — the v19–v29 pins
+        // carry over unchanged from §133 (values copied from
+        // v2386_session, not from memory).
+        val pinnedMd5 = mapOf(
+            "schema-v19.sql" to "621d7c6783062518aeba0f17b6c67038",
+            "schema-v20.sql" to "77f686eabb2257c1e33888cea2c6d6a2",
+            "schema-v21.sql" to "58d2f78bb53913e3a1ab05d2ae53c0de",
+            "schema-v22.sql" to "e6a7325a2e833fb5f02b0e2e78e4851c",
+            "schema-v23.sql" to "fb85e00e4a82a3c96979533769deb747",
+            "schema-v24.sql" to "adaec838a6516c4680ebafe0e3e1a962",
+            "schema-v25.sql" to "15077a456f851c47f2fc4e5ef038f4b9",
+            "schema-v26.sql" to "f20c943325248cf1ffb78c2c33c49fe2",
+            "schema-v27.sql" to "6c5c6041c6f647195161e5cbe0e3721b",
+            "schema-v28.sql" to "bc372ecae760a63fefcd199f9fbe6d9c",
+            "schema-v29.sql" to "1ec006fe96a742e3019b04273fb94924"
+        )
+        for ((name, md5) in pinnedMd5) {
+            val file = File(projectRoot, name)
+            assertTrue(
+                "$name md5 is pinned (§133)",
+                file.exists() && md5Hex(file) == md5
+            )
+        }
+
+        // §150: the About log tops at v2.3.87, v2.3.86 is history.
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.87 with v2.3.86 as history (§150)",
+            meScreens.contains("Triple(\"v2.3.87\", true, R.string.about_log_2387)") &&
+                meScreens.contains("Triple(\"v2.3.86\", false, R.string.about_log_2386)")
+        )
+
+        // §150: the new strings exist in both locales, same keys.
+        val zh87 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2387.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en87 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2387.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2387 must exist in both locales with the same keys (§150)",
+            zh87.isNotEmpty() && zh87 == en87 &&
+                zh87.containsAll(
+                    listOf(
+                        "about_log_2387",
+                        "scan_login_code_title",
+                        "scan_login_code_body",
+                        "scan_key_code_title",
+                        "scan_key_code_body"
+                    )
+                )
+        )
+    }
+
+    /**
+     * §150 F1/F2: the friend scanner routed login and key codes
+     * into the Foreign card, which shows the raw content with a
+     * copy button — a login code's sealed blob and a key code's
+     * 32-digit recovery secret were displayed as ordinary content.
+     * The fix adds LoginCode/KeyCode outcomes checked after the
+     * group branch and before the friend parser, each rendering a
+     * MessageCard explanation with no raw content and no copy
+     * button. F2: the Foreign card's isUrl only knew http(s), so a
+     * bare-www. code offered no open button even though §149 made
+     * www. a link everywhere else — it now uses the single-source
+     * isSingleUrl and prefixes https:// when opening a bare host.
+     */
+    @Test
+    fun v2387_scan_auth_codes() {
+        val root = mainSourceRoot()
+        val scan = File(root, "ui/contacts/ScanScreen.kt").readText()
+        val loginAt = scan.indexOf("LoginQrContent.isOurs(content)")
+        val keyAt = scan.indexOf("KeyQrContent.isOurs(content)")
+        val groupAt = scan.indexOf("parseToken(content)")
+        val friendAt = scan.indexOf("val identifier = QrContent.parseIdentifier(content)")
+        assertTrue(
+            "login/key codes are checked after the group branch and before the friend parser (§150 F1)",
+            loginAt > groupAt && keyAt > groupAt &&
+                loginAt < friendAt && keyAt < friendAt
+        )
+        assertTrue(
+            "login/key codes land on MessageCard explanations, not the Foreign card (§150 F1)",
+            scan.contains("is ScanOutcome.LoginCode -> MessageCard(") &&
+                scan.contains("R.string.scan_login_code_title") &&
+                scan.contains("is ScanOutcome.KeyCode -> MessageCard(") &&
+                scan.contains("R.string.scan_key_code_title")
+        )
+        assertTrue(
+            "the Foreign card's open button uses the single-source isSingleUrl (§150 F2)",
+            scan.contains("val isUrl = com.tuxunchat.android.data.SearchLogic.isSingleUrl(trimmed)") &&
+                !scan.contains("val isUrl = trimmed.startsWith")
+        )
+        assertTrue(
+            "a bare www. host opens as https (§150 F2)",
+            scan.contains("\"https://\$trimmed\"")
+        )
+        val search = File(root, "data/SearchLogic.kt").readText()
+        assertTrue(
+            "isSingleUrl matches the whole content against the single URL regex (§150 F2)",
+            search.contains("fun isSingleUrl(text: String): Boolean") &&
+                search.contains("URL_REGEX.find(trimmed)?.value == trimmed")
+        )
+    }
+
+    /**
      * §149 session pin: version 2.3.86 / vc138, the schema-v19–v29
      * md5 pins (values copied from v2385_session, not from
      * memory), the About log top, and the strings_v2386 bilingual
@@ -11601,14 +11728,10 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §149: the nail moves to 2.3.86 / vc138 — the version
-        // pin lives only in the newest guard test.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.86 / versionCode 138 (§149)",
-            gradle.contains("versionCode = 138") &&
-                gradle.contains("versionName = \"2.3.86\"")
-        )
+        // §150: shrunk per the per-version rule — the version and
+        // About-top pins moved to v2387_session; this keeps only
+        // the schema-v19–v29 md5 pins and the strings_v2386
+        // bilingual keys.
         // §149: no new schema this version — the v19–v29 pins
         // carry over unchanged from §133 (values copied from
         // v2385_session, not from memory).
@@ -11632,14 +11755,6 @@ class StructureGuardTest {
                 file.exists() && md5Hex(file) == md5
             )
         }
-
-        // §149: the About log tops at v2.3.86, v2.3.85 is history.
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.86 with v2.3.85 as history (§149)",
-            meScreens.contains("Triple(\"v2.3.86\", true, R.string.about_log_2386)") &&
-                meScreens.contains("Triple(\"v2.3.85\", false, R.string.about_log_2385)")
-        )
 
         // §149: the new strings exist in both locales, same keys.
         val zh86 = Regex("name=\"([^\"]+)\"")

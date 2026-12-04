@@ -178,6 +178,22 @@ class SearchLogicTest {
         assertFalse(SearchLogic.containsUrl("example.com 没协议不算"))
     }
 
+    // §150 F2: the foreign-code card's open button needs the whole
+    // content to be one URL — a URL inside a sentence must not
+    // offer to open.
+    @Test
+    fun isSingleUrl_cases() {
+        assertTrue(SearchLogic.isSingleUrl("www.example.com"))
+        assertTrue(SearchLogic.isSingleUrl("https://example.com/path"))
+        assertTrue(SearchLogic.isSingleUrl("http://a.b/c"))
+        assertFalse(SearchLogic.isSingleUrl("www."))
+        assertFalse(SearchLogic.isSingleUrl("awww.example.com"))
+        assertFalse(SearchLogic.isSingleUrl("example.com"))
+        assertFalse(SearchLogic.isSingleUrl("去 www.example.com 看看"))
+        assertFalse(SearchLogic.isSingleUrl(""))
+        assertFalse(SearchLogic.isSingleUrl("   "))
+    }
+
     @Test
     fun extractUrls_truncatesAtChinesePunctuation() {
         assertEquals(

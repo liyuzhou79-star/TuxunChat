@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_log_2387">Scan, share and system-entry sweep: the friend scanner no longer shows a login code or a key code as ordinary content — it now opens a dedicated explanation card with no copy button; a foreign code carrying only a www. address can now be opened with the Open link button. The four scan entries, the five code kinds, system sharing, desktop shortcuts, the launcher badge, notification channels, recent-task hiding and the app lock were all checked; payment was re-checked as every version requires, and the payment password, transfers, red packets and the error classifier all behave as before.</string>
+    <string name="scan_login_code_title">This is a login code</string>
+    <string name="scan_login_code_body">A login code signs in a new device, and it cannot sign you in from here. On the device you want to sign in on, open the sign-in page, tap Sign in with a login code, and scan it again.</string>
+    <string name="scan_key_code_title">This is a key recovery code</string>
+    <string name="scan_key_code_body">This 32-digit code restores your encryption key on a new device. Use it on the recovery page after signing in, and never send it to anyone.</string>
+</resources>

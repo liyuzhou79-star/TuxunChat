@@ -109,6 +109,10 @@ private sealed interface ScanOutcome {
     data class Foreign(val content: String) : ScanOutcome
     data class Failed(val message: String) : ScanOutcome
 
+    /** §150 F1: a scanned login code / key code — a credential, never a foreign code. */
+    data object LoginCode : ScanOutcome
+    data object KeyCode : ScanOutcome
+
     /** Album import failures carry their own title (§27.1). */
     data class AlbumFailed(val message: String) : ScanOutcome
 }
@@ -290,6 +294,20 @@ fun ScanScreen(
             com.tuxunchat.android.util.GroupInviteQrContent.parseToken(content)
         if (groupToken != null) {
             onOpenGroupJoin(groupToken)
+            return
+        }
+        // §150 F1: a login code or a key code is a credential, not a
+        // foreign code — it must never land on the Foreign card,
+        // which shows the raw content with a copy button. Both
+        // parsers are prefix-gated (tuxunchat://login/ and
+        // tuxunchat://key/), so they are mutually exclusive with
+        // every branch above and with the friend parser below.
+        if (com.tuxunchat.android.util.LoginQrContent.isOurs(content)) {
+            outcome = ScanOutcome.LoginCode
+            return
+        }
+        if (com.tuxunchat.android.util.KeyQrContent.isOurs(content)) {
+            outcome = ScanOutcome.KeyCode
             return
         }
         val identifier = QrContent.parseIdentifier(content)
@@ -655,6 +673,16 @@ fun ScanScreen(
                     content = state.content,
                     onResume = { resumeScanning() }
                 )
+                is ScanOutcome.LoginCode -> MessageCard(
+                    title = stringResource(R.string.scan_login_code_title),
+                    body = stringResource(R.string.scan_login_code_body),
+                    onResume = { resumeScanning() }
+                )
+                is ScanOutcome.KeyCode -> MessageCard(
+                    title = stringResource(R.string.scan_key_code_title),
+                    body = stringResource(R.string.scan_key_code_body),
+                    onResume = { resumeScanning() }
+                )
                 is ScanOutcome.Failed -> MessageCard(
                     title = stringResource(R.string.scan_failed_title),
                     body = state.message,
@@ -915,8 +943,9 @@ private fun ForeignContentCard(content: String, onResume: () -> Unit) {
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val copiedText = stringResource(com.tuxunchat.android.R.string.scan_copied)
     val trimmed = content.trim()
-    val isUrl = trimmed.startsWith("http://", ignoreCase = true) ||
-        trimmed.startsWith("https://", ignoreCase = true)
+    // §150 F2: one URL on its own — a bare www. host counts too,
+    // per the app's single link definition (§149 F1).
+    val isUrl = com.tuxunchat.android.data.SearchLogic.isSingleUrl(trimmed)
     Card(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(20.dp),
@@ -943,8 +972,18 @@ private fun ForeignContentCard(content: String, onResume: () -> Unit) {
             if (isUrl) {
                 Button(
                     onClick = {
+                        // A bare www. host has no scheme — Uri.parse
+                        // would leave ACTION_VIEW with nothing to
+                        // resolve, so it opens as https.
+                        val url = if (trimmed.startsWith("http://", ignoreCase = true) ||
+                            trimmed.startsWith("https://", ignoreCase = true)
+                        ) {
+                            trimmed
+                        } else {
+                            "https://$trimmed"
+                        }
                         val intent = Intent(
-                            Intent.ACTION_VIEW, Uri.parse(trimmed)
+                            Intent.ACTION_VIEW, Uri.parse(url)
                         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         com.tuxunchat.android.util.SafeLaunch.startActivity(
                             context, intent
