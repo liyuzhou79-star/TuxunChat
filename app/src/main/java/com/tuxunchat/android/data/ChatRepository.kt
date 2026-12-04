@@ -143,15 +143,18 @@ class ChatRepository(
 
     init {
         scope.launch {
-            kotlinx.coroutines.flow.combine(store.messages, store.convStates) { list, states ->
-                list to states
-            }.collect { (list, states) ->
+            kotlinx.coroutines.flow.combine(
+                store.messages, store.convStates, store.dataRowIds
+            ) { list, states, dataRows ->
+                Triple(list, states, dataRows)
+            }.collect { (list, states, dataRows) ->
                 val me = myId()
                 // The nav badge leaves muted conversations out (§11.4).
                 _totalUnread.value = if (me == null) {
                     0
                 } else {
-                    ChatLogic.totalUnreadBadge(list, me, states)
+                    // §147 F2b: edit rows are not new messages.
+                    ChatLogic.totalUnreadBadge(list, me, states, dataRows)
                 }
             }
         }
@@ -451,8 +454,20 @@ class ChatRepository(
      * optional quote and the forwarded flag, split from the decrypted
      * plaintext. Null when the row cannot be opened at all.
      */
-    fun decryptEnvelope(message: LocalMessage, peerKey: ByteArray): TextEnvelope.Decoded? =
-        decryptText(message, peerKey)?.let { TextEnvelope.decode(it) }
+    fun decryptEnvelope(message: LocalMessage, peerKey: ByteArray): TextEnvelope.Decoded? {
+        val decoded = decryptText(message, peerKey)?.let { TextEnvelope.decode(it) }
+        // §147 F2b: an edit row carries no new message — record its
+        // id so list aggregation skips it for sorting and unread
+        // counting. Temp-room rows never reach the ordinary list, so
+        // they are not recorded. The store dedups and writes only on
+        // first sight, so repeat decrypts cost nothing.
+        if (decoded?.isMsgEdit == true && message.tempId == null &&
+            message.id !in store.dataRowIds.value
+        ) {
+            scope.launch { store.markDataRow(message.id) }
+        }
+        return decoded
+    }
 
     // ---- the authorization gate's approval + history re-share (§75.6/§75.7) ----
 
@@ -1016,6 +1031,26 @@ class ChatRepository(
                 store.convStates.value[row.senderId]?.strongReminder == true
         )
         if (!should) return
+        // §147 F2b: decrypt the row BEFORE notifying — an edit row
+        // carries no new message, so it must not post a "X 发来一条
+        // 消息" notification. The same decoded value feeds the
+        // share-request / transfer notes below, so this is not a
+        // second decrypt. A row that cannot be opened still
+        // notifies as today (fail open).
+        val opened = runCatching {
+            val local = store.messages.value.firstOrNull { it.id == row.id }
+                ?: return@runCatching null
+            // §120: the sender's key for decrypting a share request
+            // is read live, never from the profile cache.
+            val profile = (friends.profileById(row.senderId, forceRefresh = true) as? RepoOutcome.Ok)?.value
+                ?: return@runCatching null
+            val keyBytes = runCatching {
+                java.util.Base64.getDecoder().decode(profile.publicKey)
+            }.getOrNull() ?: return@runCatching null
+            local to decryptEnvelope(local, keyBytes)
+        }.getOrNull()
+        val decoded = opened?.second
+        if (decoded?.isMsgEdit == true) return
         val strong =
             store.convStates.value[row.senderId]?.strongReminder == true
         val rawName = senderNames[row.senderId] ?: run {
@@ -1041,33 +1076,28 @@ class ChatRepository(
         // is findable outside the conversation. Same gates as the
         // message notification above (this runs only after
         // shouldNotify passed); the notice names the requester and
-        // the kind, never any content.
-        runCatching {
-            val local = store.messages.value.firstOrNull { it.id == row.id }
-                ?: return@runCatching
-            // §120: the sender's key for decrypting a share request
-            // is read live, never from the profile cache.
-            val profile = (friends.profileById(row.senderId, forceRefresh = true) as? RepoOutcome.Ok)?.value
-                ?: return@runCatching
-            val keyBytes = runCatching {
-                java.util.Base64.getDecoder().decode(profile.publicKey)
-            }.getOrNull() ?: return@runCatching
-            val decoded = decryptEnvelope(local, keyBytes) ?: return@runCatching
-            if (decoded.isShareReq) {
-                interactionNotifier.notify(
-                    com.tuxunchat.android.util.InteractionNotifier.Kind.SHARE_REQUEST,
-                    row.senderId,
-                    name
-                )
-            }
-            // §118.1: an unclaimed transfer is noted for the list
-            // flag — same decrypt, zero extra crypto. Only the
-            // arrival is noted; the cache decides whether it is
-            // still pending (claim / refund end it there).
-            if (decoded.isTransfer && decoded.transferId != null) {
-                pendingTransfersProvider()?.noteTransfer(
-                    row.senderId, decoded.transferId, local.createdMs
-                )
+        // the kind, never any content. Reuses the decrypt above:
+        // an edit row never reaches here (returned above), and it
+        // can be neither a share request nor a transfer.
+        val local = opened?.first
+        if (decoded != null && local != null) {
+            runCatching {
+                if (decoded.isShareReq) {
+                    interactionNotifier.notify(
+                        com.tuxunchat.android.util.InteractionNotifier.Kind.SHARE_REQUEST,
+                        row.senderId,
+                        name
+                    )
+                }
+                // §118.1: an unclaimed transfer is noted for the list
+                // flag — same decrypt, zero extra crypto. Only the
+                // arrival is noted; the cache decides whether it is
+                // still pending (claim / refund end it there).
+                if (decoded.isTransfer && decoded.transferId != null) {
+                    pendingTransfersProvider()?.noteTransfer(
+                        row.senderId, decoded.transferId, local.createdMs
+                    )
+                }
             }
         }
     }

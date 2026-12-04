@@ -593,6 +593,76 @@ class ChatLogicTest {
         assertTrue(onlyTemp.isEmpty())
     }
 
+    // ---- data rows (§147 F2b) ----
+
+    @Test
+    fun dataRows_doNotLiftConversationOrCountUnread() {
+        // A peer edits an old message: the edit row is newer than
+        // every real message, but the conversation must stay sorted
+        // by the real last message and the edit must not count unread.
+        val messages = listOf(
+            msg("1", peer, me, 100),
+            msg("e1", peer, me, 500)
+        )
+        val dataRows = setOf("e1")
+        val convs = ChatLogic.buildConversations(messages, me, emptyMap(), dataRows)
+        assertEquals(1, convs.size)
+        assertEquals("1", convs[0].lastMessage.id)
+        assertEquals(1, convs[0].unread)
+        // Without the set the same rows would lift and double-count
+        // — the contrast pins what the parameter is for.
+        val lifted = ChatLogic.buildConversations(messages, me, emptyMap())
+        assertEquals("e1", lifted[0].lastMessage.id)
+        assertEquals(2, lifted[0].unread)
+        // Sorting: an edit at 900 must not lift this peer above a
+        // peer whose real last message is at 200.
+        val twoPeers = messages + msg("2", "other", me, 200) +
+            msg("e2", peer, me, 900)
+        val sorted = ChatLogic.buildConversations(
+            twoPeers, me, emptyMap(), setOf("e1", "e2")
+        )
+        assertEquals(listOf("other", peer), sorted.map { it.peerId })
+    }
+
+    @Test
+    fun dataRows_onlyDataRowsYieldNoConversation() {
+        val messages = listOf(msg("e1", peer, me, 500))
+        assertTrue(
+            ChatLogic.buildConversations(messages, me, emptyMap(), setOf("e1")).isEmpty()
+        )
+    }
+
+    @Test
+    fun unreadFor_skipsDataRows() {
+        val messages = listOf(
+            msg("1", peer, me, 100),
+            msg("e1", peer, me, 500)
+        )
+        assertEquals(1, ChatLogic.unreadFor(messages, me, peer, setOf("e1")))
+        assertEquals(2, ChatLogic.unreadFor(messages, me, peer))
+    }
+
+    @Test
+    fun totalUnreadBadge_skipsDataRows() {
+        val messages = listOf(
+            msg("1", peer, me, 100),
+            msg("e1", peer, me, 500),
+            msg("2", "other", me, 200)
+        )
+        assertEquals(
+            2,
+            ChatLogic.totalUnreadBadge(messages, me, emptyMap(), setOf("e1"))
+        )
+        // A marked-unread conversation with only a data row has no
+        // visible message — the flag alone must not badge.
+        val onlyEdit = listOf(msg("e1", peer, me, 500))
+        val states = mapOf(peer to ConvState(markedUnread = true))
+        assertEquals(0, ChatLogic.totalUnreadBadge(onlyEdit, me, states, setOf("e1")))
+        // Real unread + an edit row + the flag: counted once, not twice.
+        val mixed = listOf(msg("1", peer, me, 100), msg("e1", peer, me, 500))
+        assertEquals(1, ChatLogic.totalUnreadBadge(mixed, me, states, setOf("e1")))
+    }
+
     @Test
     fun expiredTempMessage_onlyPastLocalLifetime() {
         val now = ChatLogic.TEMP_LOCAL_LIFE_MS + 10_000L

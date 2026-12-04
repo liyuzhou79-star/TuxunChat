@@ -200,6 +200,13 @@ class GroupRepository(
         scope.launch {
             store.convStates.collect { recomputeUnread() }
         }
+        // §147 F2b: a data row is recognised after the merge (the
+        // decrypt pass records it), so the badge must re-derive
+        // when the set grows — otherwise a vote's +1 would sit
+        // until the next message or watermark change.
+        scope.launch {
+            store.dataRowIds.collect { recomputeUnread() }
+        }
     }
 
     private fun recomputeUnread() {
@@ -208,8 +215,11 @@ class GroupRepository(
         _totalGroupUnread.value = if (me == null) {
             0
         } else {
+            // §147 F2b: poll votes / chain rows / group edits are not
+            // new messages.
             GroupLogic.totalGroupUnreadBadge(
-                store.messages.value, me, store.lastReadMs.value, store.convStates.value
+                store.messages.value, me, store.lastReadMs.value,
+                store.convStates.value, store.dataRowIds.value
             )
         }
     }
@@ -1729,6 +1739,14 @@ class GroupRepository(
             inCall = callActiveProvider()
         )
         if (!should) return
+        // §147 F2b: a data row (poll vote / chain row / group edit)
+        // carries no new message, so it must not post a "群名：人名
+        // 发来一条消息" notification. The realtime collector already
+        // decrypted this row for mention detection (plainCache hit),
+        // so this costs almost nothing. A row that cannot be opened
+        // still notifies as today (fail open).
+        val decoded = runCatching { decryptEnvelope(GroupLogic.toLocal(row)) }.getOrNull()
+        if (decoded?.isGroupDataRow == true) return
         val rawSenderName = senderNames[row.senderId] ?: run {
             val outcome = friends.profileById(row.senderId)
             val shown = (outcome as? RepoOutcome.Ok)?.value?.shownName
@@ -1895,8 +1913,20 @@ class GroupRepository(
     }
 
     /** The v2 envelope view of a group text row (design card §12.1). */
-    fun decryptEnvelope(message: LocalGroupMessage): TextEnvelope.Decoded? =
-        decryptText(message)?.let { TextEnvelope.decode(it) }
+    fun decryptEnvelope(message: LocalGroupMessage): TextEnvelope.Decoded? {
+        val decoded = decryptText(message)?.let { TextEnvelope.decode(it) }
+        // §147 F2b: a data row (poll vote / chain row / group edit)
+        // carries no new message — record its id so list aggregation
+        // skips it for sorting and unread counting. The store dedups
+        // and writes only on first sight, so repeat decrypts cost
+        // nothing.
+        if (decoded?.isGroupDataRow == true &&
+            message.id !in store.dataRowIds.value
+        ) {
+            scope.launch { store.markDataRow(message.id) }
+        }
+        return decoded
+    }
 
     /** Whether I hold any group key at all (drives the "key not here yet" placeholder). */
     fun hasAnyKey(groupId: String): Boolean = keyVault.keysFor(groupId).isNotEmpty()

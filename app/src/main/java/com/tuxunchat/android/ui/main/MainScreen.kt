@@ -975,6 +975,9 @@ private fun ChatsTab(
     }
     val messages by app.chatStore.messages.collectAsState()
     val convStates by app.chatStore.convStates.collectAsState()
+    // §147 F2b: data-row ids (message edits) — list aggregation
+    // skips them for sorting and unread counting.
+    val chatDataRowIds by app.chatStore.dataRowIds.collectAsState()
     val storeLoaded by app.chatStore.loaded.collectAsState()
     var profiles by remember { mutableStateOf<Map<String, Profile>>(emptyMap()) }
     var friendIdSet by remember { mutableStateOf<Set<String>?>(null) }
@@ -1013,6 +1016,8 @@ private fun ChatsTab(
     val groupMessages by app.groupStore.messages.collectAsState()
     val groupLastRead by app.groupStore.lastReadMs.collectAsState()
     val groupConvStates by app.groupStore.convStates.collectAsState()
+    // §147 F2b: data-row ids (poll votes / chain rows / group edits).
+    val groupDataRowIds by app.groupStore.dataRowIds.collectAsState()
     val myGroups by app.groups.myGroups.collectAsState()
     var groupProfiles by remember {
         mutableStateOf<Map<String, Map<String, Profile>>>(emptyMap())
@@ -1088,8 +1093,8 @@ private fun ChatsTab(
         }
     }
 
-    val conversations = remember(messages, convStates, profile.id) {
-        ChatLogic.buildConversations(messages, profile.id, convStates)
+    val conversations = remember(messages, convStates, chatDataRowIds, profile.id) {
+        ChatLogic.buildConversations(messages, profile.id, convStates, chatDataRowIds)
     }
     // §146 F2: the visible rows per conversation, for the preview
     // tail scan — same grouping and hide filter as
@@ -1103,9 +1108,11 @@ private fun ChatsTab(
                 rows.filter { it.createdMs > hiddenUntil }
             }
     }
-    val groupConversations = remember(groupMessages, groupLastRead, groupConvStates, profile.id) {
+    val groupConversations = remember(
+        groupMessages, groupLastRead, groupConvStates, groupDataRowIds, profile.id
+    ) {
         GroupLogic.buildGroupConversations(
-            groupMessages, profile.id, groupLastRead, groupConvStates
+            groupMessages, profile.id, groupLastRead, groupConvStates, groupDataRowIds
         )
     }
     // §146 F2: same, for groups — same grouping and hide filter

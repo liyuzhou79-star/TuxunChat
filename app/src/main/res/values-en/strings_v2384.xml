@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_log_2384">Data-row sorting and unread plus a search and notification sweep: an edit to an old message, or a vote in a group, no longer pushes the conversation to the top, no longer bumps the unread badge for nothing, and no longer posts a notification about a message that isn\'t new. Only real messages sort, count unread, and notify. The seven search filters, counts, header taps, image rows, and the rule that temp rooms are unsearchable were all checked; the notification master switch, quiet hours, strong reminders, in-call suppression and full-screen incoming calls all behave as before. Payment was re-checked as every version requires; payment password, transfers, red packets and the error classifier all behave as before.</string>
+</resources>

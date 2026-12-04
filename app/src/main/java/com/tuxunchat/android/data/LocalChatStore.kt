@@ -23,6 +23,16 @@ private data class StoreData(
     /** Voice message ids already played on this device (the red dot is gone for these). */
     val playedVoiceIds: Set<String> = emptySet(),
     /**
+     * Data-row ids (§147 F2b): rows that carry no new message of
+     * their own — one-to-one message edits (kind msgedit). Their
+     * identity lives only inside the ciphertext, so the decrypt
+     * layer records them here and the list aggregation skips them
+     * for sorting and unread counting. Pruned on load against the
+     * ids still in the file; stale ids are inert (aggregation only
+     * checks membership for rows in the list).
+     */
+    val dataRowIds: Set<String> = emptySet(),
+    /**
      * Accepted-friend ids as of the last friendships observation
      * (§28.8). Null = never observed on this device yet: the first
      * observation only records the baseline and establishes nobody.
@@ -61,6 +71,8 @@ class LocalChatStore(context: Context) {
     val messages = MutableStateFlow<List<LocalMessage>>(emptyList())
     val convStates = MutableStateFlow<Map<String, ConvState>>(emptyMap())
     val playedVoiceIds = MutableStateFlow<Set<String>>(emptySet())
+    /** §147 F2b: ids of data rows (message edits), recorded at decrypt time. */
+    val dataRowIds = MutableStateFlow<Set<String>>(emptySet())
     val loaded = MutableStateFlow(false)
 
     /** Point-in-time copy of the locally-deleted id set (for exports). */
@@ -404,6 +416,21 @@ class LocalChatStore(context: Context) {
     }
 
     /**
+     * Records a data row (§147 F2b): an edit row carries no new
+     * message, so list aggregation must not sort by it or count it
+     * unread. Idempotent — a repeat call is a no-op and writes
+     * nothing, so the decrypt layer can call this on every sight
+     * of the row without any write cost after the first.
+     */
+    suspend fun markDataRow(id: String) {
+        mutex.withLock {
+            if (id in data.dataRowIds) return
+            data = data.copy(dataRowIds = data.dataRowIds + id)
+            persist()
+        }
+    }
+
+    /**
      * Import merge for a chat-history export (§14.2): imported rows
      * only fill gaps — local rows, states and deletions always win.
      * Returns how many messages were actually brought in.
@@ -448,6 +475,7 @@ class LocalChatStore(context: Context) {
         messages.value = data.messages
         convStates.value = data.convStates
         playedVoiceIds.value = data.playedVoiceIds
+        dataRowIds.value = data.dataRowIds
     }
 
     private fun persist() {
@@ -467,12 +495,16 @@ class LocalChatStore(context: Context) {
             val decoded = json.decodeFromString<StoreData>(file.readText())
             // Pending rows from a dead process can never finish sending;
             // surface them as failed so the user can retry or delete.
+            // §147 F2b: drop data-row ids whose row is gone (deleted /
+            // expired / cleared) so the set cannot grow without bound.
+            val liveIds = decoded.messages.map { it.id }.toSet()
             decoded.copy(
                 messages = sorted(
                     decoded.messages.map {
                         if (it.pending) it.copy(pending = false, failed = true) else it
                     }
-                )
+                ),
+                dataRowIds = decoded.dataRowIds.intersect(liveIds)
             )
         } catch (e: Exception) {
             // Audit D15: keep the undecodable file as evidence instead of silently starting empty.

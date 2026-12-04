@@ -490,6 +490,97 @@ class GroupLogicTest {
         assertFalse(GroupLogic.burnExpired(noBurn, "me", Long.MAX_VALUE / 2))
     }
 
+    // ---- data rows (§147 F2b) ----
+
+    @Test
+    fun dataRows_doNotLiftGroupOrCountUnread() {
+        // A member votes: the vote row is newer than every real
+        // message, but the group must stay sorted by the real last
+        // message and the vote must not count unread.
+        val messages = listOf(
+            msg("1", sender = "alice", ms = 100),
+            msg("v1", sender = "bob", ms = 500)
+        )
+        val dataRows = setOf("v1")
+        val convs = GroupLogic.buildGroupConversations(
+            messages, "me", emptyMap(), emptyMap(), dataRows
+        )
+        assertEquals(1, convs.size)
+        assertEquals("1", convs[0].lastMessage.id)
+        assertEquals(1, convs[0].unread)
+        // Without the set the same rows would lift and double-count.
+        val lifted = GroupLogic.buildGroupConversations(
+            messages, "me", emptyMap(), emptyMap()
+        )
+        assertEquals("v1", lifted[0].lastMessage.id)
+        assertEquals(2, lifted[0].unread)
+        // Sorting: a vote at 900 must not lift this group above a
+        // group whose real last message is at 200.
+        val twoGroups = messages +
+            msg("2", groupId = "g2", sender = "bob", ms = 200) +
+            msg("v2", sender = "alice", ms = 900)
+        val sorted = GroupLogic.buildGroupConversations(
+            twoGroups, "me", emptyMap(), emptyMap(), setOf("v1", "v2")
+        )
+        assertEquals(listOf("g2", "g1"), sorted.map { it.groupId })
+    }
+
+    @Test
+    fun dataRows_onlyDataRowsYieldNoGroup() {
+        val messages = listOf(msg("v1", sender = "bob", ms = 500))
+        assertTrue(
+            GroupLogic.buildGroupConversations(
+                messages, "me", emptyMap(), emptyMap(), setOf("v1")
+            ).isEmpty()
+        )
+    }
+
+    @Test
+    fun groupUnread_skipsDataRows() {
+        val messages = listOf(
+            msg("1", sender = "alice", ms = 100),
+            msg("v1", sender = "bob", ms = 500)
+        )
+        assertEquals(1, GroupLogic.groupUnread(messages, "g1", "me", 0L, setOf("v1")))
+        assertEquals(2, GroupLogic.groupUnread(messages, "g1", "me", 0L))
+        assertEquals(
+            1,
+            GroupLogic.totalGroupUnread(messages, "me", mapOf("g1" to 0L), setOf("v1"))
+        )
+    }
+
+    @Test
+    fun totalGroupUnreadBadge_skipsDataRows() {
+        val messages = listOf(
+            msg("1", sender = "alice", ms = 100),
+            msg("v1", sender = "bob", ms = 500)
+        )
+        val watermarks = mapOf("g1" to 0L)
+        assertEquals(
+            1,
+            GroupLogic.totalGroupUnreadBadge(
+                messages, "me", watermarks, emptyMap(), setOf("v1")
+            )
+        )
+        // A marked-unread group with only a vote has no visible
+        // message — the flag alone must not badge.
+        val onlyVote = listOf(msg("v1", sender = "bob", ms = 500))
+        val states = mapOf("g1" to ConvState(markedUnread = true))
+        assertEquals(
+            0,
+            GroupLogic.totalGroupUnreadBadge(
+                onlyVote, "me", watermarks, states, setOf("v1")
+            )
+        )
+        // Real unread + a vote + the flag: counted once, not twice.
+        assertEquals(
+            1,
+            GroupLogic.totalGroupUnreadBadge(
+                messages, "me", watermarks, states, setOf("v1")
+            )
+        )
+    }
+
     @Test
     fun mergeRow_preservesBurnSeenStamp() {
         val local = msg("b6", sender = "alice", ms = 1000)

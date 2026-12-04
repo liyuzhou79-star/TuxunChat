@@ -293,39 +293,49 @@ object GroupLogic {
         messages: List<LocalGroupMessage>,
         groupId: String,
         myId: String,
-        lastReadMs: Long
+        lastReadMs: Long,
+        // §147 F2b: data rows (poll votes / chain rows / group edits)
+        // are not new messages — they never count unread.
+        dataRowIds: Set<String> = emptySet()
     ): Int = messages.count {
-        it.groupId == groupId && it.senderId != myId && it.createdMs > lastReadMs
+        it.groupId == groupId && it.senderId != myId &&
+            it.id !in dataRowIds && it.createdMs > lastReadMs
     }
 
     fun totalGroupUnread(
         messages: List<LocalGroupMessage>,
         myId: String,
-        lastReadMs: Map<String, Long>
+        lastReadMs: Map<String, Long>,
+        // §147 F2b: see [groupUnread].
+        dataRowIds: Set<String> = emptySet()
     ): Int = messages
         .map { it.groupId }
         .distinct()
-        .sumOf { groupUnread(messages, it, myId, lastReadMs[it] ?: 0L) }
+        .sumOf { groupUnread(messages, it, myId, lastReadMs[it] ?: 0L, dataRowIds) }
 
     /** Navigation-badge share of group unread: muted groups are left out (§11.4). */
     fun totalGroupUnreadBadge(
         messages: List<LocalGroupMessage>,
         myId: String,
         lastReadMs: Map<String, Long>,
-        convStates: Map<String, ConvState>
+        convStates: Map<String, ConvState>,
+        // §147 F2b: see [groupUnread].
+        dataRowIds: Set<String> = emptySet()
     ): Int = messages
         .map { it.groupId }
         .distinct()
         .filter { convStates[it]?.muted != true }
-        .sumOf { groupUnread(messages, it, myId, lastReadMs[it] ?: 0L) } +
+        .sumOf { groupUnread(messages, it, myId, lastReadMs[it] ?: 0L, dataRowIds) } +
         convStates.entries.count { (groupId, state) ->
             // §99.1: a group marked unread badges 1 even with no
             // genuinely unread rows — but only when it has a visible
             // message and no real unread (those are counted above).
+            // §147 F2b: a data row alone is not a visible message.
             state.markedUnread && state.muted != true &&
-                groupUnread(messages, groupId, myId, lastReadMs[groupId] ?: 0L) == 0 &&
+                groupUnread(messages, groupId, myId, lastReadMs[groupId] ?: 0L, dataRowIds) == 0 &&
                 messages.any {
-                    it.groupId == groupId && it.createdMs > state.hiddenUntilMs
+                    it.groupId == groupId && it.id !in dataRowIds &&
+                        it.createdMs > state.hiddenUntilMs
                 }
         }
 
@@ -392,12 +402,19 @@ object GroupLogic {
         messages: List<LocalGroupMessage>,
         myId: String,
         lastReadMs: Map<String, Long>,
-        convStates: Map<String, ConvState>
+        convStates: Map<String, ConvState>,
+        // §147 F2b: data rows (poll votes / chain rows / group edits)
+        // are not new messages — they must not lift the group to the
+        // top or count unread. Filtered out of `visible` before the
+        // last row is picked; a group with only data rows yields no row.
+        dataRowIds: Set<String> = emptySet()
     ): List<GroupConversationSummary> {
         val byGroup = messages.groupBy { it.groupId }
         val summaries = byGroup.mapNotNull { (groupId, msgs) ->
             val state = convStates[groupId] ?: ConvState()
-            val visible = msgs.filter { it.createdMs > state.hiddenUntilMs }
+            val visible = msgs.filter {
+                it.createdMs > state.hiddenUntilMs && it.id !in dataRowIds
+            }
             if (visible.isEmpty()) return@mapNotNull null
             val last = visible.maxWithOrNull(
                 compareBy<LocalGroupMessage> { it.createdMs }.thenBy { it.id }
@@ -407,7 +424,7 @@ object GroupLogic {
                 lastMessage = last,
                 // §99.1: marked-unread badges 1 on top of real unread.
                 unread = maxOf(
-                    groupUnread(visible, groupId, myId, lastReadMs[groupId] ?: 0L),
+                    groupUnread(visible, groupId, myId, lastReadMs[groupId] ?: 0L, dataRowIds),
                     if (state.markedUnread) 1 else 0
                 ),
                 pinned = state.pinned

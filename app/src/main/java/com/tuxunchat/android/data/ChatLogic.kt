@@ -344,7 +344,10 @@ object ChatLogic {
     fun totalUnreadBadge(
         messages: List<LocalMessage>,
         myId: String,
-        convStates: Map<String, ConvState>
+        convStates: Map<String, ConvState>,
+        // §147 F2b: data rows (message edits) are not new messages —
+        // they never count toward the badge.
+        dataRowIds: Set<String> = emptySet()
     ): Int = messages.count {
         // The self-chat never contributes to the badge (§17.6).
         // Temp-room rows never do either (§62 F1): the ordinary
@@ -352,25 +355,38 @@ object ChatLogic {
         // so a badge share for them could never be reconciled
         // with anything on screen.
         it.tempId == null && it.peerId(myId) != myId &&
+            it.id !in dataRowIds &&
             isUnreadIncoming(it, myId) && convStates[it.peerId(myId)]?.muted != true
     } + convStates.entries.count { (peerId, state) ->
         // §99.1: a conversation marked unread badges 1 even with
         // no genuinely unread rows — but only when it has a visible
         // message (a rowless state must never inflate the badge),
         // and never on top of real unread (those are counted above).
+        // §147 F2b: a data row alone is not a visible message.
         state.markedUnread && peerId != myId && state.muted != true &&
             messages.any {
                 it.tempId == null && it.peerId(myId) == peerId &&
+                    it.id !in dataRowIds &&
                     it.createdMs > state.hiddenUntilMs
             } &&
             messages.none {
                 it.tempId == null && it.peerId(myId) == peerId &&
+                    it.id !in dataRowIds &&
                     isUnreadIncoming(it, myId)
             }
     }
 
-    fun unreadFor(messages: List<LocalMessage>, myId: String, peerId: String): Int =
-        messages.count { it.senderId == peerId && isUnreadIncoming(it, myId) }
+    fun unreadFor(
+        messages: List<LocalMessage>,
+        myId: String,
+        peerId: String,
+        // §147 F2b: data rows (message edits) are not new messages.
+        dataRowIds: Set<String> = emptySet()
+    ): Int =
+        messages.count {
+            it.senderId == peerId && it.id !in dataRowIds &&
+                isUnreadIncoming(it, myId)
+        }
 
     // ---- conversation aggregation ----
 
@@ -400,7 +416,12 @@ object ChatLogic {
     fun buildConversations(
         messages: List<LocalMessage>,
         myId: String,
-        convStates: Map<String, ConvState>
+        convStates: Map<String, ConvState>,
+        // §147 F2b: data rows (message edits) are not new messages —
+        // they must not lift the conversation to the top or count
+        // unread. Filtered out of `visible` before the last row is
+        // picked; a conversation with only data rows yields no row.
+        dataRowIds: Set<String> = emptySet()
     ): List<ConversationSummary> {
         // §60 F5: temp-room rows (§59.17) never surface in the
         // ordinary conversation list — not as preview, not in the
@@ -408,7 +429,9 @@ object ChatLogic {
         val byPeer = messages.filter { it.tempId == null }.groupBy { it.peerId(myId) }
         val summaries = byPeer.mapNotNull { (peerId, msgs) ->
             val state = convStates[peerId] ?: ConvState()
-            val visible = msgs.filter { it.createdMs > state.hiddenUntilMs }
+            val visible = msgs.filter {
+                it.createdMs > state.hiddenUntilMs && it.id !in dataRowIds
+            }
             if (visible.isEmpty()) return@mapNotNull null
             val last = visible.maxWithOrNull(
                 compareBy<LocalMessage> { it.createdMs }.thenBy { it.id }
@@ -420,7 +443,7 @@ object ChatLogic {
                 // are read by definition once they land in the list.
                 // §99.1: marked-unread badges 1 on top of real unread.
                 unread = if (peerId == myId) 0 else maxOf(
-                    unreadFor(visible, myId, peerId),
+                    unreadFor(visible, myId, peerId, dataRowIds),
                     if (state.markedUnread) 1 else 0
                 ),
                 pinned = state.pinned

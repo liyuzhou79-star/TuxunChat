@@ -23,7 +23,16 @@ private data class GroupStoreData(
     /** Server ids the user deleted locally; re-sync must not resurrect them. */
     val deletedIds: Set<String> = emptySet(),
     /** Voice message ids already played on this device. */
-    val playedVoiceIds: Set<String> = emptySet()
+    val playedVoiceIds: Set<String> = emptySet(),
+    /**
+     * Data-row ids (§147 F2b): rows that carry no new message of
+     * their own — poll votes / poll closes / chain joins / chain
+     * closes / chain leaves / group message edits
+     * ([Decoded.isGroupDataRow]). Recorded by the decrypt layer;
+     * list aggregation skips them for sorting and unread counting.
+     * Pruned on load against the ids still in the file.
+     */
+    val dataRowIds: Set<String> = emptySet()
 )
 
 /**
@@ -58,6 +67,8 @@ class GroupStore(context: Context) {
     val lastReadMs = MutableStateFlow<Map<String, Long>>(emptyMap())
     val convStates = MutableStateFlow<Map<String, ConvState>>(emptyMap())
     val playedVoiceIds = MutableStateFlow<Set<String>>(emptySet())
+    /** §147 F2b: ids of data rows (poll votes / chain rows / group edits), recorded at decrypt time. */
+    val dataRowIds = MutableStateFlow<Set<String>>(emptySet())
     val loaded = MutableStateFlow(false)
 
     /** Point-in-time copy of the locally-deleted id set (for exports). */
@@ -235,6 +246,20 @@ class GroupStore(context: Context) {
     }
 
     /**
+     * Records a data row (§147 F2b): a poll vote / chain row /
+     * group edit carries no new message, so list aggregation must
+     * not sort by it or count it unread. Idempotent — a repeat
+     * call is a no-op and writes nothing.
+     */
+    suspend fun markDataRow(id: String) {
+        mutex.withLock {
+            if (id in data.dataRowIds) return
+            data = data.copy(dataRowIds = data.dataRowIds + id)
+            persist()
+        }
+    }
+
+    /**
      * Import merge for a chat-history export (§14.2): same
      * local-wins rules as the one-to-one store; read watermarks
      * take the max so an import can never un-read a group.
@@ -315,6 +340,7 @@ class GroupStore(context: Context) {
         lastReadMs.value = data.lastReadMs
         convStates.value = data.convStates
         playedVoiceIds.value = data.playedVoiceIds
+        dataRowIds.value = data.dataRowIds
     }
 
     private fun persist() {
@@ -332,12 +358,16 @@ class GroupStore(context: Context) {
         if (!file.exists()) return GroupStoreData()
         return try {
             val decoded = json.decodeFromString<GroupStoreData>(file.readText())
+            // §147 F2b: drop data-row ids whose row is gone (deleted /
+            // expired / cleared) so the set cannot grow without bound.
+            val liveIds = decoded.messages.map { it.id }.toSet()
             decoded.copy(
                 messages = sorted(
                     decoded.messages.map {
                         if (it.pending) it.copy(pending = false, failed = true) else it
                     }
-                )
+                ),
+                dataRowIds = decoded.dataRowIds.intersect(liveIds)
             )
         } catch (e: Exception) {
             // Audit D15: keep the undecodable file as evidence instead of silently starting empty.
