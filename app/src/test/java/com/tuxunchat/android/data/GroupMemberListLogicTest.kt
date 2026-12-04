@@ -153,7 +153,7 @@ class GroupMemberListLogicTest {
         // stands in for ICU, which JVM tests do not have.
         val cells = listOf(
             cell("zhang", displayName = "张小明"),
-            cell("wang", displayName = "王五")
+            cell("ww", displayName = "王五", username = "ww")
         )
         Pinyin.providerOverride = Pinyin.Provider { name ->
             when (name) {
@@ -181,11 +181,14 @@ class GroupMemberListLogicTest {
                 GroupMemberListLogic.filterMembers(cells, "lisi", nameOf).isEmpty()
             )
             // No provider row for 王五: only the substring path hits.
+            // (Its username is "ww" on purpose — the default would
+            // be the user id, and "wang" must not match it by the
+            // TChatID/username substring key instead.)
             assertTrue(
                 GroupMemberListLogic.filterMembers(cells, "wang", nameOf).isEmpty()
             )
             assertEquals(
-                listOf("wang"),
+                listOf("ww"),
                 GroupMemberListLogic.filterMembers(cells, "王", nameOf)
                     .map { it.first.userId }
             )
