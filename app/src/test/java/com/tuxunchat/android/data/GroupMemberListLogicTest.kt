@@ -1,5 +1,6 @@
 package com.tuxunchat.android.data
 
+import com.tuxunchat.android.util.Pinyin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -142,5 +143,91 @@ class GroupMemberListLogicTest {
         assertTrue(
             GroupMemberListLogic.filterMembers(cells, "zzz", nameOf).isEmpty()
         )
+    }
+
+    @Test
+    fun filterMembers_matchesDisplayNameByPinyin() {
+        // §157.4: the display name matches by full pinyin,
+        // initials and a middle syllable — the same §59.9 ruler
+        // every other member picker uses. The fake provider
+        // stands in for ICU, which JVM tests do not have.
+        val cells = listOf(
+            cell("zhang", displayName = "张小明"),
+            cell("wang", displayName = "王五")
+        )
+        Pinyin.providerOverride = Pinyin.Provider { name ->
+            when (name) {
+                "张小明" -> "zhangxiaoming" to "zxm"
+                else -> null
+            }
+        }
+        try {
+            assertEquals(
+                listOf("zhang"),
+                GroupMemberListLogic.filterMembers(cells, "zhang", nameOf)
+                    .map { it.first.userId }
+            )
+            assertEquals(
+                listOf("zhang"),
+                GroupMemberListLogic.filterMembers(cells, "zxm", nameOf)
+                    .map { it.first.userId }
+            )
+            assertEquals(
+                listOf("zhang"),
+                GroupMemberListLogic.filterMembers(cells, "xiao", nameOf)
+                    .map { it.first.userId }
+            )
+            assertTrue(
+                GroupMemberListLogic.filterMembers(cells, "lisi", nameOf).isEmpty()
+            )
+            // No provider row for 王五: only the substring path hits.
+            assertTrue(
+                GroupMemberListLogic.filterMembers(cells, "wang", nameOf).isEmpty()
+            )
+            assertEquals(
+                listOf("wang"),
+                GroupMemberListLogic.filterMembers(cells, "王", nameOf)
+                    .map { it.first.userId }
+            )
+        } finally {
+            Pinyin.providerOverride = null
+        }
+    }
+
+    @Test
+    fun filterMembers_pinyinAppliesOnlyToDisplayName() {
+        // §157.4: the pinyin path is the display name's only; a
+        // TChatID or username is still plain substring.
+        val cells = listOf(
+            cell(
+                "zhang", displayName = "张小明",
+                username = "xiaoming", tchatId = "zm001"
+            )
+        )
+        Pinyin.providerOverride = Pinyin.Provider { name ->
+            when (name) {
+                "张小明" -> "zhangxiaoming" to "zxm"
+                else -> null
+            }
+        }
+        try {
+            assertEquals(
+                listOf("zhang"),
+                GroupMemberListLogic.filterMembers(cells, "zxm", nameOf)
+                    .map { it.first.userId }
+            )
+            assertEquals(
+                listOf("zhang"),
+                GroupMemberListLogic.filterMembers(cells, "zm001", nameOf)
+                    .map { it.first.userId }
+            )
+            assertEquals(
+                listOf("zhang"),
+                GroupMemberListLogic.filterMembers(cells, "XIAOMING", nameOf)
+                    .map { it.first.userId }
+            )
+        } finally {
+            Pinyin.providerOverride = null
+        }
     }
 }

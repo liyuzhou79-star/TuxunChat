@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_log_2394">Groups sweep: fixed the member search so Chinese names can be found by pinyin (full pinyin and initials); the rest of group chat and group management was checked; payment was re-checked as every version requires.</string>
+</resources>

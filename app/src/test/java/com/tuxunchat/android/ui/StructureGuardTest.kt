@@ -11947,11 +11947,10 @@ class StructureGuardTest {
     }
 
     /**
-     * §156 session pin: version 2.3.93 / vc145, the schema-v19–v29
-     * md5 pins (values copied from v2392_session, not from
-     * memory), the About log top, and the strings_v2393 bilingual
-     * keys. The 2.3.92 version and About-top pins moved here from
-     * v2392_session (which now keeps only md5 + strings).
+     * §157: the version and About-top pins moved to
+     * v2394_session; this keeps only the schema-v19–v29 md5
+     * pins (values copied from v2392_session, not from memory)
+     * and the strings_v2393 bilingual keys.
      */
     @Test
     fun v2393_session() {
@@ -11961,14 +11960,6 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §156: the nail moves to 2.3.93 / vc145 — the version
-        // pin lives only in the newest guard test.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.93 / versionCode 145 (§156)",
-            gradle.contains("versionCode = 145") &&
-                gradle.contains("versionName = \"2.3.93\"")
-        )
         // §156: no new schema this version — the v19–v29 pins
         // carry over unchanged from §133 (values copied from
         // v2392_session, not from memory).
@@ -11993,14 +11984,6 @@ class StructureGuardTest {
             )
         }
 
-        // §156: the About log tops at v2.3.93, v2.3.92 is history.
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.93 with v2.3.92 as history (§156)",
-            meScreens.contains("Triple(\"v2.3.93\", true, R.string.about_log_2393)") &&
-                meScreens.contains("Triple(\"v2.3.92\", false, R.string.about_log_2392)")
-        )
-
         // §156: the new strings exist in both locales, same keys.
         val zh93 = Regex("name=\"([^\"]+)\"")
             .findAll(File(resDir, "values/strings_v2393.xml").readText())
@@ -12014,6 +11997,98 @@ class StructureGuardTest {
                 zh93.containsAll(
                     listOf(
                         "about_log_2393"
+                    )
+                )
+        )
+    }
+
+    /**
+     * §157.4 F1: the group member-list search matched the display
+     * name by plain substring only, so a Chinese name could not
+     * be found by pinyin while every other member picker could.
+     * The fix routes the display-name key through Pinyin.matches
+     * (§59.9); TChatID and username stay plain substring.
+     */
+    @Test
+    fun v2394_member_search_pinyin() {
+        val root = mainSourceRoot()
+        val listRaw = File(root, "data/GroupMemberListLogic.kt").readText()
+        assertTrue(
+            "member search must match the display name by pinyin (§157.4)",
+            listRaw.contains("import com.tuxunchat.android.util.Pinyin") &&
+                listRaw.contains("Pinyin.matches(q, displayName(cell))") &&
+                listRaw.contains("shownTChatId")
+        )
+    }
+
+    /**
+     * §157 session pin: version 2.3.94 / vc146, the schema-v19–v29
+     * md5 pins (values copied from v2393_session, not from
+     * memory), the About log top, and the strings_v2394 bilingual
+     * keys. The 2.3.93 version and About-top pins moved here from
+     * v2393_session (which now keeps only md5 + strings).
+     */
+    @Test
+    fun v2394_session() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §157: the nail moves to 2.3.94 / vc146 — the version
+        // pin lives only in the newest guard test.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.94 / versionCode 146 (§157)",
+            gradle.contains("versionCode = 146") &&
+                gradle.contains("versionName = \"2.3.94\"")
+        )
+        // §157: no new schema this version — the v19–v29 pins
+        // carry over unchanged from §133 (values copied from
+        // v2393_session, not from memory).
+        val pinnedMd5 = mapOf(
+            "schema-v19.sql" to "621d7c6783062518aeba0f17b6c67038",
+            "schema-v20.sql" to "77f686eabb2257c1e33888cea2c6d6a2",
+            "schema-v21.sql" to "58d2f78bb53913e3a1ab05d2ae53c0de",
+            "schema-v22.sql" to "e6a7325a2e833fb5f02b0e2e78e4851c",
+            "schema-v23.sql" to "fb85e00e4a82a3c96979533769deb747",
+            "schema-v24.sql" to "adaec838a6516c4680ebafe0e3e1a962",
+            "schema-v25.sql" to "15077a456f851c47f2fc4e5ef038f4b9",
+            "schema-v26.sql" to "f20c943325248cf1ffb78c2c33c49fe2",
+            "schema-v27.sql" to "6c5c6041c6f647195161e5cbe0e3721b",
+            "schema-v28.sql" to "bc372ecae760a63fefcd199f9fbe6d9c",
+            "schema-v29.sql" to "1ec006fe96a742e3019b04273fb94924"
+        )
+        for ((name, md5) in pinnedMd5) {
+            val file = File(projectRoot, name)
+            assertTrue(
+                "$name md5 is pinned (§133)",
+                file.exists() && md5Hex(file) == md5
+            )
+        }
+
+        // §157: the About log tops at v2.3.94, v2.3.93 is history.
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.94 with v2.3.93 as history (§157)",
+            meScreens.contains("Triple(\"v2.3.94\", true, R.string.about_log_2394)") &&
+                meScreens.contains("Triple(\"v2.3.93\", false, R.string.about_log_2393)")
+        )
+
+        // §157: the new strings exist in both locales, same keys.
+        val zh94 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2394.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en94 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2394.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2394 must exist in both locales with the same keys (§157)",
+            zh94.isNotEmpty() && zh94 == en94 &&
+                zh94.containsAll(
+                    listOf(
+                        "about_log_2394"
                     )
                 )
         )

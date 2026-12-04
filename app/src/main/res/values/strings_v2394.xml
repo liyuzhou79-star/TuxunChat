@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_log_2394">群聊＋群管理再扫：修了群成员列表搜中文名打拼音搜不到的问题，搜索框现在认全拼和首字母；其余群聊与群管理各面都核对了一遍；支付面按每版的规矩复核了一遍。</string>
+</resources>

@@ -1,9 +1,15 @@
 package com.tuxunchat.android.data
 
+import com.tuxunchat.android.util.Pinyin
+
 /**
  * Pure member-list logic for the group manage page (§98.1):
- * role grouping and name/TChatID search. Everything here is
- * unit-tested; the UI only renders what these functions return.
+ * role grouping and name/TChatID search. The display name
+ * matches by substring, full pinyin or pinyin initials
+ * (§157.4 — the same §59.9 ruler every other member picker
+ * in the app uses); a TChatID or username is plain substring.
+ * Everything here is unit-tested; the UI only renders what
+ * these functions return.
  * The display name handed in is the one the tile actually shows
  * ([Profile.shownName]); the in-group nickname is not used in
  * the member grid, so it is not a search key here either.
@@ -49,7 +55,8 @@ object GroupMemberListLogic {
     }
 
     /**
-     * Filters cells by display name, TChatID or username
+     * Filters cells by display name (substring, full pinyin or
+     * pinyin initials — §157.4), TChatID or username
      * (case-insensitive, substring). A blank query returns the
      * list untouched; no match returns an empty list and the UI
      * says so. Only the loaded roster is searched — the member
@@ -64,10 +71,12 @@ object GroupMemberListLogic {
         val q = query.trim().lowercase()
         if (q.isEmpty()) return cells
         return cells.filter { cell ->
-            val name = displayName(cell).lowercase()
-            val handle = cell.second.shownTChatId.lowercase()
-            val username = cell.second.username.lowercase()
-            name.contains(q) || handle.contains(q) || username.contains(q)
+            // §157.4: the display name matches by pinyin too
+            // (§59.9 — full pinyin / initials, substring first).
+            // The TChatID and username keys stay plain substring.
+            Pinyin.matches(q, displayName(cell)) ||
+                cell.second.shownTChatId.lowercase().contains(q) ||
+                cell.second.username.lowercase().contains(q)
         }
     }
 }
