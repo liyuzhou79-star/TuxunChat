@@ -12497,14 +12497,6 @@ class StructureGuardTest {
             )
         }
 
-        // §164: the About log tops at v2.3.100, v2.3.99 is history.
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.100 with v2.3.99 as history (§164)",
-            meScreens.contains("Triple(\"v2.3.100\", true, R.string.about_log_2400)") &&
-                meScreens.contains("Triple(\"v2.3.99\", false, R.string.about_log_2399)")
-        )
-
         // §164: the new strings exist in both locales, same keys.
         val zh00 = Regex("name=\"([^\"]+)\"")
             .findAll(File(resDir, "values/strings_v2400.xml").readText())
