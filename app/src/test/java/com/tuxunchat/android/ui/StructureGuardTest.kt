@@ -7319,9 +7319,12 @@ class StructureGuardTest {
             "temp rows never surface in search, any type (§60 F5)",
             screen.contains("message.tempId != null")
         )
+        // §159 F2: the LINKS filter used to judge the masked
+        // summary (containsUrl on plain); it now reads the
+        // scan-time hasLink, judged on the real body.
         assertTrue(
             "link rows derive from text rows (§102.1)",
-            screen.contains("visibleRecordHits.filter { SearchLogic.containsUrl(it.plain) }")
+            screen.contains("visibleRecordHits.filter { it.hasLink }")
         )
 
         // §102.5: the six new strings exist in both languages.
@@ -9218,12 +9221,16 @@ class StructureGuardTest {
             history.contains("edits: Map<String, com.tuxunchat.android.data.MessageEditLogic.EditedBody> = emptyMap()") &&
                 history.contains("edits[message.id]?.body ?: decoded.body")
         )
+        // §159 F1: the edit-row skip used to be a bare
+        // `if (decoded.isMsgEdit) continue` in the 1:1 loop; both
+        // loops now share SearchLogic.isSearchableRow (pat /
+        // call-log / share / edit rows all refused by one gate).
         val search = File(root, "ui/chats/SearchScreen.kt").readText()
         assertTrue(
             "search matches and previews on the edited text (§113.1)",
             search.contains("peerEditMap") &&
                 search.contains("groupEditMap") &&
-                search.contains("if (decoded.isMsgEdit) continue")
+                search.contains("if (!SearchLogic.isSearchableRow(decoded)) continue")
         )
 
         // §113.3: the new unit tests exist.
