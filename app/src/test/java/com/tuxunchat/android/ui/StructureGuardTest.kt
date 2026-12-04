@@ -4153,6 +4153,12 @@ class StructureGuardTest {
                 gradle.contains("create(\"twin\")") &&
                 gradle.contains("com.tuxunchat.android2")
         )
+        assertTrue(
+            "the twin build skips the google-services tasks (§162)",
+            gradle.contains("processTwin") &&
+                gradle.contains("GoogleServices") &&
+                gradle.contains("enabled = false")
+        )
 
         // The new key exists in both languages.
         for (dirName in listOf("values", "values-en")) {

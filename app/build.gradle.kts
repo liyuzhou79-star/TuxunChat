@@ -177,3 +177,21 @@ dependencies {
     testImplementation("com.goterl:lazysodium-java:5.2.0")
     testImplementation("net.java.dev.jna:jna:5.17.0")
 }
+
+// §162: the twin flavor has no Firebase client (no FCM — same as
+// v2.3.19, which predates the google-services plugin §119). The
+// plugin fails the twin build with "No matching client found for
+// package name 'com.tuxunchat.android2'". Skip its per-variant
+// tasks for twin only; the twin APK ships without google-services
+// values. Safe at runtime: no code path calls
+// FirebaseMessaging.getInstance() — the only Firebase touchpoint
+// is TuxunMessagingService.onNewToken, which never fires without
+// an initialized FirebaseApp, and the FirebaseInitProvider no-op
+// (logs only) when the values are absent. Do NOT "fix" this by
+// inventing a client entry in google-services.json — the twin app
+// is not registered in the Firebase project.
+tasks.configureEach {
+    if (name.startsWith("processTwin") && name.endsWith("GoogleServices")) {
+        enabled = false
+    }
+}
