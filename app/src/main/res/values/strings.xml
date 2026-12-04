@@ -78,7 +78,6 @@
     <string name="auth_recovery_password_again">再输一次恢复密码</string>
     <string name="auth_saved_checkbox">我已保存好恢复密码</string>
     <string name="auth_backup_no_key">没找到本机密钥，重启应用再试一次</string>
-    <string name="auth_backup_upload_failed">备份已经存到这台手机上了，但传到服务器这一步没成功（可能服务器还没升级完）。换手机恢复要用到服务器上那份，等服务器弄好后，到「设置 → 密钥备份与恢复」里再存一次就行。</string>
     <string name="auth_got_it">知道了</string>
     <string name="auth_backup_finish_default">完成，进入 TuxunChat</string>
     <string name="auth_activation_title">就差一步：激活账号</string>

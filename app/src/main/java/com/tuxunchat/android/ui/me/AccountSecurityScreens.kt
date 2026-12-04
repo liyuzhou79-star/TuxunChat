@@ -55,6 +55,7 @@ import com.tuxunchat.android.R
 import com.tuxunchat.android.TuxunChatApp
 import com.tuxunchat.android.crypto.AccountCodeLogic
 import com.tuxunchat.android.crypto.KeyBackupList
+import com.tuxunchat.android.crypto.KeyBackupSyncLogic
 import com.tuxunchat.android.crypto.PublicKeyFingerprint
 import com.tuxunchat.android.data.AuthOutcome
 import com.tuxunchat.android.data.LoginQrLogic
@@ -102,6 +103,10 @@ fun AccountSecurityScreen(
     var currentProfile by remember { mutableStateOf(profile) }
     var code by remember { mutableStateOf(app.keyVault.accountCode()) }
     var backupEntries by remember { mutableStateOf(0) }
+    // §148.6: true while this device's code has not reached the
+    // server list — the stranded era the key page now heals and
+    // warns about, instead of silently leaving behind.
+    var backupStranded by remember { mutableStateOf(false) }
     var loginPayload by remember { mutableStateOf(app.keyVault.loginQrPayload()) }
     var loginStale by remember { mutableStateOf(app.keyVault.loginQrStale()) }
     var showRestore by remember { mutableStateOf(false) }
@@ -116,16 +121,48 @@ fun AccountSecurityScreen(
 
     // §75.10: opening the hub is a migration trigger — an account
     // without a code yet gets one minted for its CURRENT key.
+    // §148.6: every open also reconciles — the old code only
+    // minted when no local code existed, so a backup upload that
+    // failed once (62 F4's stranded era) never healed on a key-page
+    // visit even though the refresh notice promised it would.
+    // ensureAccountCode is cheap when healthy (a local tag compare,
+    // no network) and only fetches + re-uploads when the local
+    // tag is missing server-side.
     LaunchedEffect(Unit) {
         val fresh = app.auth.currentProfile() ?: currentProfile
         currentProfile = fresh
-        if (code == null) {
-            code = runCatching { app.auth.ensureAccountCode(fresh) }.getOrNull()
+        val localCode = code ?: app.keyVault.accountCode()
+        val localTag = localCode?.let { AccountCodeLogic.tag(it) }
+        val preStranded = KeyBackupSyncLogic.shouldReupload(
+            localTag,
+            KeyBackupList.parse(fresh.keyBackup).map { it.tag }
+        )
+        val ensured = runCatching { app.auth.ensureAccountCode(fresh) }.getOrNull()
+        if (ensured != null) code = ensured
+        if (preStranded) {
+            // Confirm the heal against a fresh server read — the
+            // cached profile may still carry the pre-upload list,
+            // and a stale read would cry wolf. When the read
+            // itself fails, keep the warning rather than claim
+            // the backup is fine.
+            val reloaded = app.friends.profileById(fresh.id, forceRefresh = true)
+            val reloadedProfile = (reloaded as? RepoOutcome.Ok)?.value
+            if (reloadedProfile != null) {
+                currentProfile = reloadedProfile
+                backupEntries = KeyBackupList.parse(reloadedProfile.keyBackup).size
+                backupStranded = KeyBackupSyncLogic.shouldReupload(
+                    localTag,
+                    KeyBackupList.parse(reloadedProfile.keyBackup).map { it.tag }
+                )
+            } else {
+                backupEntries = KeyBackupList.parse(fresh.keyBackup).size
+                backupStranded = true
+            }
+        } else {
             val after = app.auth.currentProfile() ?: fresh
             currentProfile = after
             backupEntries = KeyBackupList.parse(after.keyBackup).size
-        } else {
-            backupEntries = KeyBackupList.parse(fresh.keyBackup).size
+            backupStranded = false
         }
     }
 
@@ -185,6 +222,17 @@ fun AccountSecurityScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    // §148.6: the code is on this phone but has not
+                    // reached the server yet — say so in red under
+                    // the code, and only while the heal has not
+                    // landed. Healthy visits never show this line.
+                    if (backupStranded) {
+                        Text(
+                            stringResource(R.string.sec_backup_stranded),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = { copyCode() },

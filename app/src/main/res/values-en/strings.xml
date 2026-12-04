@@ -66,7 +66,6 @@
     <string name="auth_recovery_password_again">Enter the recovery password again</string>
     <string name="auth_saved_checkbox">I\'ve saved my recovery password</string>
     <string name="auth_backup_no_key">No local key found. Restart the app and try again.</string>
-    <string name="auth_backup_upload_failed">The backup is saved on this phone, but uploading it to the server didn\'t work (the server may not be fully upgraded yet). Restoring on a new phone needs the server copy — once the server is ready, save it again under Settings → Key backup &amp; recovery.</string>
     <string name="auth_got_it">Got it</string>
     <string name="auth_backup_finish_default">Done — enter TuxunChat</string>
     <string name="auth_activation_title">One last step: activate your account</string>

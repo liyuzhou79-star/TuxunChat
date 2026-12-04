@@ -11475,14 +11475,9 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §147: the nail moves to 2.3.84 / vc136 — the version
-        // pin lives only in the newest guard test.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.84 / versionCode 136 (§147)",
-            gradle.contains("versionCode = 136") &&
-                gradle.contains("versionName = \"2.3.84\"")
-        )
+        // §148: shrunk per convention — the version pin and the
+        // About-top pin moved to v2385_session; only the schema
+        // md5 pins and the strings_v2384 bilingual pin stay.
         // §147: no new schema this version — the v19–v29 pins
         // carry over unchanged from §133 (values copied from
         // v2383_session, not from memory).
@@ -11507,13 +11502,7 @@ class StructureGuardTest {
             )
         }
 
-        // §147: the About log tops at v2.3.84, v2.3.83 is history.
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.84 with v2.3.83 as history (§147)",
-            meScreens.contains("Triple(\"v2.3.84\", true, R.string.about_log_2384)") &&
-                meScreens.contains("Triple(\"v2.3.83\", false, R.string.about_log_2383)")
-        )
+        // §148: the About-top pin moved to v2385_session.
 
         // §147: the new strings exist in both locales, same keys.
         val zh84 = Regex("name=\"([^\"]+)\"")
@@ -11594,6 +11583,129 @@ class StructureGuardTest {
             "data rows post no notification (1:1 edit returns before notify, group data row returns) (§147 F2b)",
             chatRepo.contains("if (decoded?.isMsgEdit == true) return") &&
                 groupRepo.contains("if (decoded?.isGroupDataRow == true) return")
+        )
+    }
+
+    /**
+     * §148 session pin: version 2.3.85 / vc137, the schema-v19–v29
+     * md5 pins (values copied from v2384_session, not from
+     * memory), the About log top, and the strings_v2385 bilingual
+     * keys. The 2.3.84 version and About-top pins moved here from
+     * v2384_session (which now keeps only md5 + strings).
+     */
+    @Test
+    fun v2385_session() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §148: the nail moves to 2.3.85 / vc137 — the version
+        // pin lives only in the newest guard test.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.85 / versionCode 137 (§148)",
+            gradle.contains("versionCode = 137") &&
+                gradle.contains("versionName = \"2.3.85\"")
+        )
+        // §148: no new schema this version — the v19–v29 pins
+        // carry over unchanged from §133 (values copied from
+        // v2384_session, not from memory).
+        val pinnedMd5 = mapOf(
+            "schema-v19.sql" to "621d7c6783062518aeba0f17b6c67038",
+            "schema-v20.sql" to "77f686eabb2257c1e33888cea2c6d6a2",
+            "schema-v21.sql" to "58d2f78bb53913e3a1ab05d2ae53c0de",
+            "schema-v22.sql" to "e6a7325a2e833fb5f02b0e2e78e4851c",
+            "schema-v23.sql" to "fb85e00e4a82a3c96979533769deb747",
+            "schema-v24.sql" to "adaec838a6516c4680ebafe0e3e1a962",
+            "schema-v25.sql" to "15077a456f851c47f2fc4e5ef038f4b9",
+            "schema-v26.sql" to "f20c943325248cf1ffb78c2c33c49fe2",
+            "schema-v27.sql" to "6c5c6041c6f647195161e5cbe0e3721b",
+            "schema-v28.sql" to "bc372ecae760a63fefcd199f9fbe6d9c",
+            "schema-v29.sql" to "1ec006fe96a742e3019b04273fb94924"
+        )
+        for ((name, md5) in pinnedMd5) {
+            val file = File(projectRoot, name)
+            assertTrue(
+                "$name md5 is pinned (§133)",
+                file.exists() && md5Hex(file) == md5
+            )
+        }
+
+        // §148: the About log tops at v2.3.85, v2.3.84 is history.
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.85 with v2.3.84 as history (§148)",
+            meScreens.contains("Triple(\"v2.3.85\", true, R.string.about_log_2385)") &&
+                meScreens.contains("Triple(\"v2.3.84\", false, R.string.about_log_2384)")
+        )
+
+        // §148: the new strings exist in both locales, same keys.
+        val zh85 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2385.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en85 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2385.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2385 must exist in both locales with the same keys (§148)",
+            zh85.isNotEmpty() && zh85 == en85 &&
+                zh85.containsAll(
+                    listOf(
+                        "about_log_2385",
+                        "sec_backup_stranded"
+                    )
+                )
+        )
+    }
+
+    /**
+     * §148 F1: the key page promised (§125.1③, refresh notice)
+     * that reopening it heals a stranded backup era, but its
+     * LaunchedEffect only called ensureAccountCode when no local
+     * code existed — with a code in hand it counted backup entries
+     * and never reconciled. The fix calls ensureAccountCode on
+     * every open, judges stranded-ness with shouldReupload before
+     * and after (confirmed against a fresh server read, never the
+     * cached profile), shows the red line while still stranded,
+     * and drops the dead auth_backup_upload_failed string whose
+     * copy pointed at a "save again" action that never existed.
+     */
+    @Test
+    fun v2385_key_backup_heal() {
+        val root = mainSourceRoot()
+        val sec = File(root, "ui/me/AccountSecurityScreens.kt").readText()
+        assertTrue(
+            "the key page reconciles on every open, not only when no local code exists (§148 F1)",
+            sec.contains("val ensured = runCatching { app.auth.ensureAccountCode(fresh) }.getOrNull()") &&
+                sec.contains("if (ensured != null) code = ensured") &&
+                !sec.contains("code = runCatching { app.auth.ensureAccountCode(fresh) }.getOrNull()")
+        )
+        assertTrue(
+            "stranded-ness is judged with shouldReupload before and after the heal (§148 F1)",
+            Regex("KeyBackupSyncLogic\\.shouldReupload\\(").findAll(sec).count() == 2
+        )
+        assertTrue(
+            "the heal is confirmed against a fresh server read, not the cached profile (§148 F1)",
+            sec.contains("app.friends.profileById(fresh.id, forceRefresh = true)")
+        )
+        assertTrue(
+            "a still-stranded backup shows the red line under the code (§148 F1)",
+            sec.contains("var backupStranded by remember { mutableStateOf(false) }") &&
+                sec.contains("if (backupStranded) {") &&
+                sec.contains("R.string.sec_backup_stranded")
+        )
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+        assertTrue(
+            "the dead auth_backup_upload_failed string is gone from both locales (§148 F1)",
+            !File(resDir, "values/strings.xml").readText()
+                .contains("auth_backup_upload_failed") &&
+                !File(resDir, "values-en/strings.xml").readText()
+                    .contains("auth_backup_upload_failed")
         )
     }
 

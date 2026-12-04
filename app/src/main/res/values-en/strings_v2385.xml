@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_log_2385">Login, keys, account switching and friends sweep: the key page now checks the code backup every time it opens — before, a network drop while changing keys could leave the new code on this phone only, and reopening the key page would not re-upload it; now opening the page re-uploads it on its own, and a red line warns while it has not landed yet. Login, scan login, account switching, friend requests and contacts were all checked; payment was re-checked as every version requires, and the payment password, transfers, red packets and the error classifier all behave as before.</string>
+    <string name="sec_backup_stranded">This code has not reached the server yet — it only works on this phone. Reopen this page while online and it will upload itself.</string>
+</resources>
