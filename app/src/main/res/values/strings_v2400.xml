@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_log_2400">登录＋密钥＋账号切换再扫：修了恢复页「生成新密钥」后新钥没有码、旧码还挂在密钥页上的问题，现在采用新身份会当场给新钥办码＋备份；其余各面都核对了一遍；支付面按每版的规矩复核了一遍。</string>
+</resources>

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_log_2400">Login, keys and account switching sweep: fixed adopting a new identity leaving the new key without a code while the old code stayed on the key page — a new code and backup are now minted for the adopted key on the spot; the other areas were checked; payment was re-checked as every version requires.</string>
+</resources>

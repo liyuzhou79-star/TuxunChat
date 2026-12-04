@@ -845,10 +845,54 @@ class AuthRepository(
             }
         )
         return when (val outcome = flow.run()) {
-            is IdentityAdoptionFlow.Outcome.Adopted ->
-                AuthOutcome.Success(
-                    profile.copy(publicKey = outcome.keyPair.publicKeyBase64)
+            is IdentityAdoptionFlow.Outcome.Adopted -> {
+                // §164 F1: the adopted key needs its own code and
+                // server backup — without them the key page keeps
+                // showing the old (now dead) code, the new key has
+                // no backup anywhere, and the 85 F1 heal path
+                // cannot fix it: its re-upload needs the local
+                // blob clearBackups just deleted. Same shape as
+                // refreshIdentity's tail (mint, save locally,
+                // best-effort upload, stale the login code).
+                val pair = outcome.keyPair
+                val code = com.tuxunchat.android.crypto.AccountCodeLogic.generate()
+                val blob = kotlinx.coroutines.withContext(
+                    kotlinx.coroutines.Dispatchers.Default
+                ) {
+                    com.tuxunchat.android.crypto.KeyBackup.encrypt(
+                        pair.secretKey, code
+                    )
+                }
+                val fresh = fetchProfile(profile.id, forceRefresh = true) ?: profile
+                val entries = com.tuxunchat.android.crypto.KeyBackupList.parse(
+                    fresh.keyBackup
                 )
+                val next = com.tuxunchat.android.crypto.KeyBackupList.upsert(
+                    entries,
+                    com.tuxunchat.android.crypto.KeyBackupList.Entry(
+                        pub = pair.publicKeyBase64,
+                        tag = com.tuxunchat.android.crypto.AccountCodeLogic.tag(code),
+                        blob = blob
+                    ),
+                    keepPub = pair.publicKeyBase64
+                )
+                val serialized =
+                    com.tuxunchat.android.crypto.KeyBackupList.serialize(next)
+                vault.saveAccountCode(code)
+                vault.saveBackupBlob(serialized)
+                // Best-effort like refreshIdentity: a failed upload
+                // leaves the local blob in place, so the key page's
+                // 85 F1 reconcile heals it on the next visit
+                // instead of stranding the era.
+                uploadKeyBackup(serialized)
+                if (vault.loginQrPayload() != null) vault.markLoginQrStale()
+                AuthOutcome.Success(
+                    profile.copy(
+                        publicKey = pair.publicKeyBase64,
+                        keyBackup = serialized
+                    )
+                )
+            }
             IdentityAdoptionFlow.Outcome.GenerationFailed ->
                 AuthOutcome.Failure(Str.get(R.string.auth_keygen_failed))
             IdentityAdoptionFlow.Outcome.PublishFailed ->
