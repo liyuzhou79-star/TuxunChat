@@ -11101,14 +11101,9 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §142: the nail moves to 2.3.79 / vc131 — the version
-        // pin lives only in the newest guard test.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.79 / versionCode 131 (§142)",
-            gradle.contains("versionCode = 131") &&
-                gradle.contains("versionName = \"2.3.79\"")
-        )
+        // §143: the version pin and the About-top pin moved to
+        // v2380_session with the version nail — this test keeps
+        // only the schema md5 pins and the strings pins.
         // §142: no new schema this version — the v19–v29 pins
         // carry over unchanged from §133.
         val pinnedMd5 = mapOf(
@@ -11132,13 +11127,8 @@ class StructureGuardTest {
             )
         }
 
-        // §142: the About log tops at v2.3.79, v2.3.78 is history.
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.79 with v2.3.78 as history (§142)",
-            meScreens.contains("Triple(\"v2.3.79\", true, R.string.about_log_2379)") &&
-                meScreens.contains("Triple(\"v2.3.78\", false, R.string.about_log_2378)")
-        )
+        // §142: the About-top pin moved to v2379_session with
+        // the version nail (2.3.78 is history now).
 
         // §142: the new strings exist in both locales, same keys.
         val zh79 = Regex("name=\"([^\"]+)\"")
@@ -11155,6 +11145,149 @@ class StructureGuardTest {
                         "about_log_2379"
                     )
                 )
+        )
+    }
+
+    @Test
+    fun v2380_session() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §143: the nail moves to 2.3.80 / vc132 — the version
+        // pin lives only in the newest guard test.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.80 / versionCode 132 (§143)",
+            gradle.contains("versionCode = 132") &&
+                gradle.contains("versionName = \"2.3.80\"")
+        )
+        // §143: no new schema this version — the v19–v29 pins
+        // carry over unchanged from §133.
+        val pinnedMd5 = mapOf(
+            "schema-v19.sql" to "621d7c6783062518aeba0f17b6c67038",
+            "schema-v20.sql" to "77f686eabb2257c1e33888cea2c6d6a2",
+            "schema-v21.sql" to "58d2f78bb53913e3a1ab05d2ae53c0de",
+            "schema-v22.sql" to "e6a7325a2e833fb5f02b0e2e78e4851c",
+            "schema-v23.sql" to "fb85e00e4a82a3c96979533769deb747",
+            "schema-v24.sql" to "adaec838a6516c4680ebafe0e3e1a962",
+            "schema-v25.sql" to "15077a456f851c47f2fc4e5ef038f4b9",
+            "schema-v26.sql" to "f20c943325248cf1ffb78c2c33c49fe2",
+            "schema-v27.sql" to "6c5c6041c6f647195161e5cbe0e3721b",
+            "schema-v28.sql" to "bc372ecae760a63fefcd199f9fbe6d9c",
+            "schema-v29.sql" to "1ec006fe96a742e3019b04273fb94924"
+        )
+        for ((name, md5) in pinnedMd5) {
+            val file = File(projectRoot, name)
+            assertTrue(
+                "$name md5 is pinned (§133)",
+                file.exists() && md5Hex(file) == md5
+            )
+        }
+
+        // §143: the About log tops at v2.3.80, v2.3.79 is history.
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.80 with v2.3.79 as history (§143)",
+            meScreens.contains("Triple(\"v2.3.80\", true, R.string.about_log_2380)") &&
+                meScreens.contains("Triple(\"v2.3.79\", false, R.string.about_log_2379)")
+        )
+
+        // §143: the new strings exist in both locales, same keys.
+        val zh80 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2380.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en80 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2380.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2380 must exist in both locales with the same keys (§143)",
+            zh80.isNotEmpty() && zh80 == en80 &&
+                zh80.containsAll(
+                    listOf(
+                        "about_log_2380"
+                    )
+                )
+        )
+    }
+
+    /**
+     * §143 F1: tapping "clear cache" on the data page zeroed the
+     * three storage totals but left the per-conversation usage
+     * rows showing the pre-clear totals — the scan ran once in
+     * LaunchedEffect(Unit) and nothing re-ran it after the files
+     * it describes were deleted (same for the cache-limit trim).
+     * The fix drives the scan with a scanTick state, bumped after
+     * both the clear-cache button and the limit trim.
+     */
+    @Test
+    fun v2380_data_conv_refresh() {
+        val root = mainSourceRoot()
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the per-conversation scan is driven by scanTick (§143 F1)",
+            meScreens.contains("var scanTick by remember { mutableIntStateOf(0) }") &&
+                meScreens.contains("LaunchedEffect(scanTick)")
+        )
+        val bumps = Regex("scanTick\\+\\+").findAll(meScreens).count()
+        assertTrue(
+            "scanTick is bumped after clear-cache and after the limit trim (§143 F1)",
+            bumps == 2
+        )
+    }
+
+    /**
+     * §143 F2: on a narrow phone with a 12-character status and a
+     * friend in status, the two Me-tab capsules overflowed the
+     * row and the friends pill was pushed off screen — each pill
+     * is up to ~194dp wide from an 88dp indent. The fix lets my
+     * own capsule yield first (its text already ellipsises) via a
+     * weight(1f, fill = false) modifier, so the friends pill
+     * always stays visible.
+     */
+    @Test
+    fun v2380_me_capsules_flex() {
+        val root = mainSourceRoot()
+        val mainScreen = File(root, "ui/main/MainScreen.kt").readText()
+        assertTrue(
+            "MeStatusCapsule takes a caller modifier (§143 F2)",
+            mainScreen.contains("modifier: Modifier = Modifier,") &&
+                mainScreen.contains("modifier = modifier\n            .height(30.dp)")
+        )
+        assertTrue(
+            "my status capsule yields with weight(1f, fill = false) (§143 F2)",
+            mainScreen.contains("modifier = Modifier.weight(1f, fill = false),")
+        )
+    }
+
+    /**
+     * §143 F3: the media-over-limit dialog's "去清理" button
+     * landed on the settings list — the cleanup entry lives in
+     * data management (settings_data). The fix gives MainScreen
+     * a separate onOpenDataSettings callback for that button,
+     * wired in MainActivity to navigate("settings_data"); the Me
+     * tab settings row still uses onOpenSettings.
+     */
+    @Test
+    fun v2380_quota_goes_to_data() {
+        val root = mainSourceRoot()
+        val mainScreen = File(root, "ui/main/MainScreen.kt").readText()
+        assertTrue(
+            "MainScreen takes onOpenDataSettings (§143 F3)",
+            mainScreen.contains("onOpenDataSettings: () -> Unit = {},")
+        )
+        assertTrue(
+            "the over-limit dialog's cleanup button calls onOpenDataSettings (§143 F3)",
+            mainScreen.contains("onOpenDataSettings()")
+        )
+        val mainActivity = File(root, "MainActivity.kt").readText()
+        assertTrue(
+            "MainActivity wires onOpenDataSettings to settings_data (§143 F3)",
+            mainActivity.contains(
+                "onOpenDataSettings = { navController.navigate(\"settings_data\") }"
+            )
         )
     }
 

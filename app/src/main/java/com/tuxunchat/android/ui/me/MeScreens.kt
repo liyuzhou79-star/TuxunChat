@@ -1996,9 +1996,14 @@ fun SettingsDataScreen(
             serverLoaded = true
         }
     }
+    // §143 F1: the per-conversation scan is driven by scanTick —
+    // clearing the cache or trimming to a new limit deletes the
+    // files the rows describe, so the rows must re-scan instead
+    // of showing the pre-clear totals until re-entry.
+    var scanTick by remember { mutableIntStateOf(0) }
     // §105: scan imgcache once, on IO — names resolve afterwards
     // from one profile load; nothing here touches the server.
-    LaunchedEffect(Unit) {
+    LaunchedEffect(scanTick) {
         val usage = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             val files = imgCacheDir.listFiles()
                 ?.filter { it.isFile }
@@ -2051,6 +2056,11 @@ fun SettingsDataScreen(
                         TextButton(onClick = {
                             clearCache(context)
                             sizes = storageSizes(context)
+                            // §143 F1: the per-conversation rows
+                            // describe the files just deleted —
+                            // re-scan them instead of leaving the
+                            // old totals on screen.
+                            scanTick++
                             app.haptics.perform(HapticLevel.L2)
                         }) {
                             Text(stringResource(R.string.settings_clear_cache))
@@ -2220,6 +2230,9 @@ fun SettingsDataScreen(
                             )
                         }
                         sizes = storageSizes(context)
+                        // §143 F1: trimming deleted files the rows
+                        // describe — re-scan them too.
+                        scanTick++
                     }
                     app.haptics.perform(HapticLevel.L2)
                 }
@@ -3119,7 +3132,8 @@ private fun ChangelogEntry(
 @Composable
 fun AboutScreen(app: TuxunChatApp, onBack: () -> Unit) {
     val entries = listOf(
-        Triple("v2.3.79", true, R.string.about_log_2379),
+        Triple("v2.3.80", true, R.string.about_log_2380),
+        Triple("v2.3.79", false, R.string.about_log_2379),
         Triple("v2.3.78", false, R.string.about_log_2378),
         Triple("v2.3.77", false, R.string.about_log_2377),
         Triple("v2.3.76", false, R.string.about_log_2376),

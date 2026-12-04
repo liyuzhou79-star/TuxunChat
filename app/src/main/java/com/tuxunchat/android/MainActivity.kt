@@ -1262,6 +1262,9 @@ private fun AppRoot(app: TuxunChatApp) {
                         onOpenFavorites = { navController.navigate("favorites") },
                         onOpenStatusFeed = { navController.navigate("status_feed") },
                         onOpenSettings = { navController.navigate("settings") },
+                        // §143 F3: the media-over-limit dialog's
+                        // "去清理" lands straight in data management.
+                        onOpenDataSettings = { navController.navigate("settings_data") },
                         onOpenFriendProfile = { navController.navigate("friend_profile/$it") },
                         onOpenChat = { navController.navigate("chat/$it") },
                         onOpenCreateGroup = { navController.navigate("create_group") },

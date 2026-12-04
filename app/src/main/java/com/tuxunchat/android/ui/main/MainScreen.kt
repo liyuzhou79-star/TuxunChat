@@ -177,6 +177,9 @@ fun MainScreen(
     onOpenProfile: () -> Unit,
     onOpenFavorites: () -> Unit,
     onOpenSettings: () -> Unit,
+    // §143 F3: where the media-over-limit dialog's "去清理"
+    // button lands — data management, not the settings list.
+    onOpenDataSettings: () -> Unit = {},
     onOpenStatusFeed: () -> Unit = {},
     onOpenFriendProfile: (String) -> Unit,
     onOpenChat: (String) -> Unit,
@@ -668,7 +671,9 @@ fun MainScreen(
                 androidx.compose.material3.TextButton(
                     onClick = {
                         quotaNoticeDismissed = true
-                        onOpenSettings()
+                        // §143 F3: the cleanup entry lives in data
+                        // management, not the settings list.
+                        onOpenDataSettings()
                     }
                 ) { Text(stringResource(R.string.media_go_cleanup)) }
             }
@@ -3072,6 +3077,10 @@ private fun MeTab(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         MeStatusCapsule(
+                            // §143 F2: my capsule yields first — its
+                            // text already ellipsises — so the
+                            // friends pill always stays on screen.
+                            modifier = Modifier.weight(1f, fill = false),
                             label = if (myStatus != null) {
                                 buildString {
                                     if (myStatus!!.emoji.isNotEmpty()) {
@@ -3271,6 +3280,10 @@ private fun MeTab(
 private fun MeStatusCapsule(
     label: String,
     leadingEmoji: String? = null,
+    // §143 F2: the caller may shrink this capsule — the Me tab
+    // passes weight(1f, fill = false) for my own capsule so the
+    // friends-in-status pill is never pushed off screen.
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     Surface(
@@ -3279,7 +3292,7 @@ private fun MeStatusCapsule(
         border = androidx.compose.foundation.BorderStroke(
             1.dp, MaterialTheme.colorScheme.outline
         ),
-        modifier = Modifier
+        modifier = modifier
             .height(30.dp)
             .clickableRow(onClick = onClick)
     ) {
