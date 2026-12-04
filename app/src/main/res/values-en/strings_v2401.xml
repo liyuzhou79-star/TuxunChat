@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_log_2401">Calls and screen sharing sweep: fixed incoming calls staying silent while the app is in the background, and a share session hanging with no picture when screen capture fails to start; the other areas were checked; payment was re-checked as every version requires.</string>
+</resources>

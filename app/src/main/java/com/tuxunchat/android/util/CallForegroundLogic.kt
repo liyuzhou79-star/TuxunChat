@@ -20,6 +20,21 @@ import com.tuxunchat.android.data.CallState
  */
 object CallForegroundLogic {
 
+    /**
+     * §165 F1: whether a Realtime invite that lands while the app
+     * is backgrounded must ring through the full-screen call
+     * notification. The page's ringtone only runs while the page
+     * is composed, and the FCM sender that owns the other ring
+     * path is not built yet — without this, a call to a
+     * backgrounded app rings nowhere (the call foreground
+     * service's low-priority ongoing notification is a shade
+     * entry, not a ring). Foreground rings on the page (a
+     * notification too would double-ring); share-only sessions
+     * are not calls and never ring.
+     */
+    fun shouldRingBackgroundCall(state: CallState, inForeground: Boolean): Boolean =
+        state is CallState.Incoming && !state.shareOnly && !inForeground
+
     /** True for a real call in any non-idle state. */
     fun shouldRun(state: CallState): Boolean = when (state) {
         is CallState.Idle -> false

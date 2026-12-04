@@ -159,4 +159,70 @@ class CallForegroundLogicTest {
             CallForegroundLogic.notificationTitleRes(CallState.Idle)
         )
     }
+
+    /**
+     * §165 F1: a Realtime invite that lands while the app is
+     * backgrounded must ring through the full-screen call
+     * notification — the page's ringtone only runs while the
+     * page is composed. Foreground rings on the page, never
+     * through the notification; share-only sessions are not
+     * calls and never ring.
+     */
+    @Test
+    fun backgroundedIncomingCallRings() {
+        assertTrue(
+            CallForegroundLogic.shouldRingBackgroundCall(
+                CallState.Incoming(peerId = "peer", video = false),
+                inForeground = false
+            )
+        )
+        assertTrue(
+            CallForegroundLogic.shouldRingBackgroundCall(
+                CallState.Incoming(peerId = "peer", video = true),
+                inForeground = false
+            )
+        )
+    }
+
+    @Test
+    fun foregroundedIncomingCallDoesNotRing() {
+        assertFalse(
+            CallForegroundLogic.shouldRingBackgroundCall(
+                CallState.Incoming(peerId = "peer", video = false),
+                inForeground = true
+            )
+        )
+    }
+
+    @Test
+    fun backgroundRingNeedsIncomingCall() {
+        assertFalse(
+            CallForegroundLogic.shouldRingBackgroundCall(
+                CallState.Outgoing(peerId = "peer", video = false),
+                inForeground = false
+            )
+        )
+        assertFalse(
+            CallForegroundLogic.shouldRingBackgroundCall(
+                CallState.InCall(peerId = "peer", video = false, startedMs = 1L),
+                inForeground = false
+            )
+        )
+        assertFalse(
+            CallForegroundLogic.shouldRingBackgroundCall(
+                CallState.Idle,
+                inForeground = false
+            )
+        )
+    }
+
+    @Test
+    fun shareOnlySessionNeverRings() {
+        assertFalse(
+            CallForegroundLogic.shouldRingBackgroundCall(
+                CallState.Incoming(peerId = "peer", video = false, shareOnly = true),
+                inForeground = false
+            )
+        )
+    }
 }

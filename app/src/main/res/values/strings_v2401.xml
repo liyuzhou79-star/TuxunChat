@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_log_2401">通话＋屏幕共享再扫：修了 App 在后台时来电静默、共享会话取景失败后两边干等的问题；其余各面都核对了一遍；支付面按每版的规矩复核了一遍。</string>
+</resources>

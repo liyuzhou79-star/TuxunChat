@@ -812,7 +812,16 @@ class CallController(context: Context) {
             true
         }.getOrDefault(false)
         if (!started) {
-            stopScreenShare()
+            // §165 F2: the capture never started — a share-only
+            // session whose screen never appears must end instead
+            // of leaving both sides on a running timer with no
+            // picture. Same door as a revoked projection
+            // (onCaptureRevoked): in a share session the share IS
+            // the session, so it hangs up (the hangup signal drops
+            // the viewer out too and the shareend row lands for
+            // both sides); inside a call it just ends the share
+            // and the call goes on.
+            onCaptureRevoked()
         }
     }
 

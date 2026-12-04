@@ -559,6 +559,29 @@ class TuxunChatApp : Application() {
                         )
                     }
                 }
+                // §165 F1: a Realtime invite that lands while the
+                // app is backgrounded must still ring — the page's
+                // ringtone only runs while composed, and the FCM
+                // sender that owns the other ring path is not
+                // built yet. The full-screen call notification is
+                // the only door; the notifier itself no-ops
+                // without the notification permission, and the
+                // name resolves cache-first (§120) — null falls
+                // back to the generic "来电" title and still rings.
+                if (CallForegroundLogic.shouldRingBackgroundCall(state, inForeground)) {
+                    val incoming =
+                        state as com.tuxunchat.android.data.CallState.Incoming
+                    val name = runCatching {
+                        val outcome = friends.profileById(incoming.peerId)
+                        (outcome as? com.tuxunchat.android.data.RepoOutcome.Ok)
+                            ?.value?.let { displayName(it) }
+                    }.getOrNull()
+                    runCatching {
+                        com.tuxunchat.android.util.IncomingCallNotifier(
+                            this@TuxunChatApp
+                        ).notifyIncomingCall(incoming.peerId, name, incoming.video)
+                    }
+                }
             }
         }
     }

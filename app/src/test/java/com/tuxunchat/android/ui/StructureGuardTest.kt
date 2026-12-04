@@ -12455,6 +12455,10 @@ class StructureGuardTest {
     }
 
     /**
+     * §165: shrunk per the per-version rule — the version
+     * and About-top pins moved to v2401_session; this keeps
+     * only the schema-v19–v29 md5 pins and the strings_v2400
+     * bilingual keys.
      * §164 session pin: version 2.3.100 / vc152, the schema-v19–v29
      * md5 pins (values copied from v2399_session, not from
      * memory), the About log top, and the strings_v2400 bilingual
@@ -12469,14 +12473,6 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §164: the nail moves to 2.3.100 / vc152 — the version
-        // pin lives only in the newest guard test.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.100 / versionCode 152 (§164)",
-            gradle.contains("versionCode = 152") &&
-                gradle.contains("versionName = \"2.3.100\"")
-        )
         // §164: no new schema this version — the v19–v29 pins
         // carry over unchanged from §133 (values copied from
         // v2399_session, not from memory).
@@ -12522,6 +12518,139 @@ class StructureGuardTest {
                 zh00.containsAll(
                     listOf(
                         "about_log_2400"
+                    )
+                )
+        )
+    }
+
+    /**
+     * §165 F1: a Realtime invite that lands while the app is
+     * backgrounded used to ring nowhere — the page's ringtone
+     * only runs while composed, and the FCM sender that owns
+     * the other ring path is not built yet. The app now posts
+     * the full-screen call notification from the call-state
+     * collector when the state turns Incoming off-screen.
+     */
+    @Test
+    fun v2401_background_call_rings() {
+        val root = mainSourceRoot()
+        val logic = File(root, "util/CallForegroundLogic.kt").readText()
+        assertTrue(
+            "the background-ring decision must exist (§165 F1)",
+            logic.contains("§165 F1") &&
+                logic.contains("fun shouldRingBackgroundCall") &&
+                logic.contains("state is CallState.Incoming") &&
+                logic.contains("!state.shareOnly") &&
+                logic.contains("!inForeground")
+        )
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val app = File(projectRoot, "app/src/main/java/com/tuxunchat/android/TuxunChatApp.kt")
+            .readText()
+        assertTrue(
+            "the call-state collector must ring a backgrounded incoming call (§165 F1)",
+            app.contains("§165 F1") &&
+                app.contains("shouldRingBackgroundCall(state, inForeground)") &&
+                app.contains("IncomingCallNotifier") &&
+                app.contains("notifyIncomingCall(incoming.peerId, name, incoming.video)")
+        )
+    }
+
+    /**
+     * §165 F2: a share-only session whose screen capture never
+     * started used to sit on a running timer with no picture
+     * on either side — the failure branch only stopped the
+     * share, never the session. It now takes the same door as
+     * a revoked projection: the session hangs up, the viewer
+     * drops out on the signal, and the shareend row lands.
+     */
+    @Test
+    fun v2401_share_capture_failure_ends_session() {
+        val root = mainSourceRoot()
+        val controller = File(root, "data/CallController.kt").readText()
+            .substringAfter("private fun createScreenTrack()")
+        assertTrue(
+            "a failed screen capture must end the session, not just the share (§165 F2)",
+            controller.contains("§165 F2") &&
+                controller.contains("onCaptureRevoked()")
+        )
+        assertFalse(
+            "the failure branch must not stop the share and leave the session (§165 F2)",
+            controller.substringAfter("if (!started) {")
+                .substringBefore("}")
+                .contains("stopScreenShare()")
+        )
+    }
+
+    /**
+     * §165 session pin: version 2.3.101 / vc153, the schema-v19–v29
+     * md5 pins (values copied from v2400_session, not from
+     * memory), the About log top, and the strings_v2401 bilingual
+     * keys. The 2.3.100 version and About-top pins moved here from
+     * v2400_session (which now keeps only md5 + strings).
+     */
+    @Test
+    fun v2401_session() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §165: the nail moves to 2.3.101 / vc153 — the version
+        // pin lives only in the newest guard test.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.101 / versionCode 153 (§165)",
+            gradle.contains("versionCode = 153") &&
+                gradle.contains("versionName = \"2.3.101\"")
+        )
+        // §165: no new schema this version — the v19–v29 pins
+        // carry over unchanged from §133 (values copied from
+        // v2400_session, not from memory).
+        val pinnedMd5 = mapOf(
+            "schema-v19.sql" to "621d7c6783062518aeba0f17b6c67038",
+            "schema-v20.sql" to "77f686eabb2257c1e33888cea2c6d6a2",
+            "schema-v21.sql" to "58d2f78bb53913e3a1ab05d2ae53c0de",
+            "schema-v22.sql" to "e6a7325a2e833fb5f02b0e2e78e4851c",
+            "schema-v23.sql" to "fb85e00e4a82a3c96979533769deb747",
+            "schema-v24.sql" to "adaec838a6516c4680ebafe0e3e1a962",
+            "schema-v25.sql" to "15077a456f851c47f2fc4e5ef038f4b9",
+            "schema-v26.sql" to "f20c943325248cf1ffb78c2c33c49fe2",
+            "schema-v27.sql" to "6c5c6041c6f647195161e5cbe0e3721b",
+            "schema-v28.sql" to "bc372ecae760a63fefcd199f9fbe6d9c",
+            "schema-v29.sql" to "1ec006fe96a742e3019b04273fb94924"
+        )
+        for ((name, md5) in pinnedMd5) {
+            val file = File(projectRoot, name)
+            assertTrue(
+                "$name md5 is pinned (§133)",
+                file.exists() && md5Hex(file) == md5
+            )
+        }
+
+        // §165: the About log tops at v2.3.101, v2.3.100 is history.
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.101 with v2.3.100 as history (§165)",
+            meScreens.contains("Triple(\"v2.3.101\", true, R.string.about_log_2401)") &&
+                meScreens.contains("Triple(\"v2.3.100\", false, R.string.about_log_2400)")
+        )
+
+        // §165: the new strings exist in both locales, same keys.
+        val zh01 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2401.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en01 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2401.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2401 must exist in both locales with the same keys (§165)",
+            zh01.isNotEmpty() && zh01 == en01 &&
+                zh01.containsAll(
+                    listOf(
+                        "about_log_2401"
                     )
                 )
         )
