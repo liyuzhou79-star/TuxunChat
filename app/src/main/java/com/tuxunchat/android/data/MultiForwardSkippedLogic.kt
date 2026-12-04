@@ -37,10 +37,10 @@ object MultiForwardSkippedLogic {
         transfers: Int,
         total: Int
     ): AllBlocked = when {
-        total <= 0 -> GENERIC
-        merged > 0 && merged == total -> MERGED
-        packets > 0 && packets == total -> PACKET
-        transfers > 0 && transfers == total -> TRANSFER
-        else -> GENERIC
+        total <= 0 -> AllBlocked.GENERIC
+        merged > 0 && merged == total -> AllBlocked.MERGED
+        packets > 0 && packets == total -> AllBlocked.PACKET
+        transfers > 0 && transfers == total -> AllBlocked.TRANSFER
+        else -> AllBlocked.GENERIC
     }
 }
