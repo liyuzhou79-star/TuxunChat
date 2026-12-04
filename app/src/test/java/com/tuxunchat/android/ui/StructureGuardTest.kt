@@ -11587,6 +11587,171 @@ class StructureGuardTest {
     }
 
     /**
+     * §151 session pin: version 2.3.88 / vc140, the schema-v19–v29
+     * md5 pins (values copied from v2387_session, not from
+     * memory), the About log top, and the strings_v2388 bilingual
+     * keys. The 2.3.87 version and About-top pins moved here from
+     * v2387_session (which now keeps only md5 + strings).
+     */
+    @Test
+    fun v2388_session() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §151: the nail moves to 2.3.88 / vc140 — the version
+        // pin lives only in the newest guard test.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.88 / versionCode 140 (§151)",
+            gradle.contains("versionCode = 140") &&
+                gradle.contains("versionName = \"2.3.88\"")
+        )
+        // §151: no new schema this version — the v19–v29 pins
+        // carry over unchanged from §133 (values copied from
+        // v2387_session, not from memory).
+        val pinnedMd5 = mapOf(
+            "schema-v19.sql" to "621d7c6783062518aeba0f17b6c67038",
+            "schema-v20.sql" to "77f686eabb2257c1e33888cea2c6d6a2",
+            "schema-v21.sql" to "58d2f78bb53913e3a1ab05d2ae53c0de",
+            "schema-v22.sql" to "e6a7325a2e833fb5f02b0e2e78e4851c",
+            "schema-v23.sql" to "fb85e00e4a82a3c96979533769deb747",
+            "schema-v24.sql" to "adaec838a6516c4680ebafe0e3e1a962",
+            "schema-v25.sql" to "15077a456f851c47f2fc4e5ef038f4b9",
+            "schema-v26.sql" to "f20c943325248cf1ffb78c2c33c49fe2",
+            "schema-v27.sql" to "6c5c6041c6f647195161e5cbe0e3721b",
+            "schema-v28.sql" to "bc372ecae760a63fefcd199f9fbe6d9c",
+            "schema-v29.sql" to "1ec006fe96a742e3019b04273fb94924"
+        )
+        for ((name, md5) in pinnedMd5) {
+            val file = File(projectRoot, name)
+            assertTrue(
+                "$name md5 is pinned (§133)",
+                file.exists() && md5Hex(file) == md5
+            )
+        }
+
+        // §151: the About log tops at v2.3.88, v2.3.87 is history.
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.88 with v2.3.87 as history (§151)",
+            meScreens.contains("Triple(\"v2.3.88\", true, R.string.about_log_2388)") &&
+                meScreens.contains("Triple(\"v2.3.87\", false, R.string.about_log_2387)")
+        )
+
+        // §151: the new strings exist in both locales, same keys.
+        val zh88 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2388.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en88 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2388.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2388 must exist in both locales with the same keys (§151)",
+            zh88.isNotEmpty() && zh88 == en88 &&
+                zh88.containsAll(
+                    listOf(
+                        "about_log_2388",
+                        "tcpay_admin_overview_cosmetic"
+                    )
+                )
+        )
+    }
+
+    /**
+     * §151 F1: the pending card's tap was dead for every row but
+     * incoming group packets — parsePendingItems read only peer_id,
+     * which the server never returns. The peer now resolves from
+     * sender_id (incoming) / other_id (outgoing transfers); an
+     * outgoing packet stays untappable because its other_id is
+     * coalesce(peer_id, group_id) and the client cannot tell a DM
+     * peer from a group there.
+     */
+    @Test
+    fun v2388_pending_peer() {
+        val root = mainSourceRoot()
+        val logic = File(root, "data/TcpayLogic.kt").readText()
+        assertTrue(
+            "pendingPeerId resolves incoming from sender_id and outgoing transfers from other_id (§151 F1)",
+            logic.contains("fun pendingPeerId(") &&
+                logic.contains("incoming -> peerId ?: senderId") &&
+                logic.contains("kind == \"transfer\" -> peerId ?: otherId") &&
+                logic.contains("else -> null")
+        )
+        val repo = File(root, "data/TcpayRepository.kt").readText()
+        assertTrue(
+            "parsePendingItems calls pendingPeerId with the server fields (§151 F1)",
+            repo.contains("TcpayLogic.pendingPeerId(") &&
+                repo.contains("senderId = item.text(\"sender_id\")") &&
+                repo.contains("otherId = item.text(\"other_id\")") &&
+                repo.contains("incoming = key == \"incoming\"")
+        )
+        val screens = File(root, "ui/tcpay/TcpayScreens.kt").readText()
+        assertTrue(
+            "the pending card still jumps group-first, peer second (§151 F1)",
+            screens.contains("onOpenGroup(item.groupId)") &&
+                screens.contains("onOpenChat(item.peerId)")
+        )
+    }
+
+    /**
+     * §151 F2: the appreciation settings page showed an empty form
+     * with a live Save button after a non-RPC_MISSING load failure,
+     * and a blank save is legal ("unset") — one tap wiped the
+     * stored copy and six tiers server-side. Save is now gated on
+     * a successful load.
+     */
+    @Test
+    fun v2388_appreciation_save_gated() {
+        val root = mainSourceRoot()
+        val screens = File(root, "ui/tcpay/TcpayAppreciateScreens.kt").readText()
+        assertTrue(
+            "the appreciation settings Save button is disabled while the load failed (§151 F2)",
+            screens.contains("enabled = !saving && loadFailure == null")
+        )
+        assertTrue(
+            "a blank amounts field is still legal on a healthy load (§151 F2)",
+            File(root, "data/TcpayLogic.kt").readText()
+                .contains("if (amounts.isEmpty()) return true")
+        )
+    }
+
+    /**
+     * §151 F3/F4: the admin totals page parsed totalCosmetic but
+     * never showed it, so the v29 identity could not reconcile
+     * once anyone bought a frame; and all five old total labels
+     * carried a literal "%1$d" because format strings were used
+     * as plain labels beside a separate value column.
+     */
+    @Test
+    fun v2388_admin_cosmetic_total() {
+        val root = mainSourceRoot()
+        val admin = File(root, "ui/tcpay/TcpayAdminScreens.kt").readText()
+        assertTrue(
+            "the admin totals show the cosmetic row between check-in and escrow (§151 F3)",
+            admin.indexOf("tcpay_admin_overview_cosmetic") >
+                admin.indexOf("tcpay_admin_overview_checkin") &&
+                admin.indexOf("tcpay_admin_overview_cosmetic") <
+                admin.indexOf("tcpay_admin_overview_escrow") &&
+                admin.contains("value = current.overview.totalCosmetic")
+        )
+        val resDir = File(root, "../../../../res").canonicalFile
+        val labelPattern = Regex(
+            "name=\"(tcpay_admin_overview_(?:balance|welcome|granted|checkin|escrow))\">([^<]*)<"
+        )
+        for (dirName in listOf("values", "values-en")) {
+            val text = File(resDir, "$dirName/strings_v2328.xml").readText()
+            val labels = labelPattern.findAll(text).map { it.groupValues[2] }.toList()
+            assertTrue(
+                "all five old total labels are plain text in $dirName (§151 F4)",
+                labels.size == 5 && labels.none { it.contains("%1\$d") }
+            )
+        }
+    }
+
+    /**
      * §150 session pin: version 2.3.87 / vc139, the schema-v19–v29
      * md5 pins (values copied from v2386_session, not from
      * memory), the About log top, and the strings_v2387 bilingual
@@ -11601,14 +11766,10 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §150: the nail moves to 2.3.87 / vc139 — the version
-        // pin lives only in the newest guard test.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.87 / versionCode 139 (§150)",
-            gradle.contains("versionCode = 139") &&
-                gradle.contains("versionName = \"2.3.87\"")
-        )
+        // §151: shrunk per the per-version rule — the version and
+        // About-top pins moved to v2388_session; this keeps only
+        // the schema-v19–v29 md5 pins and the strings_v2387
+        // bilingual keys.
         // §150: no new schema this version — the v19–v29 pins
         // carry over unchanged from §133 (values copied from
         // v2386_session, not from memory).
@@ -11633,15 +11794,7 @@ class StructureGuardTest {
             )
         }
 
-        // §150: the About log tops at v2.3.87, v2.3.86 is history.
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.87 with v2.3.86 as history (§150)",
-            meScreens.contains("Triple(\"v2.3.87\", true, R.string.about_log_2387)") &&
-                meScreens.contains("Triple(\"v2.3.86\", false, R.string.about_log_2386)")
-        )
-
-        // §150: the new strings exist in both locales, same keys.
+        // §151: the new strings exist in both locales, same keys.
         val zh87 = Regex("name=\"([^\"]+)\"")
             .findAll(File(resDir, "values/strings_v2387.xml").readText())
             .map { it.groupValues[1] }.toSet()

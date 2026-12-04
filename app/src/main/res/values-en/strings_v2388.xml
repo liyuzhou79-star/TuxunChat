@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_log_2388">Deep wallet sweep: the wallet pending card now responds to taps — an unclaimed transfer or 1:1 red packet jumps straight into the right chat; the appreciation settings page disables Save while its load has failed, so saving can no longer wipe the stored copy and six tiers; the admin totals page gains a Cosmetics spent row, and the five old totals no longer carry a stray ％1$d. All nine wallet areas were checked; payment was re-checked as every version requires, and the payment password, transfers, red packets and the error classifier all behave as before.</string>
+    <string name="tcpay_admin_overview_cosmetic">Cosmetics spent</string>
+</resources>

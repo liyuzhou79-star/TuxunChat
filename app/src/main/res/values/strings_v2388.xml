@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_log_2388">钱包深挖修 bug：钱包里「待处理」卡片点按没反应的修好了——没领的转账和 1:1 红包点一下就能跳进对应聊天；赞赏设置页加载失败时保存按钮会变灰，再也不会一保存就把存好的文案和六档金额清空；站长对账页补上了「换装扮已花」一行，五个旧数字也不再带着没意义的 ％1$d 字样。钱包九面都核对了一遍；支付面按每版的规矩复核了一遍，支付密码、转账红包、分类器都照常。</string>
+    <string name="tcpay_admin_overview_cosmetic">换装扮已花</string>
+</resources>

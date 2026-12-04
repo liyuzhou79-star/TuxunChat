@@ -262,6 +262,16 @@ fun TcpayAdminScreen(
                                 label = stringResource(R.string.tcpay_admin_overview_checkin),
                                 value = current.overview.totalCheckin
                             )
+                            // §151 F3: v29's overview returns
+                            // total_cosmetic and the client parses it,
+                            // but the page showed only five totals —
+                            // once anyone buys a frame the numbers
+                            // could not reconcile (balance + escrow +
+                            // cosmetic = welcome + granted + checkin).
+                            TcpayAdminTotalRow(
+                                label = stringResource(R.string.tcpay_admin_overview_cosmetic),
+                                value = current.overview.totalCosmetic
+                            )
                             TcpayAdminTotalRow(
                                 label = stringResource(R.string.tcpay_admin_overview_escrow),
                                 value = current.overview.escrowPending

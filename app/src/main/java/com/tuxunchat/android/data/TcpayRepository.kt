@@ -914,11 +914,21 @@ class TcpayRepository {
         obj[key]?.jsonArray?.mapNotNull { element ->
             val item = element.jsonObject
             val id = item.text("id") ?: return@mapNotNull null
+            val kind = item.text("kind") ?: ""
             PendingItem(
-                kind = item.text("kind") ?: "",
+                kind = kind,
                 id = id,
                 amount = item.long("amount") ?: 0L,
-                peerId = item.text("peer_id"),
+                // §151 F1: the peer to jump to comes from sender_id /
+                // other_id — the server never returns peer_id (see
+                // TcpayLogic.pendingPeerId for the outgoing-packet gap).
+                peerId = TcpayLogic.pendingPeerId(
+                    incoming = key == "incoming",
+                    kind = kind,
+                    peerId = item.text("peer_id"),
+                    senderId = item.text("sender_id"),
+                    otherId = item.text("other_id")
+                ),
                 groupId = item.text("group_id"),
                 expiresAtMs = TcpayLogic.parseIsoMs(item.text("expires_at")),
                 note = item.text("note")

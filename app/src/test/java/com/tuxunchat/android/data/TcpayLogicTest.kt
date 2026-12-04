@@ -724,6 +724,46 @@ class TcpayLogicTest {
     }
 
     @Test
+    fun `pendingPeerId resolves the jump target from the server fields`() {
+        // §151 F1: the server never returns peer_id — incoming rows
+        // carry sender_id, outgoing transfers carry other_id, and an
+        // outgoing packet's other_id is coalesce(peer_id, group_id),
+        // so it stays untappable rather than risking a wrong jump.
+        assertEquals(
+            "sender-1",
+            TcpayLogic.pendingPeerId(true, "transfer", null, "sender-1", null)
+        )
+        assertEquals(
+            "sender-1",
+            TcpayLogic.pendingPeerId(true, "packet", null, "sender-1", null)
+        )
+        assertEquals(
+            "receiver-1",
+            TcpayLogic.pendingPeerId(false, "transfer", null, null, "receiver-1")
+        )
+        assertNull(
+            TcpayLogic.pendingPeerId(false, "packet", null, null, "someone-or-group")
+        )
+        assertNull(
+            TcpayLogic.pendingPeerId(false, "gift", null, null, "someone-or-group")
+        )
+        // A peer_id in the payload, if the server ever adds one,
+        // still wins on both legs.
+        assertEquals(
+            "peer-1",
+            TcpayLogic.pendingPeerId(true, "transfer", "peer-1", "sender-1", null)
+        )
+        assertEquals(
+            "peer-1",
+            TcpayLogic.pendingPeerId(false, "transfer", "peer-1", null, "receiver-1")
+        )
+        // Nothing to resolve from at all.
+        assertNull(
+            TcpayLogic.pendingPeerId(true, "transfer", null, null, null)
+        )
+    }
+
+    @Test
     fun `expiring soon is strictly under two hours and still alive`() {
         val now = 1_000_000L
         assertFalse(TcpayLogic.isExpiringSoon(now, now))

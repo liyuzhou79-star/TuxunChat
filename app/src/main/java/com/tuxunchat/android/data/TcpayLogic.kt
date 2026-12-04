@@ -682,6 +682,29 @@ object TcpayLogic {
         expiresAtMs - nowMs in 1..(2L * 60 * 60 * 1000)
 
     /**
+     * Which peer a pending row jumps to (§151 F1): the server's
+     * `tcpay_pending_incoming` never returns `peer_id` — incoming
+     * rows carry `sender_id`, outgoing transfers carry `other_id`
+     * (the receiver). An outgoing packet's `other_id` is
+     * coalesce(peer_id, group_id): a DM peer and a group are
+     * indistinguishable there, so the row stays untappable (null)
+     * until the server returns the scope — guessing would open a
+     * 1:1 chat with a group id. A `peer_id` in the payload, if the
+     * server ever adds one, still wins.
+     */
+    fun pendingPeerId(
+        incoming: Boolean,
+        kind: String,
+        peerId: String?,
+        senderId: String?,
+        otherId: String?
+    ): String? = when {
+        incoming -> peerId ?: senderId
+        kind == "transfer" -> peerId ?: otherId
+        else -> null
+    }
+
+    /**
      * The ledger filter (§121.4): ALL passes every row; INCOME keeps
      * inbound kinds; OUTCOME keeps outbound kinds; the rest match one
      * family each — transfer (transfer_in/out), packet (packet_in/out),

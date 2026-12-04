@@ -178,7 +178,13 @@ fun TcpayAppreciateSettingsScreen(
                         saving = false
                     }
                 },
-                enabled = !saving,
+                // §151 F2: the form is empty while the load failed
+                // (the stored copy + tiers never arrived) and a blank
+                // save is legal ("unset"), so saving here would wipe
+                // the stored settings server-side — the button stays
+                // off until a load succeeds. The failure line below
+                // already says why; retry is re-entering the page.
+                enabled = !saving && loadFailure == null,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 if (saving) {

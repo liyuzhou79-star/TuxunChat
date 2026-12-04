@@ -11,11 +11,15 @@
     <string name="tcpay_admin_menu_title">TCPay 金币管理</string>
     <string name="tcpay_admin_menu_sub">发币、查账、对账</string>
     <string name="tcpay_admin_overview_title">金币对账</string>
-    <string name="tcpay_admin_overview_balance">全站余额：%1$d 金币</string>
-    <string name="tcpay_admin_overview_welcome">欢迎金币已发：%1$d 金币</string>
-    <string name="tcpay_admin_overview_granted">站长已发：%1$d 金币</string>
-    <string name="tcpay_admin_overview_checkin">签到已发：%1$d 金币</string>
-    <string name="tcpay_admin_overview_escrow">托管中：%1$d 金币</string>
+    <!-- §151 F4: these labels render raw beside a separate value
+         column (TcpayAdminTotalRow) — the old ": %1$d 金币" suffix
+         was never formatted (no-arg stringResource) and showed up
+         literally as "%1$d" on every row. Plain labels now. -->
+    <string name="tcpay_admin_overview_balance">全站余额</string>
+    <string name="tcpay_admin_overview_welcome">欢迎金币已发</string>
+    <string name="tcpay_admin_overview_granted">站长已发</string>
+    <string name="tcpay_admin_overview_checkin">签到已发</string>
+    <string name="tcpay_admin_overview_escrow">托管中</string>
     <string name="tcpay_admin_grant_title">发币给用户</string>
     <string name="tcpay_admin_grant_search_hint">输入昵称或 TChatID 搜索</string>
     <string name="tcpay_admin_grant_no_match">没找到这个人</string>
