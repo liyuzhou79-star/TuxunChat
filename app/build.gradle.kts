@@ -25,15 +25,21 @@ android {
     // §73.7 introduced a "twin" edition (same app under a second
     // applicationId for two-account testing); §78.3 retired it on
     // the owner's order (2026-12-03) — from v2.3.20 only the main
-    // package ships. The edition dimension and the "standard"
+    // package shipped. §162 revived it on the owner's order
+    // (2026-12-04): the twin flavor is back, same app under
+    // com.tuxunchat.android2, no FCM, twin ships arm64 only as a
+    // Release attachment. The edition dimension and the "standard"
     // flavor stay so variant and CI task names
     // (testStandardDebugUnitTest, standard/release outputs) do
-    // not move; the src/twin overlay is inert without a flavor
-    // referencing it.
+    // not move.
     flavorDimensions += "edition"
     productFlavors {
         create("standard") {
             dimension = "edition"
+        }
+        create("twin") {
+            dimension = "edition"
+            applicationId = "com.tuxunchat.android2"
         }
     }
 

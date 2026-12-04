@@ -4140,16 +4140,18 @@ class StructureGuardTest {
         )
 
         // §73.7's twin edition was retired by §78.3 (the owner's
-        // order, from v2.3.20): the flavor must stay gone — only
-        // the main package ships. The edition dimension and the
-        // standard flavor stay so variant names do not move.
+        // order, from v2.3.20) and revived by §162 (the owner's
+        // order, 2026-12-04): the twin flavor is back — same app
+        // under com.tuxunchat.android2. The edition dimension and
+        // the standard flavor stay so variant names do not move.
         val resDir = File(root, "../../../../res").canonicalFile
         val gradle = File(resDir, "../../../build.gradle.kts").readText()
         assertTrue(
-            "the twin edition stays retired (§78.3)",
+            "the twin edition is back with its own applicationId (§162)",
             gradle.contains("flavorDimensions += \"edition\"") &&
                 gradle.contains("create(\"standard\")") &&
-                !gradle.contains("create(\"twin\")")
+                gradle.contains("create(\"twin\")") &&
+                gradle.contains("com.tuxunchat.android2")
         )
 
         // The new key exists in both languages.
@@ -4608,11 +4610,12 @@ class StructureGuardTest {
      * §78 guards (v2.3.20): the in-call bottom bar is a paged
      * strip with labelled buttons, the share button is composed
      * on page one (before the switch-camera page in source
-     * order), and the twin edition stays retired in both the
-     * build file and the CI workflow.
+     * order); §162 revived the twin edition (the owner's order,
+     * 2026-12-04), so the CI workflow must carry the twin
+     * certificate gate.
      */
     @Test
-    fun v2320_callStripAndTwinRetirementStayWired() {
+    fun v2320_callStripAndTwinRevivalStayWired() {
         val root = mainSourceRoot()
         val callScreens = File(root, "ui/call/CallScreens.kt").readText()
         assertTrue(
@@ -4629,8 +4632,8 @@ class StructureGuardTest {
                 pagerRegion.indexOf("R.string.call_switch_camera")
         )
 
-        // The workflow's certificate gate no longer expects a
-        // twin APK (§78.3).
+        // The workflow's certificate gate expects a twin APK
+        // again (§162 revived the twin edition).
         var dir: File? = root
         var workflow: File? = null
         repeat(9) {
@@ -4641,9 +4644,9 @@ class StructureGuardTest {
         }
         assertTrue("the CI workflow must be findable", workflow != null)
         assertTrue(
-            "the workflow has no twin left in it (§78.3)",
-            !workflow!!.readText().contains("TWIN_APK") &&
-                !workflow.readText().contains("apk/twin/")
+            "the workflow carries the twin certificate gate (§162)",
+            workflow!!.readText().contains("TWIN_APK") &&
+                workflow.readText().contains("apk/twin/")
         )
     }
 
