@@ -303,6 +303,15 @@ object TcpayLogic {
             raw.contains("tcpay: fresh login required") -> TcpayRepository.Failure.FRESH_LOGIN
             raw.contains("tcpay: already owned") ||
                 raw.contains("tcpay: already paid") -> TcpayRepository.Failure.ALREADY_DONE
+            // §167.1: the order verdicts. They sit with the v27–v29
+            // verdicts, before the 404 branch — a server verdict is
+            // never a missing schema. Note "tcpay: order paid" does
+            // NOT collide with "tcpay: already paid" above: the
+            // order functions never emit "already", and the test
+            // pins both directions.
+            raw.contains("tcpay: order not found") -> TcpayRepository.Failure.ORDER_NOT_FOUND
+            raw.contains("tcpay: order expired") -> TcpayRepository.Failure.ORDER_EXPIRED
+            raw.contains("tcpay: order paid") -> TcpayRepository.Failure.ORDER_PAID
             // A missing function is a missing schema: 404 / PGRST202,
             // or PostgREST saying it could not find the function.
             // §128.11: the old shape also matched bare tcpay_*

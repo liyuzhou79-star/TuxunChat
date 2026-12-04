@@ -37,6 +37,14 @@ import kotlinx.serialization.json.put
  *
  * - admin_tcpay_grant(p_user, p_amount, p_note)
  * - admin_tcpay_ledger(p_user, p_limit)
+ *
+ * Order-code payment RPCs (§167.1, schema-v30):
+ * - tcpay_create_order(p_merchant_app, p_item, p_amount, p_client_token)
+ *   — merchant side, called by TuxunDL, never by this app.
+ * - tcpay_order_detail(p_code)
+ * - tcpay_pay_order(p_code, p_client_token, p_pay_password)
+ * - tcpay_order_status(p_order_id)
+ *   — merchant side, called by TuxunDL, never by this app.
  */
 object TcpayRpc {
 
@@ -297,5 +305,47 @@ object TcpayRpc {
         put("p_amount", amount)
         put("p_client_token", clientToken)
         put("p_pay_password", payPassword)
+    }
+
+    // ---------- §167 订单码付款（v2.3.103）：schema-v30 ----------
+    //
+    // createOrder / orderStatus are the MERCHANT side: TuxunDL calls
+    // them, this app never does (by design). The builders still live
+    // here so the parameter names are pinned in code, in tests, and
+    // in the triple-check script — a merchant-side name mismatch
+    // would be just as dead on device as a payer-side one (§127.0).
+
+    /** Merchant creates an order (§167.1): amount locked at creation. */
+    fun createOrder(
+        merchantApp: String,
+        item: String,
+        amount: Long,
+        clientToken: String
+    ): JsonObject = buildJsonObject {
+        put("p_merchant_app", merchantApp)
+        put("p_item", item)
+        put("p_amount", amount)
+        put("p_client_token", clientToken)
+    }
+
+    /** Payer looks up an order by its 32-char code (§167.1). */
+    fun orderDetail(code: String): JsonObject = buildJsonObject {
+        put("p_code", code)
+    }
+
+    /** Payer pays an order (§167.1): atomic server-side. */
+    fun payOrder(
+        code: String,
+        clientToken: String,
+        payPassword: String
+    ): JsonObject = buildJsonObject {
+        put("p_code", code)
+        put("p_client_token", clientToken)
+        put("p_pay_password", payPassword)
+    }
+
+    /** Merchant checks an order's status (§167.1): unlock depends on this. */
+    fun orderStatus(orderId: String): JsonObject = buildJsonObject {
+        put("p_order_id", orderId)
     }
 }

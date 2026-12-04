@@ -151,7 +151,14 @@ class TcpayRepository {
         FRESH_LOGIN,
         // §121.9/§121.17: already done — already paid into this
         // collection, already own this frame. Not an error to retry.
-        ALREADY_DONE
+        ALREADY_DONE,
+        // §167.1: the order code names no order at all.
+        ORDER_NOT_FOUND,
+        // §167.1: the order expired (15 minutes, server-settled).
+        ORDER_EXPIRED,
+        // §167.1: the order is already paid. Not an error to retry —
+        // a retry that lands on a paid order gets the paid result.
+        ORDER_PAID
     }
 
     /** Result of a TCPay call: the value, or the failure class. */
@@ -1279,6 +1286,91 @@ class TcpayRepository {
                 )
             ) ?: return Outcome.Failed(Failure.UNKNOWN)
             Outcome.Ok(obj.long("balance") ?: 0L)
+        } catch (e: Exception) {
+            Outcome.Failed(classify(e))
+        }
+    }
+
+    // ---- Cross-app order-code payment (§167) ----
+
+    /** One order, as the server reports it (§167.1). */
+    data class OrderDetail(
+        val orderId: String,
+        val merchantApp: String,
+        val merchantName: String,
+        val item: String,
+        val amount: Long,
+        val status: String,
+        val expiresAtMs: Long = 0L,
+        val returnScheme: String = ""
+    )
+
+    /** The result of [payOrder]: the paid order + my new balance. */
+    data class PayOrderResult(
+        val orderId: String,
+        val status: String,
+        val balance: Long,
+        val amount: Long
+    )
+
+    /**
+     * Looks up an order by its 32-char code (§167.1). The merchant
+     * name, item and locked amount on the confirm page all come
+     * from here — never from the code or the link that carried it.
+     */
+    suspend fun orderDetail(code: String): Outcome<OrderDetail> {
+        val client = Backend.client ?: return Outcome.NotConfigured
+        return try {
+            val obj = parseObject(
+                client.postgrest.rpc(
+                    "tcpay_order_detail",
+                    TcpayRpc.orderDetail(code)
+                )
+            ) ?: return Outcome.Failed(Failure.UNKNOWN)
+            Outcome.Ok(
+                OrderDetail(
+                    orderId = obj.text("order_id") ?: "",
+                    merchantApp = obj.text("merchant_app") ?: "",
+                    merchantName = obj.text("merchant_name") ?: "",
+                    item = obj.text("item") ?: "",
+                    amount = obj.long("amount") ?: 0L,
+                    status = obj.text("status") ?: "",
+                    expiresAtMs = TcpayLogic.parseIsoMs(obj.text("expires_at")),
+                    returnScheme = obj.text("return_scheme") ?: ""
+                )
+            )
+        } catch (e: Exception) {
+            Outcome.Failed(classify(e))
+        }
+    }
+
+    /**
+     * Pays an order (§167.1): atomic server-side — the row lock +
+     * status check stop double charges, and [clientToken] is the
+     * retry key. [payPassword] is "" when no PIN is set (the UI
+     * never sends a passwordless payment — see §167.7).
+     */
+    suspend fun payOrder(
+        code: String,
+        payPassword: String = ""
+    ): Outcome<PayOrderResult> {
+        val client = Backend.client ?: return Outcome.NotConfigured
+        val token = java.util.UUID.randomUUID().toString()
+        return try {
+            val obj = parseObject(
+                client.postgrest.rpc(
+                    "tcpay_pay_order",
+                    TcpayRpc.payOrder(code, token, payPassword)
+                )
+            ) ?: return Outcome.Failed(Failure.UNKNOWN)
+            Outcome.Ok(
+                PayOrderResult(
+                    orderId = obj.text("order_id") ?: "",
+                    status = obj.text("status") ?: "",
+                    balance = obj.long("balance") ?: 0L,
+                    amount = obj.long("amount") ?: 0L
+                )
+            )
         } catch (e: Exception) {
             Outcome.Failed(classify(e))
         }

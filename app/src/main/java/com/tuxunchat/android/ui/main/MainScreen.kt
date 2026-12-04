@@ -205,7 +205,10 @@ fun MainScreen(
     onOpenAppreciatePay: (String) -> Unit = {},
     // §92.5: a group-invite deep link lands on the application
     // page for that group's link.
-    onOpenGroupJoin: (String) -> Unit = {}
+    onOpenGroupJoin: (String) -> Unit = {},
+    // §167.5: an order-code deep link lands on the order-confirm
+    // page for that code.
+    onOpenOrderPay: (String) -> Unit = {}
 ) {
     // §67 F6: the tab must survive this destination being
     // disposed while a detail page is open — a plain remember
@@ -440,6 +443,16 @@ fun MainScreen(
         val token = groupInviteToken ?: return@LaunchedEffect
         com.tuxunchat.android.util.OpenGroupInviteBus.pending.value = null
         onOpenGroupJoin(token)
+    }
+
+    // §167.5: an order-code deep link — the code waits in the bus
+    // until the main UI can land on the order-confirm page.
+    // Consumed once (cleared here), like the group branch above.
+    val orderPayCode by com.tuxunchat.android.util.OpenOrderPayBus.pending.collectAsState()
+    LaunchedEffect(orderPayCode) {
+        val code = orderPayCode ?: return@LaunchedEffect
+        com.tuxunchat.android.util.OpenOrderPayBus.pending.value = null
+        onOpenOrderPay(code)
     }
 
     // Notification permission (Android 13+): asked exactly once —

@@ -325,4 +325,61 @@ class TcpayRpcTest {
         assertEquals(JsonPrimitive("token-6"), params["p_client_token"])
         assertEquals(JsonPrimitive("123456"), params["p_pay_password"])
     }
+
+    // ---- §167: order-code payment (schema-v30) ----
+
+    @Test
+    fun `createOrder carries the exact schema-v30 names`() {
+        // Merchant side (TuxunDL calls it) — pinned here all the
+        // same: a merchant-side name mismatch is just as dead on
+        // device as a payer-side one (§127.0).
+        val params = TcpayRpc.createOrder(
+            merchantApp = "tuxundl",
+            item = "TuxunDL 买断",
+            amount = 120L,
+            clientToken = "token-7"
+        )
+        assertEquals(
+            setOf("p_merchant_app", "p_item", "p_amount", "p_client_token"),
+            params.keys
+        )
+        assertEquals(JsonPrimitive("tuxundl"), params["p_merchant_app"])
+        assertEquals(JsonPrimitive("TuxunDL 买断"), params["p_item"])
+        assertEquals(JsonPrimitive(120L), params["p_amount"])
+        assertEquals(JsonPrimitive("token-7"), params["p_client_token"])
+    }
+
+    @Test
+    fun `orderDetail takes only the code`() {
+        val code = "0123456789abcdef0123456789abcdef"
+        assertEquals(setOf("p_code"), TcpayRpc.orderDetail(code).keys)
+        assertEquals(JsonPrimitive(code), TcpayRpc.orderDetail(code)["p_code"])
+    }
+
+    @Test
+    fun `payOrder carries the exact schema-v30 names`() {
+        val params = TcpayRpc.payOrder(
+            code = "0123456789abcdef0123456789abcdef",
+            clientToken = "token-8",
+            payPassword = "123456"
+        )
+        assertEquals(
+            setOf("p_code", "p_client_token", "p_pay_password"),
+            params.keys
+        )
+        assertEquals(
+            JsonPrimitive("0123456789abcdef0123456789abcdef"),
+            params["p_code"]
+        )
+        assertEquals(JsonPrimitive("token-8"), params["p_client_token"])
+        assertEquals(JsonPrimitive("123456"), params["p_pay_password"])
+    }
+
+    @Test
+    fun `orderStatus takes only the order id`() {
+        // Merchant side (TuxunDL calls it) — pinned like createOrder.
+        val orderId = "11111111-2222-3333-4444-555555555555"
+        assertEquals(setOf("p_order_id"), TcpayRpc.orderStatus(orderId).keys)
+        assertEquals(JsonPrimitive(orderId), TcpayRpc.orderStatus(orderId)["p_order_id"])
+    }
 }

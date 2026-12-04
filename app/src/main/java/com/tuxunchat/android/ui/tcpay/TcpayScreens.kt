@@ -121,6 +121,9 @@ fun TcpayWalletScreen(
     onOpenStats: () -> Unit = {},
     onOpenCosmetics: () -> Unit = {},
     onOpenAppreciateQr: () -> Unit = {},
+    // §167.4: the wallet's scan-to-pay entry — lands on the scan
+    // page, which also reads order codes.
+    onOpenScanPay: () -> Unit = {},
     onOpenChat: (String) -> Unit = {},
     onOpenGroup: (String) -> Unit = {}
 ) {
@@ -608,7 +611,8 @@ fun TcpayWalletScreen(
                                 onOpenPin = onOpenPin,
                                 onOpenStats = onOpenStats,
                                 onOpenCosmetics = onOpenCosmetics,
-                                onOpenAppreciateQr = onOpenAppreciateQr
+                                onOpenAppreciateQr = onOpenAppreciateQr,
+                                onOpenScanPay = onOpenScanPay
                             )
                         }
                         // §121.15: pending incoming + outgoing —
@@ -830,6 +834,10 @@ internal fun tcpayFailureText(failure: TcpayRepository.Failure): Int =
             R.string.tcpay_error_wrong_packet_password
         TcpayRepository.Failure.FRESH_LOGIN -> R.string.tcpay_error_fresh_login
         TcpayRepository.Failure.ALREADY_DONE -> R.string.tcpay_error_already_done
+        // §167.1: the order verdicts.
+        TcpayRepository.Failure.ORDER_NOT_FOUND -> R.string.tcpay_error_order_not_found
+        TcpayRepository.Failure.ORDER_EXPIRED -> R.string.tcpay_error_order_expired
+        TcpayRepository.Failure.ORDER_PAID -> R.string.tcpay_error_order_paid
     }
 
 /** The fail-soft card when schema-v19 has not run yet (§85.1): never a fake open. Shared with the packet pages (§86.2). */
@@ -1215,13 +1223,14 @@ private fun TcpayBalanceCard(
     }
 }
 
-/** The wallet's new entries (§121): PIN, packet stats, cosmetics, my appreciation code. */
+/** The wallet's new entries (§121): PIN, packet stats, cosmetics, my appreciation code. §167.4 adds the scan-to-pay row. */
 @Composable
 private fun TcpayWalletEntries(
     onOpenPin: () -> Unit,
     onOpenStats: () -> Unit,
     onOpenCosmetics: () -> Unit,
-    onOpenAppreciateQr: () -> Unit
+    onOpenAppreciateQr: () -> Unit,
+    onOpenScanPay: () -> Unit = {}
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -1256,6 +1265,12 @@ private fun TcpayWalletEntries(
         ) {
             Text(stringResource(R.string.tcpay_wallet_appreciate_entry))
         }
+    }
+    OutlinedButton(
+        onClick = onOpenScanPay,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(stringResource(R.string.tcpay_wallet_scan_pay_entry))
     }
 }
 

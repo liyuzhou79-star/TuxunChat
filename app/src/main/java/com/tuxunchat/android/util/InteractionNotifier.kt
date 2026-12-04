@@ -66,6 +66,18 @@ object OpenGroupInviteBus {
     val pending = MutableStateFlow<String?>(null)
 }
 
+/**
+ * An order-code deep link landed (§167.5): another app (TuxunDL
+ * above all) fired VIEW on `tuxunchat://pay?code=<32-char code>`;
+ * the code waits here until the main UI can land on the
+ * order-confirm page. Same-phone reality: a merchant QR cannot
+ * be scanned by the same phone's camera, so the merchant's
+ * "pay in TuxunChat" button fires this link instead.
+ */
+object OpenOrderPayBus {
+    val pending = MutableStateFlow<String?>(null)
+}
+
 /** "Open the friend-requests page" from a notification tap (§59.5). */
 object OpenRequestsBus {
     val pending = MutableStateFlow(false)

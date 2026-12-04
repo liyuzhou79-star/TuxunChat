@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_log_2403">跨 App 订单码付款（TuxunChat 这一半）：钱包里多了「扫码付款」，扫商家 App 的订单码或手动输入 32 位码，确认页上商家名、商品名和锁死的金额都从服务器取，输支付密码后付款，付完自动跳回商家 App 解锁。服务器的订单接口（schema-v30）随包附上，等站长在后台跑。</string>
+    <string name="tcpay_wallet_scan_pay_entry">扫码付款</string>
+    <string name="scan_order_code_open">手动输入订单码</string>
+    <string name="scan_order_code_title">输入订单码</string>
+    <string name="scan_order_code_hint">输入 32 位订单码</string>
+    <string name="scan_order_code_invalid">订单码不对，检查一下再输</string>
+    <string name="tcpay_order_pay_title">确认付款</string>
+    <string name="tcpay_order_pay_method">TCPay 订单付款</string>
+    <string name="tcpay_order_pay_code_line">订单码 %1$s，15 分钟内有效，至 %2$s</string>
+    <string name="tcpay_order_pay_balance">钱包余额 %1$d 金币</string>
+    <string name="tcpay_order_pay_balance_unknown">余额未读到</string>
+    <string name="tcpay_order_pay_insufficient_hint">余额不够，还差 %1$d 金币</string>
+    <string name="tcpay_order_pay_button">确认支付 %1$d 金币</string>
+    <string name="tcpay_order_pay_note">使用 TCPay 钱包余额支付。订单与付款记录保存在服务器上用来对账，不像聊天内容那样端到端加密。</string>
+    <string name="tcpay_order_pay_pin_title">请输入支付密码</string>
+    <string name="tcpay_order_pay_set_pin_title">设置支付密码</string>
+    <string name="tcpay_order_pay_method_label">付款方式</string>
+    <string name="tcpay_order_pay_wallet_method">TCPay 钱包余额</string>
+    <string name="tcpay_order_pay_forgot_pin">忘记支付密码</string>
+    <string name="tcpay_order_pay_insufficient_sheet">余额不够，还差 %1$d 金币（当前余额 %2$d 金币）。金币来自新用户欢迎赠送、每日签到和站长发放。</string>
+    <string name="tcpay_order_pay_expired_sheet">这个订单已经过期了，回到 TuxunDL 重新下单</string>
+    <string name="tcpay_order_pay_paid">已支付</string>
+    <string name="tcpay_order_pay_return_failed">已支付，回到 TuxunDL 即可解锁</string>
+    <string name="tcpay_order_pay_back_wallet">返回钱包</string>
+    <string name="tcpay_order_pay_pin_done">支付密码已设好</string>
+    <string name="tcpay_error_order_not_found">找不到这个订单，检查一下订单码</string>
+    <string name="tcpay_error_order_expired">这个订单已经过期了</string>
+    <string name="tcpay_error_order_paid">这个订单已经付过了</string>
+</resources>

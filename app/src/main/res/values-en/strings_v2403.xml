@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_log_2403">Cross-app order-code payment (the TuxunChat half): the wallet now has Scan to pay. Scan a merchant app order code or type the 32-digit code, check the merchant, item and locked amount from the server, pay with your payment password, and jump back to the merchant app to unlock. The server order API (schema-v30) ships with the build, ready for the admin to run.</string>
+    <string name="tcpay_wallet_scan_pay_entry">Scan to pay</string>
+    <string name="scan_order_code_open">Enter order code manually</string>
+    <string name="scan_order_code_title">Enter order code</string>
+    <string name="scan_order_code_hint">Enter the 32-digit order code</string>
+    <string name="scan_order_code_invalid">That code does not look right. Check it and try again.</string>
+    <string name="tcpay_order_pay_title">Confirm payment</string>
+    <string name="tcpay_order_pay_method">TCPay order payment</string>
+    <string name="tcpay_order_pay_code_line">Order code %1$s, valid for 15 minutes, until %2$s</string>
+    <string name="tcpay_order_pay_balance">Wallet balance: %1$d coins</string>
+    <string name="tcpay_order_pay_balance_unknown">Balance unavailable</string>
+    <string name="tcpay_order_pay_insufficient_hint">Not enough balance, %1$d coins short</string>
+    <string name="tcpay_order_pay_button">Pay %1$d coins</string>
+    <string name="tcpay_order_pay_note">Paid with your TCPay wallet balance. Orders and payment records are kept on the server for reconciliation. Unlike chat content, they are not end-to-end encrypted.</string>
+    <string name="tcpay_order_pay_pin_title">Enter your payment password</string>
+    <string name="tcpay_order_pay_set_pin_title">Set a payment password</string>
+    <string name="tcpay_order_pay_method_label">Payment method</string>
+    <string name="tcpay_order_pay_wallet_method">TCPay wallet balance</string>
+    <string name="tcpay_order_pay_forgot_pin">Forgot payment password</string>
+    <string name="tcpay_order_pay_insufficient_sheet">Not enough balance, %1$d coins short (current balance %2$d coins). Coins come from the new-user welcome gift, daily check-in, and admin grants.</string>
+    <string name="tcpay_order_pay_expired_sheet">This order has expired. Go back to TuxunDL and place a new order.</string>
+    <string name="tcpay_order_pay_paid">Paid</string>
+    <string name="tcpay_order_pay_return_failed">Paid. Go back to TuxunDL to unlock.</string>
+    <string name="tcpay_order_pay_back_wallet">Back to wallet</string>
+    <string name="tcpay_order_pay_pin_done">Payment password set</string>
+    <string name="tcpay_error_order_not_found">Order not found. Check the code and try again.</string>
+    <string name="tcpay_error_order_expired">This order has expired.</string>
+    <string name="tcpay_error_order_paid">This order is already paid.</string>
+</resources>

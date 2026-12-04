@@ -12673,6 +12673,10 @@ class StructureGuardTest {
     }
 
     /**
+     * §167: shrunk per the per-version rule — the version
+     * and About-top pins moved to v2403_session; this keeps
+     * only the schema-v19–v29 md5 pins and the strings_v2402
+     * bilingual keys.
      * §166 session pin: version 2.3.102 / vc154, the schema-v19–v29
      * md5 pins (values copied from v2401_session, not from
      * memory), the About log top, and the strings_v2402 bilingual
@@ -12687,14 +12691,6 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §166: the nail moves to 2.3.102 / vc154 — the version
-        // pin lives only in the newest guard test.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.102 / versionCode 154 (§166)",
-            gradle.contains("versionCode = 154") &&
-                gradle.contains("versionName = \"2.3.102\"")
-        )
         // §166: no new schema this version — the v19–v29 pins
         // carry over unchanged from §133 (values copied from
         // v2401_session, not from memory).
@@ -12719,14 +12715,6 @@ class StructureGuardTest {
             )
         }
 
-        // §166: the About log tops at v2.3.102, v2.3.101 is history.
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.102 with v2.3.101 as history (§166)",
-            meScreens.contains("Triple(\"v2.3.102\", true, R.string.about_log_2402)") &&
-                meScreens.contains("Triple(\"v2.3.101\", false, R.string.about_log_2401)")
-        )
-
         // §166: the new strings exist in both locales, same keys.
         val zh02 = Regex("name=\"([^\"]+)\"")
             .findAll(File(resDir, "values/strings_v2402.xml").readText())
@@ -12745,6 +12733,271 @@ class StructureGuardTest {
                         "update_failed_rate_limited",
                         "update_failed_server",
                         "update_failed_bad_response"
+                    )
+                )
+        )
+    }
+
+    /**
+     * §167 order-code payment wiring: the four builders, the two
+     * payer-side repository methods, the scan-page branch, the
+     * deep-link bus, the new route and the wallet entry. A
+     * merchant-side builder with no call site in this app
+     * (createOrder / orderStatus — TuxunDL calls them) is still
+     * pinned here, because a merchant-side name mismatch is just
+     * as dead on device as a payer-side one (§127.0).
+     */
+    @Test
+    fun v2403_order_pay_wiring() {
+        val root = mainSourceRoot()
+        val rpc = File(root, "data/TcpayRpc.kt").readText()
+        assertTrue(
+            "TcpayRpc must carry the four order builders (§167.2)",
+            rpc.contains("fun createOrder(") &&
+                rpc.contains("fun orderDetail(") &&
+                rpc.contains("fun payOrder(") &&
+                rpc.contains("fun orderStatus(") &&
+                rpc.contains("put(\"p_merchant_app\"") &&
+                rpc.contains("put(\"p_code\"") &&
+                rpc.contains("put(\"p_pay_password\"") &&
+                rpc.contains("put(\"p_order_id\"")
+        )
+        val repo = File(root, "data/TcpayRepository.kt").readText()
+        assertTrue(
+            "TcpayRepository must call tcpay_order_detail / tcpay_pay_order (§167.2)",
+            repo.contains("\"tcpay_order_detail\"") &&
+                repo.contains("TcpayRpc.orderDetail(code)") &&
+                repo.contains("\"tcpay_pay_order\"") &&
+                repo.contains("TcpayRpc.payOrder(code, token, payPassword)") &&
+                repo.contains("suspend fun orderDetail(code: String)") &&
+                repo.contains("suspend fun payOrder(")
+        )
+        val scan = File(root, "ui/contacts/ScanScreen.kt").readText()
+        assertTrue(
+            "ScanScreen must route order codes to the confirm page (§167.4)",
+            scan.contains("OrderCodeContent.parseCode(content)") &&
+                scan.contains("onOpenOrderPay(code)") &&
+                scan.contains("onOpenOrderPay: (String) -> Unit = {}")
+        )
+        val notifier = File(root, "util/InteractionNotifier.kt").readText()
+        assertTrue(
+            "the order-pay deep-link bus must exist (§167.5)",
+            notifier.contains("object OpenOrderPayBus")
+        )
+        val main = File(root, "MainActivity.kt").readText()
+        assertTrue(
+            "MainActivity must dispatch the order deep link and host the route (§167.5)",
+            main.contains("OrderCodeContent.parseCode(uri)") &&
+                main.contains("OpenOrderPayBus.pending.value = it") &&
+                main.contains("route = \"tcpay_order_pay/{code}\"") &&
+                main.contains("navController.navigate(\"tcpay_order_pay/$code\")")
+        )
+        val mainScreen = File(root, "ui/main/MainScreen.kt").readText()
+        assertTrue(
+            "MainScreen must consume the order-pay bus once (§167.5)",
+            mainScreen.contains("OpenOrderPayBus.pending.collectAsState()") &&
+                mainScreen.contains("onOpenOrderPay(code)")
+        )
+        val wallet = File(root, "ui/tcpay/TcpayScreens.kt").readText()
+        assertTrue(
+            "the wallet must offer the scan-to-pay entry (§167.4)",
+            wallet.contains("onOpenScanPay") &&
+                wallet.contains("R.string.tcpay_wallet_scan_pay_entry")
+        )
+    }
+
+    /**
+     * §167 order-confirm page UI: the red confirm button (the one
+     * red main button in the app — the recording's red button is
+     * the authority), the half-screen password sheet with its
+     * FLAG_SECURE token, the sheet's title and payment-method
+     * row, and — the locked-amount rule — no amount input of any
+     * kind on the page (no text field, no numeric keyboard, no
+     * total-amount line).
+     */
+    @Test
+    fun v2403_order_pay_ui() {
+        val root = mainSourceRoot()
+        val page = File(root, "ui/tcpay/TcpayOrderPayScreens.kt").readText()
+        assertTrue(
+            "the confirm button must be the red error button (§167.6)",
+            page.contains("R.string.tcpay_order_pay_button") &&
+                page.contains("containerColor = MaterialTheme.colorScheme.error")
+        )
+        assertTrue(
+            "the password sheet must hold FLAG_SECURE while open (§167.7)",
+            page.contains("SecureWindowFlag.acquire(\"tcpay-order-pin\")")
+        )
+        assertTrue(
+            "the sheet must show the password title and the wallet method row (§167.7)",
+            page.contains("R.string.tcpay_order_pay_pin_title") &&
+                page.contains("R.string.tcpay_order_pay_wallet_method")
+        )
+        assertTrue(
+            "the confirm page must have no amount input — the amount is locked (§167.6)",
+            !page.contains("keyboardType") &&
+                !page.contains("OutlinedTextField") &&
+                !page.contains("总金额")
+        )
+        val resDir = File(root, "../../../../res").canonicalFile
+        val zh03 = File(resDir, "values/strings_v2403.xml").readText()
+        assertTrue(
+            "the sheet title and wallet method row must carry their copy (§167.7)",
+            zh03.contains("name=\"tcpay_order_pay_pin_title\">请输入支付密码<") &&
+                zh03.contains("name=\"tcpay_order_pay_wallet_method\">TCPay 钱包余额<") &&
+                zh03.contains("name=\"tcpay_order_pay_button\">确认支付 %1\$d 金币<")
+        )
+    }
+
+    /**
+     * §167 schema-v30: the file exists in the repo root, carries
+     * the four order RPCs plus the sweep and the settle helper,
+     * pins search_path on all seven functions, generates codes
+     * with the schema-qualified extension call (v27's 42883
+     * lesson), and grants the two merchant-side functions to
+     * anon. (The project-root twin is byte-identical by hand —
+     * md5 d23f595481… — but it lives outside the repo, so CI
+     * cannot see it; only the repo copy is pinned here.)
+     */
+    @Test
+    fun v2403_schema_v30() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val repoFile = File(projectRoot, "schema-v30.sql")
+        assertTrue(
+            "schema-v30.sql must exist in the repo root (§167.1)",
+            repoFile.exists()
+        )
+        val text = repoFile.readText()
+        assertTrue(
+            "schema-v30 must carry the four order RPCs (§167.1)",
+            text.contains("create or replace function public.tcpay_create_order(") &&
+                text.contains("create or replace function public.tcpay_order_detail(") &&
+                text.contains("create or replace function public.tcpay_pay_order(") &&
+                text.contains("create or replace function public.tcpay_order_status(") &&
+                text.contains("create or replace function public.tcpay_sweep_expired_orders()") &&
+                text.contains("create or replace function public.tcpay_settle_order(")
+        )
+        assertTrue(
+            "all seven v30 functions must pin search_path = public (§167.1)",
+            Regex("set search_path = public").findAll(text).count() == 7
+        )
+        assertTrue(
+            "the order code must come from the schema-qualified extension call (§167.1)",
+            text.contains("encode(extensions.gen_random_bytes(16), 'hex')") &&
+                Regex("gen_random_bytes").findAll(text).count() ==
+                    Regex("extensions\\.gen_random_bytes").findAll(text).count()
+        )
+        assertTrue(
+            "the two merchant-side functions must be granted to anon (§167.1)",
+            text.contains(
+                "grant execute on function public.tcpay_create_order(text, text, bigint, text) to anon, authenticated"
+            ) &&
+                text.contains(
+                    "grant execute on function public.tcpay_order_status(uuid) to anon, authenticated"
+                )
+        )
+    }
+
+    /**
+     * §167 session pin: version 2.3.103 / vc155, the schema-v19–v30
+     * md5 pins (v30 value computed from the file, not from
+     * memory; v19–v29 copied from v2402_session), the About log
+     * top, and the strings_v2403 bilingual keys. The 2.3.102
+     * version and About-top pins moved here from v2402_session
+     * (which now keeps only md5 + strings).
+     */
+    @Test
+    fun v2403_session() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §167: the nail moves to 2.3.103 / vc155 — the version
+        // pin lives only in the newest guard test.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.103 / versionCode 155 (§167)",
+            gradle.contains("versionCode = 155") &&
+                gradle.contains("versionName = \"2.3.103\"")
+        )
+        // §167: schema-v30 is new — its md5 is computed from the
+        // file; v19–v29 carry over unchanged from §133 (values
+        // copied from v2402_session, not from memory).
+        val pinnedMd5 = mapOf(
+            "schema-v19.sql" to "621d7c6783062518aeba0f17b6c67038",
+            "schema-v20.sql" to "77f686eabb2257c1e33888cea2c6d6a2",
+            "schema-v21.sql" to "58d2f78bb53913e3a1ab05d2ae53c0de",
+            "schema-v22.sql" to "e6a7325a2e833fb5f02b0e2e78e4851c",
+            "schema-v23.sql" to "fb85e00e4a82a3c96979533769deb747",
+            "schema-v24.sql" to "adaec838a6516c4680ebafe0e3e1a962",
+            "schema-v25.sql" to "15077a456f851c47f2fc4e5ef038f4b9",
+            "schema-v26.sql" to "f20c943325248cf1ffb78c2c33c49fe2",
+            "schema-v27.sql" to "6c5c6041c6f647195161e5cbe0e3721b",
+            "schema-v28.sql" to "bc372ecae760a63fefcd199f9fbe6d9c",
+            "schema-v29.sql" to "1ec006fe96a742e3019b04273fb94924",
+            "schema-v30.sql" to "d23f595481b20c1abcdcd4c2b28503e1"
+        )
+        for ((name, md5) in pinnedMd5) {
+            val file = File(projectRoot, name)
+            assertTrue(
+                "$name md5 is pinned (§133)",
+                file.exists() && md5Hex(file) == md5
+            )
+        }
+
+        // §167: the About log tops at v2.3.103, v2.3.102 is history.
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.103 with v2.3.102 as history (§167)",
+            meScreens.contains("Triple(\"v2.3.103\", true, R.string.about_log_2403)") &&
+                meScreens.contains("Triple(\"v2.3.102\", false, R.string.about_log_2402)")
+        )
+
+        // §167: the new strings exist in both locales, same keys.
+        val zh03 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2403.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en03 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2403.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2403 must exist in both locales with the same keys (§167)",
+            zh03.isNotEmpty() && zh03 == en03 &&
+                zh03.containsAll(
+                    listOf(
+                        "about_log_2403",
+                        "tcpay_wallet_scan_pay_entry",
+                        "scan_order_code_open",
+                        "scan_order_code_title",
+                        "scan_order_code_hint",
+                        "scan_order_code_invalid",
+                        "tcpay_order_pay_title",
+                        "tcpay_order_pay_method",
+                        "tcpay_order_pay_code_line",
+                        "tcpay_order_pay_balance",
+                        "tcpay_order_pay_balance_unknown",
+                        "tcpay_order_pay_insufficient_hint",
+                        "tcpay_order_pay_button",
+                        "tcpay_order_pay_note",
+                        "tcpay_order_pay_pin_title",
+                        "tcpay_order_pay_set_pin_title",
+                        "tcpay_order_pay_method_label",
+                        "tcpay_order_pay_wallet_method",
+                        "tcpay_order_pay_forgot_pin",
+                        "tcpay_order_pay_insufficient_sheet",
+                        "tcpay_order_pay_expired_sheet",
+                        "tcpay_order_pay_paid",
+                        "tcpay_order_pay_return_failed",
+                        "tcpay_order_pay_back_wallet",
+                        "tcpay_order_pay_pin_done",
+                        "tcpay_error_order_not_found",
+                        "tcpay_error_order_expired",
+                        "tcpay_error_order_paid"
                     )
                 )
         )

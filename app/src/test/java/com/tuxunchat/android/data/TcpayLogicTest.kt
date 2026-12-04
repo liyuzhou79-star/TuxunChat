@@ -971,6 +971,37 @@ class TcpayLogicTest {
     }
 
     @Test
+    fun `v30 order verdicts map to their failures`() {
+        assertEquals(
+            TcpayRepository.Failure.ORDER_NOT_FOUND,
+            TcpayLogic.classifyTcpayFailureFacts(
+                facts(message = "tcpay: order not found")
+            )
+        )
+        assertEquals(
+            TcpayRepository.Failure.ORDER_EXPIRED,
+            TcpayLogic.classifyTcpayFailureFacts(
+                facts(message = "tcpay: order expired")
+            )
+        )
+        assertEquals(
+            TcpayRepository.Failure.ORDER_PAID,
+            TcpayLogic.classifyTcpayFailureFacts(
+                facts(message = "tcpay: order paid")
+            )
+        )
+        // §167.1: "tcpay: order paid" does NOT collide with
+        // "tcpay: already paid" — the order functions never emit
+        // "already", and this assert pins the other direction.
+        assertEquals(
+            TcpayRepository.Failure.ALREADY_DONE,
+            TcpayLogic.classifyTcpayFailureFacts(
+                facts(message = "tcpay: already paid")
+            )
+        )
+    }
+
+    @Test
     fun `a missing v27-v29 function maps to RPC_MISSING`() {
         assertEquals(
             TcpayRepository.Failure.RPC_MISSING,

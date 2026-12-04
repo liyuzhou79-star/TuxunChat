@@ -141,7 +141,10 @@ fun ScanScreen(
     onOpenAppreciatePay: (String) -> Unit = {},
     // §92.5: a scanned group invite code lands on the
     // application page for that group's link.
-    onOpenGroupJoin: (String) -> Unit = {}
+    onOpenGroupJoin: (String) -> Unit = {},
+    // §167.4: a scanned order code (or a manually typed 32-char
+    // code) lands on the order-confirm page.
+    onOpenOrderPay: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -199,6 +202,19 @@ fun ScanScreen(
     // §59.11: scan vs make-a-code mode (the segmented switch).
     var makeMode by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
+    // §167.4: manual order-code entry — a 32-char code typed (or
+    // pasted) instead of scanned. Opening the card stands the
+    // camera down (makeMode's shape); closing it resumes scanning.
+    var manualEntry by remember { mutableStateOf(false) }
+    var manualCode by remember { mutableStateOf("") }
+    var manualError by remember { mutableStateOf(false) }
+
+    fun closeManualEntry() {
+        manualEntry = false
+        manualCode = ""
+        manualError = false
+        paused.set(false)
+    }
 
     // ---- album import + torch (§27.1) ----
     var boundCamera by remember { mutableStateOf<Camera?>(null) }
@@ -285,6 +301,17 @@ fun ScanScreen(
                     onOpenFriendProfile(tcpayProfile.id)
                 }
             }
+            return
+        }
+        // §167.4: an order code — its own prefix, its own parser.
+        // It lands on the order-confirm page. The parsers are
+        // mutually exclusive (pay?code= vs tcpay/ vs the rest), and
+        // this branch sits before the friend parser so a bare
+        // 32-char code never falls through to the friend-code path.
+        val orderCode =
+            com.tuxunchat.android.util.OrderCodeContent.parseCode(content)
+        if (orderCode != null) {
+            onOpenOrderPay(orderCode)
             return
         }
         // §92.5: a group invite code — same gate shape as the
@@ -535,15 +562,92 @@ fun ScanScreen(
         // Bottom controls, WeChat layout (§27.1): my-QR capsule on
         // the left, torch in the middle, album import on the right.
         // They yield the space whenever a result card is up.
+        // §167.4: the manual order-code entry sits above them —
+        // a white-text button when closed, a white card when open.
         if (hasPermission && outcome == ScanOutcome.None && !importing && !makeMode) {
-            Row(
+            Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 24.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                if (manualEntry) {
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                stringResource(R.string.scan_order_code_title),
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            androidx.compose.material3.OutlinedTextField(
+                                value = manualCode,
+                                onValueChange = {
+                                    manualCode = it.trim().take(32)
+                                    manualError = false
+                                },
+                                placeholder = {
+                                    Text(stringResource(R.string.scan_order_code_hint))
+                                },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            if (manualError) {
+                                Text(
+                                    stringResource(R.string.scan_order_code_invalid),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = {
+                                        val code =
+                                            com.tuxunchat.android.util.OrderCodeContent
+                                                .parseCode(manualCode)
+                                        if (code != null) {
+                                            onOpenOrderPay(code)
+                                        } else {
+                                            manualError = true
+                                        }
+                                    }
+                                ) {
+                                    Text(stringResource(R.string.common_confirm))
+                                }
+                                androidx.compose.material3.TextButton(
+                                    onClick = { closeManualEntry() }
+                                ) {
+                                    Text(stringResource(R.string.common_cancel))
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    androidx.compose.material3.TextButton(
+                        onClick = {
+                            manualEntry = true
+                            paused.set(true)
+                        }
+                    ) {
+                        Text(
+                            stringResource(R.string.scan_order_code_open),
+                            color = Color.White
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Bottom
+                ) {
                 Surface(
                     onClick = {
                         app.haptics.perform(HapticLevel.L1)
@@ -624,6 +728,7 @@ fun ScanScreen(
                     }
                 }
             }
+        }
         }
 
         AnimatedVisibility(

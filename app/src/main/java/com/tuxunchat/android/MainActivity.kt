@@ -488,6 +488,12 @@ class MainActivity : ComponentActivity() {
             com.tuxunchat.android.util.GroupInviteQrContent.parseToken(uri)?.let {
                 com.tuxunchat.android.util.OpenGroupInviteBus.pending.value = it
             }
+            // §167.5: an order-code VIEW link — same gate, the
+            // order parser only accepts its own path (or a bare
+            // 32-char code, which a VIEW URI never is).
+            com.tuxunchat.android.util.OrderCodeContent.parseCode(uri)?.let {
+                com.tuxunchat.android.util.OpenOrderPayBus.pending.value = it
+            }
         }
         // §59.24: a video link shared INTO the app (ACTION_SEND).
         // The text is external input — VideoLinkLogic's batch
@@ -1293,6 +1299,11 @@ private fun AppRoot(app: TuxunChatApp) {
                         },
                         onOpenGroupJoin = { token ->
                             navController.navigate("group_join/$token")
+                        },
+                        // §167.5: an order-code deep link lands on
+                        // the order-confirm page.
+                        onOpenOrderPay = { code ->
+                            navController.navigate("tcpay_order_pay/$code")
                         }
                     )
                 }
@@ -1366,6 +1377,11 @@ private fun AppRoot(app: TuxunChatApp) {
                         },
                         onOpenGroupJoin = { token ->
                             navController.navigate("group_join/$token")
+                        },
+                        // §167.4: a scanned or manually typed order
+                        // code lands on the order-confirm page.
+                        onOpenOrderPay = { code ->
+                            navController.navigate("tcpay_order_pay/$code")
                         },
                         onBack = { navController.popBackStack() }
                     )
@@ -2089,6 +2105,9 @@ private fun AppRoot(app: TuxunChatApp) {
                     onOpenAppreciateQr = {
                         navController.navigate("tcpay_appreciate_qr")
                     },
+                    // §167.4: the wallet's scan-to-pay entry — the
+                    // scan page itself (order codes included).
+                    onOpenScanPay = { navController.navigate("scan") },
                     onOpenChat = { peerId ->
                         navController.navigate("chat/$peerId")
                     },
@@ -2255,6 +2274,27 @@ private fun AppRoot(app: TuxunChatApp) {
             }
             // §121: the wallet's new pages — PIN, packet stats,
             // cosmetics, appreciation and group collections.
+            // §167: the order-confirm page — the code is 32 lowercase
+            // hex chars, route-safe; anything else never reaches
+            // here (the parsers gate it first).
+            composable(
+                route = "tcpay_order_pay/{code}",
+                arguments = listOf(
+                    navArgument("code") { type = NavType.StringType }
+                )
+            ) { entry ->
+                val orderCode = entry.arguments?.getString("code")
+                if (orderCode != null) {
+                    com.tuxunchat.android.ui.tcpay.TcpayOrderPayScreen(
+                        app = app,
+                        code = orderCode,
+                        onBack = { navController.popBackStack() },
+                        onOpenForgotPin = {
+                            navController.navigate("tcpay_pin/forgot")
+                        }
+                    )
+                }
+            }
             composable(
                 route = "tcpay_pin/{mode}",
                 arguments = listOf(
