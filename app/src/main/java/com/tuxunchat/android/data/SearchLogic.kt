@@ -39,6 +39,21 @@ object SearchLogic {
     fun containsUrl(text: String): Boolean = URL_REGEX.containsMatchIn(text)
 
     /**
+     * Whether a decrypted row may become a search hit (§159 F1):
+     * pats, call logs, share rows and edit rows are system / data
+     * rows, never searchable text. Pats and burn / mute rows carry
+     * an empty body and could never match anyway; a call-log body
+     * is an English sub-kind word ("missed" / "ended") and a share
+     * body is one of the "[屏幕共享]" summaries, so without this
+     * gate a query for those words surfaced system rows as text
+     * hits. The group loop and the history page already had the
+     * gate; the 1:1 loop was missing it — one gate, both loops.
+     */
+    fun isSearchableRow(decoded: TextEnvelope.Decoded): Boolean =
+        !decoded.isPat && !decoded.isCallLog &&
+            !decoded.isShareRow && !decoded.isMsgEdit
+
+    /**
      * True when the whole [text] is one URL on its own (§150 F2):
      * an http(s) URL or a bare www. host, nothing else. The
      * foreign-code card's "open" button uses this — containsUrl

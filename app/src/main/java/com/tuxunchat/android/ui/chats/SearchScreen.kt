@@ -81,14 +81,18 @@ import kotlinx.coroutines.withContext
 private data class RecordHit(
     val message: LocalMessage,
     val peer: Profile?,
-    val plain: String
+    val plain: String,
+    /** §159 F2: judged on the row's REAL body at scan time, never on the masked summary. */
+    val hasLink: Boolean = false
 )
 
 private data class GroupRecordHit(
     val message: LocalGroupMessage,
     val groupName: String,
     val senderName: String,
-    val plain: String
+    val plain: String,
+    /** §159 F2: judged on the row's REAL body at scan time, never on the masked summary. */
+    val hasLink: Boolean = false
 )
 
 /** One row of the merged chat-records section (§56 F2). */
@@ -99,16 +103,27 @@ private sealed interface RecordRow {
     /** Plain (spoiler-masked) text the row matched on (§67 F3). */
     val plain: String
 
+    /**
+     * True when the row's REAL body carries a URL (§159 F2): the
+     * LINKS filter judges this, never the masked summary, so a
+     * spoiler row with a link still belongs in the LINKS filter —
+     * exactly as the records page's LINK category judges the real
+     * body (§86 F1's other half).
+     */
+    val hasLink: Boolean
+
     data class Peer(val hit: RecordHit) : RecordRow {
         override val createdMs: Long get() = hit.message.createdMs
         override val rowKey: String get() = "r-" + hit.message.id
         override val plain: String get() = hit.plain
+        override val hasLink: Boolean get() = hit.hasLink
     }
 
     data class Group(val hit: GroupRecordHit) : RecordRow {
         override val createdMs: Long get() = hit.message.createdMs
         override val rowKey: String get() = "g-" + hit.message.id
         override val plain: String get() = hit.plain
+        override val hasLink: Boolean get() = hit.hasLink
     }
 }
 
@@ -336,9 +351,12 @@ fun SearchScreen(
                     ?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }
                     ?: continue
                 val decoded = app.chat.decryptEnvelope(message, peerKey) ?: continue
-                // §113: edit rows never surface; a target matches
-                // and previews on its edited text.
-                if (decoded.isMsgEdit) continue
+                // §159 F1: pats / call logs / share rows / edit rows
+                // are system / data rows, never searchable text — the
+                // same gate the group loop and the history page
+                // already had; the 1:1 loop was missing it (§113's
+                // edit-row skip now rides inside the shared gate).
+                if (!SearchLogic.isSearchableRow(decoded)) continue
                 val body = peerEditMap[message.id]?.body ?: decoded.body
                 // §67 F3: matching still runs on the real body (a
                 // spoiler stays findable), but the hit carries the
@@ -349,7 +367,11 @@ fun SearchScreen(
                         RecordRow.Peer(
                             RecordHit(
                                 message, peer,
-                                decoded.copy(body = body).previewSummary(spoilerMask)
+                                decoded.copy(body = body).previewSummary(spoilerMask),
+                                // §159 F2: the link-ness is judged on
+                                // the real body, never the masked
+                                // summary above.
+                                hasLink = SearchLogic.containsUrl(body)
                             )
                         )
                     )
@@ -424,13 +446,15 @@ fun SearchScreen(
                     continue
                 }
                 val decoded = app.groups.decryptEnvelope(message) ?: continue
-                if (decoded.isPat || decoded.isCallLog) continue
+                // §159 F1: pats / call logs / share rows / edit rows
+                // are system / data rows, never searchable text — the
+                // shared gate with the 1:1 loop (edit rows are data
+                // rows too, skipped again below).
+                if (!SearchLogic.isSearchableRow(decoded)) continue
                 // §77 F1: poll/chain data rows are not records — a
                 // chain join's body is the member's filled line and
                 // must never surface here as a text hit.
                 if (decoded.isGroupDataRow) continue
-                // §79: share rows are system rows, not searchable text.
-                if (decoded.isShareRow) continue
                 // §113: a target matches and previews on its edited
                 // text (edit rows are data rows, skipped above).
                 val body = groupEditMap[message.id]?.body ?: decoded.body
@@ -438,7 +462,10 @@ fun SearchScreen(
                     groupHits.add(
                         GroupRecordHit(
                             message, group.displayName, "",
-                            decoded.copy(body = body).previewSummary(spoilerMask)
+                            decoded.copy(body = body).previewSummary(spoilerMask),
+                            // §159 F2: the link-ness is judged on the
+                            // real body, never the masked summary above.
+                            hasLink = SearchLogic.containsUrl(body)
                         )
                     )
                 }
@@ -484,9 +511,13 @@ fun SearchScreen(
     val fileHits = remember(visibleMediaHits) {
         visibleMediaHits.filter { it.kind != SearchLogic.AttachmentKind.IMAGE }
     }
-    // Link rows are text rows whose body carries a URL (§102.1).
+    // Link rows are text rows whose REAL body carries a URL
+    // (§102.1, §159 F2): the row's hasLink was judged on the real
+    // body at scan time, never on the spoiler-masked summary —
+    // judging the summary would drop spoiler rows that carry a
+    // link, while the records page's LINK category lists them.
     val linkHits = remember(visibleRecordHits) {
-        visibleRecordHits.filter { SearchLogic.containsUrl(it.plain) }
+        visibleRecordHits.filter { it.hasLink }
     }
 
     val favoriteHits = remember(trimmed, favoriteEntries) {

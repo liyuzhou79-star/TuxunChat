@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_log_2396">Search, notifications and background sweep: fixed one-to-one search surfacing system rows such as pats, call logs and screen shares, now under the same rule as group search and the records page; fixed spoiler messages carrying a link missing from the search LINKS filter, now judged on the real body like the records LINK category; notifications and background were checked; payment was re-checked as every version requires.</string>
+</resources>

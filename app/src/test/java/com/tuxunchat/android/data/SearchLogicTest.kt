@@ -224,4 +224,66 @@ class SearchLogicTest {
         assertEquals(null, SearchLogic.attachmentKind(false, false, false, true))
         assertEquals(null, SearchLogic.attachmentKind(false, false, false, false))
     }
+
+    // §159 F1: system / data rows are never search hits — the 1:1
+    // loop was missing the gate the group loop and the history
+    // page already had.
+    @Test
+    fun isSearchableRow_patRow_false() {
+        val decoded = TextEnvelope.decode(TextEnvelope.encodePat("A", "B", "id"))
+        assertFalse(SearchLogic.isSearchableRow(decoded))
+    }
+
+    @Test
+    fun isSearchableRow_callLogRow_false() {
+        val decoded = TextEnvelope.decode(TextEnvelope.encodeCallLog("missed", 0))
+        assertFalse(SearchLogic.isSearchableRow(decoded))
+    }
+
+    @Test
+    fun isSearchableRow_shareRow_false() {
+        val decoded = TextEnvelope.decode(TextEnvelope.encodeShareReq())
+        assertFalse(SearchLogic.isSearchableRow(decoded))
+    }
+
+    @Test
+    fun isSearchableRow_editRow_false() {
+        val decoded = TextEnvelope.decode(TextEnvelope.encodeMsgEdit("target", "new"))
+        assertFalse(SearchLogic.isSearchableRow(decoded))
+    }
+
+    @Test
+    fun isSearchableRow_plainTextRow_true() {
+        val decoded = TextEnvelope.decode("hello world")
+        assertTrue(SearchLogic.isSearchableRow(decoded))
+    }
+
+    @Test
+    fun isSearchableRow_plainRowWithLink_true() {
+        val decoded = TextEnvelope.decode("see www.example.com")
+        assertTrue(SearchLogic.isSearchableRow(decoded))
+    }
+
+    // §159 F2: the LINKS filter judges the row's REAL body — a
+    // spoiler row's masked summary hides its link, so judging the
+    // summary dropped the row while the records page listed it.
+    @Test
+    fun linkJudgedOnRealBody_spoilerMaskHidesLink() {
+        val realBody = "看看这个 www.example.com"
+        val spoiler = TextEnvelope.Decoded(
+            body = realBody,
+            spoilerRanges = listOf(0..realBody.length)
+        )
+        val maskedSummary = spoiler.previewSummary("剧透消息")
+        assertFalse(SearchLogic.containsUrl(maskedSummary))
+        assertTrue(SearchLogic.containsUrl(realBody))
+    }
+
+    @Test
+    fun linkJudgedOnRealBody_plainRowUnchanged() {
+        val realBody = "https://example.com/x"
+        val decoded = TextEnvelope.decode(realBody)
+        assertTrue(SearchLogic.containsUrl(decoded.body))
+        assertTrue(SearchLogic.containsUrl(decoded.previewSummary("剧透消息")))
+    }
 }

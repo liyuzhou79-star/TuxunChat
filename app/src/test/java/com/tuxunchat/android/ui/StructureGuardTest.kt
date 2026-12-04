@@ -12143,11 +12143,10 @@ class StructureGuardTest {
     }
 
     /**
-     * §158 session pin: version 2.3.95 / vc147, the schema-v19–v29
-     * md5 pins (values copied from v2394_session, not from
-     * memory), the About log top, and the strings_v2395 bilingual
-     * keys. The 2.3.94 version and About-top pins moved here from
-     * v2394_session (which now keeps only md5 + strings).
+     * §158 session pin (shrunk §159): the schema-v19–v29 md5
+     * pins (values copied from v2394_session, not from memory)
+     * and the strings_v2395 bilingual keys. The 2.3.95 version
+     * and About-top pins moved to v2396_session.
      */
     @Test
     fun v2395_session() {
@@ -12157,14 +12156,10 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §158: the nail moves to 2.3.95 / vc147 — the version
-        // pin lives only in the newest guard test.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.95 / versionCode 147 (§158)",
-            gradle.contains("versionCode = 147") &&
-                gradle.contains("versionName = \"2.3.95\"")
-        )
+        // §159: shrunk per the per-version rule — the version
+        // and About-top pins moved to v2396_session; this keeps
+        // only the schema-v19–v29 md5 pins and the strings_v2395
+        // bilingual keys.
         // §158: no new schema this version — the v19–v29 pins
         // carry over unchanged from §133 (values copied from
         // v2394_session, not from memory).
@@ -12189,14 +12184,6 @@ class StructureGuardTest {
             )
         }
 
-        // §158: the About log tops at v2.3.95, v2.3.94 is history.
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.95 with v2.3.94 as history (§158)",
-            meScreens.contains("Triple(\"v2.3.95\", true, R.string.about_log_2395)") &&
-                meScreens.contains("Triple(\"v2.3.94\", false, R.string.about_log_2394)")
-        )
-
         // §158: the new strings exist in both locales, same keys.
         val zh95 = Regex("name=\"([^\"]+)\"")
             .findAll(File(resDir, "values/strings_v2395.xml").readText())
@@ -12210,6 +12197,127 @@ class StructureGuardTest {
                 zh95.containsAll(
                     listOf(
                         "about_log_2395"
+                    )
+                )
+        )
+    }
+
+    /**
+     * §159 F1: the 1:1 search loop never skipped pats / call logs
+     * / share rows, while the group loop and the history page did
+     * — a query for "missed" or "屏幕共享" surfaced system rows
+     * as text hits. The fix funnels both loops through one pure
+     * gate, SearchLogic.isSearchableRow.
+     */
+    @Test
+    fun v2396_search_system_rows() {
+        val root = mainSourceRoot()
+        val logic = File(root, "data/SearchLogic.kt").readText()
+        assertTrue(
+            "isSearchableRow must refuse pat / call-log / share / edit rows (§159 F1)",
+            logic.contains("fun isSearchableRow(decoded: TextEnvelope.Decoded): Boolean =") &&
+                logic.contains("!decoded.isPat && !decoded.isCallLog &&") &&
+                logic.contains("!decoded.isShareRow && !decoded.isMsgEdit")
+        )
+        val search = File(root, "ui/chats/SearchScreen.kt").readText()
+        assertTrue(
+            "both search loops must gate on the shared isSearchableRow (§159 F1)",
+            Regex("if \\(!SearchLogic\\.isSearchableRow\\(decoded\\)\\) continue")
+                .findAll(search).count() == 2
+        )
+    }
+
+    /**
+     * §159 F2: the LINKS filter judged the spoiler-masked
+     * summary, so a spoiler row carrying a link missed the filter
+     * while the records page's LINK category listed it (it judges
+     * the real body). The fix judges hasLink on the real body at
+     * scan time and filters on it.
+     */
+    @Test
+    fun v2396_search_link_real_body() {
+        val root = mainSourceRoot()
+        val search = File(root, "ui/chats/SearchScreen.kt").readText()
+        assertTrue(
+            "both scans must judge hasLink on the real body (§159 F2)",
+            Regex("hasLink = SearchLogic\\.containsUrl\\(body\\)")
+                .findAll(search).count() == 2
+        )
+        assertTrue(
+            "the LINKS filter must read hasLink, never the masked summary (§159 F2)",
+            search.contains("visibleRecordHits.filter { it.hasLink }") &&
+                search.contains("override val hasLink: Boolean get() = hit.hasLink")
+        )
+    }
+
+    /**
+     * §159 session pin: version 2.3.96 / vc148, the schema-v19–v29
+     * md5 pins (values copied from v2395_session, not from
+     * memory), the About log top, and the strings_v2396 bilingual
+     * keys. The 2.3.95 version and About-top pins moved here from
+     * v2395_session (which now keeps only md5 + strings).
+     */
+    @Test
+    fun v2396_session() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §159: the nail moves to 2.3.96 / vc148 — the version
+        // pin lives only in the newest guard test.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.96 / versionCode 148 (§159)",
+            gradle.contains("versionCode = 148") &&
+                gradle.contains("versionName = \"2.3.96\"")
+        )
+        // §159: no new schema this version — the v19–v29 pins
+        // carry over unchanged from §133 (values copied from
+        // v2395_session, not from memory).
+        val pinnedMd5 = mapOf(
+            "schema-v19.sql" to "621d7c6783062518aeba0f17b6c67038",
+            "schema-v20.sql" to "77f686eabb2257c1e33888cea2c6d6a2",
+            "schema-v21.sql" to "58d2f78bb53913e3a1ab05d2ae53c0de",
+            "schema-v22.sql" to "e6a7325a2e833fb5f02b0e2e78e4851c",
+            "schema-v23.sql" to "fb85e00e4a82a3c96979533769deb747",
+            "schema-v24.sql" to "adaec838a6516c4680ebafe0e3e1a962",
+            "schema-v25.sql" to "15077a456f851c47f2fc4e5ef038f4b9",
+            "schema-v26.sql" to "f20c943325248cf1ffb78c2c33c49fe2",
+            "schema-v27.sql" to "6c5c6041c6f647195161e5cbe0e3721b",
+            "schema-v28.sql" to "bc372ecae760a63fefcd199f9fbe6d9c",
+            "schema-v29.sql" to "1ec006fe96a742e3019b04273fb94924"
+        )
+        for ((name, md5) in pinnedMd5) {
+            val file = File(projectRoot, name)
+            assertTrue(
+                "$name md5 is pinned (§133)",
+                file.exists() && md5Hex(file) == md5
+            )
+        }
+
+        // §159: the About log tops at v2.3.96, v2.3.95 is history.
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.96 with v2.3.95 as history (§159)",
+            meScreens.contains("Triple(\"v2.3.96\", true, R.string.about_log_2396)") &&
+                meScreens.contains("Triple(\"v2.3.95\", false, R.string.about_log_2395)")
+        )
+
+        // §159: the new strings exist in both locales, same keys.
+        val zh96 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2396.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en96 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2396.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2396 must exist in both locales with the same keys (§159)",
+            zh96.isNotEmpty() && zh96 == en96 &&
+                zh96.containsAll(
+                    listOf(
+                        "about_log_2396"
                     )
                 )
         )
