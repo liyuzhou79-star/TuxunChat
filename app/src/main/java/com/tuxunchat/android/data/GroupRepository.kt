@@ -89,6 +89,18 @@ class GroupRepository(
     val totalGroupUnread: StateFlow<Int> = _totalGroupUnread
 
     /**
+     * §139.2 F2: the group twin of [ChatRepository.notifyGatesFor]
+     * — the FCM data-message path reads the group's (muted,
+     * strongReminder) gates from the in-memory conversation
+     * states. Unbound store reads (false, false): fail open, as
+     * the ungated FCM path behaved before.
+     */
+    fun notifyGatesFor(groupId: String): Pair<Boolean, Boolean> {
+        val state = store.convStates.value[groupId]
+        return (state?.muted == true) to (state?.strongReminder == true)
+    }
+
+    /**
      * Join-application activity, as a millisecond tick (§93.3):
      * bumped whenever a `group_join_requests` insert/update
      * arrives on the realtime channel, and locally after a

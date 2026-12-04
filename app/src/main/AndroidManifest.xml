@@ -26,6 +26,14 @@
          foreground service. The in-app settings copy says plainly
          what it is for; the notification is the playback control. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- Live calls (§139.3 F1): the call foreground service keeps
+         the microphone (voice calls) and the camera (video calls)
+         alive while the app is in the background. Without it
+         Android 12+ takes both away the moment the call leaves
+         the foreground, and the process itself can be killed,
+         dropping the call. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
 
     <!-- Scanning is an add-on: devices without a camera can still chat. -->
     <uses-feature
@@ -100,6 +108,19 @@
             android:name=".data.MusicPlaybackService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+
+        <!-- Live calls' foreground service (§139.3 F1): only alive
+             while a real call is live; never for a screen-share-only
+             session, which has its own mediaProjection service.
+             The microphone|camera type is what Android 12+ requires
+             to keep the call's mic and camera while the app is in
+             the background (the phoneCall type belongs to the
+             system dialer / Telecom-managed calls, not a custom
+             WebRTC call). -->
+        <service
+            android:name=".data.CallForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="microphone|camera" />
 
         <!-- Message reminders (§59.10): fired by AlarmManager. -->
         <receiver

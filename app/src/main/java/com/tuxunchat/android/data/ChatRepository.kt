@@ -73,6 +73,20 @@ class ChatRepository(
     val totalUnread: StateFlow<Int> = _totalUnread
 
     /**
+     * §139.2 F2: the FCM data-message path reads the same two
+     * per-conversation gates the Realtime path already uses
+     * (muted, strongReminder) without a round trip — a plain
+     * read of the in-memory conversation states. When the
+     * account is not bound yet (a just-woken process) the store
+     * is empty and this returns (false, false): the gates fail
+     * open, exactly as the ungated FCM path behaved before.
+     */
+    fun notifyGatesFor(peerId: String): Pair<Boolean, Boolean> {
+        val state = store.convStates.value[peerId]
+        return (state?.muted == true) to (state?.strongReminder == true)
+    }
+
+    /**
      * Bumped whenever a friendship row addressed to me lands
      * server-side (audit C11): the main screen observes it to refresh
      * the contacts badge and lists without waiting for a tab switch.

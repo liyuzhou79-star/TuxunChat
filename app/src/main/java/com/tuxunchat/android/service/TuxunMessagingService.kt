@@ -3,12 +3,14 @@ package com.tuxunchat.android.service
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import com.tuxunchat.android.TuxunChatApp
+import com.tuxunchat.android.util.FcmNotifyLogic
 import com.tuxunchat.android.util.FcmPayloadLogic
 import com.tuxunchat.android.util.IncomingCallNotifier
 import com.tuxunchat.android.util.LauncherBadge
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -43,15 +45,25 @@ class TuxunMessagingService : FirebaseMessagingService() {
         when (routed.route) {
             FcmPayloadLogic.Route.MESSAGE_PEER -> {
                 routed.peerId?.let { peerId ->
-                    app.notifier.notifyIncoming(peerId, routed.senderName)
+                    serviceScope.launch {
+                        val (muted, strong) = app.chat.notifyGatesFor(peerId)
+                        if (messageGatePassed(app, muted, strong)) {
+                            app.notifier.notifyIncoming(peerId, routed.senderName)
+                        }
+                    }
                 }
                 refreshBadge(routed.unreadTotal)
             }
             FcmPayloadLogic.Route.MESSAGE_GROUP -> {
                 routed.groupId?.let { groupId ->
-                    app.notifier.notifyGroupIncoming(
-                        groupId, routed.groupName, routed.senderName
-                    )
+                    serviceScope.launch {
+                        val (muted, strong) = app.groups.notifyGatesFor(groupId)
+                        if (messageGatePassed(app, muted, strong)) {
+                            app.notifier.notifyGroupIncoming(
+                                groupId, routed.groupName, routed.senderName
+                            )
+                        }
+                    }
                 }
                 refreshBadge(routed.unreadTotal)
             }
@@ -64,6 +76,44 @@ class TuxunMessagingService : FirebaseMessagingService() {
             }
             FcmPayloadLogic.Route.DROP -> Unit
         }
+    }
+
+    /**
+     * §139.2 F2: the message-notification gate the FCM path
+     * used to skip entirely. While the app is alive Realtime
+     * owns live delivery, so the FCM copy is dropped when the
+     * app is in the foreground; the rest mirrors NotifyRules —
+     * the master switch kills everything, quiet hours and a
+     * muted conversation kill everything except a strong
+     * reminder. A settings read that fails (a store that is not
+     * there yet in a just-woken process) fails open: enabled
+     * and not quiet, exactly as the ungated path behaved
+     * before. The CALL branch is deliberately ungated — a call
+     * rings regardless of quiet hours and mute, same as the
+     * Realtime call path — and the badge refresh above is not
+     * a notification pop, so it stays ungated too.
+     */
+    private suspend fun messageGatePassed(
+        app: TuxunChatApp,
+        conversationMuted: Boolean,
+        strongReminder: Boolean
+    ): Boolean {
+        val enabled = runCatching {
+            app.settings.notificationsEnabled.first()
+        }.getOrDefault(true)
+        val quiet = runCatching {
+            app.settings.quietHoursActiveNow(
+                java.util.Calendar.getInstance()
+                    .get(java.util.Calendar.HOUR_OF_DAY)
+            )
+        }.getOrDefault(false)
+        return FcmNotifyLogic.shouldPostMessage(
+            inForeground = app.inForeground,
+            notificationsEnabled = enabled,
+            quietHoursActive = quiet,
+            conversationMuted = conversationMuted,
+            strongReminder = strongReminder
+        )
     }
 
     private fun refreshBadge(unreadTotal: Int?) {

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.76 (§139): search, notification and background bug sweep — calls now have their own foreground service, so going to the background no longer mutes them and locking the screen no longer drops them; the notification shade takes you back into the call or hangs up. FCM pushes now pass through the notification gates before popping, so they no longer duplicate the realtime message, and quiet hours and the master switch finally govern them too. Search, notification channels, strong reminders, the background outbox, drafts and the cache ceiling were all checked end to end. The payment side was re-checked as usual: payment PIN, transfers and packets, and the failure classifier all behave as they should. -->
+<resources>
+    <string name="about_log_2376">Search, notification and background bug sweep: calls now have their own foreground service, so going to the background no longer mutes them and locking the screen no longer drops them — the notification shade takes you back into the call or hangs up directly. FCM pushes now pass through the notification gates before popping, so they no longer duplicate the realtime message, and quiet hours and the master switch finally govern them too. Search, notification channels, strong reminders, the background outbox, drafts and the cache ceiling were all checked end to end. The payment side was re-checked as usual: payment PIN, transfers and packets, and the failure classifier all behave as they should.</string>
+    <string name="call_ongoing_channel">In call</string>
+    <string name="call_ongoing_title_voice">Voice call in progress</string>
+    <string name="call_ongoing_title_video">Video call in progress</string>
+    <string name="call_ongoing_body">Tap to return to the call</string>
+</resources>

@@ -2,7 +2,9 @@ package com.tuxunchat.android
 
 import android.app.Activity
 import android.app.Application
+import android.content.Intent
 import android.os.Bundle
+import androidx.core.content.ContextCompat
 import com.tuxunchat.android.crypto.GroupKeyVault
 import com.tuxunchat.android.crypto.KeyVault
 import com.tuxunchat.android.crypto.LazysodiumIdentityKeyGenerator
@@ -11,6 +13,7 @@ import com.tuxunchat.android.crypto.MessageCryptoFactory
 import com.tuxunchat.android.data.AdminRepository
 import com.tuxunchat.android.data.AuthRepository
 import com.tuxunchat.android.data.CallController
+import com.tuxunchat.android.data.CallForegroundService
 import com.tuxunchat.android.data.ChatRepository
 import com.tuxunchat.android.data.FriendsRepository
 import com.tuxunchat.android.data.GroupRepository
@@ -21,6 +24,7 @@ import com.tuxunchat.android.data.ProfileRepository
 import com.tuxunchat.android.data.TcpayRepository
 import com.tuxunchat.android.settings.SettingsStore
 import com.tuxunchat.android.ui.common.RemoteImageCache
+import com.tuxunchat.android.util.CallForegroundLogic
 import com.tuxunchat.android.util.Haptics
 import com.tuxunchat.android.util.MessageNotifier
 import java.io.File
@@ -523,6 +527,39 @@ class TuxunChatApp : Application() {
                         this@TuxunChatApp, total
                     )
                 }
+        }
+        // §139.3 F1: the call foreground service follows the call
+        // state — a real call holds the mic (and the camera) in
+        // the background; a screen-share-only session (§79) never
+        // starts it, and the service stops when the call ends.
+        // The collector starts once, next to the badge collector.
+        // A start can still be refused by the platform when the
+        // app is backgrounded outside an exemption window — the
+        // call then continues exactly as before this version, so
+        // the failure is swallowed, never thrown.
+        appScope.launch {
+            callController.state.collect { state ->
+                if (CallForegroundLogic.shouldRun(state)) {
+                    runCatching {
+                        ContextCompat.startForegroundService(
+                            this@TuxunChatApp,
+                            Intent(
+                                this@TuxunChatApp,
+                                CallForegroundService::class.java
+                            )
+                        )
+                    }
+                } else {
+                    runCatching {
+                        stopService(
+                            Intent(
+                                this@TuxunChatApp,
+                                CallForegroundService::class.java
+                            )
+                        )
+                    }
+                }
+            }
         }
     }
 }

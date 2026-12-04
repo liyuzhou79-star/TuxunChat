@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.3.76 (§139): 搜索、通知、后台扫查修 bug——通话现在有自己的前台服务，切到后台不再哑掉；FCM 推送先过通知门再弹，不再跟实时消息重复弹。支付面按每版的规矩复核了一遍，支付密码、转账红包、分类器都照常。 -->
+<resources>
+    <string name="about_log_2376">搜索、通知、后台扫查修 bug：通话现在有自己的前台服务，切到后台不再哑掉、锁屏也不掉线，通知栏里能回到通话、也能直接挂断；FCM 推送先过通知门再弹，不再跟实时消息重复弹，免打扰时段和关掉的总开关现在也管得住它。搜索、通知渠道、强提醒、后台待发队列、草稿、缓存上限都核对了一遍。支付面按每版的规矩复核了一遍，支付密码、转账红包、分类器都照常。</string>
+    <string name="call_ongoing_channel">通话中</string>
+    <string name="call_ongoing_title_voice">正在语音通话</string>
+    <string name="call_ongoing_title_video">正在视频通话</string>
+    <string name="call_ongoing_body">点按返回通话</string>
+</resources>

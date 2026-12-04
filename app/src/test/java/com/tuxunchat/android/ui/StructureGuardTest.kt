@@ -10877,14 +10877,9 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §138: the nail moves to 2.3.75 / vc127 — the version
-        // pin lives only in the newest guard test.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.75 / versionCode 127 (§138)",
-            gradle.contains("versionCode = 127") &&
-                gradle.contains("versionName = \"2.3.75\"")
-        )
+        // §139: the version pin and the About-top pin moved to
+        // v2376_session with the version nail — this test keeps
+        // only the schema md5 pins and the strings pins.
         // §138: no new schema this version — the v19–v29 pins
         // carry over unchanged from §133.
         val pinnedMd5 = mapOf(
@@ -10908,13 +10903,8 @@ class StructureGuardTest {
             )
         }
 
-        // §138: the About log tops at v2.3.75, v2.3.74 is history.
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.75 with v2.3.74 as history (§138)",
-            meScreens.contains("Triple(\"v2.3.75\", true, R.string.about_log_2375)") &&
-                meScreens.contains("Triple(\"v2.3.74\", false, R.string.about_log_2374)")
-        )
+        // §139: the About-top pin moved to v2376_session with
+        // the version nail (2.3.75 is history now).
 
         // §138: the new strings exist in both locales, same keys.
         val zh75 = Regex("name=\"([^\"]+)\"")
@@ -10931,6 +10921,177 @@ class StructureGuardTest {
                         "about_log_2375"
                     )
                 )
+        )
+    }
+
+    @Test
+    fun v2376_session() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §139: the nail moves to 2.3.76 / vc128 — the version
+        // pin lives only in the newest guard test.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.76 / versionCode 128 (§139)",
+            gradle.contains("versionCode = 128") &&
+                gradle.contains("versionName = \"2.3.76\"")
+        )
+        // §139: no new schema this version — the v19–v29 pins
+        // carry over unchanged from §133.
+        val pinnedMd5 = mapOf(
+            "schema-v19.sql" to "621d7c6783062518aeba0f17b6c67038",
+            "schema-v20.sql" to "77f686eabb2257c1e33888cea2c6d6a2",
+            "schema-v21.sql" to "58d2f78bb53913e3a1ab05d2ae53c0de",
+            "schema-v22.sql" to "e6a7325a2e833fb5f02b0e2e78e4851c",
+            "schema-v23.sql" to "fb85e00e4a82a3c96979533769deb747",
+            "schema-v24.sql" to "adaec838a6516c4680ebafe0e3e1a962",
+            "schema-v25.sql" to "15077a456f851c47f2fc4e5ef038f4b9",
+            "schema-v26.sql" to "f20c943325248cf1ffb78c2c33c49fe2",
+            "schema-v27.sql" to "6c5c6041c6f647195161e5cbe0e3721b",
+            "schema-v28.sql" to "bc372ecae760a63fefcd199f9fbe6d9c",
+            "schema-v29.sql" to "1ec006fe96a742e3019b04273fb94924"
+        )
+        for ((name, md5) in pinnedMd5) {
+            val file = File(projectRoot, name)
+            assertTrue(
+                "$name md5 is pinned (§133)",
+                file.exists() && md5Hex(file) == md5
+            )
+        }
+
+        // §139: the About log tops at v2.3.76, v2.3.75 is history.
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.76 with v2.3.75 as history (§139)",
+            meScreens.contains("Triple(\"v2.3.76\", true, R.string.about_log_2376)") &&
+                meScreens.contains("Triple(\"v2.3.75\", false, R.string.about_log_2375)")
+        )
+
+        // §139: the new strings exist in both locales, same keys.
+        val zh76 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2376.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en76 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2376.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2376 must exist in both locales with the same keys (§139)",
+            zh76.isNotEmpty() && zh76 == en76 &&
+                zh76.containsAll(
+                    listOf(
+                        "about_log_2376",
+                        "call_ongoing_channel",
+                        "call_ongoing_title_voice",
+                        "call_ongoing_title_video",
+                        "call_ongoing_body"
+                    )
+                )
+        )
+    }
+
+    /**
+     * §139.3 F1: a call used to live only inside the app process
+     * — no foreground service, no microphone/camera service
+     * types, so Android 12+ took the mic and the camera away the
+     * moment the call went to the background and the process
+     * itself could be killed, dropping the call. The call now has
+     * its own foreground service (microphone|camera), started
+     * and stopped from the call-state collector in the
+     * Application, and the service's hang-up action ends the
+     * call through the controller.
+     */
+    @Test
+    fun v2376_call_foreground_service() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val manifest = File(
+            projectRoot, "app/src/main/AndroidManifest.xml"
+        ).readText()
+        assertTrue(
+            "the manifest must declare the microphone and camera foreground-service types (§139.3 F1)",
+            manifest.contains(
+                "android.permission.FOREGROUND_SERVICE_MICROPHONE"
+            ) && manifest.contains(
+                "android.permission.FOREGROUND_SERVICE_CAMERA"
+            )
+        )
+        assertTrue(
+            "the call foreground service must be declared with microphone|camera (§139.3 F1)",
+            manifest.contains("android:name=\".data.CallForegroundService\"") &&
+                manifest.contains("android:foregroundServiceType=\"microphone|camera\"")
+        )
+        val app = File(root, "TuxunChatApp.kt").readText()
+        assertTrue(
+            "the Application must follow the call state to start and stop the service (§139.3 F1)",
+            app.contains("callController.state.collect { state ->") &&
+                app.contains("CallForegroundLogic.shouldRun(state)") &&
+                app.contains("ContextCompat.startForegroundService(") &&
+                app.contains("CallForegroundService::class.java") &&
+                app.contains("stopService(")
+        )
+        val service = File(root, "data/CallForegroundService.kt").readText()
+        assertTrue(
+            "the service must go foreground first and hang up through the controller (§139.3 F1)",
+            service.contains("startForeground(NOTIFICATION_ID, buildNotification(state))") &&
+                service.contains("callController()?.hangup()") &&
+                service.contains("ACTION_END") &&
+                service.contains("START_NOT_STICKY")
+        )
+        val logic = File(root, "util/CallForegroundLogic.kt").readText()
+        assertTrue(
+            "share-only sessions must never start the call service (§139.3 F1)",
+            logic.contains("fun shouldRun(state: CallState): Boolean") &&
+                logic.contains("is CallState.Outgoing -> !state.shareOnly") &&
+                logic.contains("is CallState.InCall -> !state.shareOnly")
+        )
+    }
+
+    /**
+     * §139.2 F2: the FCM data-message path used to post message
+     * notifications straight from the service, skipping every
+     * gate the Realtime path honours — so while the app was alive
+     * a message popped twice, and even with notifications off,
+     * in quiet hours, or while looking at that conversation, the
+     * FCM copy still popped. The service now gates both message
+     * branches through FcmNotifyLogic (foreground, master
+     * switch, quiet hours, per-conversation mute, strong
+     * reminder) before notifying; the CALL branch stays ungated
+     * — a call rings regardless, same as the Realtime call path
+     * — and the badge refresh is not a notification pop.
+     */
+    @Test
+    fun v2376_fcm_gates() {
+        val root = mainSourceRoot()
+        val service = File(root, "service/TuxunMessagingService.kt").readText()
+        assertTrue(
+            "the FCM message branches must gate through FcmNotifyLogic before notifying (§139.2 F2)",
+            service.contains("app.chat.notifyGatesFor(peerId)") &&
+                service.contains("app.groups.notifyGatesFor(groupId)") &&
+                service.contains("if (messageGatePassed(app, muted, strong))") &&
+                service.contains("FcmNotifyLogic.shouldPostMessage(")
+        )
+        assertTrue(
+            "the CALL branch must stay ungated and the badge refresh untouched (§139.2 F2)",
+            service.contains("IncomingCallNotifier(this).notifyIncomingCall(") &&
+                service.contains("refreshBadge(routed.unreadTotal)")
+        )
+        val chat = File(root, "data/ChatRepository.kt").readText()
+        assertTrue(
+            "the 1:1 repository must expose the (muted, strongReminder) gates (§139.2 F2)",
+            chat.contains("fun notifyGatesFor(peerId: String): Pair<Boolean, Boolean>") &&
+                chat.contains("store.convStates.value[peerId]")
+        )
+        val groups = File(root, "data/GroupRepository.kt").readText()
+        assertTrue(
+            "the group repository must expose the (muted, strongReminder) gates (§139.2 F2)",
+            groups.contains("fun notifyGatesFor(groupId: String): Pair<Boolean, Boolean>") &&
+                groups.contains("store.convStates.value[groupId]")
         )
     }
 
