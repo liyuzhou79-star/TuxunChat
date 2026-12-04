@@ -526,6 +526,10 @@ fun StatusViewSheet(
     var likes by remember { mutableStateOf<List<StatusLike>>(emptyList()) }
     var comments by remember { mutableStateOf<List<StatusComment>>(emptyList()) }
     var commentInput by remember { mutableStateOf("") }
+    // §158 F2: a send in flight — same double-tap guard as the
+    // Moments comment bars: the input only clears on success,
+    // so without this the same comment posts twice.
+    var commentSending by remember { mutableStateOf(false) }
     var imageBytes by remember { mutableStateOf<ByteArray?>(null) }
     // §60 F8: a comment list that cannot say WHO commented is
     // half a feature — resolve each commenter's profile (page-
@@ -712,25 +716,36 @@ fun StatusViewSheet(
                 )
                 Button(
                     onClick = {
+                        // §158 F2: one send at a time — the second
+                        // tap of a fast double-tap returns here
+                        // instead of posting the same comment
+                        // twice (90 F2, acceptInFlight).
+                        if (commentSending) return@Button
                         val text = commentInput.trim()
                         if (text.isEmpty()) return@Button
+                        commentSending = true
                         scope.launch {
-                            // §68 F3: the input used to be cleared
-                            // BEFORE the send — a failed comment
-                            // vanished with no trace and no message.
-                            // Clear only on success; on failure the
-                            // words stay and a toast says why not.
-                            if (app.statuses.addComment(status.id, text)) {
-                                commentInput = ""
-                                comments = app.statuses.commentsOf(status.id)
-                            } else {
-                                Toast.makeText(
-                                    context, interactionFailedText,
-                                    Toast.LENGTH_SHORT
-                                ).show()
+                            try {
+                                // §68 F3: the input used to be cleared
+                                // BEFORE the send — a failed comment
+                                // vanished with no trace and no message.
+                                // Clear only on success; on failure the
+                                // words stay and a toast says why not.
+                                if (app.statuses.addComment(status.id, text)) {
+                                    commentInput = ""
+                                    comments = app.statuses.commentsOf(status.id)
+                                } else {
+                                    Toast.makeText(
+                                        context, interactionFailedText,
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            } finally {
+                                commentSending = false
                             }
                         }
-                    }
+                    },
+                    enabled = !commentSending
                 ) {
                     Text(stringResource(R.string.chat_send))
                 }

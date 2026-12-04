@@ -285,6 +285,10 @@ fun FriendMomentsScreen(
     var commentTarget by remember { mutableStateOf<String?>(null) }
     var commentText by remember { mutableStateOf("") }
     var commentError by remember { mutableStateOf<String?>(null) }
+    // §158 F2: a send in flight — same double-tap guard as the
+    // feed's comment bar (MomentsScreen): the input only clears
+    // on success, so without this the same comment posts twice.
+    var commentSending by remember { mutableStateOf(false) }
     val zone = remember { ZoneId.systemDefault() }
     val loadFailedText = stringResource(R.string.moments_load_failed)
     // §144 F1: the comment box on this page caps like the feed's —
@@ -404,6 +408,12 @@ fun FriendMomentsScreen(
                             )
                             IconButton(
                                 onClick = {
+                                    // §158 F2: one send at a time —
+                                    // the second tap of a fast
+                                    // double-tap returns here instead
+                                    // of posting the same comment
+                                    // twice (90 F2, acceptInFlight).
+                                    if (commentSending) return@IconButton
                                     val target = commentTarget ?: return@IconButton
                                     val body = commentText.trim()
                                     if (body.isEmpty()) return@IconButton
@@ -420,25 +430,31 @@ fun FriendMomentsScreen(
                                         app.haptics.perform(HapticLevel.L4)
                                         return@IconButton
                                     }
+                                    commentSending = true
                                     scope.launch {
-                                        when (val result = app.moments.addComment(target, body)) {
-                                            is MomentsOutcome.Ok -> {
-                                                app.haptics.perform(HapticLevel.L2)
-                                                commentText = ""
-                                                commentTarget = null
-                                                load()
+                                        try {
+                                            when (val result = app.moments.addComment(target, body)) {
+                                                is MomentsOutcome.Ok -> {
+                                                    app.haptics.perform(HapticLevel.L2)
+                                                    commentText = ""
+                                                    commentTarget = null
+                                                    load()
+                                                }
+                                                is MomentsOutcome.Failed -> {
+                                                    commentError = result.message
+                                                    app.haptics.perform(HapticLevel.L4)
+                                                }
+                                                else -> {
+                                                    commentError = loadFailedText
+                                                    app.haptics.perform(HapticLevel.L4)
+                                                }
                                             }
-                                            is MomentsOutcome.Failed -> {
-                                                commentError = result.message
-                                                app.haptics.perform(HapticLevel.L4)
-                                            }
-                                            else -> {
-                                                commentError = loadFailedText
-                                                app.haptics.perform(HapticLevel.L4)
-                                            }
+                                        } finally {
+                                            commentSending = false
                                         }
                                     }
-                                }
+                                },
+                                enabled = !commentSending
                             ) {
                                 Icon(
                                     Icons.Filled.Send,

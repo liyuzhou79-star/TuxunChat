@@ -145,6 +145,10 @@ fun MomentsScreen(
     var commentTarget by remember { mutableStateOf<String?>(null) }
     var commentText by remember { mutableStateOf("") }
     var commentError by remember { mutableStateOf<String?>(null) }
+    // §158 F2: a send in flight — a fast double-tap on the send
+    // button used to post the same comment twice (the input only
+    // clears on success), and comment rows have no dedup.
+    var commentSending by remember { mutableStateOf(false) }
     val tooLongCommentText = stringResource(
         com.tuxunchat.android.R.string.input_too_long,
         com.tuxunchat.android.util.TextLimits.COMMENT_MAX
@@ -367,6 +371,12 @@ fun MomentsScreen(
                             )
                             IconButton(
                                 onClick = {
+                                    // §158 F2: one send at a time —
+                                    // the second tap of a fast
+                                    // double-tap returns here instead
+                                    // of posting the same comment
+                                    // twice (90 F2, acceptInFlight).
+                                    if (commentSending) return@IconButton
                                     val target = commentTarget ?: return@IconButton
                                     val body = commentText.trim()
                                     if (body.isEmpty()) return@IconButton
@@ -382,27 +392,33 @@ fun MomentsScreen(
                                         app.haptics.perform(HapticLevel.L4)
                                         return@IconButton
                                     }
+                                    commentSending = true
                                     scope.launch {
-                                        when (val result = app.moments.addComment(target, body)) {
-                                            is MomentsOutcome.Ok -> {
-                                                app.haptics.perform(HapticLevel.L2)
-                                                commentText = ""
-                                                commentTarget = null
-                                                load()
+                                        try {
+                                            when (val result = app.moments.addComment(target, body)) {
+                                                is MomentsOutcome.Ok -> {
+                                                    app.haptics.perform(HapticLevel.L2)
+                                                    commentText = ""
+                                                    commentTarget = null
+                                                    load()
+                                                }
+                                                is MomentsOutcome.Failed -> {
+                                                    commentError = result.message
+                                                    app.haptics.perform(HapticLevel.L4)
+                                                }
+                                                else -> {
+                                                    commentError = com.tuxunchat.android.util.Str.get(
+                                                        com.tuxunchat.android.R.string.moments_comment_failed
+                                                    )
+                                                    app.haptics.perform(HapticLevel.L4)
+                                                }
                                             }
-                                            is MomentsOutcome.Failed -> {
-                                                commentError = result.message
-                                                app.haptics.perform(HapticLevel.L4)
-                                            }
-                                            else -> {
-                                                commentError = com.tuxunchat.android.util.Str.get(
-                                                    com.tuxunchat.android.R.string.moments_comment_failed
-                                                )
-                                                app.haptics.perform(HapticLevel.L4)
-                                            }
+                                        } finally {
+                                            commentSending = false
                                         }
                                     }
-                                }
+                                },
+                                enabled = !commentSending
                             ) {
                                 Icon(Icons.Filled.Send, contentDescription = stringResource(com.tuxunchat.android.R.string.moments_comment_send))
                             }

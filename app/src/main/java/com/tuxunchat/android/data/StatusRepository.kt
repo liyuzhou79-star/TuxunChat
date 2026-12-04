@@ -301,7 +301,7 @@ class StatusRepository(context: Context) {
     suspend fun setLiked(statusId: String, liked: Boolean): Boolean {
         val client = Backend.client ?: return false
         val me = myId() ?: return false
-        return runCatching {
+        return try {
             if (liked) {
                 client.from("status_likes").insert(
                     StatusLike(statusId = statusId, userId = me)
@@ -315,7 +315,16 @@ class StatusRepository(context: Context) {
                 }
             }
             true
-        }.getOrDefault(false)
+        } catch (e: Exception) {
+            // §158 F1: a fast double-tap sends two identical
+            // like inserts; the second hits the (status_id,
+            // user_id) primary key and used to surface as a
+            // failure toast even though the like had landed.
+            // A duplicate like is success in disguise — the
+            // MomentsRepository.setLiked precedent, same shape.
+            val raw = ((e as? RestException)?.description ?: e.message ?: "").lowercase()
+            StatusLikeLogic.duplicateLikeIsSuccess(liked, raw)
+        }
     }
 
     suspend fun addComment(statusId: String, body: String): Boolean {
@@ -415,6 +424,19 @@ class StatusRepository(context: Context) {
         /** The five preset durations in hours (owner's spec). */
         val DURATION_HOURS = listOf(2, 12, 24, 48, 72)
     }
+}
+
+/**
+ * Pure duplicate-like decision for §158 F1: a like insert that
+ * fails only because the (status_id, user_id) row already exists
+ * — the fast double-tap racing itself — is success, not failure.
+ * Only a like (never an unlike: deletes are idempotent) whose
+ * lowercased error text names a duplicate/unique violation
+ * counts; anything else stays a real failure.
+ */
+object StatusLikeLogic {
+    fun duplicateLikeIsSuccess(liked: Boolean, rawLowercase: String): Boolean =
+        liked && (rawLowercase.contains("duplicate") || rawLowercase.contains("unique"))
 }
 
 /**

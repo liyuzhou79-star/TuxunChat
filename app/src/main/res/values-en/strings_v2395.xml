@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_log_2395">Moments, status and Discover sweep: fixed a false failure toast when double-tapping the status like button, a repeated like now counts as success; fixed duplicate comments when double-tapping send, the three comment send buttons now send once at a time; the rest of Moments, status and Discover was checked; payment was re-checked as every version requires.</string>
+</resources>
