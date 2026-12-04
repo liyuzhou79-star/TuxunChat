@@ -69,9 +69,17 @@ class TuxunMessagingService : FirebaseMessagingService() {
             }
             FcmPayloadLogic.Route.CALL -> {
                 routed.peerId?.let { peerId ->
-                    IncomingCallNotifier(this).notifyIncomingCall(
-                        peerId, routed.senderName, routed.video
-                    )
+                    // §153 F1: never ring a call push while a
+                    // call is already live — the Realtime path
+                    // replies busy when busy, but this branch used
+                    // to post the full-screen incoming-call
+                    // notification unconditionally, yanking the
+                    // user off the live call page.
+                    if (FcmNotifyLogic.shouldRingCall(app.callController.state.value)) {
+                        IncomingCallNotifier(this).notifyIncomingCall(
+                            peerId, routed.senderName, routed.video
+                        )
+                    }
                 }
             }
             FcmPayloadLogic.Route.DROP -> Unit

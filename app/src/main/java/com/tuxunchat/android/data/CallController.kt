@@ -271,6 +271,18 @@ class CallController(context: Context) {
     val acceptPending: StateFlow<Boolean> = _acceptPending
 
     /**
+     * §153 F2: accept() flips to InCall only inside the async
+     * createAnswer callback, so a fast double-tap on the green
+     * accept button would run buildPeerConnection twice — the
+     * second run overwrites the peerConnection field and leaks
+     * the first PeerConnection (never closed, its audio track
+     * keeps capturing) while sending a second accept signal.
+     * This flag closes that window; [endLocally] — the single
+     * teardown funnel every failure path goes through — clears it.
+     */
+    private var acceptInFlight = false
+
+    /**
      * §119: the offer SDP of my Outgoing call, re-sent while it
      * rings — a single broadcast invite is lost whenever the
      * callee's process is dead at that moment (FCM wake-up).
@@ -453,6 +465,13 @@ class CallController(context: Context) {
         // Defensive: waitForOffer already returned for a null
         // offer; this only guards the mutable field moving under us.
         val offerSdp = pendingOfferSdp ?: return
+        // §153 F2: one accept per incoming call — a double-tap
+        // inside the async answer window must not build a second
+        // PeerConnection (the state only flips to InCall inside
+        // the createAnswer callback, so the button stays live
+        // until then).
+        if (acceptInFlight) return
+        acceptInFlight = true
         val peerId = incoming.peerId
         val pc = buildPeerConnection(incoming.video, shareOnly = incoming.shareOnly) ?: run {
             _notices.tryEmit(EndReason.FAILED)
@@ -725,6 +744,14 @@ class CallController(context: Context) {
     }
 
     private fun createScreenTrack() {
+        // §153 F3: a second start while the first capture is
+        // already up is a no-op — otherwise the second create
+        // overwrites capturer/helper/source and leaks the first
+        // set (only the second set ever reaches stopScreenShare).
+        // No flag is needed: the first create sets _screenSharing
+        // true and stopScreenShare clears it, so this gate can
+        // never wedge the share button.
+        if (_screenSharing.value) return
         val (resultCode, data) = screenConsent ?: return
         val pc = peerConnection ?: return
         val currentFactory = factory ?: return
@@ -1420,6 +1447,9 @@ class CallController(context: Context) {
         // §124.1: a queued accept dies with the call — it must
         // never leak into the next ring.
         _acceptPending.value = false
+        // §153 F2: the in-flight accept flag dies with the call
+        // too — every failure path funnels through here.
+        acceptInFlight = false
         shareRequestId = null
         _shareHost.value = false
         _state.value = CallState.Idle

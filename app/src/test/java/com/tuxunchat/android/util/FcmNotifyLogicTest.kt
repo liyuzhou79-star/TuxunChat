@@ -1,5 +1,6 @@
 package com.tuxunchat.android.util
 
+import com.tuxunchat.android.data.CallState
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -66,5 +67,28 @@ class FcmNotifyLogicTest {
     @Test
     fun foregroundStillDropsEvenWithStrongReminder() {
         assertFalse(post(inForeground = true, strongReminder = true))
+    }
+
+    /**
+     * §153 F1: a call push rings only while Idle. While a call
+     * is already live (Incoming/Outgoing/InCall) the push stays
+     * silent — the Realtime path already replied busy, and the
+     * full-screen notification must not yank the user off the
+     * live call page.
+     */
+    @Test
+    fun shouldRingCall_onlyIdleRings() {
+        assertTrue(FcmNotifyLogic.shouldRingCall(CallState.Idle))
+        assertFalse(
+            FcmNotifyLogic.shouldRingCall(CallState.Outgoing("peer", video = false))
+        )
+        assertFalse(
+            FcmNotifyLogic.shouldRingCall(CallState.Incoming("peer", video = false))
+        )
+        assertFalse(
+            FcmNotifyLogic.shouldRingCall(
+                CallState.InCall("peer", video = false, startedMs = 0L)
+            )
+        )
     }
 }

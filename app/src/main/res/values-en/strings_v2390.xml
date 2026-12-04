@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_log_2390">Call and screen-share sweep: a second incoming call push no longer pulls you out of a call already in progress; double-tapping accept now connects only once; double-tapping share now starts only one capture. Every call, background, screen-share and music-exclusion area was checked; payment was re-checked as every version requires.</string>
+</resources>

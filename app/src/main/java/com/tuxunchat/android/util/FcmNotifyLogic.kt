@@ -1,5 +1,7 @@
 package com.tuxunchat.android.util
 
+import com.tuxunchat.android.data.CallState
+
 /**
  * §139.2 F2: the gate the FCM data-message path checks before
  * posting a message notification.
@@ -36,4 +38,16 @@ object FcmNotifyLogic {
         if (conversationMuted && !strongReminder) return false
         return true
     }
+
+    /**
+     * §153 F1: a call push must not ring while a call is already
+     * live. The Realtime path (CallController.onSignal invite)
+     * replies busy when busy, but the FCM path posted the
+     * full-screen incoming-call notification unconditionally — a
+     * second call's push would yank the user off the live call
+     * page. Only Idle rings; Incoming/Outgoing/InCall stay
+     * silent. (CallState.Ended is never assigned anywhere, so it
+     * needs no branch.)
+     */
+    fun shouldRingCall(state: CallState): Boolean = state is CallState.Idle
 }
