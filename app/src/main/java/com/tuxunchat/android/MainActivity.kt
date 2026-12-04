@@ -48,6 +48,8 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.navigation.NavType
@@ -281,6 +283,28 @@ class MainActivity : ComponentActivity() {
                         android.view.WindowManager.LayoutParams.FLAG_SECURE
                     )
                 }
+            }
+            // §141.1 F1: the status-bar / navigation-bar icon
+            // contrast must follow the APP's appearance choice, not
+            // the phone's. enableEdgeToEdge() picks its icon style
+            // from the system night mode (SystemBarStyle.auto reads
+            // uiMode), and this app forces dark/light purely in
+            // Compose — with the phone in light mode and the app
+            // forced dark, the icons were dark on a dark top bar
+            // (invisible), and the other way round for forced
+            // light on a dark phone. Resolve the same way the
+            // theme does and drive the insets controller from it;
+            // the SideEffect re-runs on every recomposition, so a
+            // settings tap or a system night-mode flip re-applies.
+            val darkNow = when (darkMode) {
+                UiPrefs.DARK_LIGHT -> false
+                UiPrefs.DARK_DARK -> true
+                else -> isSystemInDarkTheme()
+            }
+            SideEffect {
+                val controller = WindowCompat.getInsetsController(window, window.decorView)
+                controller.isAppearanceLightStatusBars = !darkNow
+                controller.isAppearanceLightNavigationBars = !darkNow
             }
             TuxunChatTheme(dynamicColorEnabled = dynamicColor, darkMode = darkMode) {
                 Surface(modifier = Modifier.fillMaxSize()) {

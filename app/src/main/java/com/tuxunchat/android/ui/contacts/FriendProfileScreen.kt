@@ -1258,6 +1258,12 @@ fun FriendSettingsScreen(
                                             .removeRelation(profile.id)
                                         ) {
                                             is RepoOutcome.Ok -> {
+                                                // §141.3 F3: deleting a friend
+                                                // must also drop their tag
+                                                // assignments — otherwise the
+                                                // tag rows keep counting a
+                                                // friend who no longer exists.
+                                                app.tags.setFriendTags(profile.id, emptySet())
                                                 app.haptics.perform(HapticLevel.L2)
                                                 toast(deletedText)
                                                 onDeleted()

@@ -48,6 +48,7 @@ import com.tuxunchat.android.util.ImageShrink
 import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Global chat background picker (design card §12.6): one photo for
@@ -66,9 +67,20 @@ fun ChatBackgroundScreen(app: TuxunChatApp, onBack: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    val previewBitmap = remember(currentPath, tick) {
-        currentPath?.let {
-            runCatching { BitmapFactory.decodeFile(it) }.getOrNull()?.asImageBitmap()
+    // §141.2 F4: the preview used to decode the stored file
+    // full-size, synchronously, inside remember — the same shape
+    // Audit P10 fixed in ChatBackgroundLayer (a full-size sync
+    // decode janking the composition thread). Decode it off the
+    // main thread, sampled, like the layer does.
+    var previewBitmap by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    androidx.compose.runtime.LaunchedEffect(currentPath, tick) {
+        previewBitmap = withContext(kotlinx.coroutines.Dispatchers.Default) {
+            currentPath?.let { path ->
+                runCatching {
+                    ImageShrink.decodeBounded(File(path).readBytes(), 1440)
+                        ?.asImageBitmap()
+                }.getOrNull()
+            }
         }
     }
 

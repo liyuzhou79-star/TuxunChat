@@ -1,6 +1,5 @@
 package com.tuxunchat.android.ui.contacts
 
-import android.graphics.BitmapFactory
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -133,9 +132,19 @@ fun BroadcastScreen(
         }
     }
 
-    val imageBitmap = remember(imageBytes) {
-        imageBytes?.let { bytes ->
-            runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
+    // §141.3 F5: the preview used to decode the picked image
+    // synchronously inside remember — the same shape Audit P10
+    // fixed in ChatBackgroundLayer. Decode it off the main
+    // thread, sampled to the preview cell, like the favorites
+    // page does (P4).
+    var imageBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    androidx.compose.runtime.LaunchedEffect(imageBytes) {
+        imageBitmap = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            imageBytes?.let { bytes ->
+                runCatching {
+                    ImageShrink.decodeBounded(bytes, 512)
+                }.getOrNull()
+            }
         }
     }
 

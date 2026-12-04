@@ -4,7 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.isSystemInDarkTheme
+import com.tuxunchat.android.ui.theme.LocalDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -161,7 +161,12 @@ fun AvatarBlock(
                     .clip(RoundedCornerShape(12.dp))
             )
         } else {
-            val dark = isSystemInDarkTheme()
+            // §141.1 F2: the letter fallback used to read the
+            // SYSTEM dark mode — the same lie Theme.kt §74 warns
+            // about. With the app forced dark on a light phone (or
+            // the other way round) the avatar blocks wore the
+            // wrong palette. Read the theme in force instead.
+            val dark = LocalDarkTheme.current
             val containers = if (dark) AvatarPalette.darkContainers else AvatarPalette.lightContainers
             val contents = if (dark) AvatarPalette.darkContent else AvatarPalette.lightContent
             val index = AvatarStyle.colorIndex(username, containers.size)

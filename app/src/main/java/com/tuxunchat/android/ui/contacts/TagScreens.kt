@@ -424,7 +424,14 @@ fun TagManageScreen(
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column {
                         tagsData.tags.forEachIndexed { index, tag ->
-                            val count = TagsLogic.friendsWithTag(tagsData, tag).size
+                            // §141.3 F3: count only friends who are
+                            // still here — assignments left behind
+                            // by a deleted friend (before the
+                            // delete-path cleanup) must not inflate
+                            // the number; the member list below
+                            // already filters the same way.
+                            val memberIds = TagsLogic.friendsWithTag(tagsData, tag)
+                            val count = friends.count { it.id in memberIds }
                             ListItem(
                                 colors = CardRowColors(),
                                 headlineContent = { Text(tag) },

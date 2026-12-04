@@ -10991,14 +10991,9 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §140: the nail moves to 2.3.77 / vc129 — the version
-        // pin lives only in the newest guard test.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.77 / versionCode 129 (§140)",
-            gradle.contains("versionCode = 129") &&
-                gradle.contains("versionName = \"2.3.77\"")
-        )
+        // §141: the version pin and the About-top pin moved to
+        // v2378_session with the version nail — this test keeps
+        // only the schema md5 pins and the strings pins.
         // §140: no new schema this version — the v19–v29 pins
         // carry over unchanged from §133.
         val pinnedMd5 = mapOf(
@@ -11022,13 +11017,8 @@ class StructureGuardTest {
             )
         }
 
-        // §140: the About log tops at v2.3.77, v2.3.76 is history.
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.77 with v2.3.76 as history (§140)",
-            meScreens.contains("Triple(\"v2.3.77\", true, R.string.about_log_2377)") &&
-                meScreens.contains("Triple(\"v2.3.76\", false, R.string.about_log_2376)")
-        )
+        // §141: the About-top pin moved to v2378_session with
+        // the version nail (2.3.77 is history now).
 
         // §140: the new strings exist in both locales, same keys.
         val zh77 = Regex("name=\"([^\"]+)\"")
@@ -11045,6 +11035,174 @@ class StructureGuardTest {
                         "about_log_2377"
                     )
                 )
+        )
+    }
+
+    @Test
+    fun v2378_session() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §141: the nail moves to 2.3.78 / vc130 — the version
+        // pin lives only in the newest guard test.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.78 / versionCode 130 (§141)",
+            gradle.contains("versionCode = 130") &&
+                gradle.contains("versionName = \"2.3.78\"")
+        )
+        // §141: no new schema this version — the v19–v29 pins
+        // carry over unchanged from §133.
+        val pinnedMd5 = mapOf(
+            "schema-v19.sql" to "621d7c6783062518aeba0f17b6c67038",
+            "schema-v20.sql" to "77f686eabb2257c1e33888cea2c6d6a2",
+            "schema-v21.sql" to "58d2f78bb53913e3a1ab05d2ae53c0de",
+            "schema-v22.sql" to "e6a7325a2e833fb5f02b0e2e78e4851c",
+            "schema-v23.sql" to "fb85e00e4a82a3c96979533769deb747",
+            "schema-v24.sql" to "adaec838a6516c4680ebafe0e3e1a962",
+            "schema-v25.sql" to "15077a456f851c47f2fc4e5ef038f4b9",
+            "schema-v26.sql" to "f20c943325248cf1ffb78c2c33c49fe2",
+            "schema-v27.sql" to "6c5c6041c6f647195161e5cbe0e3721b",
+            "schema-v28.sql" to "bc372ecae760a63fefcd199f9fbe6d9c",
+            "schema-v29.sql" to "1ec006fe96a742e3019b04273fb94924"
+        )
+        for ((name, md5) in pinnedMd5) {
+            val file = File(projectRoot, name)
+            assertTrue(
+                "$name md5 is pinned (§133)",
+                file.exists() && md5Hex(file) == md5
+            )
+        }
+
+        // §141: the About log tops at v2.3.78, v2.3.77 is history.
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.78 with v2.3.77 as history (§141)",
+            meScreens.contains("Triple(\"v2.3.78\", true, R.string.about_log_2378)") &&
+                meScreens.contains("Triple(\"v2.3.77\", false, R.string.about_log_2377)")
+        )
+
+        // §141: the new strings exist in both locales, same keys.
+        val zh78 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2378.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en78 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2378.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2378 must exist in both locales with the same keys (§141)",
+            zh78.isNotEmpty() && zh78 == en78 &&
+                zh78.containsAll(
+                    listOf(
+                        "about_log_2378"
+                    )
+                )
+        )
+    }
+
+    /**
+     * §141.1 F1: enableEdgeToEdge() picks the status-bar /
+     * navigation-bar icon style from the SYSTEM night mode
+     * (SystemBarStyle.auto reads uiMode), but this app forces
+     * dark/light purely in Compose — with the phone in light mode
+     * and the app forced dark, the icons were dark on a dark top
+     * bar (invisible), and vice versa. MainActivity now resolves
+     * the app's own dark state (forced value, else the system)
+     * and drives the insets controller from it on every
+     * recomposition.
+     */
+    @Test
+    fun v2378_status_bar_follows_app_theme() {
+        val root = mainSourceRoot()
+        val activity = File(root, "MainActivity.kt").readText()
+        assertTrue(
+            "the bar contrast must be resolved from the app's darkMode state, not the system alone (§141.1 F1)",
+            activity.contains("UiPrefs.DARK_LIGHT -> false") &&
+                activity.contains("UiPrefs.DARK_DARK -> true") &&
+                activity.contains("else -> isSystemInDarkTheme()")
+        )
+        assertTrue(
+            "MainActivity must drive the insets controller from the resolved dark state (§141.1 F1)",
+            activity.contains("WindowCompat.getInsetsController(window, window.decorView)") &&
+                activity.contains("controller.isAppearanceLightStatusBars = !darkNow") &&
+                activity.contains("controller.isAppearanceLightNavigationBars = !darkNow")
+        )
+    }
+
+    /**
+     * §141.1 F2: the avatar letter fallback read the SYSTEM dark
+     * mode, so with the app forced to the opposite of the phone
+     * the blocks wore the wrong palette — the same lie Theme.kt
+     * §74 warns about. It now reads the theme in force
+     * (LocalDarkTheme), and the system-mode call is gone from
+     * the shared UI file.
+     */
+    @Test
+    fun v2378_avatar_block_app_theme() {
+        val root = mainSourceRoot()
+        val common = File(root, "ui/common/Common.kt").readText()
+        assertTrue(
+            "the avatar letter fallback must read the app theme, not the system (§141.1 F2)",
+            common.contains("val dark = LocalDarkTheme.current")
+        )
+        assertTrue(
+            "no isSystemInDarkTheme call may remain in the shared UI file (§141.1 F2)",
+            !common.contains("isSystemInDarkTheme")
+        )
+    }
+
+    /**
+     * §141.3 F3: deleting a friend used to leave their tag
+     * assignments behind in tags_<uid>.json, and the tag rows
+     * counted the raw assignment set — so a deleted friend kept
+     * inflating the member count while the member list (which
+     * filters by live friends) showed fewer. The delete path
+     * now clears the friend's tags, and the row count only
+     * counts friends who are still here.
+     */
+    @Test
+    fun v2378_tag_delete_clears_assignments() {
+        val root = mainSourceRoot()
+        val profile = File(root, "ui/contacts/FriendProfileScreen.kt").readText()
+        assertTrue(
+            "deleting a friend must clear their tag assignments (§141.3 F3)",
+            profile.contains("app.tags.setFriendTags(profile.id, emptySet())")
+        )
+        val tags = File(root, "ui/contacts/TagScreens.kt").readText()
+        assertTrue(
+            "the tag row count must only count friends who are still here (§141.3 F3)",
+            tags.contains("val count = friends.count { it.id in memberIds }") &&
+                !tags.contains("friendsWithTag(tagsData, tag).size")
+        )
+    }
+
+    /**
+     * §141.2 F4 / §141.3 F5: two picker previews decoded their
+     * image full-size, synchronously, inside remember — the same
+     * shape Audit P10 fixed in ChatBackgroundLayer. Both now
+     * decode off the main thread, sampled (background 1440,
+     * broadcast cell 512), and no synchronous decode remains in
+     * either preview.
+     */
+    @Test
+    fun v2378_previews_decode_off_main() {
+        val root = mainSourceRoot()
+        val background = File(root, "ui/me/ChatBackgroundScreen.kt").readText()
+        assertTrue(
+            "the chat-background preview must decode off the main thread, sampled (§141.2 F4)",
+            background.contains("LaunchedEffect(currentPath, tick)") &&
+                background.contains("ImageShrink.decodeBounded(File(path).readBytes(), 1440)") &&
+                !background.contains("BitmapFactory.decodeFile")
+        )
+        val broadcast = File(root, "ui/contacts/BroadcastScreen.kt").readText()
+        assertTrue(
+            "the broadcast image preview must decode off the main thread, sampled (§141.3 F5)",
+            broadcast.contains("LaunchedEffect(imageBytes)") &&
+                broadcast.contains("ImageShrink.decodeBounded(bytes, 512)") &&
+                !broadcast.contains("BitmapFactory.decodeByteArray")
         )
     }
 
