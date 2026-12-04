@@ -7222,9 +7222,15 @@ class StructureGuardTest {
             triples.zipWithNext().all { (a, b) -> cmpVersion(a.first, b.first) > 0 }
         )
         assertTrue(
-            "each new entry points at its own about_log string (§101.1)",
+            "each new entry points at its own about_log string (§101.1, §164)",
             triples.take(20).all { (version, _, res) ->
-                res == "about_log_" + version.removePrefix("v").replace(".", "")
+                // §164: the string files are numbered by a sequential
+                // counter (2300 + the patch number), not by the
+                // version digits glued together — the old formula
+                // gave "about_log_23100" for v2.3.100 while the
+                // real string is about_log_2400.
+                val minor = version.removePrefix("v").split(".")[2].toInt()
+                res == "about_log_" + (2300 + minor)
             }
         )
 
@@ -10030,11 +10036,14 @@ class StructureGuardTest {
         val auth = File(root, "data/AuthRepository.kt").readText()
         // Every internal profile read is live: register, redeem
         // re-read, login, backup reads, key rotation, email login
-        // and account switch (5 outcome reads + 3 uid reads + 4
+        // and account switch (5 outcome reads + 3 uid reads + 5
         // profile-id reads), plus the cold-start gate's own read.
         // §125.1 added the fourth profile-id read: the key-backup
         // reconcile in ensureAccountCode confirms a stale profile
         // against a fresh one before re-uploading.
+        // §164 added the fifth profile-id read: the adopt tail in
+        // adoptNewIdentity re-reads the profile before upserting
+        // the new key's backup (same shape as the §125.1 read).
         assertTrue(
             "every internal AuthRepository profile read forces fresh (§120.1)",
             Regex("fetchProfileOutcome\\(uid, forceRefresh = true\\)")
@@ -10042,7 +10051,7 @@ class StructureGuardTest {
                 Regex("fetchProfile\\(uid, forceRefresh = true\\)")
                     .findAll(auth).count() == 3 &&
                 Regex("fetchProfile\\(profile\\.id, forceRefresh = true\\)")
-                    .findAll(auth).count() == 4 &&
+                    .findAll(auth).count() == 5 &&
                 !auth.contains("fetchProfileOutcome(uid)\n") &&
                 !auth.contains("fetchProfile(uid)\n") &&
                 !auth.contains("fetchProfile(profile.id)\n")
