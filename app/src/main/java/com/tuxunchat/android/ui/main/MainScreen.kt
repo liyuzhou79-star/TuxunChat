@@ -2851,13 +2851,29 @@ private fun DiscoverTab(
     // Preview on the moments row: avatar of whoever posted last.
     // §128.2: the newest moment I may actually see — a blocked /
     // hidden / out-of-range author's avatar no longer shows here.
-    LaunchedEffect(Unit) {
+    // Declared before both effects that use it (local-fun ordering).
+    suspend fun loadLatestAuthor() {
         val outcome = app.moments.latestVisibleMoment()
         if (outcome is MomentsOutcome.Ok) {
             val latest = outcome.value
             if (latest != null && latest.authorId != profile.id) {
                 val author = app.friends.profileById(latest.authorId)
                 if (author is RepoOutcome.Ok) latestAuthor = author.value
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) { loadLatestAuthor() }
+
+    // §144 F2: the avatar follows a new post live — the dot
+    // already lit on the realtime trigger while the avatar still
+    // showed the previous poster. Same mayShowMoment gate as the
+    // dot, so a blocked / hidden / out-of-range author's post
+    // changes neither.
+    LaunchedEffect(Unit) {
+        app.moments.incomingMoments.collect { moment ->
+            if (moment.authorId != profile.id && app.moments.mayShowMoment(moment)) {
+                loadLatestAuthor()
             }
         }
     }

@@ -287,6 +287,12 @@ fun FriendMomentsScreen(
     var commentError by remember { mutableStateOf<String?>(null) }
     val zone = remember { ZoneId.systemDefault() }
     val loadFailedText = stringResource(R.string.moments_load_failed)
+    // §144 F1: the comment box on this page caps like the feed's —
+    // §55.3 F6, the same 500-character ruler and the same copy.
+    val tooLongCommentText = stringResource(
+        R.string.input_too_long,
+        com.tuxunchat.android.util.TextLimits.COMMENT_MAX
+    )
 
     val remarksMap by app.remarks.remarks.collectAsState()
     val displayProfiles = remember(profiles, remarksMap) {
@@ -401,6 +407,19 @@ fun FriendMomentsScreen(
                                     val target = commentTarget ?: return@IconButton
                                     val body = commentText.trim()
                                     if (body.isEmpty()) return@IconButton
+                                    // §144 F1: same 500-character cap as
+                                    // the feed's comment box (§55.3 F6) —
+                                    // refused before anything is sent,
+                                    // the typed text stays put.
+                                    if (com.tuxunchat.android.util.TextLimits.overLimit(
+                                            body,
+                                            com.tuxunchat.android.util.TextLimits.COMMENT_MAX
+                                        )
+                                    ) {
+                                        commentError = tooLongCommentText
+                                        app.haptics.perform(HapticLevel.L4)
+                                        return@IconButton
+                                    }
                                     scope.launch {
                                         when (val result = app.moments.addComment(target, body)) {
                                             is MomentsOutcome.Ok -> {

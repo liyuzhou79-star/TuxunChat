@@ -11156,14 +11156,9 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §143: the nail moves to 2.3.80 / vc132 — the version
-        // pin lives only in the newest guard test.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.80 / versionCode 132 (§143)",
-            gradle.contains("versionCode = 132") &&
-                gradle.contains("versionName = \"2.3.80\"")
-        )
+        // §144: the version pin and the About-top pin moved to
+        // v2381_session — this guard keeps only the schema md5
+        // pins and the strings_v2380 pins.
         // §143: no new schema this version — the v19–v29 pins
         // carry over unchanged from §133.
         val pinnedMd5 = mapOf(
@@ -11187,14 +11182,7 @@ class StructureGuardTest {
             )
         }
 
-        // §143: the About log tops at v2.3.80, v2.3.79 is history.
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.80 with v2.3.79 as history (§143)",
-            meScreens.contains("Triple(\"v2.3.80\", true, R.string.about_log_2380)") &&
-                meScreens.contains("Triple(\"v2.3.79\", false, R.string.about_log_2379)")
-        )
-
+        // §144: the About-top pin moved to v2381_session.
         // §143: the new strings exist in both locales, same keys.
         val zh80 = Regex("name=\"([^\"]+)\"")
             .findAll(File(resDir, "values/strings_v2380.xml").readText())
@@ -11287,6 +11275,154 @@ class StructureGuardTest {
             "MainActivity wires onOpenDataSettings to settings_data (§143 F3)",
             mainActivity.contains(
                 "onOpenDataSettings = { navController.navigate(\"settings_data\") }"
+            )
+        )
+    }
+
+    /**
+     * §144: 2.3.81 (vc133) — version nail, schema-v19–v29 md5
+     * pins (the files were not touched this version; the md5s
+     * must still be exactly these), About top entry, and the
+     * v2.3.81 strings file in both locales with the same keys.
+     * The 2.3.80 version and About-top pins moved here from
+     * v2380_session (which now keeps only md5 + strings).
+     */
+    @Test
+    fun v2381_session() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §144: the nail moves to 2.3.81 / vc133 — the version
+        // pin lives only in the newest guard test.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.81 / versionCode 133 (§144)",
+            gradle.contains("versionCode = 133") &&
+                gradle.contains("versionName = \"2.3.81\"")
+        )
+        // §144: no new schema this version — the v19–v29 pins
+        // carry over unchanged from §133 (values copied from
+        // v2380_session, not from memory).
+        val pinnedMd5 = mapOf(
+            "schema-v19.sql" to "621d7c6783062518aeba0f17b6c67038",
+            "schema-v20.sql" to "77f686eabb2257c1e33888cea2c6d6a2",
+            "schema-v21.sql" to "58d2f78bb53913e3a1ab05d2ae53c0de",
+            "schema-v22.sql" to "e6a7325a2e833fb5f02b0e2e78e4851c",
+            "schema-v23.sql" to "fb85e00e4a82a3c96979533769deb747",
+            "schema-v24.sql" to "adaec838a6516c4680ebafe0e3e1a962",
+            "schema-v25.sql" to "15077a456f851c47f2fc4e5ef038f4b9",
+            "schema-v26.sql" to "f20c943325248cf1ffb78c2c33c49fe2",
+            "schema-v27.sql" to "6c5c6041c6f647195161e5cbe0e3721b",
+            "schema-v28.sql" to "bc372ecae760a63fefcd199f9fbe6d9c",
+            "schema-v29.sql" to "1ec006fe96a742e3019b04273fb94924"
+        )
+        for ((name, md5) in pinnedMd5) {
+            val file = File(projectRoot, name)
+            assertTrue(
+                "$name md5 is pinned (§133)",
+                file.exists() && md5Hex(file) == md5
+            )
+        }
+
+        // §144: the About log tops at v2.3.81, v2.3.80 is history.
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.81 with v2.3.80 as history (§144)",
+            meScreens.contains("Triple(\"v2.3.81\", true, R.string.about_log_2381)") &&
+                meScreens.contains("Triple(\"v2.3.80\", false, R.string.about_log_2380)")
+        )
+
+        // §144: the new strings exist in both locales, same keys.
+        val zh81 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2381.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en81 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2381.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2381 must exist in both locales with the same keys (§144)",
+            zh81.isNotEmpty() && zh81 == en81 &&
+                zh81.containsAll(
+                    listOf(
+                        "about_log_2381"
+                    )
+                )
+        )
+    }
+
+    /**
+     * §144 F1: the comment box on a friend's Moments page sent
+     * anything longer than 500 characters straight to the same
+     * addComment endpoint the feed caps at 500 (§55.3 F6) — the
+     * page checked empty only, with no overLimit check and no
+     * tooLongCommentText/commentError wiring. The fix mirrors the
+     * feed's shape: before anything is sent, overLimit refuses
+     * with the same input_too_long copy (COMMENT_MAX) and L4
+     * haptics, and the typed text stays put.
+     */
+    @Test
+    fun v2381_friend_moments_comment_cap() {
+        val root = mainSourceRoot()
+        val extras = File(root, "ui/contacts/FriendProfileExtras.kt").readText()
+        assertTrue(
+            "friend moments page defines tooLongCommentText from input_too_long + COMMENT_MAX (§144 F1)",
+            extras.contains("val tooLongCommentText = stringResource(") &&
+                extras.contains("R.string.input_too_long") &&
+                extras.contains("com.tuxunchat.android.util.TextLimits.COMMENT_MAX")
+        )
+        assertTrue(
+            "friend moments comment send checks TextLimits.overLimit (§144 F1)",
+            extras.contains(
+                "com.tuxunchat.android.util.TextLimits.overLimit("
+            )
+        )
+        assertTrue(
+            "over-long comment sets commentError and does not send (§144 F1)",
+            extras.contains("commentError = tooLongCommentText") &&
+                extras.contains("return@IconButton")
+        )
+        assertTrue(
+            "the send path still goes through addComment (§144 F1)",
+            extras.contains("app.moments.addComment(target, body)")
+        )
+    }
+
+    /**
+     * §144 F2: while sitting on the Discover tab, a new visible
+     * Moment lit the red dot but the preview avatar still showed
+     * the previous poster — DiscoverTab read latestVisibleMoment
+     * once in LaunchedEffect(Unit), and the MainScreen realtime
+     * collector only updated momentsUnseen. The fix extracts the
+     * avatar load into loadLatestAuthor (declared before both
+     * effects) and adds an incomingMoments collector that reloads
+     * through the same mayShowMoment gate as the dot, so a
+     * blocked / hidden / out-of-range author's post changes
+     * neither the dot nor the avatar.
+     */
+    @Test
+    fun v2381_discover_avatar_follows_post() {
+        val root = mainSourceRoot()
+        val mainScreen = File(root, "ui/main/MainScreen.kt").readText()
+        assertTrue(
+            "DiscoverTab extracts the avatar load into loadLatestAuthor (§144 F2)",
+            mainScreen.contains("suspend fun loadLatestAuthor()") &&
+                mainScreen.contains("val outcome = app.moments.latestVisibleMoment()")
+        )
+        assertTrue(
+            "the entry effect calls loadLatestAuthor (§144 F2)",
+            mainScreen.contains("LaunchedEffect(Unit) { loadLatestAuthor() }")
+        )
+        assertTrue(
+            "DiscoverTab collects incomingMoments for the avatar (§144 F2)",
+            mainScreen.contains("app.moments.incomingMoments.collect { moment ->")
+        )
+        assertTrue(
+            "the avatar reload passes the same mayShowMoment gate as the dot (§144 F2)",
+            mainScreen.contains(
+                "if (moment.authorId != profile.id && app.moments.mayShowMoment(moment)) {"
             )
         )
     }
