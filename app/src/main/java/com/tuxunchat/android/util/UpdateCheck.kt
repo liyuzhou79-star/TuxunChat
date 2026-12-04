@@ -16,6 +16,22 @@ data class ReleaseInfo(
     val url: String
 )
 
+/**
+ * Why an update check failed — the About page says the true
+ * reason (§166 F1): no network, a timeout, a rate limit, the
+ * server side, or an unusable response. Never lumped together
+ * as "maybe a network problem".
+ */
+enum class UpdateFailure {
+    NO_NETWORK, TIMEOUT, RATE_LIMITED, SERVER, BAD_RESPONSE
+}
+
+/** The outcome of an update check: the release, or the true failure reason. */
+sealed interface UpdateCheckOutcome {
+    data class Ok(val info: ReleaseInfo) : UpdateCheckOutcome
+    data class Failed(val reason: UpdateFailure) : UpdateCheckOutcome
+}
+
 @Serializable
 private data class GithubReleaseDto(
     val tag_name: String = "",
@@ -77,6 +93,26 @@ object UpdateCheckLogic {
             .filter { it.isNotEmpty() }
             .take(maxLines)
             .joinToString("\n")
+
+    /**
+     * Names the true failure cause (§166 F1): only a DNS/connect
+     * failure is "no network", only a socket timeout is a
+     * timeout, only 403/429 is a rate limit — anything else is
+     * the server side or an unusable response, never lumped
+     * together as "maybe a network problem". A null status with
+     * a null error means the body parsed to nothing.
+     */
+    fun classifyFailure(statusCode: Int?, error: Throwable?): UpdateFailure =
+        when {
+            error is java.net.UnknownHostException ||
+                error is java.net.ConnectException ||
+                error is java.net.NoRouteToHostException -> UpdateFailure.NO_NETWORK
+            error is java.net.SocketTimeoutException -> UpdateFailure.TIMEOUT
+            statusCode == 403 || statusCode == 429 -> UpdateFailure.RATE_LIMITED
+            statusCode != null -> UpdateFailure.SERVER
+            error != null -> UpdateFailure.SERVER
+            else -> UpdateFailure.BAD_RESPONSE
+        }
 }
 
 /**
@@ -96,11 +132,31 @@ object UpdateChecker {
     private const val GITHUB_LATEST_URL =
         "https://api.github.com/repos/liyuzhou79-star/TuxunChat/releases/latest"
 
-    /** The latest release, or null when both channels fail. */
-    suspend fun fetchLatest(): ReleaseInfo? =
-        fetchFrom(CDN_LATEST_URL) ?: fetchFrom(GITHUB_LATEST_URL)
+    /**
+     * The latest release, or the true failure reason when both
+     * channels fail (§166 F1): a rate limit on either channel
+     * wins (it is the one the user can act on, by waiting),
+     * otherwise the fallback channel's reason — it is the
+     * freshest.
+     */
+    suspend fun fetchLatest(): UpdateCheckOutcome {
+        return when (val cdn = fetchFrom(CDN_LATEST_URL)) {
+            is UpdateCheckOutcome.Ok -> cdn
+            is UpdateCheckOutcome.Failed -> when (val api = fetchFrom(GITHUB_LATEST_URL)) {
+                is UpdateCheckOutcome.Ok -> api
+                is UpdateCheckOutcome.Failed -> if (
+                    cdn.reason == UpdateFailure.RATE_LIMITED ||
+                    api.reason == UpdateFailure.RATE_LIMITED
+                ) {
+                    UpdateCheckOutcome.Failed(UpdateFailure.RATE_LIMITED)
+                } else {
+                    api
+                }
+            }
+        }
+    }
 
-    private suspend fun fetchFrom(url: String): ReleaseInfo? =
+    private suspend fun fetchFrom(url: String): UpdateCheckOutcome =
         withContext(Dispatchers.IO) {
             try {
                 val connection = URL(url).openConnection() as HttpURLConnection
@@ -108,19 +164,29 @@ object UpdateChecker {
                 connection.readTimeout = 10_000
                 connection.setRequestProperty("Accept", "application/json")
                 try {
-                    if (connection.responseCode != HttpURLConnection.HTTP_OK) {
-                        return@withContext null
+                    val code = connection.responseCode
+                    if (code != HttpURLConnection.HTTP_OK) {
+                        return@withContext UpdateCheckOutcome.Failed(
+                            UpdateCheckLogic.classifyFailure(code, null)
+                        )
                     }
                     val text = connection.inputStream.bufferedReader().use { it.readText() }
                     // The CDN manifest carries the same field names
                     // as the GitHub release JSON, so one parser
                     // serves both channels.
-                    UpdateCheckLogic.parseLatestRelease(text)
+                    val info = UpdateCheckLogic.parseLatestRelease(text)
+                    if (info != null) {
+                        UpdateCheckOutcome.Ok(info)
+                    } else {
+                        UpdateCheckOutcome.Failed(
+                            UpdateCheckLogic.classifyFailure(null, null)
+                        )
+                    }
                 } finally {
                     connection.disconnect()
                 }
             } catch (e: Exception) {
-                null
+                UpdateCheckOutcome.Failed(UpdateCheckLogic.classifyFailure(null, e))
             }
         }
 }

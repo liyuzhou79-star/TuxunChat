@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_log_2402">Settings, About and update sweep: fixed the update check reporting every failure as a network problem — no network, timeout and rate limit now each say so; the other areas were checked; payment was re-checked as every version requires.</string>
+    <string name="update_failed_network">Could not check: no network connection. Try again when online.</string>
+    <string name="update_failed_timeout">Could not check: the server took too long to respond. Try again later.</string>
+    <string name="update_failed_rate_limited">Could not check: too many checks in a short time. Wait a while and try again.</string>
+    <string name="update_failed_server">Could not check: the server returned an error. Try again later.</string>
+    <string name="update_failed_bad_response">Could not check: the response was not usable. Try again later.</string>
+</resources>

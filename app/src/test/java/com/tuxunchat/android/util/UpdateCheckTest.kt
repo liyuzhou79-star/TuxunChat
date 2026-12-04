@@ -108,4 +108,27 @@ class UpdateCheckTest {
         assertEquals("", UpdateCheckLogic.summaryLines(""))
         assertEquals("", UpdateCheckLogic.summaryLines("\n\n"))
     }
+
+    // ---- classifyFailure (§166 F1) ----
+
+    @Test
+    fun classifyFailure_namesTheTrueCause() {
+        assertEquals(
+            UpdateFailure.NO_NETWORK,
+            UpdateCheckLogic.classifyFailure(null, java.net.UnknownHostException())
+        )
+        assertEquals(
+            UpdateFailure.NO_NETWORK,
+            UpdateCheckLogic.classifyFailure(null, java.net.ConnectException())
+        )
+        assertEquals(
+            UpdateFailure.TIMEOUT,
+            UpdateCheckLogic.classifyFailure(null, java.net.SocketTimeoutException())
+        )
+        assertEquals(UpdateFailure.RATE_LIMITED, UpdateCheckLogic.classifyFailure(403, null))
+        assertEquals(UpdateFailure.RATE_LIMITED, UpdateCheckLogic.classifyFailure(429, null))
+        assertEquals(UpdateFailure.SERVER, UpdateCheckLogic.classifyFailure(500, null))
+        assertEquals(UpdateFailure.SERVER, UpdateCheckLogic.classifyFailure(404, null))
+        assertEquals(UpdateFailure.BAD_RESPONSE, UpdateCheckLogic.classifyFailure(null, null))
+    }
 }

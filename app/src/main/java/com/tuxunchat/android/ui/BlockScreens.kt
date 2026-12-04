@@ -39,6 +39,7 @@ import com.tuxunchat.android.data.SiteConfigLogic
 import com.tuxunchat.android.ui.common.DetailScaffold
 import com.tuxunchat.android.ui.common.EmptyState
 import com.tuxunchat.android.util.SafeLaunch
+import com.tuxunchat.android.util.UpdateCheckOutcome
 import com.tuxunchat.android.util.UpdateChecker
 import kotlinx.coroutines.launch
 
@@ -143,23 +144,26 @@ fun BlockScreen(
                     if (checkingUpdate) return@Button
                     checkingUpdate = true
                     scope.launch {
-                        val latest = UpdateChecker.fetchLatest()
+                        val result = UpdateChecker.fetchLatest()
                         checkingUpdate = false
-                        if (latest == null) {
-                            Toast.makeText(
-                                context, openFailedText, Toast.LENGTH_LONG
-                            ).show()
-                        } else {
-                            SafeLaunch.startActivity(
-                                context,
-                                android.content.Intent(
-                                    android.content.Intent.ACTION_VIEW,
-                                    android.net.Uri.parse(latest.url)
-                                )
-                            ) {
+                        when (result) {
+                            is UpdateCheckOutcome.Failed -> {
                                 Toast.makeText(
                                     context, openFailedText, Toast.LENGTH_LONG
                                 ).show()
+                            }
+                            is UpdateCheckOutcome.Ok -> {
+                                SafeLaunch.startActivity(
+                                    context,
+                                    android.content.Intent(
+                                        android.content.Intent.ACTION_VIEW,
+                                        android.net.Uri.parse(result.info.url)
+                                    )
+                                ) {
+                                    Toast.makeText(
+                                        context, openFailedText, Toast.LENGTH_LONG
+                                    ).show()
+                                }
                             }
                         }
                     }

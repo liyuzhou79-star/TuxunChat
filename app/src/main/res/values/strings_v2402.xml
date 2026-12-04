@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_log_2402">设置＋关于＋更新再扫：修了检查更新失败时不分原因的问题，现在没网、超时、限额各说各的；其余各面都核对了一遍；支付面按每版的规矩复核了一遍。</string>
+    <string name="update_failed_network">没查到：手机现在没联网，联网后再试</string>
+    <string name="update_failed_timeout">没查到：服务器响应太慢，稍后再试</string>
+    <string name="update_failed_rate_limited">没查到：查得太频繁了，GitHub 限流了，等一会儿再试</string>
+    <string name="update_failed_server">没查到：服务器那边出了点问题，稍后再试</string>
+    <string name="update_failed_bad_response">没查到：拿到的数据不对，稍后再试</string>
+</resources>

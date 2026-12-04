@@ -35,7 +35,9 @@ import com.tuxunchat.android.ui.common.clickableRow
 import com.tuxunchat.android.util.HapticLevel
 import com.tuxunchat.android.util.ReleaseInfo
 import com.tuxunchat.android.util.UpdateCheckLogic
+import com.tuxunchat.android.util.UpdateCheckOutcome
 import com.tuxunchat.android.util.UpdateChecker
+import com.tuxunchat.android.util.UpdateFailure
 import kotlinx.coroutines.launch
 
 private sealed interface UpdateUi {
@@ -43,7 +45,16 @@ private sealed interface UpdateUi {
     data object Checking : UpdateUi
     data class HasUpdate(val info: ReleaseInfo) : UpdateUi
     data object UpToDate : UpdateUi
-    data object Failed : UpdateUi
+    data class Failed(val reason: UpdateFailure) : UpdateUi
+}
+
+/** The failure line for an update-check reason (§166 F1). */
+private fun updateFailureText(reason: UpdateFailure): Int = when (reason) {
+    UpdateFailure.NO_NETWORK -> R.string.update_failed_network
+    UpdateFailure.TIMEOUT -> R.string.update_failed_timeout
+    UpdateFailure.RATE_LIMITED -> R.string.update_failed_rate_limited
+    UpdateFailure.SERVER -> R.string.update_failed_server
+    UpdateFailure.BAD_RESPONSE -> R.string.update_failed_bad_response
 }
 
 /**
@@ -61,19 +72,20 @@ fun UpdateCheckCard(app: TuxunChatApp) {
         if (ui == UpdateUi.Checking) return
         ui = UpdateUi.Checking
         scope.launch {
-            val latest = UpdateChecker.fetchLatest()
-            ui = when {
-                latest == null -> {
+            ui = when (val result = UpdateChecker.fetchLatest()) {
+                is UpdateCheckOutcome.Failed -> {
                     app.haptics.perform(HapticLevel.L4)
-                    UpdateUi.Failed
+                    UpdateUi.Failed(result.reason)
                 }
-                UpdateCheckLogic.isNewer(latest.tag, BuildConfig.VERSION_NAME) -> {
-                    app.haptics.perform(HapticLevel.L3)
-                    UpdateUi.HasUpdate(latest)
-                }
-                else -> {
-                    app.haptics.perform(HapticLevel.L2)
-                    UpdateUi.UpToDate
+                is UpdateCheckOutcome.Ok -> {
+                    val latest = result.info
+                    if (UpdateCheckLogic.isNewer(latest.tag, BuildConfig.VERSION_NAME)) {
+                        app.haptics.perform(HapticLevel.L3)
+                        UpdateUi.HasUpdate(latest)
+                    } else {
+                        app.haptics.perform(HapticLevel.L2)
+                        UpdateUi.UpToDate
+                    }
                 }
             }
         }
@@ -148,13 +160,13 @@ fun UpdateCheckCard(app: TuxunChatApp) {
                         start = 16.dp, end = 16.dp, bottom = 16.dp
                     )
                 )
-                UpdateUi.Failed -> Column(
+                is UpdateUi.Failed -> Column(
                     modifier = Modifier.padding(
                         start = 16.dp, end = 16.dp, bottom = 8.dp
                     )
                 ) {
                     Text(
-                        stringResource(R.string.update_failed),
+                        stringResource(updateFailureText(state.reason)),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.error
                     )
