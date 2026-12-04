@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_log_2386">Voice, images, video, stickers, location and name cards, attachments and storage sweep: a message carrying only a www. address now counts as a link in both the records page and search — before, it appeared in the records page Links category but never in the search Links filter. Voice recording, the image viewer, video playback, stickers, location sharing and chat-history export were all checked; payment was re-checked as every version requires, and the payment password, transfers, red packets and the error classifier all behave as before.</string>
+</resources>

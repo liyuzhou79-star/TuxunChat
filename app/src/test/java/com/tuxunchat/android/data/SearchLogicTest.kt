@@ -165,6 +165,19 @@ class SearchLogicTest {
         assertFalse(SearchLogic.containsUrl("   "))
     }
 
+    // §149 F1: a bare www. host is a link too — the records page's
+    // LINK category already listed it, while search's LINKS filter
+    // did not. A www. inside another word, a lone "www." and a
+    // bare domain without www. are still not links.
+    @Test
+    fun containsUrl_bareWwwHost() {
+        assertTrue(SearchLogic.containsUrl("去 www.example.com 看看"))
+        assertTrue(SearchLogic.containsUrl("www.example.com 在这"))
+        assertFalse(SearchLogic.containsUrl("awww.example.com 不算"))
+        assertFalse(SearchLogic.containsUrl("www."))
+        assertFalse(SearchLogic.containsUrl("example.com 没协议不算"))
+    }
+
     @Test
     fun extractUrls_truncatesAtChinesePunctuation() {
         assertEquals(

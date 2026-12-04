@@ -86,10 +86,13 @@ object HistoryLogic {
         entries.filter { inCategory(it, category) }
             .sortedWith(compareByDescending<Entry> { it.createdMs }.thenBy { it.id })
 
-    /** A link inside a text body: a scheme URL or a bare www. host. */
-    fun containsLink(body: String): Boolean =
-        body.contains("http://") || body.contains("https://") ||
-            body.contains("www.")
+    /**
+     * A link inside a text body (§149 F1): delegates to the single
+     * source, [SearchLogic.containsUrl] — the old hand-rolled
+     * scheme-or-www. check drifted from search's LINKS filter,
+     * which only recognised http(s) URLs.
+     */
+    fun containsLink(body: String): Boolean = SearchLogic.containsUrl(body)
 
     /** Keyword hits over decrypted text bodies of this conversation, newest first. */
     fun search(entries: List<Entry>, rawQuery: String): List<Entry> {

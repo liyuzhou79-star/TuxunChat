@@ -28,13 +28,17 @@ object SearchLogic {
      * URL detector for the LINKS type (§102.1): same shape as
      * VideoLinkLogic's inline pattern, kept here as the single
      * source so search and the link cards never drift apart.
+     * §149 F1: a bare www. host counts too — the records page's
+     * LINK category already listed them, while this regex did
+     * not, so the two "链接" surfaces disagreed. The lookbehind
+     * keeps a www. inside another word (awww.example.com) out.
      */
-    val URL_REGEX = Regex("https?://[^\\s<>\"'）】」]+")
+    val URL_REGEX = Regex("(?:https?://|(?<![\\p{L}\\p{N}_.])www\\.)[^\\s<>\"'）】」]+")
 
-    /** True when [text] contains at least one http(s) URL. */
+    /** True when [text] contains at least one http(s) URL or bare www. host. */
     fun containsUrl(text: String): Boolean = URL_REGEX.containsMatchIn(text)
 
-    /** Every http(s) URL in [text], in order. */
+    /** Every http(s) URL or bare www. host in [text], in order. */
     fun extractUrls(text: String): List<String> =
         URL_REGEX.findAll(text).map { it.value }.toList()
 
