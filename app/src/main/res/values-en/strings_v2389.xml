@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_log_2389">Homepage music and short-video sweep: the short-video player\'s six-second timeout no longer sticks — on a slow link the failure face now clears itself once the player comes up; tapping blank space on an embedding-blocked video no longer silently reloads it; and the fullscreen player gains a Retry button when a profile fails to load. Every music and short-video area was checked; payment was re-checked as every version requires.</string>
+</resources>

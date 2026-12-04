@@ -1020,6 +1020,14 @@ private fun YoutubePlayerView(
         kotlinx.coroutines.delay(PLAYER_READY_TIMEOUT_MS)
         if (!ready && !loadFailed) timedOut = true
     }
+    // §152 F1: a late-ready player clears a stale timeout — the
+    // watchdog fires once at the deadline, but the readiness
+    // probe can still land after it on a slow link; without
+    // this the failure overlay would sit over a working,
+    // autoplaying player until the user tapped retry.
+    LaunchedEffect(ready) {
+        if (ready) timedOut = false
+    }
     // §74.11 configuration-error probe: the error page can
     // render AFTER the player element exists (the readiness
     // probe above may already have fired), so this polls on
@@ -1105,7 +1113,13 @@ private fun YoutubePlayerView(
                 modifier = Modifier.align(Alignment.Center)
             )
         }
-        if (failed) {
+        // §152 F2: the generic failure overlay never sits under
+        // the specific player-error surface — the error overlay
+        // below draws on top but consumes no taps, so a tap on
+        // its blank area used to fall through to this overlay's
+        // full-screen clickable and silently reload the video.
+        // Once a code is known, the error surface owns the screen.
+        if (failed && playerErrorCode == null) {
             // §69 F9 + §73 F4: the player never came up — say so
             // on the spot, and the whole overlay is the retry
             // (a tap on the black used to do nothing at all).

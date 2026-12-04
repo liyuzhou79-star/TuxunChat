@@ -38,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -78,7 +79,14 @@ fun MusicPlayerScreen(
     onBack: () -> Unit
 ) {
     var ui by remember(ownerId) { mutableStateOf<MusicPlayerUi>(MusicPlayerUi.Loading) }
-    LaunchedEffect(ownerId) {
+    // §152 F3: a failed profile load used to be a dead end — the
+    // Failed state had no button, so the only way back was
+    // leaving the page and tapping the capsule again.
+    var retryTick by remember(ownerId) { mutableIntStateOf(0) }
+    LaunchedEffect(ownerId, retryTick) {
+        // A retry re-enters the loading face instead of sitting
+        // on the failed copy while the fetch runs (§152 F3).
+        ui = MusicPlayerUi.Loading
         ui = if (ownerId == myProfile.id) {
             MusicPlayerUi.Loaded(myProfile)
         } else {
@@ -119,8 +127,8 @@ fun MusicPlayerScreen(
                     icon = Icons.Filled.MusicNote,
                     title = stringResource(R.string.music_player_load_failed),
                     subtitle = null,
-                    buttonText = null,
-                    onButton = {}
+                    buttonText = stringResource(R.string.common_retry),
+                    onButton = { retryTick++ }
                 )
             }
             is MusicPlayerUi.Loaded -> {
