@@ -23,10 +23,16 @@ import kotlinx.coroutines.launch
  */
 
 /** One resolved preview: the [token] it was computed for and the
- * decrypted envelope (null = genuinely undecryptable). */
+ * decrypted envelope (null = genuinely undecryptable). [sourceId]
+ * (§146 F2) is the visible row the preview actually describes —
+ * usually the conversation's newest row, but a data row (an edit
+ * row, a group ballot) can sit on top of it, so the source is
+ * what the tail scan resolved, and the row reads its flags
+ * (recalled / media / notice) off that row, not off `last`. */
 data class PreviewEntry(
     val token: String,
-    val decoded: TextEnvelope.Decoded?
+    val decoded: TextEnvelope.Decoded?,
+    val sourceId: String? = null
 )
 
 /** Stable row keys and input tokens for preview requests. */
@@ -41,9 +47,12 @@ object PreviewKeys {
      * changes (new last message, the peer's rotated key arriving,
      * a group key landing late) the token changes and the row
      * re-requests instead of sitting on a stale result.
+     * [rowCount] (§146 F2) is the conversation's visible row
+     * count: a local delete can change the tail scan's answer
+     * without changing `last`, and the token has to notice.
      */
-    fun token(ciphertext: String, keyFingerprint: Int): String =
-        "${ciphertext.hashCode()}:$keyFingerprint"
+    fun token(ciphertext: String, keyFingerprint: Int, rowCount: Int = -1): String =
+        "${ciphertext.hashCode()}:$keyFingerprint:$rowCount"
 }
 
 /**
@@ -117,19 +126,23 @@ class PreviewLedger(private val maxEntries: Int = MAX_ENTRIES) {
      * request is still current: same generation (no account switch
      * since [begin]) and still the latest token in flight for the
      * key. Returns whether the result landed.
+     * [sourceId] (§146 F2) rides along so the row can read the
+     * resolved source row's flags; null keeps the old shape (the
+     * entry describes `last` itself).
      */
     fun complete(
         key: String,
         token: String,
         generation: Int,
-        decoded: TextEnvelope.Decoded?
+        decoded: TextEnvelope.Decoded?,
+        sourceId: String? = null
     ): Boolean = synchronized(lock) {
         if (generation != this.generation) return false
         if (inFlight[key] != token) return false
         inFlight.remove(key)
         // Re-insert so the eviction order tracks recency.
         entries.remove(key)
-        entries[key] = PreviewEntry(token, decoded)
+        entries[key] = PreviewEntry(token, decoded, sourceId)
         while (entries.size > maxEntries) {
             val eldest = entries.keys.firstOrNull() ?: break
             entries.remove(eldest)
@@ -187,13 +200,15 @@ class PreviewAssembler(
      * a background dispatcher and only when the ledger admits the
      * request. A throwing compute lands as "undecryptable", the
      * same outcome the synchronous path produced for a row that
-     * cannot be opened.
+     * cannot be opened. [compute] resolves the preview (§146 F2:
+     * ListPreviewLogic.Resolved — the visible source row plus its
+     * decoded envelope), not just a bare decrypt of `last`.
      */
-    fun request(key: String, token: String, compute: () -> TextEnvelope.Decoded?) {
+    fun request(key: String, token: String, compute: () -> ListPreviewLogic.Resolved?) {
         val generation = ledger.begin(key, token) ?: return
         scope.launch {
-            val decoded = runCatching { compute() }.getOrNull()
-            if (ledger.complete(key, token, generation, decoded)) {
+            val resolved = runCatching { compute() }.getOrNull()
+            if (ledger.complete(key, token, generation, resolved?.decoded, resolved?.sourceId)) {
                 _states.value = ledger.snapshot()
             }
         }

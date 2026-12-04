@@ -576,6 +576,11 @@ fun ChatScreen(
     // forwardable, so the forward is refused out loud, here.
     val transferForwardSkippedAllText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.tcpay_forward_skipped_all)
     val packetForwardSkippedAllText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.tcpay_packet_forward_skipped_all)
+    // §146 F1: the all-blocked branch names the kind — a merged
+    // record is neither a packet nor a transfer, and a mixed
+    // selection names no kind at all.
+    val mergeRecordSingleForwardBlockedText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.merge_record_single_forward_blocked)
+    val forwardSkippedAllGenericText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.forward_skipped_all_generic)
     val mergeForwardAllBlockedText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.merge_forward_all_blocked)
     // §113: the edit expired while the user was typing it.
     val editExpiredSnackText = androidx.compose.ui.res.stringResource(com.tuxunchat.android.R.string.chat_edit_expired)
@@ -1636,13 +1641,30 @@ fun ChatScreen(
         if (forwardable.isEmpty()) {
             // Nothing left to forward: stay here and say so, instead
             // of opening the picker with no source at all.
+            // §146 F1: the reason names the blocked kind — a
+            // merged-only selection used to be announced as
+            // "transfer cards can't be forwarded" (it holds no
+            // transfer card at all), and a mixed selection named
+            // a kind that was only part of it.
             exitMultiSelect()
             scope.launch {
+                val transfers = skipped.size - skippedPackets - skippedMerged
+                val reason = com.tuxunchat.android.data.MultiForwardSkippedLogic.pickAllBlocked(
+                    packets = skippedPackets,
+                    merged = skippedMerged,
+                    transfers = transfers,
+                    total = skipped.size
+                )
                 snackbar.showSnackbar(
-                    if (skippedPackets > 0 && skipped.size == skippedPackets) {
-                        packetForwardSkippedAllText
-                    } else {
-                        transferForwardSkippedAllText
+                    when (reason) {
+                        com.tuxunchat.android.data.MultiForwardSkippedLogic.AllBlocked.MERGED ->
+                            mergeRecordSingleForwardBlockedText
+                        com.tuxunchat.android.data.MultiForwardSkippedLogic.AllBlocked.PACKET ->
+                            packetForwardSkippedAllText
+                        com.tuxunchat.android.data.MultiForwardSkippedLogic.AllBlocked.TRANSFER ->
+                            transferForwardSkippedAllText
+                        com.tuxunchat.android.data.MultiForwardSkippedLogic.AllBlocked.GENERIC ->
+                            forwardSkippedAllGenericText
                     }
                 )
             }

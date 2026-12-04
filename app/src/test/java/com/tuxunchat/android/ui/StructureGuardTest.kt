@@ -11354,14 +11354,9 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §145: the nail moves to 2.3.82 / vc134 — the version
-        // pin lives only in the newest guard test.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.82 / versionCode 134 (§145)",
-            gradle.contains("versionCode = 134") &&
-                gradle.contains("versionName = \"2.3.82\"")
-        )
+        // §146: shrunk per convention — the version pin and the
+        // About-top pin moved to v2383_session; only the schema
+        // md5 pins and the strings_v2382 bilingual pin stay.
         // §145: no new schema this version — the v19–v29 pins
         // carry over unchanged from §133 (values copied from
         // v2381_session, not from memory).
@@ -11386,14 +11381,6 @@ class StructureGuardTest {
             )
         }
 
-        // §145: the About log tops at v2.3.82, v2.3.81 is history.
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.82 with v2.3.81 as history (§145)",
-            meScreens.contains("Triple(\"v2.3.82\", true, R.string.about_log_2382)") &&
-                meScreens.contains("Triple(\"v2.3.81\", false, R.string.about_log_2381)")
-        )
-
         // §145: the new strings exist in both locales, same keys.
         val zh82 = Regex("name=\"([^\"]+)\"")
             .findAll(File(resDir, "values/strings_v2382.xml").readText())
@@ -11409,6 +11396,120 @@ class StructureGuardTest {
                         "about_log_2382"
                     )
                 )
+        )
+    }
+
+    /**
+     * §146 session pin: version 2.3.83 / vc135, the schema-v19–v29
+     * md5 pins (values copied from v2382_session, not from
+     * memory), the About log top, the strings_v2383 bilingual
+     * keys, and the F1/F2 wiring — the all-blocked branch must go
+     * through MultiForwardSkippedLogic on both screens, and the
+     * three list rows must resolve their preview through
+     * ListPreviewLogic with the source row carried in the entry.
+     */
+    @Test
+    fun v2383_session() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        // §146: the nail moves to 2.3.83 / vc135 — the version
+        // pin lives only in the newest guard test.
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.83 / versionCode 135 (§146)",
+            gradle.contains("versionCode = 135") &&
+                gradle.contains("versionName = \"2.3.83\"")
+        )
+        // §146: no new schema this version — the v19–v29 pins
+        // carry over unchanged from §133 (values copied from
+        // v2382_session, not from memory).
+        val pinnedMd5 = mapOf(
+            "schema-v19.sql" to "621d7c6783062518aeba0f17b6c67038",
+            "schema-v20.sql" to "77f686eabb2257c1e33888cea2c6d6a2",
+            "schema-v21.sql" to "58d2f78bb53913e3a1ab05d2ae53c0de",
+            "schema-v22.sql" to "e6a7325a2e833fb5f02b0e2e78e4851c",
+            "schema-v23.sql" to "fb85e00e4a82a3c96979533769deb747",
+            "schema-v24.sql" to "adaec838a6516c4680ebafe0e3e1a962",
+            "schema-v25.sql" to "15077a456f851c47f2fc4e5ef038f4b9",
+            "schema-v26.sql" to "f20c943325248cf1ffb78c2c33c49fe2",
+            "schema-v27.sql" to "6c5c6041c6f647195161e5cbe0e3721b",
+            "schema-v28.sql" to "bc372ecae760a63fefcd199f9fbe6d9c",
+            "schema-v29.sql" to "1ec006fe96a742e3019b04273fb94924"
+        )
+        for ((name, md5) in pinnedMd5) {
+            val file = File(projectRoot, name)
+            assertTrue(
+                "$name md5 is pinned (§133)",
+                file.exists() && md5Hex(file) == md5
+            )
+        }
+
+        // §146: the About log tops at v2.3.83, v2.3.82 is history.
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.83 with v2.3.82 as history (§146)",
+            meScreens.contains("Triple(\"v2.3.83\", true, R.string.about_log_2383)") &&
+                meScreens.contains("Triple(\"v2.3.82\", false, R.string.about_log_2382)")
+        )
+
+        // §146: the new strings exist in both locales, same keys.
+        val zh83 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2383.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en83 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2383.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2383 must exist in both locales with the same keys (§146)",
+            zh83.isNotEmpty() && zh83 == en83 &&
+                zh83.containsAll(
+                    listOf(
+                        "about_log_2383",
+                        "merge_record_single_forward_blocked",
+                        "forward_skipped_all_generic"
+                    )
+                )
+        )
+
+        // §146 F1: both multiForward all-blocked branches must go
+        // through the pure branch picker, and the merged-only
+        // copy must be loaded on both screens.
+        val chat = File(root, "ui/chats/ChatScreen.kt").readText()
+        val groups = File(root, "ui/groups/GroupChatScreen.kt").readText()
+        assertTrue(
+            "one-to-one multiForward must pick the all-blocked reason through MultiForwardSkippedLogic (§146 F1)",
+            chat.contains("MultiForwardSkippedLogic.pickAllBlocked(") &&
+                chat.contains("mergeRecordSingleForwardBlockedText") &&
+                chat.contains("forwardSkippedAllGenericText")
+        )
+        assertTrue(
+            "group multiForward must pick the all-blocked reason through MultiForwardSkippedLogic (§146 F1)",
+            groups.contains("MultiForwardSkippedLogic.pickAllBlocked(") &&
+                groups.contains("mergeRecordSingleForwardBlockedText") &&
+                groups.contains("forwardSkippedAllGenericText") &&
+                groups.contains("transfers = 0,")
+        )
+
+        // §146 F2: the three list rows must resolve their preview
+        // through the tail scan, read the resolved source row, and
+        // the entry must carry that source row's id.
+        val main = File(root, "ui/main/MainScreen.kt").readText()
+        assertTrue(
+            "all three conversation rows must resolve the preview through ListPreviewLogic (§146 F2)",
+            Regex("ListPreviewLogic\\.resolve\\(").findAll(main).count() == 3 &&
+                main.contains("ListPreviewLogic.PeerRow(row)") &&
+                main.contains("ListPreviewLogic.GroupRow(row)") &&
+                main.contains("val previewRow = previewEntry?.sourceId?.let")
+        )
+        val assembler = File(root, "data/PreviewAssembler.kt").readText()
+        assertTrue(
+            "PreviewEntry must carry the resolved source row id (§146 F2)",
+            assembler.contains("val sourceId: String? = null") &&
+                assembler.contains("compute: () -> ListPreviewLogic.Resolved?")
         )
     }
 
@@ -11521,9 +11622,9 @@ class StructureGuardTest {
         )
         val main = File(root, "ui/main/MainScreen.kt").readText()
         assertTrue(
-            "the peer row must preview the wipe line with per-side wording (§142 F1)",
+            "the peer row must preview the wipe line with per-side wording (§142 F1; §146 F2: the notice checks read the resolved source row, since a data row can sit on top of the notice — the request gate above still reads `last`)",
             main.contains("isWipeNotice = last.isWipeNotice()") &&
-                main.contains("if (last.isMine(myId)) R.string.chat_wiped_by_me") &&
+                main.contains("if (previewRow.isMine(myId)) R.string.chat_wiped_by_me") &&
                 main.contains("else R.string.chat_wiped_by_peer")
         )
         assertTrue(

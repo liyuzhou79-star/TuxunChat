@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_log_2383">Message operations sweep: forwarding only merged records one by one used to show the wrong reason (calling them transfer or packet cards); that copy is fixed now. The conversation-list preview used to be thrown off by an edit to an old message, or by a vote in a group (sometimes going blank); it now only follows the last real message, and still shows the edited text when the last message was edited. Recall, editing, pins, merged forwarding, text selection, multi-select and delete were checked end to end. Payment was re-checked as every version requires; payment password, transfers, red packets and the error classifier all behave as before.</string>
+    <string name="merge_record_single_forward_blocked">Merged records can\'t be forwarded one by one</string>
+    <string name="forward_skipped_all_generic">None of the selected messages can be forwarded</string>
+</resources>

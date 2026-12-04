@@ -1091,10 +1091,31 @@ private fun ChatsTab(
     val conversations = remember(messages, convStates, profile.id) {
         ChatLogic.buildConversations(messages, profile.id, convStates)
     }
+    // §146 F2: the visible rows per conversation, for the preview
+    // tail scan — same grouping and hide filter as
+    // buildConversations, so the scan only ever sees rows the
+    // list itself counts. Store order (ascending by createdMs,
+    // id); the resolver scans reversed.
+    val messagesByPeer = remember(messages, convStates, profile.id) {
+        messages.filter { it.tempId == null }.groupBy { it.peerId(profile.id) }
+            .mapValues { (peerId, rows) ->
+                val hiddenUntil = convStates[peerId]?.hiddenUntilMs ?: 0L
+                rows.filter { it.createdMs > hiddenUntil }
+            }
+    }
     val groupConversations = remember(groupMessages, groupLastRead, groupConvStates, profile.id) {
         GroupLogic.buildGroupConversations(
             groupMessages, profile.id, groupLastRead, groupConvStates
         )
+    }
+    // §146 F2: same, for groups — same grouping and hide filter
+    // as buildGroupConversations.
+    val groupMessagesByGroup = remember(groupMessages, groupConvStates) {
+        groupMessages.groupBy { it.groupId }
+            .mapValues { (groupId, rows) ->
+                val hiddenUntil = groupConvStates[groupId]?.hiddenUntilMs ?: 0L
+                rows.filter { it.createdMs > hiddenUntil }
+            }
     }
     // One merged list: pinned first, then newest first — group and
     // one-to-one rows interleave purely by their last message time.
@@ -1224,6 +1245,9 @@ private fun ChatsTab(
                             app = app,
                             profile = profile,
                             summary = row.summary,
+                            // §146 F2: the preview tail scan reads
+                            // this conversation's visible rows.
+                            rows = messagesByPeer[row.summary.peerId] ?: emptyList(),
                             zone = zone,
                             onOpenChat = onOpenChat
                         )
@@ -1231,6 +1255,9 @@ private fun ChatsTab(
                         ConversationRow(
                     app = app,
                     summary = row.summary,
+                    // §146 F2: the preview tail scan reads this
+                    // conversation's visible rows.
+                    rows = messagesByPeer[row.summary.peerId] ?: emptyList(),
                     peerProfile = profiles[row.summary.peerId],
                     peerAttempted =
                         row.summary.peerId in attemptedProfileIds,
@@ -1261,6 +1288,9 @@ private fun ChatsTab(
                     app = app,
                     myId = profile.id,
                     summary = row.summary,
+                    // §146 F2: the preview tail scan reads this
+                    // group's visible rows.
+                    rows = groupMessagesByGroup[row.summary.groupId] ?: emptyList(),
                     muted = groupConvStates[row.summary.groupId]?.muted == true,
                     mentionAlert =
                         groupConvStates[row.summary.groupId]?.mentionAlert == true &&
@@ -1642,6 +1672,9 @@ private fun SelfConversationRow(
     app: TuxunChatApp,
     profile: Profile,
     summary: ChatLogic.ConversationSummary?,
+    // §146 F2: this conversation's visible rows, for the preview
+    // tail scan (store order; the resolver scans reversed).
+    rows: List<com.tuxunchat.android.data.LocalMessage> = emptyList(),
     zone: ZoneId,
     onOpenChat: (String) -> Unit
 ) {
@@ -1667,13 +1700,23 @@ private fun SelfConversationRow(
     )
     val previewKey = last?.let { PreviewKeys.self(it.id) }
     val previewToken = last?.let {
-        PreviewKeys.token(it.ciphertext, myKey?.contentHashCode() ?: -1)
+        // §146 F2: the row count rides the token — a local delete
+        // can change the tail scan's answer without changing `last`.
+        PreviewKeys.token(it.ciphertext, myKey?.contentHashCode() ?: -1, rows.size)
     }
     val previewEntry = if (previewKey != null && previewToken != null) {
         previews[previewKey]?.takeIf { it.token == previewToken }
     } else {
         null
     }
+    // §146 F2: the preview reads the RESOLVED source row, not
+    // necessarily `last` — a data row (an edit row) can sit on
+    // top of it. Before the entry lands the row falls back to
+    // `last`, which the pending branch already hides behind an
+    // empty line.
+    val previewRow = previewEntry?.sourceId?.let { sourceId ->
+        rows.firstOrNull { it.id == sourceId }
+    } ?: last
     LaunchedEffect(previewKey, previewToken) {
         val message = last
         val keyBytes = myKey
@@ -1681,7 +1724,15 @@ private fun SelfConversationRow(
             previewKey != null && previewToken != null
         ) {
             app.previews.request(previewKey, previewToken) {
-                app.chat.decryptEnvelope(message, keyBytes)
+                com.tuxunchat.android.data.ListPreviewLogic.resolve(
+                    rows.map { row ->
+                        com.tuxunchat.android.data.ListPreviewLogic.PeerRow(row) { target ->
+                            app.chat.decryptEnvelope(target, keyBytes)
+                        }
+                    }
+                ) ?: com.tuxunchat.android.data.ListPreviewLogic.Resolved(
+                    message.id, app.chat.decryptEnvelope(message, keyBytes)
+                )
             }
         }
     }
@@ -1692,8 +1743,9 @@ private fun SelfConversationRow(
         ""
     } else {
         summaryTextFor(
-            last.isVideo(), last.isVoice(), last.isImage(),
-            last.isSticker(), last.isRecalled, previewEntry?.decoded
+            previewRow?.isVideo() == true, previewRow?.isVoice() == true,
+            previewRow?.isImage() == true, previewRow?.isSticker() == true,
+            previewRow?.isRecalled == true, previewEntry?.decoded
         )
     }
     Surface(
@@ -1812,6 +1864,9 @@ private fun ConversationRow(
     // parameters, §2.3.32.)
     pendingTransfers: Map<String, Long> = emptyMap(),
     transferStates: Map<String, com.tuxunchat.android.data.TcpayRepository.TransferState> = emptyMap(),
+    // §146 F2: this conversation's visible rows, for the preview
+    // tail scan (store order; the resolver scans reversed).
+    rows: List<com.tuxunchat.android.data.LocalMessage> = emptyList(),
     // §99.2: the row never deletes by itself — it asks the list,
     // which shows the confirm dialog. (Before onOpenChat: a new
     // parameter goes before the lambda parameters, §2.3.32.)
@@ -1840,14 +1895,32 @@ private fun ConversationRow(
     )
     val previewKey = PreviewKeys.peer(last.id)
     val previewToken = PreviewKeys.token(
-        last.ciphertext, peerKey?.contentHashCode() ?: -1
+        // §146 F2: the row count rides the token — a local delete
+        // can change the tail scan's answer without changing `last`.
+        last.ciphertext, peerKey?.contentHashCode() ?: -1, rows.size
     )
     val previewEntry = previews[previewKey]?.takeIf { it.token == previewToken }
+    // §146 F2: the preview reads the RESOLVED source row, not
+    // necessarily `last` — a data row (an edit row) can sit on
+    // top of it. Before the entry lands the row falls back to
+    // `last`, which the pending branch already hides behind an
+    // empty line.
+    val previewRow = previewEntry?.sourceId?.let { sourceId ->
+        rows.firstOrNull { it.id == sourceId }
+    } ?: last
     LaunchedEffect(previewKey, previewToken) {
         val keyBytes = peerKey
         if (keyBytes != null && needsDecrypt) {
             app.previews.request(previewKey, previewToken) {
-                app.chat.decryptEnvelope(last, keyBytes)
+                com.tuxunchat.android.data.ListPreviewLogic.resolve(
+                    rows.map { row ->
+                        com.tuxunchat.android.data.ListPreviewLogic.PeerRow(row) { target ->
+                            app.chat.decryptEnvelope(target, keyBytes)
+                        }
+                    }
+                ) ?: com.tuxunchat.android.data.ListPreviewLogic.Resolved(
+                    last.id, app.chat.decryptEnvelope(last, keyBytes)
+                )
             }
         }
     }
@@ -1864,19 +1937,21 @@ private fun ConversationRow(
     // §142 F1: a wipe-notice row previews the wipe line — the
     // wording differs per side (sender is the wiper by
     // construction, so isMine reads it correctly on both ends).
-    val summaryText = if (last.isFriendNotice()) {
+    // §146 F2: the notice checks read the resolved source row —
+    // a data row can sit on top of the notice.
+    val summaryText = if (previewRow.isFriendNotice()) {
         stringResource(R.string.chat_friend_notice)
-    } else if (last.isWipeNotice()) {
+    } else if (previewRow.isWipeNotice()) {
         stringResource(
-            if (last.isMine(myId)) R.string.chat_wiped_by_me
+            if (previewRow.isMine(myId)) R.string.chat_wiped_by_me
             else R.string.chat_wiped_by_peer
         )
     } else if (previewPending) {
         ""
     } else {
         summaryTextFor(
-            last.isVideo(), last.isVoice(), last.isImage(),
-            last.isSticker(), last.isRecalled, previewEntry?.decoded
+            previewRow.isVideo(), previewRow.isVoice(), previewRow.isImage(),
+            previewRow.isSticker(), previewRow.isRecalled, previewEntry?.decoded
         )
     }
     // §118.1: the red [转账] flag. The last message's own pending
@@ -1886,23 +1961,26 @@ private fun ConversationRow(
     // transfer prefixes a red [转账] to the latest message,
     // unless the last message is itself a transfer (its own kind
     // label already says so).
-    val lastDecoded = previewEntry?.decoded
-    val lastIsTransfer = lastDecoded?.isTransfer == true
-    val lastTransferPending = lastIsTransfer &&
-        lastDecoded?.transferId?.let {
+    // §146 F2: the transfer flag reads the resolved source row's
+    // decode and time — a data row on top must not lend the card
+    // its own timestamp.
+    val sourceDecoded = previewEntry?.decoded
+    val sourceIsTransfer = sourceDecoded?.isTransfer == true
+    val sourceTransferPending = sourceIsTransfer &&
+        sourceDecoded?.transferId?.let {
             TransferPendingLogic.isPending(
-                it, last.createdMs, transferStates, System.currentTimeMillis()
+                it, previewRow.createdMs, transferStates, System.currentTimeMillis()
             )
         } == true
     val earlierPending = TransferPendingLogic.hasPendingTransfer(
         pendingTransfers, transferStates, System.currentTimeMillis()
     )
     val previewAnnotated: AnnotatedString = when {
-        lastTransferPending -> AnnotatedString(
+        sourceTransferPending -> AnnotatedString(
             summaryText,
             SpanStyle(color = MaterialTheme.colorScheme.error)
         )
-        earlierPending && !lastIsTransfer -> buildAnnotatedString {
+        earlierPending && !sourceIsTransfer -> buildAnnotatedString {
             withStyle(SpanStyle(color = MaterialTheme.colorScheme.error)) {
                 append(stringResource(R.string.main_summary_transfer))
                 append(" ")
@@ -2169,6 +2247,9 @@ private fun GroupConversationRow(
     remarksMap: Map<String, String>,
     draft: String?,
     zone: ZoneId,
+    // §146 F2: this group's visible rows, for the preview tail
+    // scan (store order; the resolver scans reversed).
+    rows: List<com.tuxunchat.android.data.LocalGroupMessage> = emptyList(),
     // §99.2: the row never deletes by itself — it asks the list,
     // which shows the confirm dialog. (Before onOpenGroupChat: a
     // new parameter goes before the lambda parameters, §2.3.32.)
@@ -2192,27 +2273,45 @@ private fun GroupConversationRow(
     )
     val previewKey = PreviewKeys.group(last.id)
     val previewToken = PreviewKeys.token(
-        last.ciphertext, app.groups.previewKeyEpoch(groupId)
+        // §146 F2: the row count rides the token — a local delete
+        // can change the tail scan's answer without changing `last`.
+        last.ciphertext, app.groups.previewKeyEpoch(groupId), rows.size
     )
     val previewEntry = previews[previewKey]?.takeIf { it.token == previewToken }
+    // §146 F2: the preview reads the RESOLVED source row, not
+    // necessarily `last` — a data row (a ballot, an edit row) can
+    // sit on top of it. Before the entry lands the row falls back
+    // to `last`, which the pending branch already hides behind an
+    // empty line.
+    val previewRow = previewEntry?.sourceId?.let { sourceId ->
+        rows.firstOrNull { it.id == sourceId }
+    } ?: last
     LaunchedEffect(previewKey, previewToken) {
         if (needsDecrypt) {
             app.previews.request(previewKey, previewToken) {
-                app.groups.decryptEnvelope(last)
+                com.tuxunchat.android.data.ListPreviewLogic.resolve(
+                    rows.map { row ->
+                        com.tuxunchat.android.data.ListPreviewLogic.GroupRow(row) { target ->
+                            app.groups.decryptEnvelope(target)
+                        }
+                    }
+                ) ?: com.tuxunchat.android.data.ListPreviewLogic.Resolved(
+                    last.id, app.groups.decryptEnvelope(last)
+                )
             }
         }
     }
     val previewPending = needsDecrypt && previewEntry == null
     val basePreview = summaryTextFor(
-        last.isVideo(), last.isVoice(), last.isImage(),
-        last.isSticker(), last.isRecalled, previewEntry?.decoded
+        previewRow.isVideo(), previewRow.isVoice(), previewRow.isImage(),
+        previewRow.isSticker(), previewRow.isRecalled, previewEntry?.decoded
     )
-    val sender = memberProfiles[last.senderId]
+    val sender = memberProfiles[previewRow.senderId]
     val summaryText = if (previewPending) {
         // The whole line (sender prefix included) waits for the
         // decryption; an empty line keeps the row's shape still.
         ""
-    } else if (last.senderId != myId && sender != null) {
+    } else if (previewRow.senderId != myId && sender != null) {
         // Remark wins over the nickname (§13.2).
         "${com.tuxunchat.android.data.DisplayNames.resolve(sender, remarksMap[sender.id])}${stringResource(R.string.label_separator)}$basePreview"
     } else {

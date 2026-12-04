@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_log_2383">消息操作扫查修 bug：多选里只挑合并记录逐条转发时，提示文案会张冠李戴说成是转账卡或红包卡，现在说得对了；会话列表的预览以前会被一条旧消息的编辑、或群里的一次投票带偏（甚至空白），现在预览只看最后一条真实消息、编辑过的照样显示新文本。撤回、编辑、置顶、合并转发、文本选择、多选删除整条链路核对了一遍。支付面按每版的规矩复核了一遍，支付密码、转账红包、分类器都照常。</string>
+    <string name="merge_record_single_forward_blocked">合并记录不能逐条转发</string>
+    <string name="forward_skipped_all_generic">选中的消息都不能转发</string>
+</resources>

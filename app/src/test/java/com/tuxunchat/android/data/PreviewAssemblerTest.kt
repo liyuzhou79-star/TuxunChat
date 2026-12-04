@@ -29,7 +29,9 @@ class PreviewAssemblerTest {
     @Test
     fun requestPublishesUnderItsOwnKey() {
         val (assembler, scope) = assemblerOnSingleThread()
-        assembler.request("peer:m1", "tok1") { TextEnvelope.Decoded("hello") }
+        assembler.request("peer:m1", "tok1") {
+            ListPreviewLogic.Resolved("m1", TextEnvelope.Decoded("hello"))
+        }
         // The single-thread dispatcher drains FIFO: once a marker
         // task queued after the request runs, the publication has
         // happened (the assembler publishes inside its own task).
@@ -39,6 +41,8 @@ class PreviewAssemblerTest {
         val entry = assembler.states.value["peer:m1"]
         assertEquals("tok1", entry?.token)
         assertEquals("hello", entry?.decoded?.body)
+        // §146 F2: the resolved source row rides along with the entry.
+        assertEquals("m1", entry?.sourceId)
     }
 
     @Test
@@ -51,7 +55,7 @@ class PreviewAssemblerTest {
         scope.occupyUntil(gate)
         assembler.request("peer:m1", "tok1") {
             finished.countDown()
-            TextEnvelope.Decoded("old account secret")
+            ListPreviewLogic.Resolved("m1", TextEnvelope.Decoded("old account secret"))
         }
         assembler.invalidateAll()
         assertTrue(assembler.states.value.isEmpty())

@@ -1161,6 +1161,15 @@ fun GroupChatScreen(
     val packetForwardSkippedAllText = stringResource(
         com.tuxunchat.android.R.string.tcpay_packet_forward_skipped_all
     )
+    // §146 F1: the all-blocked branch names the kind — a merged
+    // record is not a packet, and a mixed selection names no
+    // kind at all.
+    val mergeRecordSingleForwardBlockedText = stringResource(
+        com.tuxunchat.android.R.string.merge_record_single_forward_blocked
+    )
+    val forwardSkippedAllGenericText = stringResource(
+        com.tuxunchat.android.R.string.forward_skipped_all_generic
+    )
     val mergeForwardAllBlockedText = stringResource(
         com.tuxunchat.android.R.string.merge_forward_all_blocked
     )
@@ -1456,9 +1465,35 @@ fun GroupChatScreen(
             app.groups.decryptEnvelope(message)?.isMergeForward == true
         }
         if (forwardable.isEmpty()) {
+            // §146 F1: the reason names the blocked kind — the old
+            // branch announced every all-blocked selection as
+            // "packet cards can't be forwarded", even a selection
+            // of merged records only. A group transfer card passes
+            // the filter above, so transfers here are always 0.
             exitMultiSelect()
             scope.launch {
-                snackbar.showSnackbar(packetForwardSkippedAllText)
+                val reason = com.tuxunchat.android.data.MultiForwardSkippedLogic.pickAllBlocked(
+                    packets = skipped.size - skippedMerged,
+                    merged = skippedMerged,
+                    transfers = 0,
+                    total = skipped.size
+                )
+                snackbar.showSnackbar(
+                    when (reason) {
+                        com.tuxunchat.android.data.MultiForwardSkippedLogic.AllBlocked.MERGED ->
+                            mergeRecordSingleForwardBlockedText
+                        com.tuxunchat.android.data.MultiForwardSkippedLogic.AllBlocked.PACKET ->
+                            packetForwardSkippedAllText
+                        com.tuxunchat.android.data.MultiForwardSkippedLogic.AllBlocked.TRANSFER ->
+                            // Unreachable by construction (group
+                            // transfers pass the filter above, so
+                            // transfers is always 0); the generic
+                            // copy is the honest fallback.
+                            forwardSkippedAllGenericText
+                        com.tuxunchat.android.data.MultiForwardSkippedLogic.AllBlocked.GENERIC ->
+                            forwardSkippedAllGenericText
+                    }
+                )
             }
             return
         }
