@@ -152,9 +152,10 @@ fun ChatBackgroundScreen(app: TuxunChatApp, onBack: () -> Unit) {
                         .height(320.dp)
                         .clip(RoundedCornerShape(12.dp))
                 ) {
-                    if (previewBitmap != null) {
+                    val preview = previewBitmap
+                    if (preview != null) {
                         Image(
-                            bitmap = previewBitmap,
+                            bitmap = preview,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.matchParentSize()

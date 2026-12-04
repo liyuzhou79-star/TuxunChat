@@ -389,9 +389,10 @@ fun BroadcastScreen(
                                 .padding(horizontal = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            if (imageBitmap != null) {
+                            val pickedBitmap = imageBitmap
+                            if (pickedBitmap != null) {
                                 Image(
-                                    bitmap = imageBitmap.asImageBitmap(),
+                                    bitmap = pickedBitmap.asImageBitmap(),
                                     contentDescription = null,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
@@ -595,9 +596,10 @@ fun BroadcastScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                if (imageBitmap != null) {
+                                val pickedBitmap = imageBitmap
+                                if (pickedBitmap != null) {
                                     Image(
-                                        bitmap = imageBitmap.asImageBitmap(),
+                                        bitmap = pickedBitmap.asImageBitmap(),
                                         contentDescription = null,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier
