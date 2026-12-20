@@ -15602,7 +15602,7 @@ class StructureGuardTest {
         )
         val scan = File(root, "ui/contacts/ScanScreen.kt").readText()
         val txbotAt = scan.indexOf("TxBotQrContent.isOurs(content)")
-        val friendAt = scan.indexOf("QrContent.parseIdentifier(content)")
+        val friendAt = scan.indexOf("val identifier = QrContent.parseIdentifier(content)")
         assertTrue(
             "txbot scan branch sits before the friend parser (§170.3)",
             txbotAt >= 0 && friendAt > txbotAt &&
