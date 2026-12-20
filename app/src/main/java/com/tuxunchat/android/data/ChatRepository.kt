@@ -134,6 +134,9 @@ class ChatRepository(
     private val retryInFlight =
         java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
+    /** §173.4: rows that already rang; duplicate delivery stays silent. */
+    private val alertedIds = com.tuxunchat.android.util.AlertedIds()
+
     /**
      * Runs on every (re)connection (§23.2), after this repository's
      * own catch-up pull and outbox flush. Wired by the app container
@@ -1063,6 +1066,8 @@ class ChatRepository(
         }.getOrNull()
         val decoded = opened?.second
         if (decoded?.isMsgEdit == true) return
+        // §173.4: same row delivered twice rings once.
+        if (!alertedIds.firstTime(row.id)) return
         val strong =
             store.convStates.value[row.senderId]?.strongReminder == true
         val rawName = senderNames[row.senderId] ?: run {
@@ -2295,6 +2300,9 @@ class ChatRepository(
         client: io.github.jan.supabase.SupabaseClient,
         local: LocalMessage
     ): Boolean {
+        // §173.4: deleted while sending/retrying — the user's
+        // delete wins; never insert a row they just removed.
+        if (store.messages.value.none { it.id == local.id }) return true
         val insertError = runCatching {
             if (local.burnSeconds != null || local.tempId != null) {
                 // v15 columns ride only on rows that need them

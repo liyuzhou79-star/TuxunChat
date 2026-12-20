@@ -123,6 +123,14 @@ class LocalChatStore(context: Context) {
 
     suspend fun replaceLocal(tempId: String, replacement: LocalMessage) {
         mutex.withLock {
+            // §173.4: the temp row was deleted while its send was
+            // in flight — do not resurrect the bubble; tombstone
+            // the landed server id so sync cannot re-add it.
+            if (data.messages.none { it.id == tempId }) {
+                data = data.copy(deletedIds = data.deletedIds + replacement.id)
+                persist()
+                return
+            }
             val rest = data.messages.filterNot { it.id == tempId || it.id == replacement.id }
             data = data.copy(messages = sorted(rest + replacement))
             persist()

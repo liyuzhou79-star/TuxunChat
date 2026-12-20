@@ -767,6 +767,20 @@ fun ChatScreen(
                     peerId, text, quote = quote, spoilerRanges = spoilerRanges
                 )
             ) {
+                // §173.4: a KEY failure queued nothing — give the
+                // typed text (and quote) back instead of losing
+                // it, unless the user already typed something new.
+                if (app.chat.lastSendFailure ==
+                    com.tuxunchat.android.data.SendFailureKind.KEY &&
+                    input.text.isEmpty()
+                ) {
+                    input = TextFieldValue(
+                        text,
+                        selection = androidx.compose.ui.text.TextRange(text.length)
+                    )
+                    app.drafts.setDraft(draftKey, text)
+                    if (quoteTarget == null) quoteTarget = quote
+                }
                 reportSendFailure()
             }
         }

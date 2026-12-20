@@ -15741,7 +15741,7 @@ class StructureGuardTest {
         val readme = File(projectRoot, "README.md").readText()
         assertTrue(
             "README says the ZIP is on the release page (§171.6)",
-            readme.contains("TuxunChat-TXBot-Bridge-2.3.108.zip")
+            readme.contains("TuxunChat-TXBot-Bridge-2.3.109.zip")
         )
     }
 
@@ -15946,7 +15946,7 @@ class StructureGuardTest {
             "schema-v32 md5 is pinned, both copies identical (§172)",
             schema32.exists() &&
                 md5Hex(schema32) ==
-                "72410a67a0aef0fe05e7c767234ffed5"
+                "a757f7dd830c52df26771a23872893c7"
         )
     }
 
@@ -15956,28 +15956,119 @@ class StructureGuardTest {
      */
     @Test
     fun v2408_session() {
+        // §172 session pin, shrunk in §173 (version/About pins
+        // moved to v2409_session; schema-v32 gained verification
+        // comments, its md5 pin moved too): schema-v31 md5.
+        var projectRoot = mainSourceRoot()
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        assertTrue(
+            "schema-v31 md5 pinned (§172)",
+            md5Hex(File(projectRoot, "schema-v31.sql")) ==
+                "2be9f32938fc7e9694299da3249b6f78"
+        )
+    }
+
+    /**
+     * §173: diagnosis-queue batch one — realtime no-filter
+     * rationale pinned, join-request poll, AppLog wiring on
+     * the payment/group chains, delete-while-retrying guard,
+     * key-missing text restore, already-rang dedupe.
+     */
+    @Test
+    fun v2409_diag_batch() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val groupRepo = File(root, "data/GroupRepository.kt").readText()
+        val chatRepo = File(root, "data/ChatRepository.kt").readText()
+        val tcpayRepo = File(root, "data/TcpayRepository.kt").readText()
+        assertTrue(
+            "group_messages flows stay filter-free with the §173.1 rationale",
+            groupRepo.contains("deliberately NO group_id filter") &&
+                groupRepo.contains("table = \"group_messages\"") &&
+                !groupRepo.contains("filter(\"group_id\"")
+        )
+        val schema3 = File(projectRoot, "schema-v3.sql").readText()
+        assertTrue(
+            "group_messages RLS limits realtime to members (§173.1)",
+            schema3.contains("is_group_member(group_id)")
+        )
+        assertTrue(
+            "join-request 20s poll stays wired (§173.2)",
+            File(root, "data/GroupLogic.kt").readText()
+                .contains("JOIN_REQUESTS_POLL_MS = 20_000L") &&
+                File(root, "ui/groups/GroupInviteLinkScreens.kt").readText()
+                    .contains("JOIN_REQUESTS_POLL_MS")
+        )
+        val schema32 = File(projectRoot, "schema-v32.sql").readText()
+        assertTrue(
+            "schema-v32 carries the join-request publication check (§173.2)",
+            schema32.contains("tablename = 'group_join_requests'")
+        )
+        assertTrue(
+            "AppLog wired on payment and group chains (§173.3)",
+            tcpayRepo.contains("AppLog.record(\"tcpay\"") &&
+                groupRepo.contains("AppLog.record(\"group-write\"") &&
+                groupRepo.contains("AppLog.record(\"group-admin\"") &&
+                groupRepo.contains("wrapFailure")
+        )
+        assertTrue(
+            "delete-while-retrying never resurrects (§173.4)",
+            chatRepo.contains("deleted while sending/retrying") &&
+                groupRepo.contains("deleted while sending/retrying") &&
+                File(root, "data/LocalChatStore.kt").readText()
+                    .contains("do not resurrect the bubble")
+        )
+        assertTrue(
+            "key-missing send restores typed text (§173.4)",
+            File(root, "ui/chats/ChatScreen.kt").readText()
+                .contains("a KEY failure queued nothing") &&
+                File(root, "ui/groups/GroupChatScreen.kt").readText()
+                    .contains("no key, nothing queued")
+        )
+        assertTrue(
+            "duplicate delivery rings once (§173.4)",
+            chatRepo.contains("alertedIds.firstTime(row.id)") &&
+                groupRepo.contains("alertedIds.firstTime(row.id)")
+        )
+    }
+
+    @Test
+    fun v2409_session() {
         val root = mainSourceRoot()
         var projectRoot = root
         repeat(7) { projectRoot = projectRoot.parentFile!! }
         projectRoot = projectRoot.canonicalFile
         val gradle = File(projectRoot, "app/build.gradle.kts").readText()
         assertTrue(
-            "version is 2.3.108 / versionCode 160 (§172)",
-            gradle.contains("versionCode = 160") &&
-                gradle.contains("versionName = \"2.3.108\"")
+            "version is 2.3.109 / versionCode 161 (§173)",
+            gradle.contains("versionCode = 161") &&
+                gradle.contains("versionName = \"2.3.109\"")
         )
         val meScreens = File(root, "ui/me/MeScreens.kt").readText()
         assertTrue(
-            "the About log must top at v2.3.108 with v2.3.107 as history (§172)",
-            meScreens.contains("Triple(\"v2.3.108\", true, R.string.about_log_2408)") &&
-                meScreens.contains("Triple(\"v2.3.107\", false, R.string.about_log_2407)")
+            "the About log must top at v2.3.109 with v2.3.108 as history (§173)",
+            meScreens.contains("Triple(\"v2.3.109\", true, R.string.about_log_2409)") &&
+                meScreens.contains("Triple(\"v2.3.108\", false, R.string.about_log_2408)")
         )
-        val schema31 = File(projectRoot, "schema-v31.sql")
-        val schema32 = File(projectRoot, "schema-v32.sql")
+        val resDir = File(root, "../../../../res").canonicalFile
+        val zh = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2409.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2409.xml").readText())
+            .map { it.groupValues[1] }.toSet()
         assertTrue(
-            "schema-v31/v32 md5 pinned (§172)",
-            md5Hex(schema31) == "2be9f32938fc7e9694299da3249b6f78" &&
-                md5Hex(schema32) == "72410a67a0aef0fe05e7c767234ffed5"
+            "strings_v2409 must exist in both locales with the same keys (§173)",
+            zh.isNotEmpty() && zh == en && zh.contains("about_log_2409")
         )
+        assertTrue(
+            "schema-v32 md5 pinned (§173, verification comments only)",
+            md5Hex(File(projectRoot, "schema-v32.sql")) ==
+                "a757f7dd830c52df26771a23872893c7"
+        )
+    }
     }
 }

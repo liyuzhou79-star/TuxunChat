@@ -643,6 +643,19 @@ fun GroupChatScreen(
                     mentionAll = mentionAll, spoilerRanges = spoilerRanges
                 )
             ) {
+                // §173.4: group twin — no key, nothing queued,
+                // restore the text unless new typing replaced it.
+                if (app.groups.lastSendFailureKind ==
+                    com.tuxunchat.android.data.SendFailureKind.KEY &&
+                    input.text.isEmpty()
+                ) {
+                    input = TextFieldValue(
+                        text,
+                        selection = androidx.compose.ui.text.TextRange(text.length)
+                    )
+                    app.drafts.setDraft(draftKey, text)
+                    if (quoteTarget == null) quoteTarget = quote
+                }
                 reportSendFailure()
             }
         }

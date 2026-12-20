@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_log_2409">This version fixes a few deep-hidden glitches: delete a message that is retrying and it will no longer be sent behind your back or pop back into the chat; if sending fails because keys are not ready yet, your typed text returns to the input box instead of vanishing; a message delivered twice rings only once, while a genuinely new message from the same person still rings. Group message and join-request realtime delivery was also re-checked to confirm it only reaches groups you belong to. Payments were fully re-verified as usual, with nothing out of place.</string>
+</resources>

@@ -54,6 +54,10 @@ object TcpayCheckinReminder {
                 nextFireMs(),
                 pendingIntent(context)
             )
+        }.onFailure {
+            // §173.3: the reminder is a promise; a refused alarm
+            // must leave a trace.
+            com.tuxunchat.android.util.AppLog.record("tcpay-checkin", it)
         }
     }
 

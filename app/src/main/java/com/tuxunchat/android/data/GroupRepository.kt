@@ -201,6 +201,9 @@ class GroupRepository(
     private val retryInFlight =
         java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
+    /** §173.4: group twin of the 1:1 already-rang set. */
+    private val alertedIds = com.tuxunchat.android.util.AlertedIds()
+
     /**
      * Why the most recent group send failed (§62 F7): the group
      * twin of ChatRepository's lastSendFailure, classified by the
@@ -310,7 +313,9 @@ class GroupRepository(
             for (group in groups) {
                 if (!SyncOwnership.isCurrent(me, AccountScope.currentUid)) break
                 runCatching { ensureMyKeys(group.id) }
+                    .onFailure { com.tuxunchat.android.util.AppLog.record("group-keys", it) }
                 runCatching { fetchAndMergeMessages(group.id) }
+                    .onFailure { com.tuxunchat.android.util.AppLog.record("group-fetch", it) }
             }
             // §72 F3: reconcile the local store against the
             // membership this refresh just proved. The realtime
@@ -361,6 +366,8 @@ class GroupRepository(
                 filter { eq("id", groupId) }
             }.decodeList<GroupRow>().firstOrNull()
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            com.tuxunchat.android.util.AppLog.record("group-row", e)
             null
         } ?: return false
         if (!SyncOwnership.isCurrent(me, AccountScope.currentUid)) return false
@@ -544,6 +551,10 @@ class GroupRepository(
                 }
             }.decodeList<GroupKeyRow>()
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            // §173.3: a failed read must not masquerade as
+            // "no key rows" for heal/ensure decisions.
+            com.tuxunchat.android.util.AppLog.record("group-key-rows", e)
             emptyList()
         }
     }
@@ -602,6 +613,7 @@ class GroupRepository(
             GroupsOutcome.NeedsUpgrade -> return GroupsOutcome.NeedsUpgrade
         }
         val rows = loadKeyRows(groupId)
+        var wrapFailure: Exception? = null
         val inserts = mutableListOf<GroupKeyInsert>()
         for (version in held.sorted()) {
             val key = keyVault.keyFor(groupId, version) ?: continue
@@ -613,6 +625,10 @@ class GroupRepository(
                 val wrapped = try {
                     crypto.wrapGroupKey(key, mySecret, pub)
                 } catch (e: Exception) {
+                    // §173.3: same rule as the insert loop below —
+                    // remember and report, never silently skip a
+                    // member who stays keyless.
+                    if (wrapFailure == null) wrapFailure = e
                     continue
                 }
                 inserts += GroupKeyInsert(
@@ -640,7 +656,8 @@ class GroupRepository(
                 if (firstFailure == null) firstFailure = e
             }
         }
-        val failure = firstFailure ?: return GroupsOutcome.Ok(Unit)
+        val failure = firstFailure ?: wrapFailure
+            ?: return GroupsOutcome.Ok(Unit)
         return classifyHealFailure(failure)
     }
 
@@ -754,6 +771,8 @@ class GroupRepository(
         refusedRes: Int,
         unknownRes: Int
     ): GroupsOutcome<T> {
+        // §173.3: one trace for every group write failure.
+        com.tuxunchat.android.util.AppLog.record("group-write", e)
         val rest = e as? RestException
         val code = rest?.error
         val text = ((rest?.description ?: e.message) ?: "")
@@ -1236,7 +1255,7 @@ class GroupRepository(
             val rotation = rotateGroupKey(groupId, members, me, mySecret)
             if (!rotation.rotated) return false
             if (rotation.skippedMember) {
-                scope.launch { runCatching { healWraps(groupId) } }
+                scope.launch { runCatching { healWraps(groupId) }.onFailure { com.tuxunchat.android.util.AppLog.record("group-heal", it) } }
             }
             val cleared = try {
                 client.postgrest.rpc(
@@ -1307,6 +1326,8 @@ class GroupRepository(
                         eq("user_id", targetId)
                     }
                 }
+            }.onFailure {
+                com.tuxunchat.android.util.AppLog.record("group-kick-keys", it)
             }
             // Rotate: a fresh key for everyone who stays.
             val remaining = members.filter { it.userId != targetId }
@@ -1331,7 +1352,7 @@ class GroupRepository(
                 // public key would not load); a heal pass tops up.
                 // §84.6: the kick itself has already reported its
                 // own outcome — this top-up stays silent by design.
-                scope.launch { runCatching { healWraps(groupId) } }
+                scope.launch { runCatching { healWraps(groupId) }.onFailure { com.tuxunchat.android.util.AppLog.record("group-heal", it) } }
             }
             GroupsOutcome.Ok(Unit)
         } catch (e: Exception) {
@@ -1357,6 +1378,8 @@ class GroupRepository(
                         eq("user_id", me)
                     }
                 }
+            }.onFailure {
+                com.tuxunchat.android.util.AppLog.record("group-leave-keys", it)
             }
             clearLocalGroup(groupId)
             GroupsOutcome.Ok(Unit)
@@ -1490,6 +1513,7 @@ class GroupRepository(
         private set
 
     private fun adminCallFailed(e: Throwable): Boolean {
+        com.tuxunchat.android.util.AppLog.record("group-admin", e)
         lastAdminFailure = GroupAdminFailureLogic.classify(
             (e as? io.github.jan.supabase.exceptions.RestException)?.description
                 ?: e.message,
@@ -1682,10 +1706,14 @@ class GroupRepository(
         syncStartedFor = me
         syncJob = scope.launch {
             runCatching { refreshMyGroups() }
+                .onFailure { com.tuxunchat.android.util.AppLog.record("group-sync", it) }
             // A subscription failure degrades to pull-only; it must
-            // never escape this launch (§27.2).
+            // never escape this launch (§27.2) — but §173.3 the
+            // degradation itself leaves a trace.
             runCatching { subscribeRealtime(client, me) }
+                .onFailure { com.tuxunchat.android.util.AppLog.record("group-realtime", it) }
             runCatching { flushOutbox() }
+                .onFailure { com.tuxunchat.android.util.AppLog.record("group-outbox", it) }
         }
     }
 
@@ -1834,7 +1862,18 @@ class GroupRepository(
         me: String
     ) {
         runCatching { client.realtime.connect() }
+            .onFailure { com.tuxunchat.android.util.AppLog.record("group-realtime", it) }
         val channel = client.channel("group-inbox-$me")
+        // §173.1: deliberately NO group_id filter on the two
+        // group_messages flows. One channel serves every group
+        // I am in; a single group_id EQ filter would drop the
+        // other groups' unread/notify/recall events. This is
+        // not a whole-table broadcast: the RLS select policy
+        // (schema-v3, is_group_member) limits realtime
+        // delivery to my groups, the collectors gate on the
+        // cached membership again, and catch-up pulls
+        // (startSync/reconnect/openGroup) cover anything a
+        // dropped socket missed. Do not "optimize" a filter in.
         val messageInserts = channel.postgresChangeFlow<PostgresAction.Insert>("public") {
             table = "group_messages"
         }
@@ -1881,9 +1920,16 @@ class GroupRepository(
         }
         inboxChannel = channel
         runCatching { channel.subscribe() }
+            .onFailure { com.tuxunchat.android.util.AppLog.record("group-realtime", it) }
         synchronized(realtimeJobs) {
             realtimeJobs += scope.launch {
             messageInserts.collect { action ->
+                // §173.1: cheap raw gate before the full decode.
+                val rawGroupId = (action.record["group_id"]
+                    as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
+                if (rawGroupId != null &&
+                    _myGroups.value.none { it.id == rawGroupId }
+                ) return@collect
                 val row = action.decodeRecordOrNull<GroupMessageRow>() ?: return@collect
                 if (_myGroups.value.none { it.id == row.groupId }) return@collect
                 store.mergeServerRows(listOf(row))
@@ -1899,6 +1945,11 @@ class GroupRepository(
             }
             realtimeJobs += scope.launch {
                 messageUpdates.collect { action ->
+                    val rawGroupId = (action.record["group_id"]
+                        as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
+                    if (rawGroupId != null &&
+                        _myGroups.value.none { it.id == rawGroupId }
+                    ) return@collect
                     val row = action.decodeRecordOrNull<GroupMessageRow>()
                         ?: return@collect
                     if (_myGroups.value.none { it.id == row.groupId }) {
@@ -1912,6 +1963,7 @@ class GroupRepository(
                 memberInserts.collect {
                     // I was added to a group: pull the group, its keys and history.
                     runCatching { refreshMyGroups() }
+                        .onFailure { com.tuxunchat.android.util.AppLog.record("group-sync", it) }
                 }
             }
             realtimeJobs += scope.launch {
@@ -2035,6 +2087,7 @@ class GroupRepository(
         // still notifies as today (fail open).
         val decoded = runCatching { decryptEnvelope(GroupLogic.toLocal(row)) }.getOrNull()
         if (decoded?.isGroupDataRow == true) return
+        if (!alertedIds.firstTime(row.id)) return
         val rawSenderName = senderNames[row.senderId] ?: run {
             val outcome = friends.profileById(row.senderId)
             val shown = (outcome as? RepoOutcome.Ok)?.value?.shownName
@@ -2061,6 +2114,8 @@ class GroupRepository(
                 limit(FETCH_LIMIT)
             }.decodeList<GroupMessageRow>()
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            com.tuxunchat.android.util.AppLog.record("group-fetch", e)
             emptyList()
         }
         store.mergeServerRows(rows)
@@ -2404,12 +2459,22 @@ class GroupRepository(
     private suspend fun sendGroupEnvelope(groupId: String, plaintext: String): Boolean {
         val client = Backend.client ?: return false
         val me = myId() ?: return false
+        lastSendFailureKind = null
         val held = ensureMyKeys(groupId)
-        val version = GroupLogic.pickEncryptVersion(held) ?: return false
-        val key = keyVault.keyFor(groupId, version) ?: return false
+        // §173.4: no group key = nothing was queued; say KEY so
+        // the UI restores the typed text instead of losing it.
+        val version = GroupLogic.pickEncryptVersion(held) ?: run {
+            lastSendFailureKind = SendFailureKind.KEY
+            return false
+        }
+        val key = keyVault.keyFor(groupId, version) ?: run {
+            lastSendFailureKind = SendFailureKind.KEY
+            return false
+        }
         val payload = try {
             crypto.encryptGroupText(plaintext, key, version)
         } catch (e: Exception) {
+            lastSendFailureKind = SendFailureKind.KEY
             return false
         }
         val now = System.currentTimeMillis()
@@ -2537,6 +2602,8 @@ class GroupRepository(
                             "burn_expire_group_message",
                             GroupRpcParams.burnExpire(message.id)
                         )
+                    }.onFailure {
+                        com.tuxunchat.android.util.AppLog.record("group-burn", it)
                     }
                 }
             }
@@ -2922,6 +2989,9 @@ class GroupRepository(
         client: io.github.jan.supabase.SupabaseClient,
         local: LocalGroupMessage
     ): Boolean {
+        // §173.4: deleted while sending/retrying — do not post
+        // it to the group after all.
+        if (store.messages.value.none { it.id == local.id }) return true
         return try {
             if (local.burnSeconds != null) {
                 client.from("group_messages").insert(
@@ -3068,6 +3138,7 @@ class GroupRepository(
     // ---- error classification (same口径 as Moments) ----
 
     private fun <T> classify(e: Exception, fallback: String): GroupsOutcome<T> {
+        com.tuxunchat.android.util.AppLog.record("group", e)
         val rest = e as? RestException
         val code = rest?.error
         val text = ((rest?.description ?: e.message) ?: "")

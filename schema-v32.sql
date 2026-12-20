@@ -742,3 +742,16 @@ grant execute on function public.txbot_group_bots(uuid) to authenticated;
 -- 期望：返回 64 位小写十六进制串。
 -- select encode(extensions.digest('probe', 'sha256'), 'hex');
 -- 期望：返回 64 位小写十六进制串。
+
+-- §173.2 跨主题对账（v2.3.109 补注释）：group_join_requests
+-- 的 realtime 发布由 schema-v24 §3 负责（DO 守卫幂等 alter
+-- publication），不在本文件建。跑完 v32 后顺手核这一条，
+-- 确认入群申请实时推送的发布真在位（仓内只能证明脚本写了，
+-- 线上是否真跑过只能后台查）：
+-- select 1 from pg_publication_tables
+--  where pubname = 'supabase_realtime'
+--    and schemaname = 'public'
+--    and tablename = 'group_join_requests';
+-- 期望：返回 1 行。0 行则重跑 schema-v24 §3 那段 DO 块；
+-- 在此之前 App 靠邀请审核页 20 秒轮询＋管理页 30 秒轻轮询
+-- 自愈，不会永久 stale。

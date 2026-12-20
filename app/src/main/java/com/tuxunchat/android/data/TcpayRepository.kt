@@ -194,8 +194,13 @@ class TcpayRepository {
     // §117.1: the mapping lives in TcpayLogic as a pure function
     // so unit tests can pin every shape; this stays a one-line
     // delegate so the call sites do not change.
-    private fun classify(e: Exception): Failure =
-        TcpayLogic.classifyTcpayFailure(e)
+    private fun classify(e: Exception): Failure {
+        // §173.3: every money-path failure passes through here;
+        // keep one diagnostic trace instead of dropping the
+        // original exception behind the Failure enum.
+        com.tuxunchat.android.util.AppLog.record("tcpay", e)
+        return TcpayLogic.classifyTcpayFailure(e)
+    }
 
     private fun parseObject(result: io.github.jan.supabase.postgrest.result.PostgrestResult): JsonObject? =
         result.decodeAsOrNull<JsonObject>()
@@ -429,6 +434,10 @@ class TcpayRepository {
             _statusCache.value = _statusCache.value + (transferId to state)
             state
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            // §173.3: a failed status read must not look like
+            // "no status" in the diagnostics.
+            com.tuxunchat.android.util.AppLog.record("tcpay-transfer-status", e)
             null
         }
     }
