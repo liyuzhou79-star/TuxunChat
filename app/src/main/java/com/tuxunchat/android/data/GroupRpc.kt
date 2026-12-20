@@ -86,6 +86,31 @@ object GroupRpcParams {
         buildJsonObject {
             put("p_id", messageId)
         }
+
+    /** group_set_bot_join_blocked(p_group_id, p_blocked) — schema-v32 (§172.1). */
+    fun botJoinBlocked(groupId: String, blocked: Boolean): JsonObject =
+        buildJsonObject {
+            put("p_group_id", groupId)
+            put("p_blocked", blocked)
+        }
+
+    /** group_clear_rotation_pending(p_group_id) — schema-v32 (§172.2). */
+    fun clearRotationPending(groupId: String): JsonObject =
+        buildJsonObject {
+            put("p_group_id", groupId)
+        }
+
+    /** txbot_is_bot(p_user_id) — schema-v32 (§172.3). */
+    fun txbotIsBot(userId: String): JsonObject =
+        buildJsonObject {
+            put("p_user_id", userId)
+        }
+
+    /** txbot_group_bots(p_group_id) — schema-v32 (§172.3). */
+    fun txbotGroupBots(groupId: String): JsonObject =
+        buildJsonObject {
+            put("p_group_id", groupId)
+        }
 }
 
 /**
@@ -148,7 +173,13 @@ object GroupCreateRpcParams {
 }
 
 /** Why a group-management RPC failed, in user-presentable classes. */
-enum class GroupAdminFailure { NETWORK, NO_PERMISSION, NOT_MEMBER, UNKNOWN }
+enum class GroupAdminFailure {
+    NETWORK, NO_PERMISSION, NOT_MEMBER,
+
+    /** The RPC is not on the server yet — "the server still needs one step" (§172.1). */
+    RPC_MISSING,
+    UNKNOWN
+}
 
 /**
  * Classifies a group-management RPC failure (audit D2: failures
@@ -171,6 +202,15 @@ object GroupAdminFailureLogic {
         ) {
             return GroupAdminFailure.NETWORK
         }
+        // §172.1: a schema-v32 RPC the server does not have yet
+        // answers PGRST202 / "could not find the function" — the
+        // honest server-step class, never a generic failure.
+        if (text.contains("pgrst202") ||
+            text.contains("could not find the function") ||
+            text.contains("schema cache")
+        ) {
+            return GroupAdminFailure.RPC_MISSING
+        }
         if (text.contains("not a group member") ||
             text.contains("new owner must be a group member")
         ) {
@@ -178,6 +218,7 @@ object GroupAdminFailureLogic {
         }
         if (text.contains("only the group owner") ||
             text.contains("only owner or admin") ||
+            text.contains("txbot: protected group column") ||
             text.contains("no permission to mute") ||
             text.contains("group owner cannot be muted") ||
             text.contains("permission denied")

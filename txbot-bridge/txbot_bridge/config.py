@@ -19,13 +19,23 @@ DEFAULT_SUPABASE_URL = "https://wauzvnboblhmqgwudhiz.supabase.co"
 DEFAULT_PUBLISHABLE_KEY = "sb_publishable_oR0pkOgy1ggOBe4jNG0Whw_mzDcXFrI"
 AUTH_EMAIL_DOMAIN = "tuxunboke.cc.cd"
 
+SCOPE_DM_ONLY = "owner_dm_only"
+SCOPE_DM_AND_GROUP = "owner_dm_and_group_mention"
+KNOWN_SCOPES = (SCOPE_DM_ONLY, SCOPE_DM_AND_GROUP)
+
 DEFAULTS = {
     "device_label": "My AI computer",
     "bot_display_name": "TXBot",
     "poll_interval_seconds": 5,
-    "reply_scope": "owner_dm_only",
+    # New pairings ask for DM + group @; the owner confirms the
+    # wider scope on the pairing page. An existing config that
+    # still says owner_dm_only keeps running DM-only, and the
+    # server-side scope is authoritative either way (fail-closed).
+    "reply_scope": SCOPE_DM_AND_GROUP,
     "max_input_chars": 4000,
     "cooldown_seconds": 2,
+    "group_cooldown_seconds": 10,
+    "group_missing_key_backlog_limit": 100,
     "adapter_type": "file_inbox",
     "adapter_command": "",
     "inbox_dir": "",
@@ -65,15 +75,20 @@ def load_config(path: str = None) -> dict:
             "bot_display_name", cfg["bot_display_name"]))[:40]
         cfg["poll_interval_seconds"] = max(
             2, int(bridge.get("poll_interval_seconds", 5)))
-        scope = str(bridge.get("reply_scope", "owner_dm_only"))
-        if scope != "owner_dm_only":
+        scope = str(bridge.get("reply_scope", cfg["reply_scope"]))
+        if scope not in KNOWN_SCOPES:
             raise ValueError(
-                "reply_scope must be owner_dm_only in this version; "
-                "group replies are not open yet")
+                "reply_scope must be owner_dm_only or "
+                "owner_dm_and_group_mention")
+        cfg["reply_scope"] = scope
         cfg["max_input_chars"] = max(100, int(
             limits.get("max_input_chars", 4000)))
         cfg["cooldown_seconds"] = max(0, int(
             limits.get("cooldown_seconds", 2)))
+        cfg["group_cooldown_seconds"] = max(0, int(
+            limits.get("group_cooldown_seconds", 10)))
+        cfg["group_missing_key_backlog_limit"] = max(1, int(
+            limits.get("group_missing_key_backlog_limit", 100)))
         cfg["adapter_type"] = str(adapter.get("type", "file_inbox"))
         if cfg["adapter_type"] not in ("file_inbox", "command"):
             raise ValueError("adapter type must be file_inbox or command")

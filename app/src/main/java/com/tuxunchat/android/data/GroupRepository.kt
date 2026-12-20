@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -164,6 +165,23 @@ class GroupRepository(
     private val pendingVideoBytes = ConcurrentHashMap<String, ByteArray>()
     private val pendingVideoThumbBytes = ConcurrentHashMap<String, ByteArray>()
     private val membersCache = ConcurrentHashMap<String, List<GroupMemberRow>>()
+
+    /**
+     * §172.3: bot member ids per group, refreshed by
+     * [loadMembers] through txbot_group_bots (schema-v32).
+     * Empty while the server has not run v32 — the marker
+     * honestly does not show instead of guessing.
+     */
+    private val _botMemberIds =
+        MutableStateFlow<Map<String, Set<String>>>(emptyMap())
+    val botMemberIds: StateFlow<Map<String, Set<String>>> = _botMemberIds
+
+    /** Bot member ids of [groupId] from the latest member load (§172.3). */
+    fun botMembersOf(groupId: String): Set<String> =
+        _botMemberIds.value[groupId] ?: emptySet()
+
+    /** §172.2: one pending-key rotation at a time, across groups. */
+    private val rotationMutex = Mutex()
 
     @Volatile
     private var syncStartedFor: String? = null
@@ -357,6 +375,12 @@ class GroupRepository(
                 filter { eq("group_id", groupId) }
             }.decodeList<GroupMemberRow>()
             membersCache[groupId] = rows
+            // §172.3: one batched txbot_group_bots call feeds
+            // the bot markers. Best-effort: while schema-v32
+            // has not run the RPC is missing and the marker set
+            // simply stays as it was (empty at first) — no
+            // error spam on a page that otherwise loaded fine.
+            refreshBotMembers(groupId)
             GroupsOutcome.Ok(rows)
         } catch (e: Exception) {
             classify(e, Str.get(R.string.group_members_load_failed))
@@ -364,6 +388,84 @@ class GroupRepository(
     }
 
     fun cachedMembers(groupId: String): List<GroupMemberRow>? = membersCache[groupId]
+
+    /**
+     * §172.3: re-reads which members of [groupId] are
+     * registered bots (txbot_group_bots, schema-v32) into
+     * [botMemberIds]. A failed call keeps the previous set —
+     * a missing RPC (v32 not run yet) must not blank markers
+     * that were already proven, and at first load the set is
+     * empty, which is the honest pre-v32 state.
+     */
+    private suspend fun refreshBotMembers(groupId: String) {
+        val client = Backend.client ?: return
+        val ids = try {
+            val response = client.postgrest.rpc(
+                "txbot_group_bots",
+                GroupRpcParams.txbotGroupBots(groupId)
+            )
+            response.decodeAsOrNull<List<String>>()
+                ?: (kotlinx.serialization.json.Json
+                    .parseToJsonElement(response.data) as? JsonArray)
+                    ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+        } catch (e: Exception) {
+            null
+        } ?: return
+        _botMemberIds.value = _botMemberIds.value + (groupId to ids.toSet())
+    }
+
+    /**
+     * §172.3: is [userId] a registered bot (txbot_is_bot,
+     * schema-v32)? Boolean only, no owner revealed. False on
+     * any failure — while v32 has not run, no bot-join notice
+     * is posted and nothing pretends otherwise.
+     */
+    suspend fun isBot(userId: String): Boolean {
+        val client = Backend.client ?: return false
+        return try {
+            val response = client.postgrest.rpc(
+                "txbot_is_bot",
+                GroupRpcParams.txbotIsBot(userId)
+            )
+            response.decodeAsOrNull<Boolean>()
+                ?: (response.data.trim() == "true")
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /**
+     * §172.3: posts the bot-join informed-consent system line
+     * through the same sealed-envelope road as the mute line
+     * ([postMuteNotice]). Best-effort: the invite already
+     * landed, a failed line never overturns it.
+     */
+    suspend fun postBotJoinNotice(groupId: String, botName: String): Boolean =
+        sendGroupEnvelope(groupId, TextEnvelope.encodeBotJoin(botName))
+
+    /**
+     * §172.3: after [userIds] just joined [groupId] through
+     * this device (direct invite, group creation, or an
+     * approved join application), post one bot-join line per
+     * new member who is a registered bot. The name snapshot
+     * comes from the profile; a profile that will not load
+     * still gets its line with a blank name (the renderer
+     * falls back to the bot badge word).
+     */
+    private suspend fun postBotJoinNotices(
+        groupId: String,
+        userIds: List<String>
+    ) {
+        for (userId in userIds) {
+            runCatching {
+                if (isBot(userId)) {
+                    val name = (friends.profileById(userId)
+                        as? RepoOutcome.Ok)?.value?.shownName ?: ""
+                    postBotJoinNotice(groupId, name)
+                }
+            }
+        }
+    }
 
     /**
      * Every group [peerId] belongs to, as one batched query (§37.2)
@@ -611,6 +713,9 @@ class GroupRepository(
             }
             membersCache[groupId] = memberRows
             refreshMyGroups()
+            // §172.3: a bot brought in at creation gets the
+            // same informed-consent line as an invited one.
+            postBotJoinNotices(groupId, invitees)
             GroupsOutcome.Ok(groupId)
         } catch (e: Exception) {
             classifyCreateFailure(e, step)
@@ -681,12 +786,22 @@ class GroupRepository(
     private fun classifyInviteFailure(
         e: Exception,
         step: GroupCreateLogic.InviteStep
-    ): GroupsOutcome<Unit> = classifyGroupWriteFailure(
-        e,
-        inviteStepText(step),
-        R.string.group_invite_refused,
-        R.string.group_invite_unknown
-    )
+    ): GroupsOutcome<Unit> {
+        // §172.1: the owner blocked bots from joining — name
+        // that fact, not the generic refused line.
+        val text = ((e as? RestException)?.description ?: e.message) ?: ""
+        if (GroupCreateLogic.isBotJoinBlocked(text)) {
+            return GroupsOutcome.Failed(
+                Str.get(R.string.group_bot_join_blocked_notice)
+            )
+        }
+        return classifyGroupWriteFailure(
+            e,
+            inviteStepText(step),
+            R.string.group_invite_refused,
+            R.string.group_invite_unknown
+        )
+    }
 
     private fun classifyKickFailure(
         e: Exception,
@@ -773,6 +888,10 @@ class GroupRepository(
                 client.from("group_keys").insert(keyRows)
             }
             loadMembers(groupId)
+            // §172.3: bot-join informed-consent lines for any
+            // new member who is a registered bot (best-effort,
+            // never overturns the invite).
+            postBotJoinNotices(groupId, fresh)
             GroupsOutcome.Ok(Unit)
         } catch (e: Exception) {
             classifyInviteFailure(e, step)
@@ -932,6 +1051,11 @@ class GroupRepository(
             }
             var keysReady = true
             if (approve && status == GroupJoinRequest.STATUS_APPROVED) {
+                // §172.3: an approved bot gets its join line
+                // from the approver, same as a direct invite.
+                if (userId.isNotBlank()) {
+                    postBotJoinNotices(groupId, listOf(userId))
+                }
                 when (val healed = healWraps(groupId)) {
                     is GroupsOutcome.Ok -> keysReady = true
                     is GroupsOutcome.Failed -> {
@@ -970,12 +1094,22 @@ class GroupRepository(
 
     private fun classifyJoinDecideFailure(
         e: Exception
-    ): GroupsOutcome<JoinDecideResult> = classifyGroupWriteFailure(
-        e,
-        Str.get(R.string.group_invite_step_review),
-        R.string.group_invite_refused,
-        R.string.group_invite_unknown
-    )
+    ): GroupsOutcome<JoinDecideResult> {
+        // §172.1: approving a bot into a bot-blocked group
+        // hits the same join guard as a direct invite.
+        val text = ((e as? RestException)?.description ?: e.message) ?: ""
+        if (GroupCreateLogic.isBotJoinBlocked(text)) {
+            return GroupsOutcome.Failed(
+                Str.get(R.string.group_bot_join_blocked_notice)
+            )
+        }
+        return classifyGroupWriteFailure(
+            e,
+            Str.get(R.string.group_invite_step_review),
+            R.string.group_invite_refused,
+            R.string.group_invite_unknown
+        )
+    }
 
     /**
      * Decodes a security-definer RPC's jsonb answer (same shape
@@ -997,6 +1131,135 @@ class GroupRepository(
 
     private fun JsonObject.int(key: String): Int? =
         this[key]?.jsonPrimitive?.intOrNull
+
+    /** Outcome of one group-key rotation (§172.2 shared road). */
+    private data class RotationResult(
+        val rotated: Boolean,
+        /** Someone remaining got no wrapped copy; a heal pass tops up. */
+        val skippedMember: Boolean
+    )
+
+    /**
+     * Rotates the group key for [remaining] (§172.2: extracted
+     * from the kick path so the unbind-kick pending rotation
+     * reuses the exact same road). Audit D5/D6: the old order
+     * derived the version from a pre-delete local snapshot and
+     * put the fresh key into the local vault BEFORE its wrapped
+     * copies were inserted — a failed insert (or a version
+     * another admin had already used) left this device
+     * encrypting with a key nobody else held. Each attempt
+     * re-reads the server key rows, derives the next version
+     * from server union local, generates a FRESH key, inserts
+     * the wrapped copies first and adopts the key locally only
+     * once they have landed.
+     */
+    private suspend fun rotateGroupKey(
+        groupId: String,
+        remaining: List<GroupMemberRow>,
+        me: String,
+        mySecret: ByteArray
+    ): RotationResult {
+        val client = Backend.client ?: return RotationResult(false, false)
+        var rotated = false
+        var skippedMember = false
+        var attempt = 0
+        while (!rotated && attempt < 2) {
+            attempt++
+            val known = GroupLogic.knownVersions(loadKeyRows(groupId)) +
+                keyVault.keysFor(groupId).keys
+            val newVersion = GroupLogic.nextRotationVersion(known)
+            val newKey = crypto.generateGroupKey()
+            val keyRows = mutableListOf<GroupKeyInsert>()
+            var wrapFailed = false
+            for (member in remaining) {
+                val pub = publicKeyOf(member.userId, forceRefresh = true)
+                if (pub == null) {
+                    skippedMember = true
+                    continue
+                }
+                val wrapped = try {
+                    crypto.wrapGroupKey(newKey, mySecret, pub)
+                } catch (e: Exception) {
+                    wrapFailed = true
+                    break
+                }
+                keyRows += GroupKeyInsert(
+                    groupId = groupId,
+                    userId = member.userId,
+                    keyVersion = newVersion,
+                    wrappedKey = wrapped,
+                    wrappedBy = me
+                )
+            }
+            if (wrapFailed) break
+            val inserted = keyRows.isEmpty() || runCatching {
+                client.from("group_keys").insert(keyRows)
+            }.isSuccess
+            if (inserted) {
+                keyVault.putKey(groupId, newVersion, newKey)
+                rotated = true
+            }
+        }
+        return RotationResult(rotated, skippedMember)
+    }
+
+    /**
+     * §172.2: if [groupId] carries key_rotation_pending (a bot
+     * was unbound/deleted out of it server-side) and I am the
+     * owner or an admin, rotate the group key now and clear
+     * the flag through group_clear_rotation_pending. Called
+     * when the group chat or the manage page opens; plain
+     * members are never disturbed. A failed rotation or a
+     * failed clear leaves the flag in place for the next
+     * entry — never pretend the key rotated. True only when
+     * the flag was pending and is now cleared.
+     */
+    suspend fun maybeRotatePendingKey(groupId: String): Boolean {
+        val client = Backend.client ?: return false
+        val me = myId() ?: return false
+        if (!rotationMutex.tryLock()) return false
+        try {
+            // Judge by the server row, not a stale cache: the
+            // unbind may have landed while this app was open.
+            runCatching { refreshGroupRow(groupId) }
+            val group = groupById(groupId) ?: return false
+            if (!group.keyRotationPending) return false
+            val members = (loadMembers(groupId)
+                as? GroupsOutcome.Ok)?.value ?: return false
+            val myRole = members.firstOrNull { it.userId == me }?.role
+            if (myRole != GroupMemberRow.ROLE_OWNER &&
+                myRole != GroupMemberRow.ROLE_ADMIN
+            ) {
+                return false
+            }
+            val mySecret = vault.loadKeyPair()?.secretKey ?: return false
+            val rotation = rotateGroupKey(groupId, members, me, mySecret)
+            if (!rotation.rotated) return false
+            if (rotation.skippedMember) {
+                scope.launch { runCatching { healWraps(groupId) } }
+            }
+            val cleared = try {
+                client.postgrest.rpc(
+                    "group_clear_rotation_pending",
+                    GroupRpcParams.clearRotationPending(groupId)
+                )
+                true
+            } catch (e: Exception) {
+                false
+            }
+            if (!cleared) return false
+            _myGroups.value = _myGroups.value.map {
+                if (it.id == groupId) {
+                    it.copy(keyRotationPending = false)
+                } else {
+                    it
+                }
+            }
+            return true
+        } finally {
+            rotationMutex.unlock()
+        }
+    }
 
     /**
      * Kicks a member (owner, or an admin removing a plain member —
@@ -1046,57 +1309,10 @@ class GroupRepository(
                 }
             }
             // Rotate: a fresh key for everyone who stays.
-            // Audit D5/D6: the old order derived the version from a
-            // pre-delete local snapshot and put the fresh key into
-            // the local vault BEFORE its wrapped copies were
-            // inserted — a failed insert (or a version another admin
-            // had already used) left this device encrypting with a
-            // key nobody else held. Now each attempt re-reads the
-            // server's key rows, derives the next version from
-            // server ∪ local, generates a FRESH key, inserts the
-            // wrapped copies first and adopts the key locally only
-            // once they have landed.
             val remaining = members.filter { it.userId != targetId }
-            var rotated = false
-            var skippedMember = false
-            var attempt = 0
-            while (!rotated && attempt < 2) {
-                attempt++
-                val known = GroupLogic.knownVersions(loadKeyRows(groupId)) +
-                    keyVault.keysFor(groupId).keys
-                val newVersion = GroupLogic.nextRotationVersion(known)
-                val newKey = crypto.generateGroupKey()
-                val keyRows = mutableListOf<GroupKeyInsert>()
-                var wrapFailed = false
-                for (member in remaining) {
-                    val pub = publicKeyOf(member.userId, forceRefresh = true)
-                    if (pub == null) {
-                        skippedMember = true
-                        continue
-                    }
-                    val wrapped = try {
-                        crypto.wrapGroupKey(newKey, mySecret, pub)
-                    } catch (e: Exception) {
-                        wrapFailed = true
-                        break
-                    }
-                    keyRows += GroupKeyInsert(
-                        groupId = groupId,
-                        userId = member.userId,
-                        keyVersion = newVersion,
-                        wrappedKey = wrapped,
-                        wrappedBy = me
-                    )
-                }
-                if (wrapFailed) break
-                val inserted = keyRows.isEmpty() || runCatching {
-                    client.from("group_keys").insert(keyRows)
-                }.isSuccess
-                if (inserted) {
-                    keyVault.putKey(groupId, newVersion, newKey)
-                    rotated = true
-                }
-            }
+            val rotation = rotateGroupKey(groupId, remaining, me, mySecret)
+            val rotated = rotation.rotated
+            val skippedMember = rotation.skippedMember
             membersCache[groupId] = remaining
             if (!rotated) {
                 // The member IS out — the deletes above landed. Only
@@ -1380,6 +1596,35 @@ class GroupRepository(
         return ok
     }
 
+    /**
+     * Toggles the owner switch "no AI bots may join" (§172.1,
+     * schema-v32 group_set_bot_join_blocked; owner only
+     * server-side). True on success; the local cache flips
+     * only after the RPC lands, never optimistically. A
+     * missing RPC classifies as
+     * [GroupAdminFailure.RPC_MISSING] so the manage page can
+     * say the server still needs one step.
+     */
+    suspend fun setBotJoinBlocked(groupId: String, blocked: Boolean): Boolean {
+        val client = Backend.client ?: return false
+        val ok = try {
+            client.postgrest.rpc(
+                "group_set_bot_join_blocked",
+                GroupRpcParams.botJoinBlocked(groupId, blocked)
+            )
+            lastAdminFailure = null
+            true
+        } catch (e: Exception) {
+            adminCallFailed(e)
+        }
+        if (ok) {
+            _myGroups.value = _myGroups.value.map {
+                if (it.id == groupId) it.copy(botJoinBlocked = blocked) else it
+            }
+        }
+        return ok
+    }
+
     /** Transfers ownership to [userId] (must be a member). True on success. */
     suspend fun transferOwnership(groupId: String, userId: String): Boolean {
         val client = Backend.client ?: return false
@@ -1466,6 +1711,7 @@ class GroupRepository(
         pendingVideoBytes.clear()
         pendingVideoThumbBytes.clear()
         membersCache.clear()
+        _botMemberIds.value = emptyMap()
         senderNames.clear()
         lastAdminFailure = null
         lastSendFailureKind = null
@@ -1737,6 +1983,7 @@ class GroupRepository(
         keyVault.removeGroup(groupId)
         store.clearGroup(groupId)
         membersCache.remove(groupId)
+        _botMemberIds.value = _botMemberIds.value - groupId
         _myGroups.value = _myGroups.value.filterNot { it.id == groupId }
         recomputeUnread()
     }
@@ -1927,6 +2174,11 @@ class GroupRepository(
             if (heal is GroupsOutcome.Failed) {
                 _healFailure.value = heal.message
             }
+            // §172.2: a bot unbound out of this group left
+            // key_rotation_pending behind — the owner/admin
+            // opening the chat rotates and clears it. Plain
+            // members return inside without any disturbance.
+            runCatching { maybeRotatePendingKey(groupId) }
         }
     }
 

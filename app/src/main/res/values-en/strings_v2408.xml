@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="group_bot_join_blocked_title">Block AI bots from joining</string>
+    <string name="group_bot_join_blocked_sub">While on, nobody can add an AI bot to this group. Only the group owner can change this switch</string>
+    <string name="group_bot_server_step">The server still needs one step. This switch works once the server opens it</string>
+    <string name="group_bot_join_blocked_notice">The group owner has blocked AI bots from joining</string>
+    <string name="group_bot_join_notice">%1$s is an AI bot. It can decrypt messages in this group and replies only when @-mentioned</string>
+    <string name="group_bot_badge">Bot</string>
+    <string name="txbot_what_group">Add it to a group and @ it there. It replies only when @-mentioned and stays quiet otherwise</string>
+    <string name="txbot_privacy_group_owner">The group owner can block AI bots from joining in group settings. Unbinding or deleting the bot removes it from every group and rotates the group keys</string>
+    <string name="txbot_status_scope_group">Current permission: replies to your private chats and to group @ mentions</string>
+    <string name="txbot_status_scope_dm_upgrade">Current permission: replies to your private chats only. To let it answer group @ mentions too, have your AI show a new QR code and scan to confirm the upgrade</string>
+    <string name="txbot_pair_scope_group">Permission: replies to your private chats, and in groups only when @-mentioned. It can decrypt messages in groups it belongs to, so let members know before adding it</string>
+    <string name="txbot_pair_scope_dm">Permission: replies to your private chats only. Group replies are not part of this pairing</string>
+    <string name="txbot_pair_done_body_group">This bot now belongs only to you. Chat privately, or add it to a group and @ it there.</string>
+    <string name="txbot_unbind_body_group">The bot stops replying at once, is removed from every group, and the group keys rotate. Chat history stays. To bind again, have your AI show a new QR code and scan to confirm.</string>
+    <string name="txbot_delete_body_group">The bot account and its binding are removed, it is taken out of every group, and the group keys rotate. This cannot be undone. Chat history stays. To use TXBot again you would connect a new bot.</string>
+    <string name="about_log_2408">TXBot can join groups now: bring your own bot into a group chat and it replies when mentioned, staying quiet otherwise. When a bot joins, the group sees a system notice and the member list marks it as a robot, so everyone knows; it can decrypt messages in groups it belongs to, so the group owner can switch on the setting that blocks AI robots from joining. Unbinding or deleting the bot removes it from every group and rotates the group keys. A bot previously approved for private chat only needs a fresh scan confirmation before group replies open. While the server has not enabled this step, the page says so instead of pretending.</string>
+</resources>

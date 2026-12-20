@@ -1,4 +1,12 @@
-"""Encrypted local state: credentials, cursor, dedupe, send ledger.
+"""Encrypted local state: credentials, cursors, dedupe, ledger.
+
+Group state (design card section 172.4) lives under three extra
+keys, all defaulting to empty so a pre-group state file loads
+unchanged: ``group_keys`` {group_id: {key_version: b64 key}},
+``group_cursors`` {group_id: [created_at, message_id]} and
+``groups`` {group_id: membership snapshot}. Cached group keys
+are inside the same SecretBox-encrypted blob as everything else;
+they are never written anywhere in plaintext.
 
 Layout inside the state directory (0700):
   master.key   32 random bytes, 0600, created on first run
@@ -11,6 +19,7 @@ compromised, an attacker can impersonate the bot and read
 messages sent to the bot -- that boundary is stated in the
 README. They still cannot read the owner's chats with others.
 """
+import base64
 import json
 import os
 
@@ -100,21 +109,158 @@ class State:
         self.data["cursor"] = [created_at, message_id]
         self.save()
 
-    def seen_ids(self):
-        return set(self.data.get("seen") or [])
+    # Dedupe and ledger keys are namespaced ("dm:<id>",
+    # "group:<group_id>:<id>") so a DM message id can never
+    # collide with a group message id. Entries written by the
+    # DM-only version are bare ids and still count as DM entries.
+    @staticmethod
+    def _ns_key(namespace: str, key: str) -> str:
+        return "%s:%s" % (namespace, key)
 
-    def mark_seen(self, ids):
-        seen = list(self.seen_ids() | set(ids))
+    def seen_ids(self, namespace: str = "dm"):
+        prefix = namespace + ":"
+        out = set()
+        for item in self.data.get("seen") or []:
+            if item.startswith(prefix):
+                out.add(item[len(prefix):])
+            elif namespace == "dm" and ":" not in item:
+                out.add(item)  # legacy bare DM id
+        return out
+
+    def mark_seen(self, ids, namespace: str = "dm"):
+        current = list(self.data.get("seen") or [])
+        known = set(current)
+        for item in ids:
+            key = self._ns_key(namespace, str(item))
+            if key not in known:
+                current.append(key)
+                known.add(key)
         # Keep the dedupe window bounded; the cursor is the real gate.
-        self.data["seen"] = seen[-2000:]
+        self.data["seen"] = current[-4000:]
         self.save()
 
     def ledger(self) -> dict:
-        """inbound batch key -> {status, ciphertext, recipient}."""
+        """namespaced batch key -> {status, ciphertext, ...}."""
         return self.data.setdefault("ledger", {})
 
-    def ledger_put(self, key: str, entry: dict):
-        self.ledger()[key] = entry
+    def ledger_get(self, key: str, namespace: str = "dm"):
+        ledger = self.ledger()
+        entry = ledger.get(self._ns_key(namespace, key))
+        if entry is None and namespace == "dm":
+            entry = ledger.get(key)  # legacy bare DM key
+        return entry
+
+    def ledger_put(self, key: str, entry: dict,
+                   namespace: str = "dm"):
+        self.ledger()[self._ns_key(namespace, key)] = entry
+        self.save()
+
+    # -- group state (section 172.4) -----------------------------------
+    @property
+    def groups(self) -> dict:
+        """Membership snapshot {group_id: {role, muted_until, ...}}."""
+        groups = self.data.get("groups")
+        return groups if isinstance(groups, dict) else {}
+
+    def set_groups(self, groups: dict):
+        self.data["groups"] = dict(groups)
+        self.save()
+
+    @property
+    def group_keys(self) -> dict:
+        """{group_id: {key_version_str: base64 group key}}."""
+        keys = self.data.get("group_keys")
+        return keys if isinstance(keys, dict) else {}
+
+    def group_key(self, group_id: str, key_version: int):
+        """Cached group key bytes for one version, or None."""
+        encoded = (self.group_keys.get(group_id) or {}).get(
+            str(int(key_version)))
+        if not encoded:
+            return None
+        try:
+            key = base64.b64decode(encoded.encode("ascii"),
+                                   validate=True)
+        except Exception:
+            return None
+        return key if len(key) == 32 else None
+
+    def group_keys_for(self, group_id: str) -> dict:
+        """{key_version_int: key bytes} for every cached version."""
+        out = {}
+        for version in (self.group_keys.get(group_id) or {}):
+            try:
+                version_int = int(version)
+            except (TypeError, ValueError):
+                continue
+            key = self.group_key(group_id, version_int)
+            if key is not None:
+                out[version_int] = key
+        return out
+
+    def latest_group_key(self, group_id: str):
+        """(key_version, key bytes) of the newest cached key."""
+        keys = self.group_keys_for(group_id)
+        if not keys:
+            return None
+        version = max(keys)
+        return version, keys[version]
+
+    def set_group_key(self, group_id: str, key_version: int,
+                      key: bytes):
+        all_keys = dict(self.group_keys)
+        per_group = dict(all_keys.get(group_id) or {})
+        per_group[str(int(key_version))] = base64.b64encode(
+            key).decode("ascii")
+        all_keys[group_id] = per_group
+        self.data["group_keys"] = all_keys
+        self.save()
+
+    @property
+    def group_cursors(self) -> dict:
+        cursors = self.data.get("group_cursors")
+        return cursors if isinstance(cursors, dict) else {}
+
+    def group_cursor(self, group_id: str):
+        """(created_at_iso, message_id) for one group, or None."""
+        cur = self.group_cursors.get(group_id)
+        return tuple(cur) if cur else None
+
+    def set_group_cursor(self, group_id: str, created_at: str,
+                         message_id: str):
+        cursors = dict(self.group_cursors)
+        cursors[group_id] = [created_at, message_id]
+        self.data["group_cursors"] = cursors
+        self.save()
+
+    def clear_group(self, group_id: str):
+        """Forget one group entirely: keys, cursor, snapshot.
+
+        Used when the bot is removed from a group -- the cached
+        group key must not outlive the membership.
+        """
+        keys = dict(self.group_keys)
+        keys.pop(group_id, None)
+        self.data["group_keys"] = keys
+        cursors = dict(self.group_cursors)
+        cursors.pop(group_id, None)
+        self.data["group_cursors"] = cursors
+        groups = dict(self.groups)
+        groups.pop(group_id, None)
+        self.data["groups"] = groups
+        self.save()
+
+    def clear_all_group_keys(self):
+        """Forget every group key, cursor and snapshot at once.
+
+        Used before stopping on unbind / delete / owner change:
+        the bridge must not keep decrypting group traffic for a
+        binding that no longer exists. Pausing does NOT call
+        this -- a paused binding keeps its keys and resumes.
+        """
+        self.data["group_keys"] = {}
+        self.data["group_cursors"] = {}
+        self.data["groups"] = {}
         self.save()
 
     # -- pending batch (poll -> pending -> wake -> send -> commit) -----

@@ -217,7 +217,9 @@ fun TxBotScreen(
                 titleRes = R.string.txbot_what_title,
                 lines = listOf(
                     R.string.txbot_what_1,
-                    R.string.txbot_what_2,
+                    // §172.5: group @ is open — the old
+                    // "not open yet" line is retired.
+                    R.string.txbot_what_group,
                     R.string.txbot_what_3,
                     R.string.txbot_what_4
                 )
@@ -240,7 +242,10 @@ fun TxBotScreen(
                     R.string.txbot_privacy_2,
                     R.string.txbot_privacy_3,
                     R.string.txbot_privacy_4,
-                    R.string.txbot_privacy_5
+                    R.string.txbot_privacy_5,
+                    // §172.5: owner block switch + unbind
+                    // removes the bot from groups and rotates.
+                    R.string.txbot_privacy_group_owner
                 )
             )
 
@@ -381,7 +386,18 @@ fun TxBotScreen(
                                 }
                                 Text(
                                     stringResource(
-                                        R.string.txbot_status_scope_dm
+                                        // §172.5: scope wording
+                                        // follows the binding —
+                                        // group scope says so, a
+                                        // private-only binding
+                                        // says how to upgrade.
+                                        if (bot.hasGroupScope) {
+                                            R.string
+                                                .txbot_status_scope_group
+                                        } else {
+                                            R.string
+                                                .txbot_status_scope_dm_upgrade
+                                        }
                                     ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme
@@ -528,7 +544,7 @@ fun TxBotScreen(
         AlertDialog(
             onDismissRequest = { confirmUnbind = false },
             title = { Text(stringResource(R.string.txbot_unbind_title)) },
-            text = { Text(stringResource(R.string.txbot_unbind_body)) },
+            text = { Text(stringResource(R.string.txbot_unbind_body_group)) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmUnbind = false
@@ -546,7 +562,7 @@ fun TxBotScreen(
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text(stringResource(R.string.txbot_delete_title)) },
-            text = { Text(stringResource(R.string.txbot_delete_body)) },
+            text = { Text(stringResource(R.string.txbot_delete_body_group)) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false
@@ -591,6 +607,7 @@ fun TxBotPairScreen(
     }
     var confirming by remember { mutableStateOf(false) }
     var boundBotId by remember { mutableStateOf<String?>(null) }
+    var boundHasGroupScope by remember { mutableStateOf(false) }
     var confirmFailure by remember {
         mutableStateOf<TxBotRepository.Failure?>(null)
     }
@@ -646,7 +663,13 @@ fun TxBotPairScreen(
                         )
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            stringResource(R.string.txbot_pair_done_body),
+                            stringResource(
+                                if (boundHasGroupScope) {
+                                    R.string.txbot_pair_done_body_group
+                                } else {
+                                    R.string.txbot_pair_done_body
+                                }
+                            ),
                             style = MaterialTheme.typography.bodyMedium
                         )
                         Spacer(Modifier.height(14.dp))
@@ -733,7 +756,18 @@ fun TxBotPairScreen(
                             )
                             Spacer(Modifier.height(10.dp))
                             Text(
-                                stringResource(R.string.txbot_pair_scope),
+                                stringResource(
+                                    // §172.5: permission wording
+                                    // follows the server scope —
+                                    // a group-scope pairing says
+                                    // group @ is included before
+                                    // the owner confirms.
+                                    if (info.hasGroupScope) {
+                                        R.string.txbot_pair_scope_group
+                                    } else {
+                                        R.string.txbot_pair_scope_dm
+                                    }
+                                ),
                                 style = MaterialTheme.typography.bodyMedium
                             )
                             if (info.deviceLabel.isNotBlank()) {
@@ -817,6 +851,9 @@ fun TxBotPairScreen(
                                                 )
                                                 boundBotId =
                                                     result.value.botId
+                                                boundHasGroupScope =
+                                                    result.value
+                                                        .hasGroupScope
                                             }
                                             is TxBotRepository
                                                 .Outcome.Failed -> {

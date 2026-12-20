@@ -1698,6 +1698,13 @@ private fun summaryTextFor(
     // §97.2: a mute / unmute line previews as its own wording,
     // never as an empty body (the burn-set line's empty preview
     // is the older wart this does not copy).
+    // §172.3: a bot-join line previews as its own wording,
+    // never as an empty body (same rule as the mute line).
+    decoded?.isBotJoin == true -> stringResource(
+        R.string.group_bot_join_notice,
+        decoded.botName?.takeIf { it.isNotBlank() }
+            ?: stringResource(R.string.group_bot_badge)
+    )
     decoded?.isMuteNotice == true -> stringResource(
         if (decoded.kind ==
             com.tuxunchat.android.data.TextEnvelope.KIND_MUTESET

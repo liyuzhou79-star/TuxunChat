@@ -459,7 +459,19 @@ data class GroupRow(
     /** Burn-after-reading seconds for the whole group (schema-v15, §59.16); null = off. */
     @SerialName("burn_seconds") val burnSeconds: Int? = null,
     /** Who last set the group burn timer (schema-v15, §59.16). */
-    @SerialName("burn_updated_by") val burnUpdatedBy: String? = null
+    @SerialName("burn_updated_by") val burnUpdatedBy: String? = null,
+    /**
+     * Owner switch "no AI bots may join" (schema-v32, §172.1).
+     * Default false so a pre-v32 server payload without the
+     * column decodes instead of crashing.
+     */
+    @SerialName("bot_join_blocked") val botJoinBlocked: Boolean = false,
+    /**
+     * A bot was unbound/deleted out of this group and the group
+     * key still has to rotate (schema-v32, §172.2). The owner
+     * or an admin opening the group rotates and clears it.
+     */
+    @SerialName("key_rotation_pending") val keyRotationPending: Boolean = false
 )
 
 /** Insert body for a new group; identical shape to the row (client id). */

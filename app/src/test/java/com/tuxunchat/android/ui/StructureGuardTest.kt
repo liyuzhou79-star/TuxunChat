@@ -15741,13 +15741,13 @@ class StructureGuardTest {
         val readme = File(projectRoot, "README.md").readText()
         assertTrue(
             "README says the ZIP is on the release page (§171.6)",
-            readme.contains("TuxunChat-TXBot-Bridge-2.3.107.zip")
+            readme.contains("TuxunChat-TXBot-Bridge-2.3.108.zip")
         )
     }
 
     /**
-     * §171 session pin: version 2.3.107 / vc159, About top,
-     * strings_v2407 bilingual keys, schema-v31 md5 pin.
+     * §171 session pin, shrunk in §172 (version/About/schema
+     * pins moved to v2408_session): strings_v2407 keys.
      */
     @Test
     fun v2407_session() {
@@ -15756,18 +15756,6 @@ class StructureGuardTest {
         repeat(7) { projectRoot = projectRoot.parentFile!! }
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.107 / versionCode 159 (§171)",
-            gradle.contains("versionCode = 159") &&
-                gradle.contains("versionName = \"2.3.107\"")
-        )
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.107 with v2.3.106 as history (§171)",
-            meScreens.contains("Triple(\"v2.3.107\", true, R.string.about_log_2407)") &&
-                meScreens.contains("Triple(\"v2.3.106\", false, R.string.about_log_2406)")
-        )
         val zh07 = Regex("name=\"([^\"]+)\"")
             .findAll(File(resDir, "values/strings_v2407.xml").readText())
             .map { it.groupValues[1] }.toSet()
@@ -15779,12 +15767,217 @@ class StructureGuardTest {
             zh07.isNotEmpty() && zh07 == en07 &&
                 zh07.contains("about_log_2407")
         )
-        val schema31 = File(projectRoot, "schema-v31.sql")
+    }
+
+
+    /**
+     * §172: TXBot group stage — owner bot-join switch, unbind
+     * kick + pending key rotation, bot-join system line and
+     * bot markers, scope upgrade wording, schema-v32.
+     * (v2408_session with version/About pins is added by the
+     * release finisher; this guard pins the feature wiring.)
+     */
+    @Test
+    fun v2408_txbot_group() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        val models = File(root, "data/Models.kt").readText()
         assertTrue(
-            "schema-v31 md5 is pinned (§171)",
-            schema31.exists() &&
-                md5Hex(schema31) == "2be9f32938fc7e9694299da3249b6f78"
+            "GroupRow carries the v32 columns with defaults (§172.1/172.2)",
+            models.contains(
+                "@SerialName(\"bot_join_blocked\") " +
+                    "val botJoinBlocked: Boolean = false"
+            ) &&
+                models.contains(
+                    "@SerialName(\"key_rotation_pending\") " +
+                        "val keyRotationPending: Boolean = false"
+                )
+        )
+
+        val envelope = File(root, "data/TextEnvelope.kt").readText()
+        assertTrue(
+            "botjoin kind, bn field and encoder (§172.3)",
+            envelope.contains("KIND_BOTJOIN = \"botjoin\"") &&
+                envelope.contains("@SerialName(\"bn\")") &&
+                envelope.contains("fun encodeBotJoin(") &&
+                envelope.contains("val isBotJoin")
+        )
+
+        val rpc = File(root, "data/GroupRpc.kt").readText()
+        assertTrue(
+            "v32 RPC parameter names pinned in builders (§172)",
+            rpc.contains("put(\"p_blocked\", blocked)") &&
+                rpc.contains("fun botJoinBlocked(") &&
+                rpc.contains("fun clearRotationPending(") &&
+                rpc.contains("fun txbotIsBot(") &&
+                rpc.contains("fun txbotGroupBots(") &&
+                rpc.contains("RPC_MISSING")
+        )
+
+        val repo = File(root, "data/GroupRepository.kt").readText()
+        assertTrue(
+            "switch, notices, markers and rotation wired (§172.1-172.3)",
+            repo.contains("suspend fun setBotJoinBlocked(") &&
+                repo.contains("\"group_set_bot_join_blocked\"") &&
+                repo.contains("suspend fun postBotJoinNotice(") &&
+                repo.contains("\"txbot_is_bot\"") &&
+                repo.contains("\"txbot_group_bots\"") &&
+                repo.contains("fun botMembersOf(") &&
+                repo.contains("private suspend fun rotateGroupKey(") &&
+                repo.contains("suspend fun maybeRotatePendingKey(") &&
+                repo.contains("\"group_clear_rotation_pending\"") &&
+                repo.contains("isBotJoinBlocked") &&
+                repo.contains("R.string.group_bot_join_blocked_notice")
+        )
+
+        val chat = File(root, "ui/groups/GroupChatScreen.kt").readText()
+        assertTrue(
+            "bot-join line and bot marker in group chat (§172.3)",
+            chat.contains("decoded?.isBotJoin == true") &&
+                chat.contains("R.string.group_bot_join_notice") &&
+                chat.contains("senderIsBot") &&
+                chat.contains("GroupBotBadge()")
+        )
+
+        val manage = File(
+            root, "ui/groups/GroupManageScreens.kt"
+        ).readText()
+        assertTrue(
+            "owner switch row, roster marker, rotation entry (§172)",
+            manage.contains(".group_bot_join_blocked_title") &&
+                manage.contains("checked = group.botJoinBlocked") &&
+                manage.contains("enabled = iAmOwner") &&
+                manage.contains("onToggleBotJoinBlocked") &&
+                manage.contains("maybeRotatePendingKey(groupId)") &&
+                manage.contains("GroupAdminFailure.RPC_MISSING") &&
+                manage.contains("GroupBotBadge()")
+        )
+
+        val txbotRpc = File(root, "data/TxBotRpc.kt").readText()
+        assertTrue(
+            "scope words and p_scope builder (§172.0)",
+            txbotRpc.contains(
+                "SCOPE_OWNER_DM_AND_GROUP_MENTION"
+            ) &&
+                txbotRpc.contains("put(\"p_scope\", scope)") &&
+                txbotRpc.contains("fun isGroupScope(")
+        )
+
+        val screen = File(root, "ui/discover/TxBotScreen.kt").readText()
+        assertTrue(
+            "group scope wording by binding scope (§172.5)",
+            screen.contains("R.string.txbot_what_group") &&
+                screen.contains("R.string.txbot_pair_scope_group") &&
+                screen.contains(".txbot_status_scope_group") &&
+                screen.contains("hasGroupScope") &&
+                !screen.contains("R.string.txbot_what_2") &&
+                !screen.contains("R.string.txbot_pair_scope)")
+        )
+
+        val zh08 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2408.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en08Text = File(
+            resDir, "values-en/strings_v2408.xml"
+        ).readText()
+        val en08 = Regex("name=\"([^\"]+)\"")
+            .findAll(en08Text)
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2408 must exist in both locales, same keys (§172.5)",
+            zh08.isNotEmpty() && zh08 == en08 &&
+                zh08.containsAll(
+                    listOf(
+                        "group_bot_join_blocked_title",
+                        "group_bot_join_notice",
+                        "group_bot_badge",
+                        "txbot_what_group",
+                        "txbot_pair_scope_group"
+                    )
+                ) &&
+                !en08Text.contains("'")
+        )
+
+        val schema32 = File(projectRoot, "schema-v32.sql")
+        val schema = schema32.readText()
+        assertTrue(
+            "schema-v32 order, switch, guard, scope, rotation (§172)",
+            schema.contains("v30 → v31 → v32") &&
+                schema.contains(
+                    "add column if not exists bot_join_blocked"
+                ) &&
+                schema.contains(
+                    "add column if not exists key_rotation_pending"
+                ) &&
+                schema.contains("owner_dm_and_group_mention") &&
+                schema.contains(
+                    "drop function if exists " +
+                        "public.txbot_pair_create(text)"
+                ) &&
+                schema.contains(
+                    "p_scope text default " +
+                        "'owner_dm_and_group_mention'"
+                ) &&
+                schema.contains("raise exception 'txbot: bot_join_blocked'") &&
+                schema.contains("group_members_txbot_join_guard") &&
+                schema.contains("groups_txbot_columns_guard") &&
+                schema.contains(
+                    "grant execute on function " +
+                        "public.group_set_bot_join_blocked(uuid, boolean)"
+                ) &&
+                schema.contains(
+                    "grant execute on function " +
+                        "public.group_clear_rotation_pending(uuid)"
+                ) &&
+                schema.contains(
+                    "grant execute on function " +
+                        "public.txbot_is_bot(uuid) to authenticated"
+                ) &&
+                schema.contains(
+                    "grant execute on function " +
+                        "public.txbot_group_bots(uuid) to authenticated"
+                )
+        )
+        assertTrue(
+            "schema-v32 md5 is pinned, both copies identical (§172)",
+            schema32.exists() &&
+                md5Hex(schema32) ==
+                "72410a67a0aef0fe05e7c767234ffed5"
         )
     }
 
+    /**
+     * §172 session pin: version 2.3.108 / vc160, About top,
+     * strings_v2408 about key, schema-v31/v32 md5 pins.
+     */
+    @Test
+    fun v2408_session() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.108 / versionCode 160 (§172)",
+            gradle.contains("versionCode = 160") &&
+                gradle.contains("versionName = \"2.3.108\"")
+        )
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.108 with v2.3.107 as history (§172)",
+            meScreens.contains("Triple(\"v2.3.108\", true, R.string.about_log_2408)") &&
+                meScreens.contains("Triple(\"v2.3.107\", false, R.string.about_log_2407)")
+        )
+        val schema31 = File(projectRoot, "schema-v31.sql")
+        val schema32 = File(projectRoot, "schema-v32.sql")
+        assertTrue(
+            "schema-v31/v32 md5 pinned (§172)",
+            md5Hex(schema31) == "2be9f32938fc7e9694299da3249b6f78" &&
+                md5Hex(schema32) == "72410a67a0aef0fe05e7c767234ffed5"
+        )
+    }
 }

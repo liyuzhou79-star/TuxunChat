@@ -14,7 +14,7 @@ import time
 
 from . import crypto
 from .api import ApiError, ServerNotReady, q
-from .config import AUTH_EMAIL_DOMAIN
+from .config import AUTH_EMAIL_DOMAIN, SCOPE_DM_AND_GROUP, SCOPE_DM_ONLY
 
 PAIR_RE = re.compile(
     r"^tuxunchat://txbot/pair\?v=1&sid="
@@ -104,14 +104,38 @@ def register_bot(api):
 
 
 def pair_once(api, cfg, log=print):
-    """Create one pairing session; return (sid, payload, check_code)."""
+    """Create one pairing session; return (sid, payload, check_code).
+
+    The requested scope rides in p_scope (schema-v32). If the
+    server is still on the old pair_create signature, pairing
+    fails honestly saying the server is one step behind -- the
+    scope is never silently downgraded to owner_dm_only. The
+    only retry without p_scope is when the user explicitly
+    configured owner_dm_only, which is exactly what the old
+    signature would grant anyway.
+    """
+    scope = cfg.get("reply_scope") or SCOPE_DM_AND_GROUP
     try:
         result = api.rpc("txbot_pair_create",
-                         {"p_device_label": cfg["device_label"]})
+                         {"p_device_label": cfg["device_label"],
+                          "p_scope": scope})
     except ServerNotReady:
-        raise RuntimeError(
-            "Server not ready: the TXBot schema (schema-v31) has not "
-            "been run on the server yet. Nothing was bound.")
+        if scope != SCOPE_DM_ONLY:
+            raise RuntimeError(
+                "Server not ready: txbot_pair_create does not "
+                "accept p_scope yet (schema-v32 has not been run "
+                "on the server). Refusing to silently downgrade "
+                "the requested scope %s; ask the server owner to "
+                "run schema-v31 then schema-v32, then pair again. "
+                "Nothing was bound." % scope)
+        try:
+            result = api.rpc("txbot_pair_create",
+                             {"p_device_label": cfg["device_label"]})
+        except ServerNotReady:
+            raise RuntimeError(
+                "Server not ready: the TXBot schema (schema-v31) "
+                "has not been run on the server yet. Nothing was "
+                "bound.")
     if isinstance(result, list):
         result = result[0] if result else {}
     sid, code = result.get("sid"), result.get("code")
@@ -146,6 +170,10 @@ def wait_for_pairing(api, state, cfg, log=print, timeout_seconds=1800):
         log(payload)
         log("Check code (must match the app confirmation page): %s"
             % check_code)
+        log("Requested scope: %s (the confirmation page must say "
+            "the same; group @ is included only for "
+            "owner_dm_and_group_mention)"
+            % (cfg.get("reply_scope") or SCOPE_DM_AND_GROUP))
         log("Open TuxunChat > Discover > TXBot > Scan to bind, "
             "then confirm. Waiting ...")
         while time.time() < deadline:

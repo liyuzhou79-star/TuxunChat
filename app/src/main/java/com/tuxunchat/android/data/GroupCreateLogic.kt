@@ -59,6 +59,16 @@ object GroupCreateLogic {
      * message (a local crypto failure names itself there),
      * else a plain dash rather than an empty bracket.
      */
+    /**
+     * §172.1: the schema-v32 join guard refused a bot because
+     * the owner turned on "no AI bots may join". The server
+     * raises the exact word `txbot: bot_join_blocked`; the
+     * invite surfaces name that fact instead of flattening it
+     * into the generic refused line.
+     */
+    fun isBotJoinBlocked(errorText: String?): Boolean =
+        errorText.orEmpty().lowercase().contains("txbot: bot_join_blocked")
+
     fun detailOf(serverCode: String?, errorMessage: String?): String =
         serverCode?.takeIf { it.isNotBlank() }
             ?: errorMessage?.trim()?.takeIf { it.isNotEmpty() }

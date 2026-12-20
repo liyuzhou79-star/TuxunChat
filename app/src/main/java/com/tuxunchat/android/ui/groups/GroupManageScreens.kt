@@ -103,6 +103,9 @@ fun GroupManageScreen(
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val groupsFlow by app.groups.myGroups.collectAsState()
+    // §172.3: bot member ids for the roster marker.
+    val botMemberIdsByGroup by app.groups.botMemberIds.collectAsState()
+    val botMemberIds = botMemberIdsByGroup[groupId] ?: emptySet()
     val groupConvStates by app.groupStore.convStates.collectAsState()
     var group by remember { mutableStateOf<GroupRow?>(null) }
     var members by remember { mutableStateOf<List<GroupMemberRow>>(emptyList()) }
@@ -193,6 +196,12 @@ fun GroupManageScreen(
             group = app.groups.groupById(groupId)
         }
         refreshPendingCount()
+        // §172.2: opening the manage page is the other
+        // rotation entry — owner/admin rotates a pending key
+        // in the background, the page itself never waits.
+        scope.launch {
+            runCatching { app.groups.maybeRotatePendingKey(groupId) }
+        }
     }
 
     // Audit U11: an Error (not just an Exception) escaping an entry
@@ -258,6 +267,7 @@ fun GroupManageScreen(
     val adminFailNetworkText = stringResource(com.tuxunchat.android.R.string.gmanage_fail_network)
     val adminFailPermissionText = stringResource(com.tuxunchat.android.R.string.gmanage_fail_permission)
     val adminFailNotMemberText = stringResource(com.tuxunchat.android.R.string.gmanage_fail_not_member)
+    val adminFailServerStepText = stringResource(com.tuxunchat.android.R.string.group_bot_server_step)
 
     // Audit D2: a failed management RPC names its failure class
     // (the repository classified it) instead of one blanket line.
@@ -269,6 +279,9 @@ fun GroupManageScreen(
                 adminFailPermissionText
             com.tuxunchat.android.data.GroupAdminFailure.NOT_MEMBER ->
                 adminFailNotMemberText
+            // §172.1: schema-v32 not run yet — say so plainly.
+            com.tuxunchat.android.data.GroupAdminFailure.RPC_MISSING ->
+                adminFailServerStepText
             else -> actionFailedText
         }
 
@@ -321,6 +334,7 @@ fun GroupManageScreen(
                             app = app,
                             group = current,
                             members = members,
+                            botMemberIds = botMemberIds,
                             profiles = profiles,
                             myId = myProfile.id,
                             muted = groupConvStates[groupId]?.muted == true,
@@ -359,6 +373,23 @@ fun GroupManageScreen(
                                 app.haptics.perform(HapticLevel.L2)
                                 scope.launch {
                                     if (!app.groups.setAllMuted(groupId, checked)) {
+                                        reportFailed(adminFailedText())
+                                    }
+                                }
+                            },
+                            onToggleBotJoinBlocked = { checked ->
+                                app.haptics.perform(HapticLevel.L2)
+                                scope.launch {
+                                    // §172.1: success flips the
+                                    // cached row (the switch
+                                    // follows it); failure keeps
+                                    // the switch where it was
+                                    // and says why, including
+                                    // the server-step case.
+                                    if (!app.groups.setBotJoinBlocked(
+                                            groupId, checked
+                                        )
+                                    ) {
                                         reportFailed(adminFailedText())
                                     }
                                 }
@@ -791,6 +822,8 @@ private fun GroupManageBody(
     app: TuxunChatApp,
     group: GroupRow,
     members: List<GroupMemberRow>,
+    // §172.3: bot member ids for the roster marker.
+    botMemberIds: Set<String> = emptySet(),
     profiles: Map<String, Profile>,
     myId: String,
     muted: Boolean,
@@ -806,6 +839,7 @@ private fun GroupManageBody(
     onAnnouncementClick: () -> Unit = {},
     onNicknameClick: () -> Unit = {},
     onToggleAllMuted: (Boolean) -> Unit = {},
+    onToggleBotJoinBlocked: (Boolean) -> Unit = {},
     onOpenChatFiles: () -> Unit = {},
     onOpenHistory: () -> Unit = {},
     onClearClick: () -> Unit = {},
@@ -969,6 +1003,38 @@ private fun GroupManageBody(
                         }
                     )
                     GroupDivider(16.dp)
+                    // §172.1: the owner switch "no AI bots may
+                    // join", same card as all-member mute.
+                    // Non-owners see it read-only; the switch
+                    // follows the cached group row, which the
+                    // repository flips only after the RPC lands.
+                    ListItem(
+                        colors = CardRowColors(),
+                        headlineContent = {
+                            Text(
+                                stringResource(
+                                    com.tuxunchat.android.R.string
+                                        .group_bot_join_blocked_title
+                                )
+                            )
+                        },
+                        supportingContent = {
+                            Text(
+                                stringResource(
+                                    com.tuxunchat.android.R.string
+                                        .group_bot_join_blocked_sub
+                                )
+                            )
+                        },
+                        trailingContent = {
+                            Switch(
+                                checked = group.botJoinBlocked,
+                                enabled = iAmOwner,
+                                onCheckedChange = onToggleBotJoinBlocked
+                            )
+                        }
+                    )
+                    GroupDivider(16.dp)
                     ListItem(
                         colors = CardRowColors(),
                         headlineContent = {
@@ -1082,6 +1148,7 @@ private fun GroupManageBody(
                             members = members,
                             myId = myId,
                             iAmOwner = iAmOwner,
+                            botMemberIds = botMemberIds,
                             rowCells = listOf(null),
                             onInviteClick = onInviteClick,
                             onKickTarget = onKickTarget,
@@ -1111,6 +1178,7 @@ private fun GroupManageBody(
                                     members = members,
                                     myId = myId,
                                     iAmOwner = iAmOwner,
+                                    botMemberIds = botMemberIds,
                                     rowCells = rowCells,
                                     onInviteClick = onInviteClick,
                                     onKickTarget = onKickTarget,
@@ -1171,6 +1239,8 @@ private fun MemberGridRow(
     members: List<GroupMemberRow>,
     myId: String,
     iAmOwner: Boolean,
+    // §172.3: bot member ids for the tile marker.
+    botMemberIds: Set<String> = emptySet(),
     rowCells: List<Pair<GroupMemberRow, Profile>?>,
     onInviteClick: () -> Unit,
     onKickTarget: (Profile) -> Unit,
@@ -1213,6 +1283,7 @@ private fun MemberGridRow(
                     isAdminMember = cell.first.role ==
                         GroupMemberRow.ROLE_ADMIN,
                     isMe = cell.first.userId == myId,
+                    isBot = cell.first.userId in botMemberIds,
                     memberMuted = cell.first.isMuted(
                         System.currentTimeMillis()
                     ),
@@ -1277,6 +1348,8 @@ private fun MemberTile(
     isMe: Boolean = false,
     memberMuted: Boolean = false,
     mutedUntilText: String? = null,
+    // §172.3: registered AI bot — marker under the name.
+    isBot: Boolean = false,
     canTransfer: Boolean = false,
     onToggleAdmin: () -> Unit = {},
     onToggleMuteMember: (Long?) -> Unit = {},
@@ -1425,7 +1498,15 @@ private fun MemberTile(
         // the avatar-corner owner chip is gone, so the member list,
         // the group profile page and the chat bubble all render
         // the same badge in the same place.
-        GroupRoleBadge(member.role)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            GroupRoleBadge(member.role)
+            if (isBot) {
+                GroupBotBadge()
+            }
+        }
         if (mutedUntilText != null) {
             Text(
                 mutedUntilText,

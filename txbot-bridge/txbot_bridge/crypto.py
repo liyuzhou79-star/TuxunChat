@@ -4,10 +4,10 @@ Wire formats (standard Base64 everywhere):
   1:1 text   v1:<b64 nonce 24B>:<b64 crypto_box_easy ciphertext>
   group key  gw1:<b64 nonce>:<b64 crypto_box wrapped 32B key>
   group text gv1:<key_version>:<b64 nonce>:<b64 secretbox ciphertext>
-Text envelope: bare plaintext, or env2:<json> with body "b" and
-mentions "m" (same shape as TextEnvelope.kt). This stage only
-sends/receives owner DMs; group helpers exist for format parity
-and are covered by the shared test vectors.
+Text envelope: bare plaintext, or env2:<json> with body "b",
+mentions "m", mention-all "ma" and kind "k" (same shape as
+TextEnvelope.kt). Group replies only trigger on an explicit "m"
+mention of the bot; "ma" (@everyone) never triggers a reply.
 """
 import base64
 import hashlib
@@ -96,6 +96,23 @@ def encrypt_group_text(plain: str, group_key: bytes, key_version: int,
     return "gv1:%d:%s:%s" % (key_version, b64(nonce), b64(enc.ciphertext))
 
 
+def parse_group_version(payload: str):
+    """Key version of a gv1 payload, or None when not gv1-shaped.
+
+    The poller uses this to look the right cached group key up
+    before attempting decryption; a missing version means the
+    group cursor must wait for a key sync instead of skipping.
+    """
+    try:
+        parts = (payload or "").strip().split(":")
+        if len(parts) != 4 or parts[0] != "gv1":
+            return None
+        version = int(parts[1])
+        return version if version >= 1 else None
+    except Exception:
+        return None
+
+
 def decrypt_group_text(payload: str, group_key: bytes):
     try:
         parts = payload.strip().split(":")
@@ -111,17 +128,29 @@ def decrypt_group_text(payload: str, group_key: bytes):
         return None
 
 
-def encode_envelope(body: str, mentions=None) -> str:
+def encode_envelope(body: str, mentions=None, mention_all=False,
+                    kind=None) -> str:
     """Bare text stays bare (legacy shape); mentions ride in env2."""
-    if not mentions:
+    if not mentions and not mention_all and not kind:
         return body
+    obj = {"b": body, "m": list(mentions or [])}
+    if mention_all:
+        obj["ma"] = True
+    if kind:
+        obj["k"] = kind
     return "env2:" + json.dumps(
-        {"b": body, "m": list(mentions)}, ensure_ascii=False,
-        separators=(",", ":"))
+        obj, ensure_ascii=False, separators=(",", ":"))
 
 
-def decode_envelope(plain: str):
-    """Return (body, mentions, kind). Anything unparsable is body."""
+def decode_envelope_full(plain: str) -> dict:
+    """Decode env2 keeping m / ma / kind.
+
+    Returns {body, mentions, mention_all, kind}. Anything
+    unparsable is treated as a bare body with no mentions, so a
+    malformed envelope can never fake an @ of the bot.
+    """
+    result = {"body": plain, "mentions": [], "mention_all": False,
+              "kind": None}
     if plain.startswith("env2:"):
         try:
             obj = json.loads(plain[5:])
@@ -129,7 +158,20 @@ def decode_envelope(plain: str):
                 mentions = obj.get("m") or []
                 if not isinstance(mentions, list):
                     mentions = []
-                return obj["b"], [str(x) for x in mentions], obj.get("k")
+                kind = obj.get("k")
+                result = {
+                    "body": obj["b"],
+                    "mentions": [str(x) for x in mentions],
+                    "mention_all": obj.get("ma") is True,
+                    "kind": kind if isinstance(kind, str) and kind
+                    else None,
+                }
         except Exception:
             pass
-    return plain, [], None
+    return result
+
+
+def decode_envelope(plain: str):
+    """Return (body, mentions, kind). Anything unparsable is body."""
+    env = decode_envelope_full(plain)
+    return env["body"], env["mentions"], env["kind"]

@@ -151,6 +151,10 @@ fun GroupChatScreen(
     var members by remember {
         mutableStateOf<List<com.tuxunchat.android.data.GroupMemberRow>>(emptyList())
     }
+    // §172.3: bot member ids for the name-row marker, fed by
+    // loadMembers through txbot_group_bots. Empty pre-v32.
+    val botMemberIdsByGroup by app.groups.botMemberIds.collectAsState()
+    val botMemberIds = botMemberIdsByGroup[groupId] ?: emptySet()
 
     val allMessages by app.groupStore.messages.collectAsState()
     // §74.7: own-bubble colour, collected once by the host like
@@ -1130,6 +1134,7 @@ fun GroupChatScreen(
                     // joins) never render and never join selection.
                     decoded == null || decoded.isPat || decoded.isCallLog ||
                         decoded.isBurnSet || decoded.isMuteNotice ||
+                        decoded.isBotJoin ||
                         decoded.isGroupDataRow ||
                         decoded.isPoll || decoded.isChain
                 }
@@ -1274,7 +1279,8 @@ fun GroupChatScreen(
             messages.mapNotNull { message ->
                 val centered = message.isRecalled ||
                     (app.groups.decryptEnvelope(message)?.let {
-                        it.isBurnSet || it.isMuteNotice || it.isPat
+                        it.isBurnSet || it.isMuteNotice || it.isPat ||
+                            it.isBotJoin
                     } == true)
                 if (centered) message.id else null
             }.toSet()
@@ -2263,7 +2269,20 @@ fun GroupChatScreen(
                     ) { member ->
                         androidx.compose.material3.ListItem(
                             headlineContent = {
-                                Text(groupDisplayName(member.userId))
+                                Row(
+                                    verticalAlignment =
+                                        Alignment.CenterVertically
+                                ) {
+                                    Text(groupDisplayName(member.userId))
+                                    // §172.3: the bot marker rides
+                                    // the @ picker too — picking
+                                    // who to @ is exactly where a
+                                    // bot must not pass as a person.
+                                    if (member.userId in botMemberIds) {
+                                        Spacer(Modifier.width(6.dp))
+                                        GroupBotBadge()
+                                    }
+                                }
                             },
                             modifier = Modifier.combinedClickable(
                                 onClick = {
@@ -3180,6 +3199,8 @@ private fun GroupMessageList(
                             senderMember = members.firstOrNull {
                                 it.userId == item.message.senderId
                             },
+                            senderIsBot =
+                                item.message.senderId in botMemberIds,
                             myName = myName,
                             hasKey = hasKey,
                             fresh = seen != null && item.message.isMine(myId) &&
@@ -3338,6 +3359,10 @@ private fun GroupMessageBubble(
      * Null when the sender is no longer a member: the name then
      * renders bare, no badge invented. */
     senderMember: com.tuxunchat.android.data.GroupMemberRow? = null,
+    /** §172.3: the sender is a registered AI bot — the name
+     * row carries the non-removable bot marker. Before the
+     * lambda params (trailing-lambda rule). */
+    senderIsBot: Boolean = false,
     /**
      * §110: message pinning — [isPinned] is true when this row is
      * pinned in this conversation; [onPin] carries the entry the
@@ -3590,6 +3615,26 @@ private fun GroupMessageBubble(
         }
         return
     }
+    if (decoded?.isBotJoin == true) {
+        // §172.3: the bot-join informed-consent line, same
+        // shape as the mute line — the bot name is a snapshot
+        // from the inviter client.
+        Box(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            centeredLine(
+                text = stringResource(
+                    com.tuxunchat.android.R.string.group_bot_join_notice,
+                    decoded.botName?.takeIf { it.isNotBlank() }
+                        ?: stringResource(
+                            com.tuxunchat.android.R.string.group_bot_badge
+                        )
+                )
+            )
+        }
+        return
+    }
     if (decoded?.isPat == true) {
         val pat = decoded
         // §29.3/§76.5: same wording as the one-to-one bubbles via
@@ -3804,6 +3849,10 @@ private fun GroupMessageBubble(
                         ) {
                             Spacer(Modifier.width(4.dp))
                             GroupRoleBadge(senderMember.role)
+                        }
+                        if (senderIsBot) {
+                            Spacer(Modifier.width(4.dp))
+                            GroupBotBadge()
                         }
                         if (senderMutedText != null) {
                             Text(

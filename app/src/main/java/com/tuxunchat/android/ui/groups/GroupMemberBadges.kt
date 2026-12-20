@@ -50,3 +50,27 @@ fun GroupRoleBadge(role: String, modifier: Modifier = Modifier) {
         else -> Unit
     }
 }
+
+/**
+ * The bot marker (§172.3): a member who is a registered AI
+ * bot carries this chip next to their name in the member
+ * list and on the chat bubble name row. It cannot be turned
+ * off — members must be able to tell a bot from a person at
+ * a glance. Secondary-container colours keep it distinct
+ * from the owner/admin role chips.
+ */
+@Composable
+fun GroupBotBadge(modifier: Modifier = Modifier) {
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        modifier = modifier
+    ) {
+        Text(
+            stringResource(com.tuxunchat.android.R.string.group_bot_badge),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+        )
+    }
+}

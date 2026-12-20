@@ -150,6 +150,60 @@ class GroupRpcParamsTest {
         )
     }
 
+    // ---- schema-v32 TXBot group RPCs (§172) ----
+
+    @Test
+    fun botJoinBlockedUsesSchemaV32Names() {
+        val params = GroupRpcParams.botJoinBlocked("g1", true)
+        assertEquals(setOf("p_group_id", "p_blocked"), params.keys)
+        assertEquals("g1", (params["p_group_id"] as JsonPrimitive).content)
+        assertEquals("true", (params["p_blocked"] as JsonPrimitive).content)
+    }
+
+    @Test
+    fun clearRotationPendingUsesSchemaV32Names() {
+        val params = GroupRpcParams.clearRotationPending("g1")
+        assertEquals(setOf("p_group_id"), params.keys)
+    }
+
+    @Test
+    fun txbotIsBotUsesSchemaV32Names() {
+        val params = GroupRpcParams.txbotIsBot("u1")
+        assertEquals(setOf("p_user_id"), params.keys)
+        assertEquals("u1", (params["p_user_id"] as JsonPrimitive).content)
+    }
+
+    @Test
+    fun txbotGroupBotsUsesSchemaV32Names() {
+        val params = GroupRpcParams.txbotGroupBots("g1")
+        assertEquals(setOf("p_group_id"), params.keys)
+    }
+
+    @Test
+    fun classifyMissingRpcAsServerStep() {
+        // §172.1: schema-v32 not run yet must read as the
+        // server-step class, not a generic failure.
+        assertEquals(
+            GroupAdminFailure.RPC_MISSING,
+            GroupAdminFailureLogic.classify(
+                "Could not find the function public." +
+                    "group_set_bot_join_blocked in the schema cache",
+                false
+            )
+        )
+        assertEquals(
+            GroupAdminFailure.RPC_MISSING,
+            GroupAdminFailureLogic.classify("PGRST202", false)
+        )
+        assertEquals(
+            GroupAdminFailure.NO_PERMISSION,
+            GroupAdminFailureLogic.classify(
+                "only the group owner can set bot join blocked",
+                false
+            )
+        )
+    }
+
     @Test
     fun createGroupEmptyListStillShaped() {
         // The ≥2-invitee rule lives in the client (createGroup),

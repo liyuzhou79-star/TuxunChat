@@ -45,6 +45,40 @@ class EnvelopeKindsTest {
     }
 
     @Test
+    fun botJoinRoundTrips() {
+        // §172.3: the bot-join system line carries the bot
+        // name snapshot in bn and nothing else.
+        val encoded = TextEnvelope.encodeBotJoin("鲸鲸助手")
+        assertTrue(encoded.contains("\"bn\":\"鲸鲸助手\""))
+        val decoded = TextEnvelope.decode(encoded)
+        assertTrue(decoded.isBotJoin)
+        assertEquals("botjoin", decoded.kind)
+        assertEquals("鲸鲸助手", decoded.botName)
+        assertEquals("", decoded.body)
+        assertFalse(decoded.isMuteNotice)
+        assertFalse(decoded.isPlainText)
+    }
+
+    @Test
+    fun botJoinBlankNameStillDecodes() {
+        val decoded = TextEnvelope.decode(TextEnvelope.encodeBotJoin(""))
+        assertTrue(decoded.isBotJoin)
+        assertEquals("", decoded.botName)
+    }
+
+    @Test
+    fun unknownKindDegradesWithoutCrashing() {
+        // §172.3: an old build meeting a kind it does not know
+        // keeps the envelope (kind + body), never crashes.
+        val decoded = TextEnvelope.decode(
+            "env2:{\"b\":\"\",\"k\":\"futurekind\",\"bn\":\"x\"}"
+        )
+        assertEquals("futurekind", decoded.kind)
+        assertFalse(decoded.isBotJoin)
+        assertFalse(decoded.isPlainText)
+    }
+
+    @Test
     fun contactCardRoundTrips() {
         val card = ContactCard(
             userId = "user-9",

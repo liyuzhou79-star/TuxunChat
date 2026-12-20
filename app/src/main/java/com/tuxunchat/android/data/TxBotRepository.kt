@@ -36,7 +36,10 @@ class TxBotRepository {
         val scope: String = "",
         val lastSeenMs: Long = 0L,
         val boundAtMs: Long = 0L
-    )
+    ) {
+        /** §172: the binding includes group @ replies. */
+        val hasGroupScope: Boolean get() = TxBotRpc.isGroupScope(scope)
+    }
 
     /** What the confirm page shows — all of it server-returned. */
     data class PairPreview(
@@ -53,7 +56,10 @@ class TxBotRepository {
         /** Short check code the bridge shows too; compare before confirming. */
         val checkCode: String = "",
         val expiresAtMs: Long = 0L
-    )
+    ) {
+        /** §172: this pairing grants group @ replies too. */
+        val hasGroupScope: Boolean get() = TxBotRpc.isGroupScope(scope)
+    }
 
     /** Why a TXBot call failed, in user-presentable classes. */
     enum class Failure {

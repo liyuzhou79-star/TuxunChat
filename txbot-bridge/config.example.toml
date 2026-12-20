@@ -11,13 +11,23 @@ device_label = "My AI computer"
 # Bot display name in TuxunChat (a Bot marker is always shown).
 bot_display_name = "TXBot"
 poll_interval_seconds = 5
-# This version only supports owner_dm_only.
-reply_scope = "owner_dm_only"
+# Scope requested at pairing time. owner_dm_and_group_mention
+# (default) asks for owner DM + group @; the owner confirms the
+# wider scope on the pairing page. owner_dm_only keeps the bot
+# DM-only. The server-side scope is authoritative either way:
+# an old owner_dm_only binding never answers in groups until
+# the owner re-pairs and confirms the new scope.
+reply_scope = "owner_dm_and_group_mention"
 # state_dir = ""   # default: ~/.local/state/tuxunchat-txbot
 
 [limits]
 max_input_chars = 4000
 cooldown_seconds = 2
+# Minimum seconds between two replies in the same group.
+group_cooldown_seconds = 10
+# Group messages held behind a missing group key before the
+# bridge skips them (logged) instead of stalling the group.
+group_missing_key_backlog_limit = 100
 
 [adapter]
 # file_inbox: bridge writes inbox/*.json, your AI writes

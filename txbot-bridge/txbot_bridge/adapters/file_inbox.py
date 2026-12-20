@@ -2,8 +2,10 @@
 
 Bridge writes inbox/<batch_key>.json, then waits for
 outbox/<batch_key>.json containing {"reply": "..."}.
-Input JSON: batch_key, conversation, sender_id, text, messages,
-mentioned. Output JSON: {"reply": "text"} (empty reply = stay
+Input JSON: batch_key, conversation (owner_dm or group),
+sender_id, group_id (group batches only), text, messages,
+mentioned. Group batches only ever contain explicit @
+messages; non-@ group plaintext never reaches the inbox. Output JSON: {"reply": "text"} (empty reply = stay
 silent for this batch).
 """
 import json

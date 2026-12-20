@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="group_bot_join_blocked_title">禁止 AI 机器人入群</string>
+    <string name="group_bot_join_blocked_sub">开着时，任何人都拉不进 AI 机器人；只有群主能改这个开关</string>
+    <string name="group_bot_server_step">服务器还差一步，这个开关要等服务器开通后才能改</string>
+    <string name="group_bot_join_blocked_notice">群主已禁止 AI 机器人入群</string>
+    <string name="group_bot_join_notice">%1$s 是 AI 机器人，能解密本群消息，仅在被 @ 时回复</string>
+    <string name="group_bot_badge">机器人</string>
+    <string name="txbot_what_group">拉进群聊后 @ 它，它只在被 @ 时回复，不 @ 不插话</string>
+    <string name="txbot_privacy_group_owner">群主可以在群管理里禁止 AI 机器人入群；解绑或删除 Bot 后，它会被移出所有群，群密钥随即轮换</string>
+    <string name="txbot_status_scope_group">当前权限：回复你的私聊，群里被 @ 时回复</string>
+    <string name="txbot_status_scope_dm_upgrade">当前权限：仅回复你的私聊。想让它在群里被 @ 时也回复，让你的 AI 重新生成二维码，扫码确认升级</string>
+    <string name="txbot_pair_scope_group">权限：回复你的私聊；被拉进群后仅在被 @ 时回复。它能解密所在群的消息，拉进群前请让群成员知情</string>
+    <string name="txbot_pair_scope_dm">权限：仅回复你的私聊，这次不含群聊回复</string>
+    <string name="txbot_pair_done_body_group">这个 Bot 已经只归你所有，可以私聊，也可以把它拉进群聊 @ 它。</string>
+    <string name="txbot_unbind_body_group">解绑后 Bot 立即停止回复，并会被移出所有群聊，群密钥随即轮换；聊天记录保留。想再绑，需要让你的 AI 重新生成二维码扫码确认。</string>
+    <string name="txbot_delete_body_group">删除后这个 Bot 的账号和绑定关系都会去掉，它会被移出所有群聊，群密钥随即轮换，不能恢复。聊天记录保留。想再用，需要重新接入一个新的 Bot。</string>
+    <string name="about_log_2408">TXBot 现在可以进群了：把你自己的 Bot 拉进群聊，在群里 @ 它时它会回复，不 @ 不插话。Bot 进群时群里会出现系统提示，成员名单里也带机器人标记，大家都知情；它能解密所在群的消息，所以群主可以在群管理里打开「禁止 AI 机器人入群」，开着时谁都拉不进机器人。解绑或删除 Bot 后，它会被自动移出所有群，群密钥随之轮换。以前只授权私聊的 Bot，要重新扫码确认一次才会开放群里 @。服务器还没开通这一步时，页面会如实说明，不会假装能用。</string>
+</resources>

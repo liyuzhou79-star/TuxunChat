@@ -1,4 +1,4 @@
-bridge_version=2.3.107
-app_version=2.3.107
-schema=schema-v31 (must be run after schema-v30)
-scope=owner_dm_only
+bridge_version=2.3.108
+app_version=2.3.108
+schema=schema-v31 + schema-v32 (run schema-v30, then v31, then v32)
+scope=owner_dm_and_group_mention (owner_dm_only bindings stay DM-only)

@@ -154,7 +154,14 @@ private data class EnvelopeJson(
      * from before 2.3.50 — which render the row as plain text —
      * still see the corrected text instead of an empty bubble.
      */
-    @SerialName("ei") val editTargetId: String? = null
+    @SerialName("ei") val editTargetId: String? = null,
+    /**
+     * Bot-join system line (§172.3): the bot display-name
+     * snapshot. Older builds ignore the key and the unknown
+     * kind, degrading to an empty system row instead of
+     * crashing — the documented unknown-kind behaviour.
+     */
+    @SerialName("bn") val botName: String? = null
 )
 
 /** A location payload carried by a kind="loc" envelope (§18.11). */
@@ -258,7 +265,9 @@ object TextEnvelope {
         /** Merged forward (§112.1): the source conversation's display-name snapshot. */
         val mergeSourceName: String? = null,
         /** Message edit (§113.1): the id of the message this row rewrites. */
-        val editTargetId: String? = null
+        val editTargetId: String? = null,
+        /** Bot-join system line (§172.3): the bot name snapshot. */
+        val botName: String? = null
     ) {
         val isPat: Boolean get() = kind == KIND_PAT
         val isCard: Boolean get() = kind == KIND_CARD && card != null
@@ -267,6 +276,8 @@ object TextEnvelope {
         val isBurnSet: Boolean get() = kind == KIND_BURNSET
         /** §97.2: a mute / unmute system line (the target name rides in [muteTarget]). */
         val isMuteNotice: Boolean get() = kind == KIND_MUTESET || kind == KIND_MUTELIFT
+        /** §172.3: a bot joined the group — the informed-consent system line. */
+        val isBotJoin: Boolean get() = kind == KIND_BOTJOIN
         val isTempInvite: Boolean get() = kind == KIND_TEMPINVITE
         val hasSpoiler: Boolean get() = spoilerRanges.isNotEmpty()
         val isPoll: Boolean get() = kind == KIND_POLL && pollId != null
@@ -383,6 +394,7 @@ object TextEnvelope {
     const val KIND_MERGE_FORWARD = "mergefwd"
     const val MERGE_SUMMARY = "[聊天记录]"
     const val KIND_MSG_EDIT = "msgedit"
+    const val KIND_BOTJOIN = "botjoin"
     const val LOCATION_SUMMARY = "[位置]"
     const val CALL_SUMMARY = "[通话]"
     const val POLL_SUMMARY = "[投票]"
@@ -464,6 +476,23 @@ object TextEnvelope {
                 body = "",
                 kind = KIND_MUTELIFT,
                 muteTarget = targetName
+            )
+        )
+
+    /**
+     * A bot-join system line (§172.3): carries the bot display
+     * name snapshot, so every member sees the same informed
+     * line ("X is an AI bot, can decrypt this group, replies
+     * only when @-mentioned"). Posted by the inviter client
+     * after a successful invite, best-effort.
+     */
+    fun encodeBotJoin(botName: String): String =
+        PREFIX + json.encodeToString(
+            EnvelopeJson.serializer(),
+            EnvelopeJson(
+                body = "",
+                kind = KIND_BOTJOIN,
+                botName = botName
             )
         )
 
@@ -869,7 +898,8 @@ object TextEnvelope {
                 collectionAmount = parsed.collectionAmount,
                 mergeItems = parsed.mergeItems,
                 mergeSourceName = parsed.mergeSourceName,
-                editTargetId = parsed.editTargetId
+                editTargetId = parsed.editTargetId,
+                botName = parsed.botName
             )
         }
     }
