@@ -38,7 +38,7 @@ Bot 是独立账号，不会冒充你本人。它只看发给它的私聊和它�
 - APK：给手机安装 TuxunChat；
 - TXBot ZIP：给你的 AI 读取和运行。普通聊天用户不需要下载 ZIP，想接自己的 AI 时再下载。
 
-ZIP 运行包已在发布页提供（TuxunChat-TXBot-Bridge-2.3.108.zip），源码在仓库 txbot-bridge/ 目录。服务器还没开通绑定时，App 页面和桥都会如实说明还差一步，不会假装能绑。
+ZIP 运行包已在发布页提供（TuxunChat-TXBot-Bridge-2.3.108.zip），源码在仓库 txbot-bridge/ 目录。私聊绑定服务器已经开通；群功能还差服务器下一步，没开通前 App 页面和桥都会如实说明还差一步，不会假装能用。
 
 ## 构建
 
