@@ -3155,7 +3155,7 @@ class StructureGuardTest {
             "Outbox permanent-failure skip, both stores (§62 F7)",
             File(root, "data/OutboxLogic.kt").readText()
                 .contains("fun maySkipFailedRow") &&
-                chatRepo.contains("OutboxLogic.maySkipFailedRow(lastSendFailure)") &&
+                chatRepo.contains("lastSendFailureFor(row.peerId(me))") &&
                 groupRepo.contains("OutboxLogic.maySkipFailedRow(lastSendFailureKind)") &&
                 groupRepo.contains("SendFailureLogic.classify")
         )
