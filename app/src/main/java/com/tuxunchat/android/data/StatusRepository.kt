@@ -1,5 +1,7 @@
 package com.tuxunchat.android.data
 
+import com.tuxunchat.android.util.AppLog
+
 import android.content.Context
 import com.tuxunchat.android.R
 import com.tuxunchat.android.util.Str
@@ -82,7 +84,7 @@ class StatusRepository(context: Context) {
                 val expiresMs = ChatLogic.parseIsoMs(row.expiresAt)
                 expiresMs <= 0L || expiresMs > System.currentTimeMillis()
             }
-        }.getOrNull()
+        }.onFailure { AppLog.record("status-read", it) }.getOrNull()
     }
 
     /**
@@ -109,7 +111,8 @@ class StatusRepository(context: Context) {
             val uploaded = runCatching {
                 client.storage.from(MomentsRepository.BUCKET).upload(imagePath, imageJpeg)
                 true
-            }.getOrDefault(false)
+            }.onFailure { AppLog.record("status-upload", it) }
+                .getOrDefault(false)
             if (!uploaded) {
                 return StatusOutcome.Failed(
                     Str.get(R.string.status_publish_failed)

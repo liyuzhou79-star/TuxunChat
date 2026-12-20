@@ -408,20 +408,23 @@ private fun IncomingCallPage(app: TuxunChatApp, state: CallState.Incoming, peer:
                 result[android.Manifest.permission.RECORD_AUDIO] == true
             val cameraGranted =
                 result[android.Manifest.permission.CAMERA] == true
+            // §175.5: this callback belongs to the ring that
+            // opened the dialog — if it ended and another call
+            // is ringing, do not accept/reject the new one.
             when {
                 !micGranted -> {
                     android.widget.Toast.makeText(
                         context, micNeededText, android.widget.Toast.LENGTH_SHORT
                     ).show()
-                    app.callController.reject()
+                    app.callController.rejectFor(state.peerId)
                 }
                 state.video && !cameraGranted -> {
                     android.widget.Toast.makeText(
                         context, cameraOffText, android.widget.Toast.LENGTH_SHORT
                     ).show()
-                    app.callController.accept()
+                    app.callController.acceptFor(state.peerId)
                 }
-                else -> app.callController.accept()
+                else -> app.callController.acceptFor(state.peerId)
             }
         }
     fun acceptWithPermissionGate() {
@@ -599,7 +602,11 @@ private fun InCallPage(
                 .StartActivityForResult()
         ) { result ->
             if (result.resultCode == android.app.Activity.RESULT_OK) {
-                controller.startScreenShare(result.resultCode, result.data)
+                // §175.5: consent spends only on this call.
+                controller.startScreenShareFor(
+                    result.resultCode, result.data,
+                    state.peerId, state.startedMs
+                )
             }
         }
 

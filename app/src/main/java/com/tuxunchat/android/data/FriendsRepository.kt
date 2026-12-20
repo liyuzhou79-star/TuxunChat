@@ -1,5 +1,7 @@
 package com.tuxunchat.android.data
 
+import com.tuxunchat.android.util.AppLog
+
 import com.tuxunchat.android.R
 import com.tuxunchat.android.util.Str
 
@@ -209,7 +211,8 @@ class FriendsRepository {
                     filter { ilike("tchat_id", "$pattern%") }
                 }.decodeList<Profile>()
                 tExact + tPrefix
-            }.getOrDefault(emptyList())
+            }.onFailure { AppLog.record("friends-search-tchatid", it) }
+                .getOrDefault(emptyList())
             val merged = (exact + prefix + byTChatId).distinctBy { it.id }
             RepoOutcome.Ok(SearchOrdering.order(query, merged))
         } catch (e: Exception) {

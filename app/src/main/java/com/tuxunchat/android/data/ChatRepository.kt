@@ -28,7 +28,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Base64
@@ -132,8 +134,49 @@ class ChatRepository(
      * message twice. The second caller now returns at once;
      * the first retry's outcome stands.
      */
-    private val retryInFlight =
-        java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    // §175.8: one send at a time per peer (order), peers never
+    // block each other; retry callers share one Deferred.
+    private val peerSendMutexes = ConcurrentHashMap<String, Mutex>()
+    private val retryDeferreds =
+        ConcurrentHashMap<String, kotlinx.coroutines.Deferred<Boolean>>()
+    private val lastOutcomeByPeer = ConcurrentHashMap<String, SendOutcome>()
+
+    private fun peerSendMutex(peerId: String): Mutex =
+        peerSendMutexes.getOrPut(peerId) { Mutex() }
+
+    /** §175.8: the typed outcome of the last send to [peerId]. */
+    fun lastSendOutcomeFor(peerId: String): SendOutcome? =
+        lastOutcomeByPeer[peerId]
+
+    fun lastSendFailureFor(peerId: String): SendFailureKind? =
+        lastOutcomeByPeer[peerId]?.failureKind
+
+    private suspend fun queuedSend(
+        peerId: String,
+        block: suspend () -> Boolean
+    ): Boolean {
+        val accountAtEnqueue = myId()
+        return peerSendMutex(peerId).withLock {
+            // A send queued under one account must never leave
+            // under the next account after a switch.
+            if (accountAtEnqueue != null && myId() != accountAtEnqueue) {
+                val outcome = SendOutcome.Failed(SendFailureKind.UNKNOWN)
+                lastOutcomeByPeer[peerId] = outcome
+                lastSendFailure = outcome.kind
+                return@withLock false
+            }
+            val ok = block()
+            val outcome = if (ok) {
+                SendOutcome.Ok
+            } else {
+                SendOutcome.Failed(
+                    lastSendFailure ?: SendFailureKind.UNKNOWN
+                )
+            }
+            lastOutcomeByPeer[peerId] = outcome
+            ok
+        }
+    }
 
     /** §173.4: rows that already rang; duplicate delivery stays silent. */
     private val alertedIds = com.tuxunchat.android.util.AlertedIds()
@@ -791,7 +834,9 @@ class ChatRepository(
                 if (row.peerId(me) in blockedPeers) continue
                 val sent = runCatching { retrySend(row) }.getOrDefault(false)
                 if (!sent) {
-                    if (OutboxLogic.maySkipFailedRow(lastSendFailure)) {
+                    if (OutboxLogic.maySkipFailedRow(
+                            lastSendFailureFor(row.peerId(me)) ?: lastSendFailure
+                        )) {
                         blockedPeers += row.peerId(me)
                         continue
                     }
@@ -1667,6 +1712,15 @@ class ChatRepository(
         plaintext: String,
         tempId: String? = null,
         burnOverride: Int? = null
+    ): Boolean = queuedSend(peerId) {
+        sendEnvelopePlaintextInner(peerId, plaintext, tempId, burnOverride)
+    }
+
+    private suspend fun sendEnvelopePlaintextInner(
+        peerId: String,
+        plaintext: String,
+        tempId: String? = null,
+        burnOverride: Int? = null
     ): Boolean {
         lastSendFailure = null
         val client = Backend.client ?: return false
@@ -1968,6 +2022,17 @@ class ChatRepository(
         // the room's own burn choice alongside.
         roomTempId: String? = null,
         burnOverride: Int? = null
+    ): Boolean = queuedSend(peerId) {
+        sendStickerInner(peerId, imageBytes, roomTempId, burnOverride)
+    }
+
+    private suspend fun sendStickerInner(
+        peerId: String,
+        imageBytes: ByteArray,
+        // §74.8: set when the sticker belongs to a temp room, with
+        // the room's own burn choice alongside.
+        roomTempId: String? = null,
+        burnOverride: Int? = null
     ): Boolean {
         lastSendFailure = null
         val client = Backend.client ?: return false
@@ -2032,6 +2097,18 @@ class ChatRepository(
         roomTempId: String? = null,
         // §74.8: the temp room's own burn choice for this row.
         burnOverride: Int? = null
+    ): Boolean = queuedSend(peerId) {
+        sendImageInner(peerId, jpegBytes, forwarded, roomTempId, burnOverride)
+    }
+
+    private suspend fun sendImageInner(
+        peerId: String,
+        jpegBytes: ByteArray,
+        forwarded: Boolean = false,
+        // §59.17: set when the image belongs to a temp room.
+        roomTempId: String? = null,
+        // §74.8: the temp room's own burn choice for this row.
+        burnOverride: Int? = null
     ): Boolean {
         lastSendFailure = null
         val client = Backend.client ?: return false
@@ -2084,6 +2161,19 @@ class ChatRepository(
      * same bucket path convention as images.
      */
     suspend fun sendVoice(
+        peerId: String,
+        audioBytes: ByteArray,
+        durationSec: Int,
+        forwarded: Boolean = false,
+        // §74.8: set when the clip belongs to a temp room, with
+        // the room's own burn choice alongside.
+        roomTempId: String? = null,
+        burnOverride: Int? = null
+    ): Boolean = queuedSend(peerId) {
+        sendVoiceInner(peerId, audioBytes, durationSec, forwarded, roomTempId, burnOverride)
+    }
+
+    private suspend fun sendVoiceInner(
         peerId: String,
         audioBytes: ByteArray,
         durationSec: Int,
@@ -2155,6 +2245,20 @@ class ChatRepository(
      * files go to the same bucket path convention as images.
      */
     suspend fun sendVideo(
+        peerId: String,
+        videoBytes: ByteArray,
+        thumbBytes: ByteArray,
+        durationSec: Int,
+        forwarded: Boolean = false,
+        // §74.8: set when the video belongs to a temp room, with
+        // the room's own burn choice alongside.
+        roomTempId: String? = null,
+        burnOverride: Int? = null
+    ): Boolean = queuedSend(peerId) {
+        sendVideoInner(peerId, videoBytes, thumbBytes, durationSec, forwarded, roomTempId, burnOverride)
+    }
+
+    private suspend fun sendVideoInner(
         peerId: String,
         videoBytes: ByteArray,
         thumbBytes: ByteArray,
@@ -2336,13 +2440,20 @@ class ChatRepository(
      * to a file that does not exist.
      */
     suspend fun retrySend(local: LocalMessage): Boolean {
-        // §168 F1: one retry per row at a time (see retryInFlight).
-        if (!retryInFlight.add(local.id)) return true
-        try {
-            return retrySendInner(local)
-        } finally {
-            retryInFlight.remove(local.id)
+        // §175.8: concurrent retries of one row share a single
+        // Deferred — the second caller waits for the real result
+        // instead of the old fake-success return. §168 F1's
+        // one-insert guarantee is unchanged.
+        val deferred = retryDeferreds.getOrPut(local.id) {
+            scope.async {
+                try {
+                    queuedSend(local.recipientId) { retrySendInner(local) }
+                } finally {
+                    retryDeferreds.remove(local.id)
+                }
+            }
         }
+        return deferred.await()
     }
 
     private suspend fun retrySendInner(local: LocalMessage): Boolean {

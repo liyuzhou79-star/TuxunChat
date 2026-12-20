@@ -32,6 +32,16 @@ enum class SendFailureKind {
     UNKNOWN
 }
 
+/** §175.8: typed result of one 1:1 send attempt. */
+sealed interface SendOutcome {
+    data object Ok : SendOutcome
+    data class Failed(val kind: SendFailureKind) : SendOutcome
+
+    val succeeded: Boolean get() = this is Ok
+    val failureKind: SendFailureKind?
+        get() = (this as? Failed)?.kind
+}
+
 /** Pure classification of a send failure; unit-tested. */
 object SendFailureLogic {
 

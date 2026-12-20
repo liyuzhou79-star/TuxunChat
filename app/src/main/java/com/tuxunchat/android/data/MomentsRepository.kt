@@ -1,5 +1,7 @@
 package com.tuxunchat.android.data
 
+import com.tuxunchat.android.util.AppLog
+
 import io.github.jan.supabase.auth.auth
 import com.tuxunchat.android.R
 import com.tuxunchat.android.util.Str
@@ -158,6 +160,7 @@ class MomentsRepository {
         watching = true
         watchJob = scope.launch {
             runCatching { client.realtime.connect() }
+                .onFailure { AppLog.record("moments-watch-connect", it) }
             val me = myId()
             // Flow creation stays inside the guard (§27.2): on an
             // already-joined channel postgresChangeFlow throws, and
@@ -188,6 +191,7 @@ class MomentsRepository {
                     null
                 }
                 runCatching { channel.subscribe() }
+                    .onFailure { AppLog.record("moments-watch-subscribe", it) }
                 watchChannel = channel
                 Triple(flow, likeFlow, commentFlow)
             }.getOrNull() ?: return@launch
@@ -206,6 +210,9 @@ class MomentsRepository {
                                 _incomingInteractions.emit(Unit)
                             }
                         }
+                    }.onFailure {
+                        if (it is kotlinx.coroutines.CancellationException) throw it
+                        AppLog.record("moments-watch-likes", it)
                     }
                 }
             }
@@ -220,6 +227,9 @@ class MomentsRepository {
                                 _incomingInteractions.emit(Unit)
                             }
                         }
+                    }.onFailure {
+                        if (it is kotlinx.coroutines.CancellationException) throw it
+                        AppLog.record("moments-watch-comments", it)
                     }
                 }
             }
@@ -233,6 +243,9 @@ class MomentsRepository {
                         _incomingInteractions.emit(Unit)
                     }
                 }
+            }.onFailure {
+                if (it is kotlinx.coroutines.CancellationException) throw it
+                AppLog.record("moments-watch-collect", it)
             }
         }
     }
@@ -492,7 +505,8 @@ class MomentsRepository {
             // absent, which fails closed for reminders only.
             val friendships = runCatching {
                 client.from("friendships").select().decodeList<Friendship>()
-            }.getOrDefault(emptyList())
+            }.onFailure { AppLog.record("moments-friendships", it) }
+                .getOrDefault(emptyList())
             val gatedReminded = reminded.filter {
                 MomentsLogic.canSeeMoment(me, it.authorId, friendships)
             }
@@ -563,7 +577,7 @@ class MomentsRepository {
             }
             val friendships = runCatching {
                 client.from("friendships").select().decodeList<Friendship>()
-            }.getOrNull() ?: return MomentsOutcome.Ok(rows.firstOrNull())
+            }.onFailure { AppLog.record("moments-friendships", it) }.getOrNull() ?: return MomentsOutcome.Ok(rows.firstOrNull())
             val profiles = actorProfiles(rows.map { it.authorId })
             MomentsOutcome.Ok(
                 MomentsLogic.newestVisible(
@@ -589,7 +603,7 @@ class MomentsRepository {
         return try {
             val friendships = runCatching {
                 client.from("friendships").select().decodeList<Friendship>()
-            }.getOrNull() ?: return true
+            }.onFailure { AppLog.record("moments-friendships", it) }.getOrNull() ?: return true
             val range =
                 actorProfiles(listOf(moment.authorId))[moment.authorId]?.momentsRange
             MomentsLogic.isVisibleToMe(
@@ -623,7 +637,7 @@ class MomentsRepository {
         val client = Backend.client ?: return null
         return runCatching {
             client.storage.from(BUCKET).downloadAuthenticated(path)
-        }.getOrNull()
+        }.onFailure { AppLog.record("moments-download", it) }.getOrNull()
     }
 
     /** Uploads one moment video (already size-checked); returns its bucket path. */
@@ -644,7 +658,7 @@ class MomentsRepository {
         val client = Backend.client ?: return null
         return runCatching {
             client.storage.from(BUCKET).downloadAuthenticated(path)
-        }.getOrNull()
+        }.onFailure { AppLog.record("moments-download", it) }.getOrNull()
     }
 
     /**

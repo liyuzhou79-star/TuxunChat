@@ -12,6 +12,7 @@ import androidx.core.app.NotificationCompat
 import com.tuxunchat.android.MainActivity
 import com.tuxunchat.android.R
 import com.tuxunchat.android.TuxunChatApp
+import com.tuxunchat.android.util.AppLog
 import com.tuxunchat.android.util.CallForegroundLogic
 import com.tuxunchat.android.util.CrashGuard
 import kotlinx.coroutines.CoroutineScope
@@ -73,7 +74,16 @@ class CallForegroundService : Service() {
         // refines it.
         ensureChannel()
         val state = callController()?.state?.value ?: CallState.Idle
-        startForeground(NOTIFICATION_ID, buildNotification(state))
+        // §175.7: a foreground-type/permission refusal must not
+        // crash the process mid-call; log and stop the shell —
+        // the call itself continues without the service.
+        val foregrounded = runCatching {
+            startForeground(NOTIFICATION_ID, buildNotification(state))
+        }.onFailure { AppLog.record("call-fgs", it) }.isSuccess
+        if (!foregrounded) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (collectJob == null) {
             collectJob = scope.launch {
                 callController()?.state?.collect { current ->

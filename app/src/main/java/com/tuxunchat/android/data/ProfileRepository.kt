@@ -1,5 +1,7 @@
 package com.tuxunchat.android.data
 
+import com.tuxunchat.android.util.AppLog
+
 import com.tuxunchat.android.R
 import com.tuxunchat.android.util.ProfileMediaPaths
 import com.tuxunchat.android.util.Str
@@ -306,7 +308,8 @@ class ProfileRepository {
             }
             noteOwnChanged(me)
             true
-        }.getOrDefault(false)
+        }.onFailure { AppLog.record("profile-media-stamp", it) }
+            .getOrDefault(false)
     }
 
     /**
@@ -418,7 +421,7 @@ class ProfileRepository {
         val client = Backend.client ?: return null
         return runCatching {
             client.storage.from(MomentsRepository.BUCKET).downloadAuthenticated(path)
-        }.getOrNull()
+        }.onFailure { AppLog.record("profile-download", it) }.getOrNull()
     }
 
     private fun <T> classify(e: Exception, fallback: String): MomentsOutcome<T> {

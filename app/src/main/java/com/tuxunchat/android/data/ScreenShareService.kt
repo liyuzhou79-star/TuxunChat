@@ -21,6 +21,7 @@ import android.widget.Button
 import androidx.core.app.NotificationCompat
 import com.tuxunchat.android.MainActivity
 import com.tuxunchat.android.R
+import com.tuxunchat.android.util.AppLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -77,7 +78,15 @@ class ScreenShareService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        startForegroundWithNotification()
+        // §175.7: if foregrounding is refused, capture must not
+        // start and the share must end honestly, not crash.
+        val foregrounded = runCatching { startForegroundWithNotification() }
+            .onFailure { AppLog.record("share-fgs", it) }.isSuccess
+        if (!foregrounded) {
+            onStopRequested?.invoke()
+            stopSelf()
+            return START_NOT_STICKY
+        }
         showOverlayStop()
         startPaymentWatch()
         // The capturer may only be created once the service is

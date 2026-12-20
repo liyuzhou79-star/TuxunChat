@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_log_2411">This version keeps fixing deep glitches in calls and sending: call signals now leave in order; a screen-share consent only spends on the call that asked for it; a permission dialog left over from an ended ring can no longer answer the next call by mistake; a call that loses its network ends honestly within seconds instead of hanging. In chat, messages to the same friend queue in order, so rapid text and photos never arrive shuffled, and tapping retry twice still sends once. Moments and profile failures now leave a trace for later diagnosis. Payments were fully re-verified as usual, with nothing out of place.</string>
+</resources>

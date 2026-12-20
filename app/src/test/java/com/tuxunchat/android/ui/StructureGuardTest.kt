@@ -15453,8 +15453,8 @@ class StructureGuardTest {
         )
         val chatRepo = File(root, "data/ChatRepository.kt").readText()
         assertTrue(
-            "one retry per row at a time on both sides (§168 F1)",
-            chatRepo.contains("retryInFlight.add(local.id)") &&
+            "one retry per row at a time on both sides (§168 F1, §175.8 Deferred on 1:1)",
+            chatRepo.contains("retryDeferreds.getOrPut(local.id)") &&
                 repo.contains("retryInFlight.add(local.id)")
         )
     }
@@ -16097,22 +16097,9 @@ class StructureGuardTest {
 
     @Test
     fun v2410_session() {
+        // §174 session pin, shrunk in §175 (version/About pins
+        // moved to v2411_session): strings_v2410 bilingual keys.
         val root = mainSourceRoot()
-        var projectRoot = root
-        repeat(7) { projectRoot = projectRoot.parentFile!! }
-        projectRoot = projectRoot.canonicalFile
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.110 / versionCode 162 (§174)",
-            gradle.contains("versionCode = 162") &&
-                gradle.contains("versionName = \"2.3.110\"")
-        )
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.110 with v2.3.109 as history (§174)",
-            meScreens.contains("Triple(\"v2.3.110\", true, R.string.about_log_2410)") &&
-                meScreens.contains("Triple(\"v2.3.109\", false, R.string.about_log_2409)")
-        )
         val resDir = File(root, "../../../../res").canonicalFile
         val zh = Regex("name=\"([^\"]+)\"")
             .findAll(File(resDir, "values/strings_v2410.xml").readText())
@@ -16123,6 +16110,104 @@ class StructureGuardTest {
         assertTrue(
             "strings_v2410 must exist in both locales with the same keys (§174)",
             zh.isNotEmpty() && zh == en && zh.contains("about_log_2410")
+        )
+    }
+
+    /**
+     * §175: call deep scan batch two (H3/H6-H10/H12), 1:1
+     * per-peer send queue, typed outcome, retry Deferred,
+     * swallow batch three.
+     */
+    @Test
+    fun v2411_call_send_queue() {
+        val root = mainSourceRoot()
+        val call = File(root, "data/CallController.kt").readText()
+        val chat = File(root, "data/ChatRepository.kt").readText()
+        assertTrue(
+            "signals leave through one serial queue (§175.1)",
+            call.contains("signalQueue") && call.contains("ensureSignalPump")
+        )
+        assertTrue(
+            "renegotiation rolls back on failure (§175.2)",
+            call.contains("SessionDescription.Type.ROLLBACK") &&
+                call.contains("renegotiatePending")
+        )
+        assertTrue(
+            "share consent binds to its call (§175.3)",
+            call.contains("screenConsentGeneration") &&
+                call.contains("startScreenShareFor")
+        )
+        assertTrue(
+            "observer identity is per-PC (§175.4)",
+            call.contains("makePcObserver") && call.contains("isLivePc()")
+        )
+        assertTrue(
+            "dialog callbacks check call identity (§175.5)",
+            call.contains("fun acceptFor(peerId: String)") &&
+                File(root, "ui/call/CallScreens.kt").readText()
+                    .contains("acceptFor(state.peerId)")
+        )
+        assertTrue(
+            "ICE disconnect has a deadline (§175.6)",
+            call.contains("ICE_DISCONNECT_GRACE_MS") &&
+                call.contains("MAX_QUEUED_CANDIDATES")
+        )
+        assertTrue(
+            "foreground services guard startForeground (§175.7)",
+            File(root, "data/CallForegroundService.kt").readText()
+                .contains("AppLog.record(\"call-fgs\"") &&
+                File(root, "data/ScreenShareService.kt").readText()
+                    .contains("AppLog.record(\"share-fgs\"")
+        )
+        assertTrue(
+            "per-peer send queue with typed outcome (§175.8)",
+            chat.contains("peerSendMutexes") &&
+                chat.contains("lastSendOutcomeFor") &&
+                File(root, "data/SendFailure.kt").readText()
+                    .contains("sealed interface SendOutcome")
+        )
+        assertTrue(
+            "retry callers share one Deferred (§175.8)",
+            chat.contains("retryDeferreds") &&
+                !chat.contains("if (!retryInFlight.add(local.id)) return true")
+        )
+        assertTrue(
+            "swallow batch three logs moments/profile (§175.9)",
+            File(root, "data/MomentsRepository.kt").readText()
+                .contains("AppLog.record(\"moments-watch-collect\"") &&
+                File(root, "data/ProfileRepository.kt").readText()
+                    .contains("AppLog.record(\"profile-download\"")
+        )
+    }
+
+    @Test
+    fun v2411_session() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.111 / versionCode 163 (§175)",
+            gradle.contains("versionCode = 163") &&
+                gradle.contains("versionName = \"2.3.111\"")
+        )
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.111 with v2.3.110 as history (§175)",
+            meScreens.contains("Triple(\"v2.3.111\", true, R.string.about_log_2411)") &&
+                meScreens.contains("Triple(\"v2.3.110\", false, R.string.about_log_2410)")
+        )
+        val resDir = File(root, "../../../../res").canonicalFile
+        val zh = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2411.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2411.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2411 must exist in both locales with the same keys (§175)",
+            zh.isNotEmpty() && zh == en && zh.contains("about_log_2411")
         )
     }
 

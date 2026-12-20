@@ -209,7 +209,7 @@ class CallController(context: Context) {
 
     private var eglBase: EglBase? = null
     private var factory: PeerConnectionFactory? = null
-    private var peerConnection: PeerConnection? = null
+    @Volatile private var peerConnection: PeerConnection? = null
     private var audioSource: AudioSource? = null
     private var audioTrack: AudioTrack? = null
     private var videoSource: VideoSource? = null
@@ -299,7 +299,31 @@ class CallController(context: Context) {
     /** §174.2: bumped by endLocally; SDP success callbacks capture it. */
     @Volatile private var callGeneration = 0
 
-    private var remoteDescriptionSet = false
+    // §175.2: one renegotiation round at a time; a second request
+    // while one is in flight merges into a single follow-up round.
+    @Volatile private var renegotiating = false
+    @Volatile private var renegotiatePending = false
+
+    // §175.6: ICE DISCONNECTED grace timer (see pcObserver).
+    private var iceDisconnectJob: Job? = null
+
+    // §175.3: the consent is bound to the call that asked for it.
+    private var screenConsentPeerId: String? = null
+    private var screenConsentStartedMs: Long = 0L
+    private var screenConsentGeneration: Int = -1
+
+    // §175.1: outbound signals leave through one serial queue so
+    // invite/ICE/accept/hangup keep the order they were issued in.
+    private data class OutboundSignal(
+        val peerId: String,
+        val message: JsonObject,
+        val critical: Boolean
+    )
+    private val signalQueue =
+        kotlinx.coroutines.channels.Channel<OutboundSignal>(capacity = 256)
+    private var signalPumpStarted = false
+
+    @Volatile private var remoteDescriptionSet = false
     private val queuedRemoteCandidates = mutableListOf<IceCandidate>()
 
     private fun myId(): String? = Backend.client?.auth?.currentUserOrNull()?.id
@@ -573,6 +597,21 @@ class CallController(context: Context) {
         }, SessionDescription(SessionDescription.Type.OFFER, offerSdp))
     }
 
+    // §175.5: dialog callbacks (permission / consent) capture the
+    // call they were opened for; if that call ended and another
+    // one is ringing, the stale callback must not act on it.
+    fun acceptFor(peerId: String) {
+        val incoming = _state.value as? CallState.Incoming ?: return
+        if (incoming.peerId != peerId) return
+        accept()
+    }
+
+    fun rejectFor(peerId: String) {
+        val incoming = _state.value as? CallState.Incoming ?: return
+        if (incoming.peerId != peerId) return
+        reject()
+    }
+
     /** Declines a ringing incoming call (the caller logs "rejected"). */
     fun reject() {
         val incoming = _state.value as? CallState.Incoming ?: return
@@ -784,10 +823,26 @@ class CallController(context: Context) {
      * is created from its onReady callback.
      */
     fun startScreenShare(resultCode: Int, data: android.content.Intent?) {
-        if (_state.value !is CallState.InCall) return
+        val inCall = _state.value as? CallState.InCall ?: return
+        startScreenShareFor(resultCode, data, inCall.peerId, inCall.startedMs)
+    }
+
+    // §175.3/175.5: the consent dialog was opened for one call;
+    // only that call (same peer, same start stamp) may spend it.
+    fun startScreenShareFor(
+        resultCode: Int,
+        data: android.content.Intent?,
+        peerId: String,
+        startedMs: Long
+    ) {
+        val inCall = _state.value as? CallState.InCall ?: return
+        if (inCall.peerId != peerId || inCall.startedMs != startedMs) return
         if (_screenSharing.value) return
         if (peerConnection == null || factory == null) return
         screenConsent = resultCode to data
+        screenConsentPeerId = peerId
+        screenConsentStartedMs = startedMs
+        screenConsentGeneration = callGeneration
         armShareCapture()
     }
 
@@ -838,6 +893,13 @@ class CallController(context: Context) {
         // true and stopScreenShare clears it, so this gate can
         // never wedge the share button.
         if (_screenSharing.value) return
+        // §175.3: the FGS onReady can land after hangup (or into
+        // the NEXT call) — the consent only spends on its own call.
+        val inCall = _state.value as? CallState.InCall ?: return
+        if (screenConsentGeneration != callGeneration ||
+            screenConsentPeerId != inCall.peerId ||
+            screenConsentStartedMs != inCall.startedMs
+        ) return
         val (resultCode, data) = screenConsent ?: return
         val pc = peerConnection ?: return
         val currentFactory = factory ?: return
@@ -968,19 +1030,78 @@ class CallController(context: Context) {
 
     /** One renegotiation round: my new offer goes out as "reoffer". */
     private fun renegotiate() {
+        // §175.2: overlapping rounds corrupt the signaling state;
+        // merge repeats into one follow-up round.
+        if (renegotiating) {
+            renegotiatePending = true
+            return
+        }
         val pc = peerConnection ?: return
         val peer = activePeerId ?: return
+        renegotiating = true
+        val generation = callGeneration
+        fun finish() {
+            renegotiating = false
+            if (renegotiatePending) {
+                renegotiatePending = false
+                if (generation == callGeneration &&
+                    _state.value is CallState.InCall
+                ) renegotiate()
+            }
+        }
+        fun rollback(why: String) {
+            AppLog.record(
+                "call-renegotiate",
+                IllegalStateException(why)
+            )
+            // §175.2: back out of have-local-offer so the next
+            // round (or the peer's reoffer) can proceed.
+            runCatching {
+                pc.setLocalDescription(
+                    SimpleSdpObserver(),
+                    SessionDescription(SessionDescription.Type.ROLLBACK, "")
+                )
+            }
+            finish()
+        }
         runCatching {
             pc.createOffer(object : SimpleSdpObserver() {
                 override fun onCreateSuccess(desc: SessionDescription?) {
-                    if (desc == null) return
-                    pc.setLocalDescription(SimpleSdpObserver(), desc)
-                    sendSignal(peer) {
-                        put("type", "reoffer")
-                        put("sdp", desc.description)
+                    if (generation != callGeneration || activePeerId != peer) {
+                        renegotiating = false
+                        renegotiatePending = false
+                        return
+                    }
+                    if (desc == null) {
+                        rollback("reoffer desc null")
+                        return
+                    }
+                    pc.setLocalDescription(object : SimpleSdpObserver() {
+                        override fun onSetSuccess() {
+                            sendSignal(peer) {
+                                put("type", "reoffer")
+                                put("sdp", desc.description)
+                            }
+                            finish()
+                        }
+                        override fun onSetFailure(error: String?) {
+                            rollback(error ?: "setLocal reoffer failed")
+                        }
+                    }, desc)
+                }
+                override fun onCreateFailure(error: String?) {
+                    if (generation == callGeneration) {
+                        rollback(error ?: "createOffer reoffer failed")
+                    } else {
+                        renegotiating = false
+                        renegotiatePending = false
                     }
                 }
             }, MediaConstraints())
+        }.onFailure {
+            AppLog.record("call-renegotiate", it)
+            renegotiating = false
+            renegotiatePending = false
         }
     }
 
@@ -1000,33 +1121,65 @@ class CallController(context: Context) {
             put("to", peerId)
             build()
         }
+        // §175.1: enqueue; one pump broadcasts in issue order.
+        ensureSignalPump(client)
+        val queued = signalQueue.trySend(
+            OutboundSignal(peerId, message, critical)
+        )
+        if (queued.isFailure && critical) {
+            // A full queue is ICE flooding; a critical signal must
+            // still leave — send it directly rather than drop it.
+            scope.launch { broadcastSignal(client, peerId, message, true) }
+        }
+    }
+
+    private fun ensureSignalPump(
+        client: io.github.jan.supabase.SupabaseClient
+    ) {
+        synchronized(this) {
+            if (signalPumpStarted) return
+            signalPumpStarted = true
+        }
         scope.launch {
-            // §174.2: critical signals (accept/reject/cancel/
-            // hangup) retry once and log; a lost accept used to
-            // leave both sides in different worlds for 60s.
-            var attempt = 0
-            while (true) {
-                attempt++
-                val sent = runCatching {
-                    val channel = client.channel("call-inbox-$peerId")
-                    try {
-                        channel.subscribe()
-                        channel.broadcast(
-                            event = EVENT_SIGNAL,
-                            payload = BroadcastPayload.Json(message)
-                        )
-                    } finally {
-                        runCatching { channel.unsubscribe() }
-                        runCatching { client.realtime.removeChannel(channel) }
-                    }
-                }
-                if (sent.isSuccess) break
-                val error = sent.exceptionOrNull()!!
-                if (error is kotlinx.coroutines.CancellationException) throw error
-                AppLog.record("call-signal-send", error)
-                if (!critical || attempt >= 2) break
-                delay(500)
+            for (signal in signalQueue) {
+                broadcastSignal(
+                    client, signal.peerId, signal.message, signal.critical
+                )
             }
+        }
+    }
+
+    private suspend fun broadcastSignal(
+        client: io.github.jan.supabase.SupabaseClient,
+        peerId: String,
+        message: JsonObject,
+        critical: Boolean
+    ) {
+        // §174.2: critical signals (accept/reject/cancel/
+        // hangup) retry once and log; a lost accept used to
+        // leave both sides in different worlds for 60s.
+        var attempt = 0
+        while (true) {
+            attempt++
+            val sent = runCatching {
+                val channel = client.channel("call-inbox-$peerId")
+                try {
+                    channel.subscribe()
+                    channel.broadcast(
+                        event = EVENT_SIGNAL,
+                        payload = BroadcastPayload.Json(message)
+                    )
+                } finally {
+                    runCatching { channel.unsubscribe() }
+                    runCatching { client.realtime.removeChannel(channel) }
+                }
+            }
+            if (sent.isSuccess) break
+            val error = sent.exceptionOrNull()!!
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            AppLog.record("call-signal-send", error)
+            if (!critical || attempt >= 2) break
+            delay(500)
         }
     }
 
@@ -1160,6 +1313,12 @@ class CallController(context: Context) {
                             // the sharebegin row get written. Before
                             // this moment the peer saw nothing.
                             emitShareEvent("started")
+                            // §175.3: bind the stored consent to
+                            // this session before arming capture.
+                            val now = _state.value as? CallState.InCall
+                            screenConsentPeerId = from
+                            screenConsentStartedMs = now?.startedMs ?: 0L
+                            screenConsentGeneration = callGeneration
                             armShareCapture()
                         }
                     }
@@ -1245,8 +1404,12 @@ class CallController(context: Context) {
                 if (inCall.peerId != from) return
                 val sdp = message["sdp"]?.jsonPrimitive?.contentOrNull ?: return
                 val pc = peerConnection ?: return
+                val generation = callGeneration
                 pc.setRemoteDescription(object : SimpleSdpObserver() {
                     override fun onSetSuccess() {
+                        if (generation != callGeneration ||
+                            activePeerId != from
+                        ) return
                         remoteDescriptionSet = true
                         flushQueuedRemoteCandidates()
                         // §71 F2: in an audio call the renegotiated
@@ -1259,14 +1422,49 @@ class CallController(context: Context) {
                         }
                         pc.createAnswer(object : SimpleSdpObserver() {
                             override fun onCreateSuccess(desc: SessionDescription?) {
-                                if (desc == null) return
-                                pc.setLocalDescription(SimpleSdpObserver(), desc)
+                                if (generation != callGeneration ||
+                                    activePeerId != from
+                                ) return
+                                if (desc == null) {
+                                    AppLog.record(
+                                        "call-renegotiate",
+                                        IllegalStateException("reanswer desc null")
+                                    )
+                                    return
+                                }
+                                pc.setLocalDescription(object : SimpleSdpObserver() {
+                                    override fun onSetFailure(error: String?) {
+                                        AppLog.record(
+                                            "call-renegotiate",
+                                            IllegalStateException(
+                                                error ?: "setLocal reanswer failed"
+                                            )
+                                        )
+                                    }
+                                }, desc)
                                 sendSignal(from) {
                                     put("type", "reanswer")
                                     put("sdp", desc.description)
                                 }
                             }
+                            override fun onCreateFailure(error: String?) {
+                                AppLog.record(
+                                    "call-renegotiate",
+                                    IllegalStateException(
+                                        error ?: "createAnswer reoffer failed"
+                                    )
+                                )
+                            }
                         }, MediaConstraints())
+                    }
+                    override fun onSetFailure(error: String?) {
+                        // §175.2: a refused reoffer must not wedge
+                        // the call — log it; media keeps the old
+                        // description and the peer can retry.
+                        AppLog.record(
+                            "call-renegotiate",
+                            IllegalStateException(error ?: "setRemote reoffer failed")
+                        )
                     }
                 }, SessionDescription(SessionDescription.Type.OFFER, sdp))
             }
@@ -1276,7 +1474,27 @@ class CallController(context: Context) {
                 val sdp = message["sdp"]?.jsonPrimitive?.contentOrNull ?: return
                 val pc = peerConnection ?: return
                 pc.setRemoteDescription(
-                    SimpleSdpObserver(),
+                    object : SimpleSdpObserver() {
+                        override fun onSetFailure(error: String?) {
+                            AppLog.record(
+                                "call-renegotiate",
+                                IllegalStateException(
+                                    error ?: "setRemote reanswer failed"
+                                )
+                            )
+                            // §175.2: my reoffer was refused by the
+                            // state machine — roll the local offer
+                            // back so renegotiation can retry.
+                            runCatching {
+                                pc.setLocalDescription(
+                                    SimpleSdpObserver(),
+                                    SessionDescription(
+                                        SessionDescription.Type.ROLLBACK, ""
+                                    )
+                                )
+                            }
+                        }
+                    },
                     SessionDescription(SessionDescription.Type.ANSWER, sdp)
                 )
             }
@@ -1315,12 +1533,16 @@ class CallController(context: Context) {
         ensureWebRtc()
         val currentFactory = factory ?: return null
         val pc = runCatching {
+            // §175.4: observer identity is per-PC (see below);
+            // the field is set right after creation, and every
+            // callback re-checks it before touching call state.
             currentFactory.createPeerConnection(
                 PeerConnection.RTCConfiguration(STUN_SERVERS + TURN_SERVERS),
-                pcObserver
+                makePcObserver()
             )
         }.getOrNull() ?: return null
         peerConnection = pc
+        pcObserverHolder.set(pc)
         remoteDescriptionSet = false
         // §57: every new call starts from the same toggle truth.
         _muted.value = false
@@ -1428,10 +1650,66 @@ class CallController(context: Context) {
         }
     }
 
-    private val pcObserver = object : PeerConnection.Observer {
+    // §175.4: one observer per PeerConnection. The holder is
+    // filled in buildPeerConnection; callbacks from a disposed
+    // PC (identity mismatch) are dropped instead of ending or
+    // feeding the NEXT call.
+    private val pcObserverHolder =
+        java.util.concurrent.atomic.AtomicReference<PeerConnection?>(null)
+
+    private fun makePcObserver(): PeerConnection.Observer =
+        object : PeerConnection.Observer {
+        private fun isLivePc(): Boolean {
+            val mine = pcObserverHolder.get()
+            return mine != null && peerConnection === mine
+        }
+
         override fun onSignalingChange(state: PeerConnection.SignalingState?) = Unit
 
         override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) {
+            if (!isLivePc()) return
+            // §175.6: DISCONNECTED gets a grace deadline instead
+            // of hanging forever; recovery cancels it.
+            when (state) {
+                PeerConnection.IceConnectionState.DISCONNECTED -> {
+                    if (iceDisconnectJob?.isActive != true) {
+                        val generation = callGeneration
+                        iceDisconnectJob = scope.launch {
+                            delay(ICE_DISCONNECT_GRACE_MS)
+                            if (generation != callGeneration) return@launch
+                            if (!isLivePc()) return@launch
+                            val current = _state.value
+                            if (current is CallState.InCall) {
+                                if (current.shareOnly) {
+                                    if (iAmCaller) emitShareEvent("failed")
+                                } else {
+                                    if (iAmCaller) {
+                                        _callLogEvents.tryEmit(
+                                            CallLogEvent(
+                                                current.peerId, "ended",
+                                                durationSec(current.startedMs)
+                                            )
+                                        )
+                                    }
+                                    _notices.tryEmit(EndReason.DROPPED)
+                                }
+                                sendSignal(current.peerId) {
+                                    put("type", "hangup")
+                                }
+                                endLocally()
+                            }
+                        }
+                    }
+                    return
+                }
+                PeerConnection.IceConnectionState.CONNECTED,
+                PeerConnection.IceConnectionState.COMPLETED -> {
+                    iceDisconnectJob?.cancel()
+                    iceDisconnectJob = null
+                    return
+                }
+                else -> Unit
+            }
             if (state == PeerConnection.IceConnectionState.FAILED) {
                 // Media path dead (e.g. NAT pair with no route and no
                 // TURN to relay): close the call out honestly — and
@@ -1480,6 +1758,7 @@ class CallController(context: Context) {
         override fun onIceGatheringChange(state: PeerConnection.IceGatheringState?) = Unit
 
         override fun onIceCandidate(candidate: IceCandidate?) {
+            if (!isLivePc()) return
             val peerId = activePeerId ?: return
             if (candidate == null) return
             sendSignal(peerId) {
@@ -1493,6 +1772,7 @@ class CallController(context: Context) {
         override fun onIceCandidatesRemoved(candidates: Array<IceCandidate>?) = Unit
 
         override fun onAddStream(stream: MediaStream?) {
+            if (!isLivePc()) return
             stream?.videoTracks?.firstOrNull()?.let { setRemoteVideoTrack(it) }
         }
 
@@ -1503,6 +1783,7 @@ class CallController(context: Context) {
         override fun onRenegotiationNeeded() = Unit
 
         override fun onAddTrack(receiver: RtpReceiver?, streams: Array<MediaStream>?) {
+            if (!isLivePc()) return
             (receiver?.track() as? VideoTrack)?.let { setRemoteVideoTrack(it) }
         }
     }
@@ -1525,14 +1806,23 @@ class CallController(context: Context) {
         if (pc != null && remoteDescriptionSet) {
             runCatching { pc.addIceCandidate(candidate) }
         } else {
-            queuedRemoteCandidates += candidate
+            // §175.4/175.6: callbacks arrive on WebRTC threads;
+            // the queue is synchronized and capped.
+            synchronized(queuedRemoteCandidates) {
+                if (queuedRemoteCandidates.size < MAX_QUEUED_CANDIDATES) {
+                    queuedRemoteCandidates += candidate
+                }
+            }
         }
     }
 
     private fun flushQueuedRemoteCandidates() {
         val pc = peerConnection ?: return
-        val queued = queuedRemoteCandidates.toList()
-        queuedRemoteCandidates.clear()
+        val queued = synchronized(queuedRemoteCandidates) {
+            val copy = queuedRemoteCandidates.toList()
+            queuedRemoteCandidates.clear()
+            copy
+        }
         queued.forEach { runCatching { pc.addIceCandidate(it) } }
     }
 
@@ -1568,6 +1858,19 @@ class CallController(context: Context) {
         acceptInFlight = false
         shareRequestId = null
         _shareHost.value = false
+        // §175.2/175.3/175.6: no renegotiation, consent or ICE
+        // deadline survives into the next call.
+        renegotiating = false
+        renegotiatePending = false
+        iceDisconnectJob?.cancel()
+        iceDisconnectJob = null
+        screenConsent = null
+        screenConsentPeerId = null
+        screenConsentStartedMs = 0L
+        screenConsentGeneration = -1
+        ScreenShareService.onReady = null
+        ScreenShareService.onStopRequested = null
+        ScreenShareService.onPaymentForeground = null
         _state.value = CallState.Idle
     }
 
@@ -1650,8 +1953,11 @@ class CallController(context: Context) {
         runCatching { peerConnection?.close() }
         runCatching { peerConnection?.dispose() }
         peerConnection = null
+        pcObserverHolder.set(null)
         remoteDescriptionSet = false
-        queuedRemoteCandidates.clear()
+        synchronized(queuedRemoteCandidates) {
+            queuedRemoteCandidates.clear()
+        }
         restoreAudioMode()
     }
 
@@ -1746,6 +2052,10 @@ class CallController(context: Context) {
 
     companion object {
         private const val EVENT_SIGNAL = "signal"
+        // §175.6: ICE disconnect grace before the call is
+        // declared dropped.
+        private const val ICE_DISCONNECT_GRACE_MS = 15_000L
+        private const val MAX_QUEUED_CANDIDATES = 100
         private const val STREAM_ID = "tuxunchat-call"
         private const val AUDIO_TRACK_ID = "audio1"
         private const val VIDEO_TRACK_ID = "video1"
