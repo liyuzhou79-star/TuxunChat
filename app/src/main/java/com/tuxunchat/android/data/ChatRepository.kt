@@ -3,6 +3,7 @@ package com.tuxunchat.android.data
 import kotlinx.serialization.json.put
 import android.content.Context
 import com.tuxunchat.android.crypto.IdentityKeyPair
+import com.tuxunchat.android.util.AppLog
 import com.tuxunchat.android.crypto.KeyVault
 import com.tuxunchat.android.crypto.MessageCrypto
 import io.github.jan.supabase.auth.auth
@@ -196,6 +197,8 @@ class ChatRepository(
     }
 
     private fun classifySendError(e: Throwable): SendFailureKind {
+        // §174.3: one log point covers every 1:1 send failure.
+        AppLog.record("chat-send", e)
         val rest = e as? RestException
         return SendFailureLogic.classify(
             errorCode = rest?.error,
@@ -605,18 +608,34 @@ class ChatRepository(
         // able to start it again.
         startReconnectWatch(client, me)
         if (syncStartedFor == me) {
-            scope.launch { runCatching { flushOutbox() } }
+            // §174.4: startSync doubles as the foreground-return
+            // outbox trigger (MainActivity ON_START calls it).
+            scope.launch {
+                runCatching { flushOutbox() }.onFailure {
+                    if (it is kotlinx.coroutines.CancellationException) throw it
+                    AppLog.record("chat-outbox", it)
+                }
+            }
             return
         }
         syncStartedFor = me
         initialSyncJob = scope.launch {
-            runCatching { fetchAndMerge(client, me) }
+            runCatching { fetchAndMerge(client, me) }.onFailure {
+                if (it is kotlinx.coroutines.CancellationException) throw it
+                AppLog.record("chat-sync", it)
+            }
             if (SyncOwnership.isCurrent(me, AccountScope.currentUid)) {
                 // A subscription failure degrades to pull-only; it
                 // must never escape this launch (§27.2).
-                runCatching { subscribeRealtime(client, me) }
+                runCatching { subscribeRealtime(client, me) }.onFailure {
+                    if (it is kotlinx.coroutines.CancellationException) throw it
+                    AppLog.record("chat-realtime", it)
+                }
             }
-            runCatching { flushOutbox() }
+            runCatching { flushOutbox() }.onFailure {
+                if (it is kotlinx.coroutines.CancellationException) throw it
+                AppLog.record("chat-outbox", it)
+            }
         }
     }
 
@@ -793,17 +812,101 @@ class ChatRepository(
         val ownedRows = rows.filter {
             SyncOwnership.ownsDirectRow(me, AccountScope.currentUid, it.senderId, it.recipientId)
         }
+        // §174.4: capture local stamps BEFORE the merge so a
+        // read/delivered stamp that never reached the server
+        // (offline markRead, swallowed failure) can be re-sent.
+        // The old code only ever stamped readAt==null rows, so a
+        // lost stamp was lost forever and the peer saw "unread"
+        // (and burn timers never started) permanently.
+        val localStamps = store.messages.value.associate {
+            it.id to (it.readAt to it.deliveredAt)
+        }
         store.mergeServerRows(ownedRows)
+        runCatching { reconcileReceipts(client, me, ownedRows, localStamps) }
+            .onFailure {
+                if (it is kotlinx.coroutines.CancellationException) throw it
+                AppLog.record("chat-receipt-reconcile", it)
+            }
         // §59.14/§59.16 housekeeping rides the same pull: apply
         // any two-way wipe a peer started, then burn what expired.
-        runCatching { applyWipes(client, me) }
-        runCatching { sweepBurns() }
+        runCatching { applyWipes(client, me) }.onFailure {
+            if (it is kotlinx.coroutines.CancellationException) throw it
+            AppLog.record("chat-wipe", it)
+        }
+        runCatching { sweepBurns() }.onFailure {
+            if (it is kotlinx.coroutines.CancellationException) throw it
+            AppLog.record("chat-burn", it)
+        }
         // Anything that reached this device gets its delivered stamp.
         markDeliveredBatch(
             ownedRows.filter { it.recipientId == me && it.deliveredAt == null }
         )
-        // If a conversation is open, its messages are read by definition.
-        openPeerId?.let { markRead(it) }
+        // §174.4: an open conversation in the BACKGROUND is not
+        // being read — no read receipt until foreground return.
+        if (isForeground()) openPeerId?.let { markRead(it) }
+    }
+
+    /**
+     * §174.4: re-send read/delivered stamps that exist locally
+     * but not on the server rows just pulled. Read stamps honour
+     * the receipts switch (fail-closed); delivered always travels.
+     */
+    private suspend fun reconcileReceipts(
+        client: io.github.jan.supabase.SupabaseClient,
+        me: String,
+        serverRows: List<MessageRow>,
+        localStamps: Map<String, Pair<String?, String?>>
+    ) {
+        val readIds = mutableListOf<String>()
+        val deliveredIds = mutableListOf<String>()
+        for (row in serverRows) {
+            if (row.recipientId != me || row.senderId == me) continue
+            val local = localStamps[row.id] ?: continue
+            if (row.readAt == null && local.first != null && row.tempId == null) {
+                readIds += row.id
+            }
+            if (row.deliveredAt == null && local.second != null) {
+                deliveredIds += row.id
+            }
+        }
+        if (readIds.isEmpty() && deliveredIds.isEmpty()) return
+        val receiptsOn = settings?.let {
+            runCatching { it.sendReadReceipts.first() }
+                .getOrDefault(false)
+        } ?: true
+        val stamp = ChatLogic.nowIso()
+        if (receiptsOn) {
+            for (chunk in ReceiptStampPlan.chunked(readIds)) {
+                runCatching {
+                    client.from("messages").update({
+                        set("read_at", stamp)
+                    }) {
+                        filter {
+                            isIn("id", chunk)
+                            filter("read_at", FilterOperator.IS, "null")
+                        }
+                    }
+                }.onFailure {
+                    if (it is kotlinx.coroutines.CancellationException) throw it
+                    AppLog.record("chat-receipt", it)
+                }
+            }
+        }
+        for (chunk in ReceiptStampPlan.chunked(deliveredIds)) {
+            runCatching {
+                client.from("messages").update({
+                    set("delivered_at", stamp)
+                }) {
+                    filter {
+                        isIn("id", chunk)
+                        filter("delivered_at", FilterOperator.IS, "null")
+                    }
+                }
+            }.onFailure {
+                if (it is kotlinx.coroutines.CancellationException) throw it
+                AppLog.record("chat-receipt", it)
+            }
+        }
     }
 
     private suspend fun selectMessages(
@@ -818,7 +921,12 @@ class ChatRepository(
             order("created_at", Order.DESCENDING)
             limit(FETCH_LIMIT)
         }.decodeList<MessageRow>()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
     } catch (e: Exception) {
+        // §174.3: a failed pull must at least leave a trace —
+        // it used to be indistinguishable from "no messages".
+        AppLog.record("chat-fetch", e)
         emptyList()
     }
 
@@ -873,13 +981,19 @@ class ChatRepository(
         synchronized(realtimeJobs) {
             realtimeJobs += scope.launch {
                 inserts.collect { action ->
-                    val row = action.decodeRecordOrNull<MessageRow>()
-                        ?: return@collect
-                    if (SyncOwnership.ownsDirectRow(
-                            me, AccountScope.currentUid, row.senderId, row.recipientId
-                        )
-                    ) {
-                        onIncomingRow(row)
+                    // §174.3: one bad row must not kill the collector.
+                    runCatching {
+                        val row = action.decodeRecordOrNull<MessageRow>()
+                            ?: return@runCatching
+                        if (SyncOwnership.ownsDirectRow(
+                                me, AccountScope.currentUid, row.senderId, row.recipientId
+                            )
+                        ) {
+                            onIncomingRow(row)
+                        }
+                    }.onFailure {
+                        if (it is kotlinx.coroutines.CancellationException) throw it
+                        AppLog.record("chat-realtime-row", it)
                     }
                 }
             }
@@ -1004,7 +1118,10 @@ class ChatRepository(
         // the room screen stamps its own rows (markTempRoomRead).
         // The delivered stamp above stays: arrival is a fact.
         if (row.tempId != null) return
-        if (openPeerId == row.senderId) {
+        // §174.4: background + chat page still open used to send
+        // a read receipt AND ring the notification. The receipt
+        // waits for foreground; the notification stays.
+        if (openPeerId == row.senderId && isForeground()) {
             markRead(row.senderId)
         }
         maybeNotify(row, me)
@@ -1018,7 +1135,12 @@ class ChatRepository(
     private suspend fun maybeNotify(row: MessageRow, me: String) {
         val notifier = notifier ?: return
         val enabled = settings?.let {
-            runCatching { it.notificationsEnabled.first() }.getOrDefault(true)
+            // §174.3: unreadable setting fails closed, not open.
+            runCatching { it.notificationsEnabled.first() }
+                .onFailure {
+                    if (it is kotlinx.coroutines.CancellationException) throw it
+                    AppLog.record("chat-notify-setting", it)
+                }.getOrDefault(false)
         } ?: true
         val quiet = settings?.let {
             runCatching {
@@ -1146,6 +1268,9 @@ class ChatRepository(
         markRead(peerId)
     }
 
+    /** §174.4: foreground gate shared with the chat page. */
+    fun foregroundNow(): Boolean = isForeground()
+
     fun closeConversation() {
         openPeerId = null
     }
@@ -1223,7 +1348,13 @@ class ChatRepository(
         // sees "read". The delivered stamp still goes — it is a
         // different signal and the setting only covers read.
         val receiptsOn = settings?.let {
-            runCatching { it.sendReadReceipts.first() }.getOrDefault(true)
+            // §174.3: privacy fail-closed — an unreadable switch
+            // must not send receipts the user may have turned off.
+            runCatching { it.sendReadReceipts.first() }
+                .onFailure {
+                    if (it is kotlinx.coroutines.CancellationException) throw it
+                    AppLog.record("chat-receipt-setting", it)
+                }.getOrDefault(false)
         } ?: true
         val targets = store.messages.value.filter {
             it.senderId == peerId && it.recipientId == me && it.readAt == null &&
@@ -1297,7 +1428,11 @@ class ChatRepository(
         val me = myId() ?: return
         val stamp = ChatLogic.nowIso()
         val receiptsOn = settings?.let {
-            runCatching { it.sendReadReceipts.first() }.getOrDefault(true)
+            runCatching { it.sendReadReceipts.first() }
+                .onFailure {
+                    if (it is kotlinx.coroutines.CancellationException) throw it
+                    AppLog.record("chat-receipt-setting", it)
+                }.getOrDefault(false)
         } ?: true
         val targets = store.messages.value.filter {
             it.tempId == roomId && it.senderId == peerId &&

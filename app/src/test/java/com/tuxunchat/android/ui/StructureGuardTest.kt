@@ -16037,37 +16037,93 @@ class StructureGuardTest {
 
     @Test
     fun v2409_session() {
-        val root = mainSourceRoot()
-        var projectRoot = root
+        // §173 session pin, shrunk in §174 (version/About pins
+        // moved to v2410_session): schema-v32 md5.
+        var projectRoot = mainSourceRoot()
         repeat(7) { projectRoot = projectRoot.parentFile!! }
         projectRoot = projectRoot.canonicalFile
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.109 / versionCode 161 (§173)",
-            gradle.contains("versionCode = 161") &&
-                gradle.contains("versionName = \"2.3.109\"")
-        )
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.109 with v2.3.108 as history (§173)",
-            meScreens.contains("Triple(\"v2.3.109\", true, R.string.about_log_2409)") &&
-                meScreens.contains("Triple(\"v2.3.108\", false, R.string.about_log_2408)")
-        )
-        val resDir = File(root, "../../../../res").canonicalFile
-        val zh = Regex("name=\"([^\"]+)\"")
-            .findAll(File(resDir, "values/strings_v2409.xml").readText())
-            .map { it.groupValues[1] }.toSet()
-        val en = Regex("name=\"([^\"]+)\"")
-            .findAll(File(resDir, "values-en/strings_v2409.xml").readText())
-            .map { it.groupValues[1] }.toSet()
-        assertTrue(
-            "strings_v2409 must exist in both locales with the same keys (§173)",
-            zh.isNotEmpty() && zh == en && zh.contains("about_log_2409")
-        )
         assertTrue(
             "schema-v32 md5 pinned (§173, verification comments only)",
             md5Hex(File(projectRoot, "schema-v32.sql")) ==
                 "a757f7dd830c52df26771a23872893c7"
         )
     }
+
+    /**
+     * §174: swallow batch two (call + 1:1 chains), call/1:1
+     * failure-branch deep scan, background read gate and
+     * receipt reconcile.
+     */
+    @Test
+    fun v2410_diag_batch2() {
+        val root = mainSourceRoot()
+        val call = File(root, "data/CallController.kt").readText()
+        val chat = File(root, "data/ChatRepository.kt").readText()
+        assertTrue(
+            "call generation guards SDP success callbacks (§174.2)",
+            call.contains("callGeneration++") &&
+                call.contains("generation != callGeneration")
+        )
+        assertTrue(
+            "accept failure sends reject (§174.2)",
+            call.split("critical = true").size >= 5
+        )
+        assertTrue(
+            "mute/camera state follows the track (§174.2)",
+            call.contains("AppLog.record(\"call-mute\"") &&
+                call.contains("AppLog.record(\"call-camera\"")
+        )
+        assertTrue(
+            "AppLog wired on call and 1:1 chains (§174.1)",
+            call.contains("AppLog.record(\"call-signal-send\"") &&
+                chat.contains("AppLog.record(\"chat-send\"") &&
+                chat.contains("AppLog.record(\"chat-fetch\"")
+        )
+        assertTrue(
+            "background chat page sends no read receipt (§174.4)",
+            chat.contains("openPeerId == row.senderId && isForeground()") &&
+                File(root, "ui/chats/ChatScreen.kt").readText()
+                    .contains("foregroundNow()")
+        )
+        assertTrue(
+            "lost receipt stamps reconcile on pull (§174.4)",
+            chat.contains("reconcileReceipts(client, me, ownedRows, localStamps)")
+        )
+        assertTrue(
+            "receipt switch fails closed (§174.3)",
+            !chat.contains("it.sendReadReceipts.first() }.getOrDefault(true)")
+        )
+    }
+
+    @Test
+    fun v2410_session() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.110 / versionCode 162 (§174)",
+            gradle.contains("versionCode = 162") &&
+                gradle.contains("versionName = \"2.3.110\"")
+        )
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.110 with v2.3.109 as history (§174)",
+            meScreens.contains("Triple(\"v2.3.110\", true, R.string.about_log_2410)") &&
+                meScreens.contains("Triple(\"v2.3.109\", false, R.string.about_log_2409)")
+        )
+        val resDir = File(root, "../../../../res").canonicalFile
+        val zh = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2410.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2410.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2410 must exist in both locales with the same keys (§174)",
+            zh.isNotEmpty() && zh == en && zh.contains("about_log_2410")
+        )
+    }
+
 }

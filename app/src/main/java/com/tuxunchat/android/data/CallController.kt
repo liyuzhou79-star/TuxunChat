@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import com.tuxunchat.android.util.AppLog
 import com.tuxunchat.android.util.CallResendLogic
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.realtime.broadcast.BroadcastPayload
@@ -295,6 +296,9 @@ class CallController(context: Context) {
     /** §119: the one-shot offer-please job for a push-woken Incoming call. */
     private var offerPleaseJob: Job? = null
 
+    /** §174.2: bumped by endLocally; SDP success callbacks capture it. */
+    @Volatile private var callGeneration = 0
+
     private var remoteDescriptionSet = false
     private val queuedRemoteCandidates = mutableListOf<IceCandidate>()
 
@@ -315,11 +319,17 @@ class CallController(context: Context) {
         stopListening()
         listeningFor = me
         listenSetupJob = scope.launch {
-            runCatching { client.realtime.connect() }
+            runCatching { client.realtime.connect() }.onFailure {
+                if (it is kotlinx.coroutines.CancellationException) throw it
+                AppLog.record("call-inbox-connect", it)
+            }
             val channel = client.channel("call-inbox-$me")
             inboxChannel = channel
             val flow = channel.broadcastFlow(EVENT_SIGNAL)
-            runCatching { channel.subscribe() }
+            runCatching { channel.subscribe() }.onFailure {
+                if (it is kotlinx.coroutines.CancellationException) throw it
+                AppLog.record("call-inbox-subscribe", it)
+            }
             // §71 F7: a stopListening that landed while this setup
             // was in flight (fast logout→login / account switch)
             // must not leave this account's inbox subscribed behind
@@ -331,11 +341,27 @@ class CallController(context: Context) {
                 return@launch
             }
             listenJob = scope.launch {
-                flow.collect { broadcast ->
-                    val payload = broadcast.payload as? BroadcastPayload.Json
-                        ?: return@collect
-                    val message = payload.value as? JsonObject ?: return@collect
-                    runCatching { onSignal(message) }
+                // §174.2: a dead collector used to mute every
+                // future call silently (listeningFor stayed set).
+                try {
+                    flow.collect { broadcast ->
+                        val payload = broadcast.payload as? BroadcastPayload.Json
+                            ?: return@collect
+                        val message = payload.value as? JsonObject ?: return@collect
+                        runCatching { onSignal(message) }.onFailure {
+                            AppLog.record("call-signal", it)
+                        }
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    AppLog.record("call-inbox-collect", e)
+                    if (listeningFor == me) {
+                        listeningFor = null
+                        inboxChannel = null
+                        delay(3_000)
+                        if (myId() == me) startListening()
+                    }
                 }
             }
         }
@@ -370,9 +396,17 @@ class CallController(context: Context) {
         enterCallAudioMode(speaker = video)
         _state.value = CallState.Outgoing(peerId, video)
         armRingTimeout()
+        val generation = callGeneration
         pc.createOffer(object : SimpleSdpObserver() {
             override fun onCreateSuccess(desc: SessionDescription?) {
-                if (desc == null) return
+                // §174.2: cancelled while the offer was building —
+                // never send an invite for a dead call.
+                if (generation != callGeneration || activePeerId != peerId) return
+                if (desc == null) {
+                    _notices.tryEmit(EndReason.FAILED)
+                    endLocally()
+                    return
+                }
                 pc.setLocalDescription(SimpleSdpObserver(), desc)
                 pendingLocalOfferSdp = desc.description
                 sendSignal(peerId) {
@@ -474,22 +508,35 @@ class CallController(context: Context) {
         acceptInFlight = true
         val peerId = incoming.peerId
         val pc = buildPeerConnection(incoming.video, shareOnly = incoming.shareOnly) ?: run {
+            // §174.2: tell the caller, or its invite re-send
+            // rings this ended call again.
+            sendSignal(peerId, critical = true) { put("type", "reject") }
             _notices.tryEmit(EndReason.FAILED)
             endLocally()
             return
         }
         activePeerId = peerId
+        val generation = callGeneration
         // §79: a share session never takes the call audio mode.
         if (!incoming.shareOnly) enterCallAudioMode(speaker = incoming.video)
         pc.setRemoteDescription(object : SimpleSdpObserver() {
             override fun onSetSuccess() {
+                if (generation != callGeneration || activePeerId != peerId) return
                 remoteDescriptionSet = true
                 flushQueuedRemoteCandidates()
                 pc.createAnswer(object : SimpleSdpObserver() {
                     override fun onCreateSuccess(desc: SessionDescription?) {
-                        if (desc == null) return
+                        if (generation != callGeneration || activePeerId != peerId) return
+                        if (desc == null) {
+                            sendSignal(peerId, critical = true) {
+                                put("type", "reject")
+                            }
+                            _notices.tryEmit(EndReason.FAILED)
+                            endLocally()
+                            return
+                        }
                         pc.setLocalDescription(SimpleSdpObserver(), desc)
-                        sendSignal(peerId) {
+                        sendSignal(peerId, critical = true) {
                             put("type", "accept")
                             put("video", incoming.video)
                             put("sdp", desc.description)
@@ -504,6 +551,9 @@ class CallController(context: Context) {
 
                     override fun onCreateFailure(error: String?) {
                         if (activePeerId == peerId) {
+                            sendSignal(peerId, critical = true) {
+                                put("type", "reject")
+                            }
                             _notices.tryEmit(EndReason.FAILED)
                             endLocally()
                         }
@@ -513,6 +563,9 @@ class CallController(context: Context) {
 
             override fun onSetFailure(error: String?) {
                 if (activePeerId == peerId) {
+                    sendSignal(peerId, critical = true) {
+                        put("type", "reject")
+                    }
                     _notices.tryEmit(EndReason.FAILED)
                     endLocally()
                 }
@@ -523,7 +576,7 @@ class CallController(context: Context) {
     /** Declines a ringing incoming call (the caller logs "rejected"). */
     fun reject() {
         val incoming = _state.value as? CallState.Incoming ?: return
-        sendSignal(incoming.peerId) { put("type", "reject") }
+        sendSignal(incoming.peerId, critical = true) { put("type", "reject") }
         endLocally()
     }
 
@@ -535,7 +588,7 @@ class CallController(context: Context) {
     fun hangup() {
         when (val current = _state.value) {
             is CallState.Outgoing -> {
-                sendSignal(current.peerId) { put("type", "cancel") }
+                sendSignal(current.peerId, critical = true) { put("type", "cancel") }
                 // §79: a share session writes share rows, never call-log rows.
                 if (current.shareOnly) {
                     emitShareEvent("failed")
@@ -545,7 +598,7 @@ class CallController(context: Context) {
                 endLocally()
             }
             is CallState.InCall -> {
-                sendSignal(current.peerId) { put("type", "hangup") }
+                sendSignal(current.peerId, critical = true) { put("type", "hangup") }
                 // §57: only the caller side writes the "ended" row;
                 // when the callee hangs up, the caller writes it as
                 // this hangup lands (see onSignal). §79: in a share
@@ -610,20 +663,24 @@ class CallController(context: Context) {
         remoteRenderer = remote
         val eglContext = eglBase?.eglBaseContext ?: return
         if (!surfacesInitialized) {
-            runCatching {
+            // §174.2: only mark done when BOTH sides init —
+            // one failure used to wedge a black renderer forever.
+            val localOk = runCatching {
                 local.init(eglContext, null)
                 local.setEnableHardwareScaler(true)
                 local.setMirror(true)
-            }
-            runCatching {
+            }.onFailure { AppLog.record("call-renderer-local", it) }.isSuccess
+            val remoteOk = runCatching {
                 remote.init(eglContext, null)
                 remote.setEnableHardwareScaler(true)
                 remote.setMirror(false)
-            }
-            surfacesInitialized = true
+            }.onFailure { AppLog.record("call-renderer-remote", it) }.isSuccess
+            surfacesInitialized = localOk && remoteOk
         }
         runCatching { localVideoTrack?.addSink(local) }
+            .onFailure { AppLog.record("call-sink-local", it) }
         runCatching { remoteVideoTrack?.addSink(remote) }
+            .onFailure { AppLog.record("call-sink-remote", it) }
     }
 
     /**
@@ -651,23 +708,40 @@ class CallController(context: Context) {
     }
 
     fun setMuted(muted: Boolean) {
-        _muted.value = muted
-        runCatching { audioTrack?.setEnabled(!muted) }
+        // §174.2: state follows the track, never leads it —
+        // showing "muted" while still capturing is a privacy lie.
+        val track = audioTrack
+        if (track == null) {
+            _muted.value = muted
+            return
+        }
+        runCatching { track.setEnabled(!muted) }
+            .onSuccess { _muted.value = muted }
+            .onFailure { AppLog.record("call-mute", it) }
     }
 
     @Suppress("DEPRECATION") // isSpeakerphoneOn: fine for this app's routing needs.
     fun setSpeaker(on: Boolean) {
-        _speakerOn.value = on
-        val manager = audioManager ?: return
+        val manager = audioManager ?: run {
+            _speakerOn.value = on
+            return
+        }
         runCatching {
             manager.mode = AudioManager.MODE_IN_COMMUNICATION
             manager.isSpeakerphoneOn = on
-        }
+        }.onSuccess { _speakerOn.value = on }
+            .onFailure { AppLog.record("call-speaker", it) }
     }
 
     fun setCameraEnabled(on: Boolean) {
-        _cameraOn.value = on
-        runCatching { localVideoTrack?.setEnabled(on) }
+        val track = localVideoTrack
+        if (track == null) {
+            _cameraOn.value = on
+            return
+        }
+        runCatching { track.setEnabled(on) }
+            .onSuccess { _cameraOn.value = on }
+            .onFailure { AppLog.record("call-camera", it) }
     }
 
     fun switchCamera() {
@@ -675,7 +749,12 @@ class CallController(context: Context) {
         runCatching {
             capturer.switchCamera(object : CameraVideoCapturer.CameraSwitchHandler {
                 override fun onCameraSwitchDone(isFrontCamera: Boolean) = Unit
-                override fun onCameraSwitchError(errorDescription: String?) = Unit
+                override fun onCameraSwitchError(errorDescription: String?) {
+                    AppLog.record(
+                        "call-switch-camera",
+                        IllegalStateException(errorDescription ?: "switch failed")
+                    )
+                }
             })
         }
     }
@@ -722,8 +801,15 @@ class CallController(context: Context) {
         ScreenShareService.onReady = { createScreenTrack() }
         ScreenShareService.onStopRequested = { onCaptureRevoked() }
         ScreenShareService.onPaymentForeground = { foreground ->
-            _screenSharePaused.value = foreground
-            runCatching { screenTrack?.setEnabled(!foreground) }
+            // §174.2: if the pause does not take, stop the share
+            // outright — never show "paused" over a live payment page.
+            val ok = runCatching { screenTrack?.setEnabled(!foreground) }
+                .onFailure { AppLog.record("call-share-pause", it) }.isSuccess
+            if (ok) {
+                _screenSharePaused.value = foreground
+            } else if (foreground) {
+                stopScreenShare()
+            }
         }
         ScreenShareService.start(appContext)
     }
@@ -900,7 +986,11 @@ class CallController(context: Context) {
 
     // ================= signaling =================
 
-    private fun sendSignal(peerId: String, build: JsonObjectBuilder.() -> Unit) {
+    private fun sendSignal(
+        peerId: String,
+        critical: Boolean = false,
+        build: JsonObjectBuilder.() -> Unit
+    ) {
         val client = Backend.client ?: return
         // §57: a live call's signals claim the identity the call
         // started under (see callOwnerId), never a drifted login.
@@ -911,20 +1001,31 @@ class CallController(context: Context) {
             build()
         }
         scope.launch {
-            runCatching {
-                val channel = client.channel("call-inbox-$peerId")
-                runCatching { channel.subscribe() }
-                runCatching {
-                    channel.broadcast(
-                        event = EVENT_SIGNAL,
-                        payload = BroadcastPayload.Json(message)
-                    )
+            // §174.2: critical signals (accept/reject/cancel/
+            // hangup) retry once and log; a lost accept used to
+            // leave both sides in different worlds for 60s.
+            var attempt = 0
+            while (true) {
+                attempt++
+                val sent = runCatching {
+                    val channel = client.channel("call-inbox-$peerId")
+                    try {
+                        channel.subscribe()
+                        channel.broadcast(
+                            event = EVENT_SIGNAL,
+                            payload = BroadcastPayload.Json(message)
+                        )
+                    } finally {
+                        runCatching { channel.unsubscribe() }
+                        runCatching { client.realtime.removeChannel(channel) }
+                    }
                 }
-                runCatching { channel.unsubscribe() }
-                // Audit P12: unsubscribe alone keeps the channel
-                // object registered with the realtime client; every
-                // signal used to leak one. Remove it for real.
-                runCatching { client.realtime.removeChannel(channel) }
+                if (sent.isSuccess) break
+                val error = sent.exceptionOrNull()!!
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                AppLog.record("call-signal-send", error)
+                if (!critical || attempt >= 2) break
+                delay(500)
             }
         }
     }
@@ -1037,8 +1138,12 @@ class CallController(context: Context) {
                 if (outgoing.peerId != from) return
                 val sdp = message["sdp"]?.jsonPrimitive?.contentOrNull ?: return
                 val pc = peerConnection ?: return
+                val generation = callGeneration
                 pc.setRemoteDescription(object : SimpleSdpObserver() {
                     override fun onSetSuccess() {
+                        if (generation != callGeneration ||
+                            activePeerId != from
+                        ) return
                         remoteDescriptionSet = true
                         flushQueuedRemoteCandidates()
                         cancelRingTimeout()
@@ -1438,6 +1543,8 @@ class CallController(context: Context) {
 
     /** Back to Idle: closes the peer connection and all capture. */
     private fun endLocally() {
+        // §174.2: invalidate every in-flight SDP callback.
+        callGeneration++
         cancelRingTimeout()
         // §119: the ring is over — stop the invite re-send, the
         // one-shot offer ask, and the call notification, if any.

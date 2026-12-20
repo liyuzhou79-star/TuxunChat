@@ -661,6 +661,13 @@ private fun AppRoot(app: TuxunChatApp) {
                 Lifecycle.Event.ON_STOP ->
                     backgroundMs = System.currentTimeMillis()
                 Lifecycle.Event.ON_START -> {
+                    // §174.4: foreground return flushes the outbox
+                    // and stamps read for the still-open chat (the
+                    // background gate withheld it while away).
+                    app.chat.startSync()
+                    app.chat.openPeerId?.let { peer ->
+                        scope.launch { app.chat.markRead(peer) }
+                    }
                     if (app.appLock.shouldRelockNow(
                             backgroundMs, System.currentTimeMillis()
                         )

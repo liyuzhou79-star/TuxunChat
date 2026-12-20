@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_log_2410">This version keeps fixing deep-hidden glitches: cancelling while a call is ringing no longer sends the invite anyway and rings the other side for a cancelled call; a failed answer now tells the caller plainly instead of ringing again seconds later; mute and camera-off follow the real track state, never showing off while still capturing. In chat, messages arriving while the app sits in the background on a chat page no longer stamp read receipts until you return, and read receipts lost while offline are re-sent once you are back. Payments were fully re-verified as usual, with nothing out of place.</string>
+</resources>

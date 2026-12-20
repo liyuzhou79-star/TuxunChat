@@ -1934,7 +1934,8 @@ class GroupRepository(
                 if (_myGroups.value.none { it.id == row.groupId }) return@collect
                 store.mergeServerRows(listOf(row))
                 var mentionsMe = false
-                if (openGroupId == row.groupId) {
+                // §174.4: same background-read gate as 1:1.
+                if (openGroupId == row.groupId && isForeground()) {
                     store.markRead(row.groupId)
                 } else if (row.senderId != me) {
                     mentionsMe = detectMention(row, me)

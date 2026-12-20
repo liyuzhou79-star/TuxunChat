@@ -374,6 +374,9 @@ fun ChatScreen(
     // unread rows the first condition is false, and the badge
     // would otherwise stay up after the chat was opened and read.
     LaunchedEffect(messages, convStates[peerId]?.markedUnread) {
+        // §174.4: background page must not stamp read receipts;
+        // MainActivity ON_START stamps on foreground return.
+        if (!app.chat.foregroundNow()) return@LaunchedEffect
         if (messages.any {
                 it.senderId == peerId && ChatLogic.isUnreadIncoming(it, myProfile.id)
             } || convStates[peerId]?.markedUnread == true
