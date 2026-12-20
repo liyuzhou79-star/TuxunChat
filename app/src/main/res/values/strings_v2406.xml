@@ -7,7 +7,7 @@
     <string name="txbot_hero_body">TXBot 不是注册自带的机器人。把运行包 ZIP 交给你的 AI，它会自己准备好环境并生成二维码，你扫码确认后，这个 Bot 只归你所有。</string>
     <string name="txbot_what_title">它能做什么</string>
     <string name="txbot_what_1">私聊你的 AI，就像和一个好友聊天</string>
-    <string name="txbot_what_2">把 Bot 拉进群聊，群里 @ 它时回复</string>
+    <string name="txbot_what_2">这一版先私聊；群里 @ 回复还没开放，开放前会重新让你确认权限</string>
     <string name="txbot_what_3">Bot 是独立账号，不冒充你本人发消息</string>
     <string name="txbot_what_4">随时暂停或解绑，聊天记录保留</string>
     <string name="txbot_how_title">怎么接入</string>
@@ -16,7 +16,7 @@
     <string name="txbot_how_3">第三步：AI 准备好后生成一个二维码</string>
     <string name="txbot_how_4">第四步：用 TuxunChat 扫一扫扫这个二维码</string>
     <string name="txbot_how_5">第五步：核对确认页信息，点「确认绑定」</string>
-    <string name="txbot_how_zip_note">ZIP 是给 AI 读和运行的运行包，随桥接阶段在发布页提供；只想聊天不需要下载它。</string>
+    <string name="txbot_how_zip_note">ZIP 是给 AI 读和运行的运行包，在 GitHub 发布页下载；只想聊天不需要下载它。</string>
     <string name="txbot_privacy_title">权限与隐私</string>
     <string name="txbot_privacy_1">Bot 只看发给它的私聊和它所在群的消息，看不到你和其他人的私聊</string>
     <string name="txbot_privacy_2">群里只在被 @ 时回复，但它能解密所在群的消息，拉进群前请让群成员知情</string>

@@ -1,0 +1,4 @@
+bridge_version=2.3.107
+app_version=2.3.107
+schema=schema-v31 (must be run after schema-v30)
+scope=owner_dm_only

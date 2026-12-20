@@ -1,4 +1,4 @@
--- TuxunChat schema v31 —— TXBot 扫码配对与绑定（设计卡 §170）
+-- TuxunChat schema v31 —— TXBot 扫码配对与绑定（设计卡 §170＋§171）
 --
 -- 顺序（写死）：本文件排在 schema-v30 之后跑。v30 尚未运行，
 -- 跑后台时先跑 v30（商家鉴权版，md5 以 CHECKPOINT 为准）、
@@ -39,17 +39,20 @@
 --      pending 清 owner，聊天记录与好友关系保留；delete 标
 --      deleted 并撤销 binding，不可恢复）/
 --      txbot_heartbeat（Bot 身份上报在线）/
---      txbot_pair_poll（Bot 查配对结果，桥调用）。
+--      txbot_pair_poll（Bot 查配对结果，桥调用）/
+--      txbot_register_bot（Bot 自登记进注册表，§171 桥阶段补）/
+--      txbot_self_status（Bot 查自己状态/主人，桥每轮复查）。
 --      内部 helper txbot_rate_check 不授任何人。
 --   4) 错误词统一 `txbot: <word>`：expired / used / invalid /
 --      already_bound / bound_other / rate_limited /
 --      not_owner。客户端按词映射诚实文案，绝不把权限错误
 --      伪装成网络错误。
 --
--- 边界（老实话，写在文件头免得日后误读）：Bot 账号的创建与
--- txbot_bots 登记不在本文件——那是桥接阶段的建号流程（ZIP
--- 里的桥以 Bot 身份注册账号并登记）。本文件的 create 只认
--- 已登记 Bot，未登记调用一律 invalid，不假装闭环。
+-- 边界（老实话）：Bot 账号由 ZIP 里的桥以普通注册流程创建
+-- （合成邮箱＋profiles 行），再调 txbot_register_bot 自登记为
+-- pending；pending Bot 无任何权限，必须主人扫码确认才绑定，
+-- 防滥用靠一主人一 Bot＋配对确认，不靠登记门槛。create 只认
+-- 已登记 Bot，未登记调用一律 invalid。
 -- device_label 是桥自填的不可信自述，确认页必须标「设备
 -- 自述，未经验证」，不得当可信身份依据（§169.5）。
 -- 配对码高熵（32 字节）、2 分钟过期、单次消费、哈希存储；
@@ -656,14 +659,81 @@ $$;
 revoke all on function public.txbot_pair_poll(uuid) from public, anon;
 grant execute on function public.txbot_pair_poll(uuid) to authenticated;
 
+-- Bot 自登记（桥调用，§171）：profiles 行须已存在；幂等，
+-- 已登记返回现有状态；deleted 拒绝。pending 无权限，绑定
+-- 必须主人扫码确认。
+create or replace function public.txbot_register_bot()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_bot uuid := auth.uid();
+  v_status text;
+  v_owner uuid;
+begin
+  if v_bot is null or not exists (
+    select 1 from public.profiles where id = v_bot
+  ) then
+    raise exception 'txbot: invalid';
+  end if;
+  insert into public.txbot_bots (bot_id, status)
+  values (v_bot, 'pending')
+  on conflict (bot_id) do nothing;
+  select status, owner_id into v_status, v_owner
+    from public.txbot_bots
+   where bot_id = v_bot;
+  if v_status = 'deleted' then
+    raise exception 'txbot: invalid';
+  end if;
+  return jsonb_build_object(
+    'bot_id', v_bot, 'status', v_status, 'owner_id', v_owner);
+end;
+$$;
+revoke all on function public.txbot_register_bot() from public, anon;
+grant execute on function public.txbot_register_bot() to authenticated;
+
+-- Bot 查自己状态（桥每轮复查，§171）：暂停/解绑/删除后桥
+-- 立即停回，靠这个返回值，不靠桥自觉。
+create or replace function public.txbot_self_status()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_bot uuid := auth.uid();
+  v_status text;
+  v_owner uuid;
+begin
+  select status, owner_id into v_status, v_owner
+    from public.txbot_bots
+   where bot_id = v_bot;
+  if not found then
+    return jsonb_build_object(
+      'status', 'unregistered', 'owner_id', null,
+      'scope', 'owner_dm_only');
+  end if;
+  update public.txbot_bots
+     set last_seen_at = now(), updated_at = now()
+   where bot_id = v_bot and status in ('active', 'paused');
+  return jsonb_build_object(
+    'status', v_status, 'owner_id', v_owner,
+    'scope', 'owner_dm_only');
+end;
+$$;
+revoke all on function public.txbot_self_status() from public, anon;
+grant execute on function public.txbot_self_status() to authenticated;
+
 -- ---------- 6. 验证（跑完后在后台逐条执行，不要只看存在） ----------
 --
--- 十个函数全是 security definer：
+-- 十二个函数全是 security definer：
 -- select proname, prosecdef from pg_proc
 --  where proname like 'txbot\_%'
 --    and pronamespace = 'public'::regnamespace
 --  order by proname;
--- 期望：十行（rate_check 在内），prosecdef 全 true。
+-- 期望：十二行（rate_check 在内），prosecdef 全 true。
 --
 -- 函数授权（rate_check 两边 false，其余 anon false、auth true）：
 -- select has_function_privilege('anon', 'public.txbot_pair_create(text)', 'execute') as anon_create,
@@ -686,6 +756,10 @@ grant execute on function public.txbot_pair_poll(uuid) to authenticated;
 --        has_function_privilege('authenticated', 'public.txbot_heartbeat()', 'execute') as auth_heartbeat,
 --        has_function_privilege('anon', 'public.txbot_pair_poll(uuid)', 'execute') as anon_poll,
 --        has_function_privilege('authenticated', 'public.txbot_pair_poll(uuid)', 'execute') as auth_poll,
+--        has_function_privilege('anon', 'public.txbot_register_bot()', 'execute') as anon_register,
+--        has_function_privilege('authenticated', 'public.txbot_register_bot()', 'execute') as auth_register,
+--        has_function_privilege('anon', 'public.txbot_self_status()', 'execute') as anon_self,
+--        has_function_privilege('authenticated', 'public.txbot_self_status()', 'execute') as auth_self,
 --        has_function_privilege('anon', 'public.txbot_rate_check(uuid, uuid)', 'execute') as anon_rate,
 --        has_function_privilege('authenticated', 'public.txbot_rate_check(uuid, uuid)', 'execute') as auth_rate;
 -- 期望：anon_* 全 false；auth_* 除 auth_rate 外全 true；auth_rate false。

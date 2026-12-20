@@ -7,7 +7,7 @@
     <string name="txbot_hero_body">TXBot is not a robot that comes with registration. Hand the ZIP runtime pack to your AI, it prepares its own environment and shows a QR code, and once you scan and confirm, the bot belongs only to you.</string>
     <string name="txbot_what_title">What it can do</string>
     <string name="txbot_what_1">Chat with your AI privately, like a friend</string>
-    <string name="txbot_what_2">Add the bot to a group chat; it replies when @-mentioned</string>
+    <string name="txbot_what_2">Private chat first in this release; group @ replies are not open yet and will ask for fresh confirmation before they open</string>
     <string name="txbot_what_3">The bot is a separate account and never impersonates you</string>
     <string name="txbot_what_4">Pause or unbind any time; chat history stays</string>
     <string name="txbot_how_title">How to connect</string>
@@ -16,7 +16,7 @@
     <string name="txbot_how_3">Step 3: your AI shows a QR code when it is ready</string>
     <string name="txbot_how_4">Step 4: scan that code with TuxunChat</string>
     <string name="txbot_how_5">Step 5: check the confirmation page and tap Confirm binding</string>
-    <string name="txbot_how_zip_note">The ZIP is a runtime pack for your AI to read and run, provided on the release page with the bridge stage. You do not need it just to chat.</string>
+    <string name="txbot_how_zip_note">The ZIP is a runtime pack for your AI to read and run, downloadable from the GitHub release page. You do not need it just to chat.</string>
     <string name="txbot_privacy_title">Permissions and privacy</string>
     <string name="txbot_privacy_1">The bot only sees private chats sent to it and groups it belongs to — never your chats with other people</string>
     <string name="txbot_privacy_2">In groups it replies only when @-mentioned, but it can decrypt that group\'s messages, so let members know before adding it</string>

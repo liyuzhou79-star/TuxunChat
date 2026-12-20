@@ -15659,33 +15659,18 @@ class StructureGuardTest {
         assertTrue(
             "README explains TXBot and the ZIP honestly (§170.6)",
             readme.contains("## TXBot：把你自己的 AI 接进 TuxunChat") &&
-                readme.contains("ZIP 运行包随桥接阶段在发布页提供")
+                readme.contains("ZIP 运行包已在发布页提供")
         )
     }
 
     /**
-     * §170 session pin: version 2.3.106 / vc158, About top,
-     * strings_v2406 bilingual keys, schema-v31 md5 pin.
+     * §170 session pin, shrunk in §171 (version/About/schema pins
+     * moved to v2407_session): strings_v2406 bilingual keys.
      */
     @Test
     fun v2406_session() {
         val root = mainSourceRoot()
-        var projectRoot = root
-        repeat(7) { projectRoot = projectRoot.parentFile!! }
-        projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.106 / versionCode 158 (§170)",
-            gradle.contains("versionCode = 158") &&
-                gradle.contains("versionName = \"2.3.106\"")
-        )
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.106 with v2.3.105 as history (§170)",
-            meScreens.contains("Triple(\"v2.3.106\", true, R.string.about_log_2406)") &&
-                meScreens.contains("Triple(\"v2.3.105\", false, R.string.about_log_2405)")
-        )
         val zh06 = Regex("name=\"([^\"]+)\"")
             .findAll(File(resDir, "values/strings_v2406.xml").readText())
             .map { it.groupValues[1] }.toSet()
@@ -15704,11 +15689,102 @@ class StructureGuardTest {
                     )
                 )
         )
-        val schema31 = File(projectRoot, "schema-v31.sql")
+    }
+
+    /**
+     * §171: TXBot bridge ZIP stays wired — bridge tree, red
+     * warning, reproducible packaging, register/self-status RPCs.
+     */
+    @Test
+    fun v2407_txbot_bridge() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val bridge = File(projectRoot, "txbot-bridge")
+        val aiReadme = File(bridge, "README-FOR-AI.md").readText()
         assertTrue(
-            "schema-v31 md5 is pinned (§170)",
-            schema31.exists() &&
-                md5Hex(schema31) == "808d72b9183c4bac857b3861eb4d860e"
+            "README-FOR-AI red warning and runbook (§171.2)",
+            aiReadme.contains("RED WARNING") &&
+                aiReadme.contains("never paste the bot password") &&
+                aiReadme.contains("scripts/pair.py") &&
+                aiReadme.contains("Server not ready")
+        )
+        assertTrue(
+            "bridge modules, scripts, tests, hooks present (§171.2)",
+            File(bridge, "txbot_bridge/main.py").exists() &&
+                File(bridge, "txbot_bridge/crypto.py").exists() &&
+                File(bridge, "txbot_bridge/pairing.py").exists() &&
+                File(bridge, "txbot_bridge/poller.py").exists() &&
+                File(bridge, "txbot_bridge/sender.py").exists() &&
+                File(bridge, "txbot_bridge/state.py").exists() &&
+                File(bridge, "scripts/package_zip.py").exists() &&
+                File(bridge, "tests/test_crypto_vectors.py").exists() &&
+                File(bridge, "hooks/README.md").exists() &&
+                File(bridge, "config.example.toml").exists()
+        )
+        val packager = File(bridge, "scripts/package_zip.py").readText()
+        assertTrue(
+            "packaging is reproducible and secret-free (§171.2)",
+            packager.contains("FIXED_DATE") &&
+                packager.contains("master.key") &&
+                packager.contains("TuxunChat-TXBot-Bridge-")
+        )
+        val schema = File(projectRoot, "schema-v31.sql").readText()
+        assertTrue(
+            "register + self-status RPCs with grants (§171.1)",
+            schema.contains("create or replace function public.txbot_register_bot()") &&
+                schema.contains("create or replace function public.txbot_self_status()") &&
+                schema.contains("grant execute on function public.txbot_register_bot() to authenticated") &&
+                schema.contains("grant execute on function public.txbot_self_status() to authenticated")
+        )
+        val readme = File(projectRoot, "README.md").readText()
+        assertTrue(
+            "README says the ZIP is on the release page (§171.6)",
+            readme.contains("TuxunChat-TXBot-Bridge-2.3.107.zip")
         )
     }
+
+    /**
+     * §171 session pin: version 2.3.107 / vc159, About top,
+     * strings_v2407 bilingual keys, schema-v31 md5 pin.
+     */
+    @Test
+    fun v2407_session() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.107 / versionCode 159 (§171)",
+            gradle.contains("versionCode = 159") &&
+                gradle.contains("versionName = \"2.3.107\"")
+        )
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.107 with v2.3.106 as history (§171)",
+            meScreens.contains("Triple(\"v2.3.107\", true, R.string.about_log_2407)") &&
+                meScreens.contains("Triple(\"v2.3.106\", false, R.string.about_log_2406)")
+        )
+        val zh07 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2407.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en07 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2407.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2407 must exist in both locales with the same keys (§171)",
+            zh07.isNotEmpty() && zh07 == en07 &&
+                zh07.contains("about_log_2407")
+        )
+        val schema31 = File(projectRoot, "schema-v31.sql")
+        assertTrue(
+            "schema-v31 md5 is pinned (§171)",
+            schema31.exists() &&
+                md5Hex(schema31) == "2be9f32938fc7e9694299da3249b6f78"
+        )
+    }
+
 }

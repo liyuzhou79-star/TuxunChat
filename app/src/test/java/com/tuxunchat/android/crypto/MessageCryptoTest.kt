@@ -308,4 +308,31 @@ class MessageCryptoTest {
         assertNull(crypto.parseVideoPayload("vid1:a:b:nopath:5:a/b/t.bin"))
         assertNull(crypto.parseVideoPayload(""))
     }
+
+    /**
+     * §171 TXBot bridge interop vectors: payloads produced by the
+     * Python bridge (PyNaCl) in txbot-bridge/tests, decrypted here
+     * with Lazysodium. Keys are test-only, published on purpose.
+     */
+    @Test
+    fun txbotBridgeVectors() {
+        fun unb64(text: String): ByteArray =
+            java.util.Base64.getDecoder().decode(text)
+        val alicePk = unb64("B6N8vBQgk8i3VdwbEOhstCY3StFqqFPtC9/AsrhtHHw=")
+        val bobSk = unb64("ISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+P0A=")
+        val v1 = "v1:AAECAwQFBgcICQoLDA0ODxAREhMUFRYX:" +
+            "qgkAZ80qm7Epf0f0jDm4uEatmTYuHZloaxT0iN8qdNEZZQ=="
+        assertEquals("TXBot 互测 hello", crypto.decryptText(v1, bobSk, alicePk))
+        val groupKey = unb64("QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpbXF1eX2A=")
+        val gv1 = "gv1:1:GBkaGxwdHh8gISIjJCUmJygpKissLS4v:" +
+            "v65UnJlxlL4nx9uTlB7ib4xu/E441uO2/QMLcHV6IqIuNg=="
+        assertEquals(
+            "TXBot 互测 hello", crypto.decryptGroupText(gv1, groupKey)
+        )
+        val gw1 = "gw1:MDEyMzQ1Njc4OTo7PD0+P0BBQkNERUZH:" +
+            "IIJLF5gwKtYjnqdo9EFJYgdU8uAStF3nZ3ItcV2w7YMpgHeMX6u8FL1Qc0m2nAfB"
+        assertArrayEquals(
+            groupKey, crypto.unwrapGroupKey(gw1, bobSk, alicePk)
+        )
+    }
 }

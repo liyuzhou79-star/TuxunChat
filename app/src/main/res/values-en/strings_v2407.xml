@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_log_2407">The TXBot bridge pack is here: next to the phone installer, the release page now carries a ZIP runtime pack for your AI to read. Hand the ZIP to your AI and it follows the instructions inside to prepare its environment, create the bot, and show a QR code; scan it to confirm, and the bot belongs only to you, ready for private chat with your AI. The bot is a separate account that never impersonates you and only answers your private messages; strangers get no reply, and it never spends coins or claims packets on its own. When the bridge is offline, paused, or unbound it stops honestly, and the TXBot page shows the state. Group @ replies are not open yet and will ask for fresh confirmation before they open. While the server has not enabled binding, the page says so instead of pretending.</string>
+</resources>
