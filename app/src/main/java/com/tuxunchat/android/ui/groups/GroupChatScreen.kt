@@ -1954,6 +1954,7 @@ fun GroupChatScreen(
                             // §126.1: the session timer state threads
                             // through to the bubble's multi-select gate.
                             burnSessionActive = burnSecs > 0,
+                            botMemberIds = botMemberIds,
                             onToggleSelect = { message -> toggleSelect(message) },
                             onMultiSelect = { message -> enterMultiSelect(message) },
                             onOpenVideo = onOpenVideo,
@@ -2975,6 +2976,9 @@ private fun GroupMessageList(
     // session has no multi-select entry while it is (§112.5⑥).
     // A value param before the last lambda (trailing-lambda rule).
     burnSessionActive: Boolean = false,
+    // §172.3: bot member ids for the robot marker. Value param
+    // before the last lambda (trailing-lambda rule).
+    botMemberIds: Set<String> = emptySet(),
     onReedit: (LocalGroupMessage) -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
