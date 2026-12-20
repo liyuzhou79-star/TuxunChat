@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.tuxunchat.android.R
 import com.tuxunchat.android.TuxunChatApp
+import com.tuxunchat.android.data.TcpayLogic
 import com.tuxunchat.android.data.TcpayRepository
 import com.tuxunchat.android.ui.common.DetailScaffold
 import com.tuxunchat.android.ui.common.ScrollPage
@@ -100,6 +101,12 @@ fun TcpayOrderPayScreen(
     var showSheet by remember { mutableStateOf(false) }
     var paying by remember { mutableStateOf(false) }
     var payFailure by remember { mutableStateOf<TcpayRepository.Failure?>(null) }
+    // §169.2: one idempotency token per order on this page —
+    // every retry reuses it instead of minting a fresh UUID.
+    val payToken = remember(code) { java.util.UUID.randomUUID().toString() }
+    // §169.4: the last pay attempt ended uncertain (timeout /
+    // lost reply) and status polling could not settle it.
+    var payUncertain by remember { mutableStateOf(false) }
     var paid by remember { mutableStateOf<TcpayRepository.PayOrderResult?>(null) }
     var showPaidPill by remember { mutableStateOf(false) }
     var returnFailed by remember { mutableStateOf(false) }
@@ -158,19 +165,53 @@ fun TcpayOrderPayScreen(
         if (paying) return
         paying = true
         payFailure = null
+        payUncertain = false
         showSheet = false
         scope.launch {
-            when (val result = app.tcpay.payOrder(code, enteredPin)) {
+            when (val result = app.tcpay.payOrder(code, payToken, enteredPin)) {
                 is TcpayRepository.Outcome.Ok -> {
                     paying = false
                     paid = result.value
                     showPaidPill = true
                 }
                 is TcpayRepository.Outcome.Failed -> {
+                    // §169.4: an uncertain failure (timeout / lost
+                    // reply) may still have landed server-side.
+                    // Poll the order status a few times before
+                    // reporting failure, so a landed payment is
+                    // shown as paid and never paid twice.
+                    var settledPaid = false
+                    if (TcpayLogic.shouldPollOrderStatus(result.failure.name)) {
+                        val orderId = detail?.orderId ?: ""
+                        if (orderId.isNotEmpty()) {
+                            repeat(3) {
+                                if (!settledPaid) {
+                                    kotlinx.coroutines.delay(2000)
+                                    val status = app.tcpay.orderStatus(orderId)
+                                    if (status is TcpayRepository.Outcome.Ok &&
+                                        status.value == "paid"
+                                    ) {
+                                        settledPaid = true
+                                    }
+                                }
+                            }
+                        }
+                        payUncertain = !settledPaid
+                    }
                     paying = false
-                    payFailure = result.failure
-                    pin = ""
-                    showSheet = true
+                    if (settledPaid) {
+                        paid = TcpayRepository.PayOrderResult(
+                            orderId = detail?.orderId ?: "",
+                            status = "paid",
+                            balance = walletBalance ?: 0L,
+                            amount = detail?.amount ?: 0L
+                        )
+                        showPaidPill = true
+                    } else {
+                        payFailure = result.failure
+                        pin = ""
+                        showSheet = true
+                    }
                 }
                 TcpayRepository.Outcome.NotConfigured -> {
                     paying = false
@@ -507,6 +548,8 @@ fun TcpayOrderPayScreen(
                     stringResource(R.string.tcpay_server_pending_body)
                 payFailure == TcpayRepository.Failure.SESSION_EXPIRED ->
                     stringResource(R.string.tcpay_error_session_expired)
+                payUncertain ->
+                    stringResource(R.string.tcpay_order_pay_uncertain)
                 payFailure == TcpayRepository.Failure.NETWORK ->
                     stringResource(R.string.tcpay_error_network)
                 payFailure != null -> stringResource(tcpayFailureText(payFailure!!))

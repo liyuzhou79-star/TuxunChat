@@ -315,16 +315,21 @@ object TcpayRpc {
     // in the triple-check script — a merchant-side name mismatch
     // would be just as dead on device as a payer-side one (§127.0).
 
-    /** Merchant creates an order (§167.1): amount locked at creation. */
+    /**
+     * Merchant creates an order (§167.1 + §169.1): the merchant
+     * key is checked against its server-side hash and the item /
+     * amount come from the product registry — the caller cannot
+     * name a price.
+     */
     fun createOrder(
         merchantApp: String,
-        item: String,
-        amount: Long,
+        merchantKey: String,
+        productId: String,
         clientToken: String
     ): JsonObject = buildJsonObject {
         put("p_merchant_app", merchantApp)
-        put("p_item", item)
-        put("p_amount", amount)
+        put("p_merchant_key", merchantKey)
+        put("p_product_id", productId)
         put("p_client_token", clientToken)
     }
 

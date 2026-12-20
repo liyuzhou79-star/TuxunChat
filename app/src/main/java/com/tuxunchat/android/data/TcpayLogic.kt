@@ -10,6 +10,16 @@ package com.tuxunchat.android.data
  */
 object TcpayLogic {
 
+    /**
+     * §169.4: a pay failure that leaves the outcome uncertain
+     * (the request may have landed and only the reply was lost)
+     * must poll the order status before the page reports failure.
+     * Deterministic verdicts (wrong PIN, short balance, expired)
+     * never poll — the server already answered.
+     */
+    fun shouldPollOrderStatus(failureName: String): Boolean =
+        failureName == "NETWORK" || failureName == "UNKNOWN"
+
     /** Welcome grant, tentative (design §85.0): the server's function holds the same number. */
     const val WELCOME_AMOUNT: Long = 200L
 

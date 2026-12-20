@@ -162,6 +162,11 @@ fun GroupManageScreen(
         // permissions may have moved.
         if (!silent) loading = true
         failed = null
+        // §169.3: judge permissions by the server row, not the
+        // cache — the old owner on a second device (realtime
+        // missed or never subscribed) must not keep owner
+        // surfaces. One light row read before judging.
+        runCatching { app.groups.refreshGroupRow(groupId) }
         group = app.groups.groupById(groupId)
         when (val outcome = app.groups.loadMembers(groupId)) {
             is GroupsOutcome.Ok -> {
@@ -228,6 +233,21 @@ fun GroupManageScreen(
                 load(silent = true)
             } catch (e: Throwable) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
+            }
+        }
+    }
+    // §169.3: light poll while the page is open — ownership /
+    // admin / mute changes that realtime missed still land
+    // within 30 s. Leaving the page cancels the effect.
+    LaunchedEffect(groupId) {
+        while (true) {
+            kotlinx.coroutines.delay(30_000)
+            if (!loading) {
+                try {
+                    load(silent = true)
+                } catch (e: Throwable) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                }
             }
         }
     }

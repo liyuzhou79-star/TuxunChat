@@ -12768,7 +12768,7 @@ class StructureGuardTest {
             repo.contains("\"tcpay_order_detail\"") &&
                 repo.contains("TcpayRpc.orderDetail(code)") &&
                 repo.contains("\"tcpay_pay_order\"") &&
-                repo.contains("TcpayRpc.payOrder(code, token, payPassword)") &&
+                repo.contains("TcpayRpc.payOrder(code, clientToken, payPassword)") &&
                 repo.contains("suspend fun orderDetail(code: String)") &&
                 repo.contains("suspend fun payOrder(")
         )
@@ -12856,7 +12856,7 @@ class StructureGuardTest {
      * with the schema-qualified extension call (v27's 42883
      * lesson), and grants the two merchant-side functions to
      * anon. (The project-root twin is byte-identical by hand —
-     * md5 d23f595481… — but it lives outside the repo, so CI
+     * md5 e44fbac7c0… — but it lives outside the repo, so CI
      * cannot see it; only the repo copy is pinned here.)
      */
     @Test
@@ -12934,7 +12934,7 @@ class StructureGuardTest {
             "schema-v27.sql" to "6c5c6041c6f647195161e5cbe0e3721b",
             "schema-v28.sql" to "bc372ecae760a63fefcd199f9fbe6d9c",
             "schema-v29.sql" to "1ec006fe96a742e3019b04273fb94924",
-            "schema-v30.sql" to "d23f595481b20c1abcdcd4c2b28503e1"
+            "schema-v30.sql" to "e44fbac7c0b723fbb5ce44f5811fbb8b"
         )
         for ((name, md5) in pinnedMd5) {
             val file = File(projectRoot, name)
@@ -15473,12 +15473,6 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.104 / versionCode 156 (§168)",
-            gradle.contains("versionCode = 156") &&
-                gradle.contains("versionName = \"2.3.104\"")
-        )
         val pinnedMd5 = mapOf(
             "schema-v19.sql" to "621d7c6783062518aeba0f17b6c67038",
             "schema-v20.sql" to "77f686eabb2257c1e33888cea2c6d6a2",
@@ -15491,7 +15485,7 @@ class StructureGuardTest {
             "schema-v27.sql" to "6c5c6041c6f647195161e5cbe0e3721b",
             "schema-v28.sql" to "bc372ecae760a63fefcd199f9fbe6d9c",
             "schema-v29.sql" to "1ec006fe96a742e3019b04273fb94924",
-            "schema-v30.sql" to "d23f595481b20c1abcdcd4c2b28503e1"
+            "schema-v30.sql" to "e44fbac7c0b723fbb5ce44f5811fbb8b"
         )
         for ((name, md5) in pinnedMd5) {
             val file = File(projectRoot, name)
@@ -15500,13 +15494,6 @@ class StructureGuardTest {
                 file.exists() && md5Hex(file) == md5
             )
         }
-
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.104 with v2.3.103 as history (§168)",
-            meScreens.contains("Triple(\"v2.3.104\", true, R.string.about_log_2404)") &&
-                meScreens.contains("Triple(\"v2.3.103\", false, R.string.about_log_2403)")
-        )
 
         val zh04 = Regex("name=\"([^\"]+)\"")
             .findAll(File(resDir, "values/strings_v2404.xml").readText())
@@ -15523,6 +15510,92 @@ class StructureGuardTest {
                         "main_summary_temp_invite",
                         "main_summary_burn_set"
                     )
+                )
+        )
+    }
+
+    /**
+     * §169: the four diagnosis fixes stay wired — merchant-key
+     * order creation, one idempotency token per order page,
+     * server-first group management, uncertain-pay polling.
+     */
+    @Test
+    fun v2405_diagnosis_fixes() {
+        val root = mainSourceRoot()
+        val rpc = File(root, "data/TcpayRpc.kt").readText()
+        assertTrue(
+            "createOrder carries merchant key + product id (§169.1)",
+            rpc.contains("put(\"p_merchant_key\", merchantKey)") &&
+                rpc.contains("put(\"p_product_id\", productId)")
+        )
+        val repo = File(root, "data/TcpayRepository.kt").readText()
+        assertTrue(
+            "payOrder takes the caller token, orderStatus exists (§169.2/169.4)",
+            repo.contains("clientToken: String,") &&
+                repo.contains("suspend fun orderStatus(orderId: String)")
+        )
+        val pay = File(root, "ui/tcpay/TcpayOrderPayScreens.kt").readText()
+        assertTrue(
+            "one token per order, uncertain failures poll status (§169.2/169.4)",
+            pay.contains("val payToken = remember(code)") &&
+                pay.contains("app.tcpay.payOrder(code, payToken, enteredPin)") &&
+                pay.contains("TcpayLogic.shouldPollOrderStatus(result.failure.name)") &&
+                pay.contains("R.string.tcpay_order_pay_uncertain")
+        )
+        val manage = File(root, "ui/groups/GroupManageScreens.kt").readText()
+        assertTrue(
+            "management page refreshes the group row and polls (§169.3)",
+            manage.contains("runCatching { app.groups.refreshGroupRow(groupId) }") &&
+                manage.contains("kotlinx.coroutines.delay(30_000)")
+        )
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        val schema = File(projectRoot.canonicalFile, "schema-v30.sql").readText()
+        assertTrue(
+            "schema-v30 merchant auth combo is in the file (§169.1)",
+            schema.contains("api_key_hash") &&
+                schema.contains("tcpay_merchant_products") &&
+                schema.contains("extensions.digest(v_key, 'sha256')") &&
+                schema.contains(">= 100") &&
+                schema.contains("p_merchant_key text")
+        )
+    }
+
+    /**
+     * §169 session pin: version 2.3.105 / vc157, About top,
+     * strings_v2405 bilingual keys. Schema md5 pins stay in
+     * v2404_session (v30 value updated there for §169.1).
+     */
+    @Test
+    fun v2405_session() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.105 / versionCode 157 (§169)",
+            gradle.contains("versionCode = 157") &&
+                gradle.contains("versionName = \"2.3.105\"")
+        )
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.105 with v2.3.104 as history (§169)",
+            meScreens.contains("Triple(\"v2.3.105\", true, R.string.about_log_2405)") &&
+                meScreens.contains("Triple(\"v2.3.104\", false, R.string.about_log_2404)")
+        )
+        val zh05 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2405.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en05 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2405.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2405 must exist in both locales with the same keys (§169)",
+            zh05.isNotEmpty() && zh05 == en05 &&
+                zh05.containsAll(
+                    listOf("about_log_2405", "tcpay_order_pay_uncertain")
                 )
         )
     }

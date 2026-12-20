@@ -12,7 +12,9 @@
 -- 本文件一次到位（TuxunDL 1.7.5 直接用，不再跑 schema）：
 --   1) 三张表：tcpay_merchants（商家注册表，种子只有 tuxundl 一行）/
 --      tcpay_merchant_wallets（商家账本，付一单进一单的币）/
---      tcpay_orders（订单：商家 app、商品名、锁死金额、32 位码、
+--      tcpay_merchant_products（商品注册表：固定价，建单只传
+--      product_id，商品名/金额取表里）/ tcpay_orders（订单：商家
+--      app、商品名、锁死金额、32 位码、
 --      状态 pending/paid/expired、15 分钟过期、商家 client_token
 --      幂等）。余额 check ≥0；流水只追加；建单 (merchant_app,
 --      client_token) 唯一（商家重试不建第二单）；付款行锁＋状态
@@ -20,8 +22,11 @@
 --   2) RLS：三表全开，authenticated／anon 对三表零直写（SELECT 也
 --      全关——客户端读单只走 RPC，不直读表），和 v19 一个口径。
 --   3) RPC：tcpay_create_order（商家建单，anon 也能调——商家 App
---      没有 TuxunChat 的登录态，只能拿 anon key；商家必须在注册表
---      里，金额 1–10000，商品名 1–64 字，同商家待付单超 1000 拒建）/
+--      没有 TuxunChat 的登录态，只能拿 anon key；§169 组合拳：
+--      商家密钥哈希校验（哈希未设一律拒建）＋商品注册表固定价＋
+--      待付上限 100＋入口先扫过期＋1 分钟建单限流。老实话：密钥
+--      嵌在商家 APK 里可被提取，挡脚本冒充、挡不住拆包，所以多
+--      道门叠加）/
 --      tcpay_order_detail（凭码查单，authenticated；返回商家名／
 --      商品名／锁死金额／过期时间／回跳 scheme）/
 --      tcpay_pay_order（原子执行：行锁＋仍 pending＋未过期＋PIN 对
@@ -38,8 +43,8 @@
 --      结算只是第二道（v19 同款）。
 --
 -- 暂定值（设计稿建议、站长未正式拍板；改只改这里，不动调用方）：
---   订单过期 15 分钟；单笔金额 1–10000 金币；商品名 1–64 字；
---   同商家待付单上限 1000。
+--   订单过期 15 分钟；商品固定价在注册表（1–10000 金币）；
+--   同商家待付单上限 100；同商家 1 分钟建单上限 60。
 --
 -- 币量口径（本文件改恒等式，v29 的旧恒等式自此作废）：
 --   全站用户余额 ＋ 全站商家余额 ＋ 托管中 ＋ 装扮消费总额
@@ -65,6 +70,11 @@ create table if not exists public.tcpay_merchants (
   merchant_app text primary key,
   display_name text not null,
   return_scheme text not null,
+  -- §169：商家密钥的 SHA-256 哈希（小写十六进制）。种子行故意
+  -- 不预置：哈希为空时建单一律拒绝（fail-closed）。站长本地生成
+  -- 随机密钥后只把哈希写进来，原值经站长之手进商家 App 构建，
+  -- 绝不进仓库/聊天/日志。
+  api_key_hash text,
   created_at timestamptz not null default now()
 );
 
@@ -74,6 +84,22 @@ create table if not exists public.tcpay_merchants (
 insert into public.tcpay_merchants (merchant_app, display_name, return_scheme)
 values ('tuxundl', 'TuxunDL', 'tuxundl')
 on conflict (merchant_app) do nothing;
+
+-- ---------- 1b. 商品注册表（§169 固定价） ----------
+
+create table if not exists public.tcpay_merchant_products (
+  merchant_app text not null references public.tcpay_merchants (merchant_app),
+  product_id text not null,
+  item text not null,
+  amount bigint not null check (amount between 1 and 10000),
+  active boolean not null default true,
+  primary key (merchant_app, product_id)
+);
+
+-- 种子：TuxunDL 买断 120 金币（站长 2026-12-04 定的价）。
+insert into public.tcpay_merchant_products (merchant_app, product_id, item, amount)
+values ('tuxundl', 'buyout', 'TuxunDL 买断', 120)
+on conflict (merchant_app, product_id) do nothing;
 
 -- ---------- 2. 商家账本 ----------
 
@@ -113,6 +139,7 @@ create index if not exists tcpay_orders_payer
 -- ---------- 4. RLS：三表全开，零直写 ----------
 
 alter table public.tcpay_merchants enable row level security;
+alter table public.tcpay_merchant_products enable row level security;
 alter table public.tcpay_merchant_wallets enable row level security;
 alter table public.tcpay_orders enable row level security;
 
@@ -138,12 +165,14 @@ $$;
 revoke all on function public.tcpay_settle_order(uuid) from public, anon;
 
 -- 商家建单。唯一一个 anon 也能调的写 RPC：商家 App 没有 TuxunChat
--- 的登录态，只能拿 anon key 调。安全靠四道门：商家必须在注册表里、
--- 金额与商品名有范围、码由服务器现生成、同商家待付单有上限。
+-- 的登录态，只能拿 anon key 调。§169 组合拳（密钥嵌 APK 可提取，
+-- 不吹强鉴权）：商家密钥哈希校验（未设哈希一律拒）＋商品注册表
+-- 固定价（调用方传不了金额/商品名）＋入口先扫本商家过期单＋
+-- 待付上限 100＋1 分钟建单限流 60＋同 client_token 去重。
 create or replace function public.tcpay_create_order(
   p_merchant_app text,
-  p_item text,
-  p_amount bigint,
+  p_merchant_key text,
+  p_product_id text,
   p_client_token text
 )
 returns jsonb
@@ -152,26 +181,34 @@ security definer
 set search_path = public
 as $$
 declare
-  v_item text := btrim(coalesce(p_item, ''));
+  v_key text := coalesce(p_merchant_key, '');
   v_token text := btrim(coalesce(p_client_token, ''));
+  v_hash text;
+  v_item text;
+  v_amount bigint;
   v_code text;
   v_id uuid;
   v_status text;
   v_expires timestamptz;
   v_attempts int := 0;
 begin
-  if p_merchant_app is null
-     or not exists (
-       select 1 from public.tcpay_merchants
-        where merchant_app = p_merchant_app
-     ) then
+  select api_key_hash into v_hash
+    from public.tcpay_merchants
+   where merchant_app = p_merchant_app;
+  if not found then
     raise exception 'tcpay: bad merchant';
   end if;
-  if char_length(v_item) < 1 or char_length(v_item) > 64 then
-    raise exception 'tcpay: bad item';
+  if v_hash is null or v_hash = ''
+     or encode(extensions.digest(v_key, 'sha256'), 'hex') <> v_hash then
+    raise exception 'tcpay: bad merchant key';
   end if;
-  if p_amount is null or p_amount < 1 or p_amount > 10000 then
-    raise exception 'tcpay: amount out of range';
+  select item, amount into v_item, v_amount
+    from public.tcpay_merchant_products
+   where merchant_app = p_merchant_app
+     and product_id = p_product_id
+     and active;
+  if not found then
+    raise exception 'tcpay: bad product';
   end if;
   if v_token = '' then
     raise exception 'tcpay: bad client token';
@@ -191,10 +228,21 @@ begin
     );
   end if;
 
-  -- 同商家待付单上限：防刷单的便宜门。
+  -- 入口先扫本商家过期单，待付上限数的才是真待付。
+  update public.tcpay_orders
+     set status = 'expired'
+   where merchant_app = p_merchant_app
+     and status = 'pending'
+     and expires_at < now();
+
   if (select count(*) from public.tcpay_orders
-       where merchant_app = p_merchant_app and status = 'pending') >= 1000 then
+       where merchant_app = p_merchant_app and status = 'pending') >= 100 then
     raise exception 'tcpay: too many pending orders';
+  end if;
+  if (select count(*) from public.tcpay_orders
+       where merchant_app = p_merchant_app
+         and created_at > now() - interval '1 minute') >= 60 then
+    raise exception 'tcpay: too many orders';
   end if;
 
   -- 码由服务器现生成（128 位随机，小写十六进制 32 位）。撞码概率
@@ -205,7 +253,7 @@ begin
       insert into public.tcpay_orders
         (merchant_app, item, amount, code, client_token, expires_at)
       values
-        (p_merchant_app, v_item, p_amount, v_code, v_token,
+        (p_merchant_app, v_item, v_amount, v_code, v_token,
          now() + interval '15 minutes')
       on conflict (merchant_app, client_token) do nothing
       returning id, expires_at into v_id, v_expires;
@@ -219,8 +267,6 @@ begin
     if v_id is not null then
       exit;
     end if;
-    -- 没插进去：要么是并发建单撞了 client_token（返回已有的那单），
-    -- 要么是上面没捉到的撞码（换码重试）。
     select id, code, status, expires_at into v_id, v_code, v_status, v_expires
       from public.tcpay_orders
      where merchant_app = p_merchant_app
@@ -247,8 +293,8 @@ begin
   );
 end;
 $$;
-revoke all on function public.tcpay_create_order(text, text, bigint, text) from public, anon;
-grant execute on function public.tcpay_create_order(text, text, bigint, text) to anon, authenticated;
+revoke all on function public.tcpay_create_order(text, text, text, text) from public, anon;
+grant execute on function public.tcpay_create_order(text, text, text, text) to anon, authenticated;
 
 -- 凭码查单。页面显示的三样（商家名／商品名／锁死金额）全取这里，
 -- 码里、链接里带什么都不信。
@@ -512,12 +558,16 @@ grant execute on function public.admin_tcpay_overview() to authenticated;
 -- 表存在＋RLS 开：
 -- select tablename, rowsecurity from pg_tables
 --  where schemaname = 'public'
---    and tablename in ('tcpay_merchants', 'tcpay_merchant_wallets', 'tcpay_orders');
--- 期望：三行，rowsecurity 全 true。
+--    and tablename in ('tcpay_merchants', 'tcpay_merchant_products', 'tcpay_merchant_wallets', 'tcpay_orders');
+-- 期望：四行，rowsecurity 全 true。
 --
 -- 种子行：
--- select merchant_app, display_name, return_scheme from public.tcpay_merchants;
--- 期望：一行（tuxundl / TuxunDL / tuxundl）。
+-- select merchant_app, display_name, return_scheme, api_key_hash is not null as key_set
+--   from public.tcpay_merchants;
+-- 期望：一行（tuxundl / TuxunDL / tuxundl），key_set 在站长设哈希前为 false
+-- （false 时建单一律拒，属预期）；设好后为 true。
+-- select merchant_app, product_id, item, amount, active from public.tcpay_merchant_products;
+-- 期望：一行（tuxundl / buyout / TuxunDL 买断 / 120 / true）。
 --
 -- 五个新函数全是 security definer：
 -- select proname, prosecdef from pg_proc
@@ -529,8 +579,8 @@ grant execute on function public.admin_tcpay_overview() to authenticated;
 --
 -- 函数授权（注意 create_order 与 order_status 的 anon 是 true，
 -- 其余三者是 false；settle_order 与 sweep 两边都是 false）：
--- select has_function_privilege('anon', 'public.tcpay_create_order(text, text, bigint, text)', 'execute') as anon_create,
---        has_function_privilege('authenticated', 'public.tcpay_create_order(text, text, bigint, text)', 'execute') as auth_create,
+-- select has_function_privilege('anon', 'public.tcpay_create_order(text, text, text, text)', 'execute') as anon_create,
+--        has_function_privilege('authenticated', 'public.tcpay_create_order(text, text, text, text)', 'execute') as auth_create,
 --        has_function_privilege('anon', 'public.tcpay_order_detail(text)', 'execute') as anon_detail,
 --        has_function_privilege('authenticated', 'public.tcpay_order_detail(text)', 'execute') as auth_detail,
 --        has_function_privilege('anon', 'public.tcpay_pay_order(text, text, text)', 'execute') as anon_pay,
@@ -545,7 +595,7 @@ grant execute on function public.admin_tcpay_overview() to authenticated;
 --        anon_pay false、auth_pay true、anon_status true、auth_status true、
 --        anon_sweep false、auth_sweep false、anon_settle false、auth_settle false。
 --
--- 三张表对 authenticated／anon 的直写权限（故意全 false）：
+-- 四张表对 authenticated／anon 的直写权限（故意全 false）：
 -- select has_table_privilege('authenticated', 'public.tcpay_orders', 'select') as auth_sel,
 --        has_table_privilege('authenticated', 'public.tcpay_orders', 'insert') as auth_ins,
 --        has_table_privilege('authenticated', 'public.tcpay_orders', 'update') as auth_upd,
@@ -577,3 +627,5 @@ grant execute on function public.admin_tcpay_overview() to authenticated;
 -- 扩展函数调用在 pinned search_path 下可调（v27 的 42883 教训）：
 -- select encode(extensions.gen_random_bytes(16), 'hex');
 -- 期望：返回 32 位小写十六进制串。
+-- select encode(extensions.digest('probe', 'sha256'), 'hex');
+-- 期望：返回 64 位小写十六进制串（商家密钥校验同路，42883 即扩展没装对）。

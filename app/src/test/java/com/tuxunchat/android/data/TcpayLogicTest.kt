@@ -1085,6 +1085,19 @@ class TcpayLogicTest {
     }
 
     @Test
+    fun `uncertain pay failures poll order status, verdicts do not`() {
+        // §169.4: timeout / lost reply polls; a server verdict
+        // (wrong PIN, short balance, expired, paid) never does.
+        assertTrue(TcpayLogic.shouldPollOrderStatus("NETWORK"))
+        assertTrue(TcpayLogic.shouldPollOrderStatus("UNKNOWN"))
+        assertFalse(TcpayLogic.shouldPollOrderStatus("WRONG_PIN"))
+        assertFalse(TcpayLogic.shouldPollOrderStatus("INSUFFICIENT"))
+        assertFalse(TcpayLogic.shouldPollOrderStatus("ORDER_EXPIRED"))
+        assertFalse(TcpayLogic.shouldPollOrderStatus("ORDER_PAID"))
+        assertFalse(TcpayLogic.shouldPollOrderStatus("RPC_MISSING"))
+    }
+
+    @Test
     fun `no fallback on unknown failure`() {
         assertFalse(
             TcpayLogic.fallbackToLegacySend(

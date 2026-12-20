@@ -1352,15 +1352,15 @@ class TcpayRepository {
      */
     suspend fun payOrder(
         code: String,
+        clientToken: String,
         payPassword: String = ""
     ): Outcome<PayOrderResult> {
         val client = Backend.client ?: return Outcome.NotConfigured
-        val token = java.util.UUID.randomUUID().toString()
         return try {
             val obj = parseObject(
                 client.postgrest.rpc(
                     "tcpay_pay_order",
-                    TcpayRpc.payOrder(code, token, payPassword)
+                    TcpayRpc.payOrder(code, clientToken, payPassword)
                 )
             ) ?: return Outcome.Failed(Failure.UNKNOWN)
             Outcome.Ok(
@@ -1371,6 +1371,28 @@ class TcpayRepository {
                     amount = obj.long("amount") ?: 0L
                 )
             )
+        } catch (e: Exception) {
+            Outcome.Failed(classify(e))
+        }
+    }
+
+    /**
+     * §169.4: order status by id — the payer side polls this
+     * after an uncertain pay failure (timeout / lost reply) so a
+     * payment that actually landed is reported as paid instead
+     * of inviting a second payment. Returns the status string
+     * ("pending" / "paid" / "expired").
+     */
+    suspend fun orderStatus(orderId: String): Outcome<String> {
+        val client = Backend.client ?: return Outcome.NotConfigured
+        return try {
+            val obj = parseObject(
+                client.postgrest.rpc(
+                    "tcpay_order_status",
+                    TcpayRpc.orderStatus(orderId)
+                )
+            ) ?: return Outcome.Failed(Failure.UNKNOWN)
+            Outcome.Ok(obj.text("status") ?: "")
         } catch (e: Exception) {
             Outcome.Failed(classify(e))
         }

@@ -335,17 +335,20 @@ class TcpayRpcTest {
         // device as a payer-side one (§127.0).
         val params = TcpayRpc.createOrder(
             merchantApp = "tuxundl",
-            item = "TuxunDL 买断",
-            amount = 120L,
+            merchantKey = "key-7",
+            productId = "buyout",
             clientToken = "token-7"
         )
         assertEquals(
-            setOf("p_merchant_app", "p_item", "p_amount", "p_client_token"),
+            setOf(
+                "p_merchant_app", "p_merchant_key",
+                "p_product_id", "p_client_token"
+            ),
             params.keys
         )
         assertEquals(JsonPrimitive("tuxundl"), params["p_merchant_app"])
-        assertEquals(JsonPrimitive("TuxunDL 买断"), params["p_item"])
-        assertEquals(JsonPrimitive(120L), params["p_amount"])
+        assertEquals(JsonPrimitive("key-7"), params["p_merchant_key"])
+        assertEquals(JsonPrimitive("buyout"), params["p_product_id"])
         assertEquals(JsonPrimitive("token-7"), params["p_client_token"])
     }
 
