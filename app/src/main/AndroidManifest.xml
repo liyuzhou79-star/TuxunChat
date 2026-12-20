@@ -81,6 +81,18 @@
                     android:scheme="tuxunchat"
                     android:host="user" />
             </intent-filter>
+            <!-- TXBot pairing deep link (§170.3): the bridge prints
+                 tuxunchat://txbot/pair?…; TxBotQrContent's strict
+                 parse is the gate, and the link can only reach
+                 the confirmation page, never skip it. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="tuxunchat"
+                    android:host="txbot" />
+            </intent-filter>
             <!-- System share target (§59.24): sharing a video
                  link from YouTube (or anywhere) as text lands
                  here; VideoLinkLogic decides whether it is a

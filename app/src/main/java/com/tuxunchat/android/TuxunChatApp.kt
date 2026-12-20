@@ -68,6 +68,9 @@ class TuxunChatApp : Application() {
     /** TCPay wallet / transfers / ledger (§85.5). */
     lateinit var tcpay: TcpayRepository
         private set
+    /** TXBot pairing / binding status (§170, schema-v31). */
+    lateinit var txbot: com.tuxunchat.android.data.TxBotRepository
+        private set
     lateinit var favorites: com.tuxunchat.android.data.FavoritesStore
         private set
     lateinit var stickers: com.tuxunchat.android.data.StickersStore
@@ -341,6 +344,7 @@ class TuxunChatApp : Application() {
         destroySchedule = com.tuxunchat.android.data.DestroyScheduleStore(this)
         moments = MomentsRepository()
         tcpay = TcpayRepository()
+        txbot = com.tuxunchat.android.data.TxBotRepository()
         pendingTransfers = com.tuxunchat.android.data.PendingTransfersStore(this)
         tempRoomPrefs = com.tuxunchat.android.data.TempRoomPrefsStore(this)
         profileRepo = ProfileRepository()

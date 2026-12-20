@@ -15562,29 +15562,14 @@ class StructureGuardTest {
     }
 
     /**
-     * §169 session pin: version 2.3.105 / vc157, About top,
-     * strings_v2405 bilingual keys. Schema md5 pins stay in
-     * v2404_session (v30 value updated there for §169.1).
+     * §169 session pin, shrunk in §170 (version/About pins moved
+     * to v2406_session): strings_v2405 bilingual keys. Schema
+     * md5 pins stay in v2404_session.
      */
     @Test
     fun v2405_session() {
         val root = mainSourceRoot()
-        var projectRoot = root
-        repeat(7) { projectRoot = projectRoot.parentFile!! }
-        projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.105 / versionCode 157 (§169)",
-            gradle.contains("versionCode = 157") &&
-                gradle.contains("versionName = \"2.3.105\"")
-        )
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.105 with v2.3.104 as history (§169)",
-            meScreens.contains("Triple(\"v2.3.105\", true, R.string.about_log_2405)") &&
-                meScreens.contains("Triple(\"v2.3.104\", false, R.string.about_log_2404)")
-        )
         val zh05 = Regex("name=\"([^\"]+)\"")
             .findAll(File(resDir, "values/strings_v2405.xml").readText())
             .map { it.groupValues[1] }.toSet()
@@ -15597,6 +15582,133 @@ class StructureGuardTest {
                 zh05.containsAll(
                     listOf("about_log_2405", "tcpay_order_pay_uncertain")
                 )
+        )
+    }
+
+    /**
+     * §170: TXBot stage one stays wired — Discover entry, intro
+     * page, strict pairing parser before the friend parser,
+     * in-memory bus, deep-link host, schema-v31 shape.
+     */
+    @Test
+    fun v2406_txbot() {
+        val root = mainSourceRoot()
+        val main = File(root, "ui/main/MainScreen.kt").readText()
+        assertTrue(
+            "Discover TXBot entry after videos, bus consumed once (§170.1/170.3)",
+            main.contains("R.string.txbot_entry_sub") &&
+                main.contains("onOpenTxBot = onOpenTxBot") &&
+                main.contains("txBotPairHandledSid")
+        )
+        val scan = File(root, "ui/contacts/ScanScreen.kt").readText()
+        val txbotAt = scan.indexOf("TxBotQrContent.isOurs(content)")
+        val friendAt = scan.indexOf("QrContent.parseIdentifier(content)")
+        assertTrue(
+            "txbot scan branch sits before the friend parser (§170.3)",
+            txbotAt >= 0 && friendAt > txbotAt &&
+                scan.contains("ScanOutcome.TxBotInvalid") &&
+                scan.contains("OpenTxBotPairBus.pending.value = pair")
+        )
+        val screen = File(root, "ui/discover/TxBotScreen.kt").readText()
+        assertTrue(
+            "intro + confirm pages, honest server-step state (§170.2/170.3)",
+            screen.contains("fun TxBotScreen(") &&
+                screen.contains("fun TxBotPairScreen(") &&
+                screen.contains("R.string.txbot_status_server_step") &&
+                screen.contains("R.string.txbot_pair_not_login") &&
+                screen.contains("verticalScroll(rememberScrollState())")
+        )
+        val repo = File(root, "data/TxBotRepository.kt").readText()
+        assertTrue(
+            "owner RPCs + honest failure classes (§170.5)",
+            repo.contains("\"txbot_status\"") &&
+                repo.contains("\"txbot_pair_preview\"") &&
+                repo.contains("\"txbot_pair_confirm\"") &&
+                repo.contains("txbot: already_bound")
+        )
+        val rpc = File(root, "data/TxBotRpc.kt").readText()
+        assertTrue(
+            "builder parameter names pinned (§170.4)",
+            rpc.contains("put(\"p_sid\", sid)") &&
+                rpc.contains("put(\"p_code\", code)") &&
+                rpc.contains("put(\"p_device_label\", deviceLabel)")
+        )
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val manifest = File(
+            projectRoot, "app/src/main/AndroidManifest.xml"
+        ).readText()
+        assertTrue(
+            "deep-link host txbot registered (§170.3)",
+            manifest.contains("android:host=\"txbot\"")
+        )
+        val schema = File(projectRoot, "schema-v31.sql").readText()
+        assertTrue(
+            "schema-v31 tables, RPCs, rate limit, order note (§170.4)",
+            schema.contains("排在 schema-v30 之后跑") &&
+                schema.contains("create table if not exists public.txbot_bots") &&
+                schema.contains("txbot_pair_sessions") &&
+                schema.contains("txbot_bindings") &&
+                schema.contains("txbot_pair_attempts") &&
+                schema.contains("txbot_rate_check") &&
+                schema.contains("extensions.gen_random_bytes(32)") &&
+                schema.contains("grant execute on function public.txbot_pair_confirm(uuid, text) to authenticated")
+        )
+        val readme = File(projectRoot, "README.md").readText()
+        assertTrue(
+            "README explains TXBot and the ZIP honestly (§170.6)",
+            readme.contains("## TXBot：把你自己的 AI 接进 TuxunChat") &&
+                readme.contains("ZIP 运行包随桥接阶段在发布页提供")
+        )
+    }
+
+    /**
+     * §170 session pin: version 2.3.106 / vc158, About top,
+     * strings_v2406 bilingual keys, schema-v31 md5 pin.
+     */
+    @Test
+    fun v2406_session() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.106 / versionCode 158 (§170)",
+            gradle.contains("versionCode = 158") &&
+                gradle.contains("versionName = \"2.3.106\"")
+        )
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.106 with v2.3.105 as history (§170)",
+            meScreens.contains("Triple(\"v2.3.106\", true, R.string.about_log_2406)") &&
+                meScreens.contains("Triple(\"v2.3.105\", false, R.string.about_log_2405)")
+        )
+        val zh06 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2406.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en06 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2406.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2406 must exist in both locales with the same keys (§170)",
+            zh06.isNotEmpty() && zh06 == en06 &&
+                zh06.containsAll(
+                    listOf(
+                        "about_log_2406",
+                        "txbot_entry_sub",
+                        "txbot_pair_not_login",
+                        "scan_txbot_invalid_title"
+                    )
+                )
+        )
+        val schema31 = File(projectRoot, "schema-v31.sql")
+        assertTrue(
+            "schema-v31 md5 is pinned (§170)",
+            schema31.exists() &&
+                md5Hex(schema31) == "808d72b9183c4bac857b3861eb4d860e"
         )
     }
 }

@@ -113,6 +113,9 @@ private sealed interface ScanOutcome {
     data object LoginCode : ScanOutcome
     data object KeyCode : ScanOutcome
 
+    /** §170.3: a TXBot lookalike with a broken shape — invalid, raw text never shown. */
+    data object TxBotInvalid : ScanOutcome
+
     /** Album import failures carry their own title (§27.1). */
     data class AlbumFailed(val message: String) : ScanOutcome
 }
@@ -144,7 +147,11 @@ fun ScanScreen(
     onOpenGroupJoin: (String) -> Unit = {},
     // §167.4: a scanned order code (or a manually typed 32-char
     // code) lands on the order-confirm page.
-    onOpenOrderPay: (String) -> Unit = {}
+    onOpenOrderPay: (String) -> Unit = {},
+    // §170.3: a scanned TXBot pairing code lands on the pairing
+    // confirmation page (the code itself rides the in-memory
+    // bus, set by the branch below before this fires).
+    onOpenTxBotPair: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -335,6 +342,23 @@ fun ScanScreen(
         }
         if (com.tuxunchat.android.util.KeyQrContent.isOurs(content)) {
             outcome = ScanOutcome.KeyCode
+            return
+        }
+        // §170.3: a TXBot pairing code — checked before the
+        // friend parser so it can never fall through to the
+        // friend-code path. A well-formed payload rides the
+        // in-memory bus to the confirmation page (the one-time
+        // code never enters a route or a log); a lookalike with
+        // a broken shape gets the invalid-code card and its raw
+        // text is never displayed (the §150 F1 credential rule).
+        if (com.tuxunchat.android.util.TxBotQrContent.isOurs(content)) {
+            val pair = com.tuxunchat.android.util.TxBotQrContent.parse(content)
+            if (pair != null) {
+                com.tuxunchat.android.util.OpenTxBotPairBus.pending.value = pair
+                onOpenTxBotPair()
+            } else {
+                outcome = ScanOutcome.TxBotInvalid
+            }
             return
         }
         val identifier = QrContent.parseIdentifier(content)
@@ -786,6 +810,11 @@ fun ScanScreen(
                 is ScanOutcome.KeyCode -> MessageCard(
                     title = stringResource(R.string.scan_key_code_title),
                     body = stringResource(R.string.scan_key_code_body),
+                    onResume = { resumeScanning() }
+                )
+                is ScanOutcome.TxBotInvalid -> MessageCard(
+                    title = stringResource(R.string.scan_txbot_invalid_title),
+                    body = stringResource(R.string.scan_txbot_invalid_body),
                     onResume = { resumeScanning() }
                 )
                 is ScanOutcome.Failed -> MessageCard(

@@ -78,6 +78,17 @@ object OpenOrderPayBus {
     val pending = MutableStateFlow<String?>(null)
 }
 
+/**
+ * A TXBot pairing payload landed (§170.3): scanned in-app or
+ * fired as a VIEW link on `tuxunchat://txbot/pair?…`. The
+ * one-time code waits here, in memory only — never a route
+ * argument, never logged, never persisted — until the main UI
+ * lands on the pairing confirmation page.
+ */
+object OpenTxBotPairBus {
+    val pending = MutableStateFlow<TxBotQrContent.Pair?>(null)
+}
+
 /** "Open the friend-requests page" from a notification tap (§59.5). */
 object OpenRequestsBus {
     val pending = MutableStateFlow(false)

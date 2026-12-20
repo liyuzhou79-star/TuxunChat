@@ -494,6 +494,14 @@ class MainActivity : ComponentActivity() {
             com.tuxunchat.android.util.OrderCodeContent.parseCode(uri)?.let {
                 com.tuxunchat.android.util.OpenOrderPayBus.pending.value = it
             }
+            // §170.3: a TXBot pairing VIEW link — same gate, the
+            // txbot parser only accepts its own exact shape. The
+            // one-time code rides the in-memory bus; an external
+            // link can only reach the confirmation page, never
+            // skip the confirmation.
+            com.tuxunchat.android.util.TxBotQrContent.parse(uri)?.let {
+                com.tuxunchat.android.util.OpenTxBotPairBus.pending.value = it
+            }
         }
         // §59.24: a video link shared INTO the app (ACTION_SEND).
         // The text is external input — VideoLinkLogic's batch
@@ -1304,6 +1312,12 @@ private fun AppRoot(app: TuxunChatApp) {
                         // the order-confirm page.
                         onOpenOrderPay = { code ->
                             navController.navigate("tcpay_order_pay/$code")
+                        },
+                        // §170.1/§170.3: the TXBot entry and a
+                        // pairing deep link's confirmation page.
+                        onOpenTxBot = { navController.navigate("txbot") },
+                        onOpenTxBotPair = {
+                            navController.navigate("txbot_pair")
                         }
                     )
                 }
@@ -1325,6 +1339,34 @@ private fun AppRoot(app: TuxunChatApp) {
                     com.tuxunchat.android.ui.videos.SubscriptionsScreen(
                         app = app,
                         onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            // §170.2: TXBot introduction + status page.
+            composable("txbot") {
+                val current = profile
+                if (current != null) {
+                    com.tuxunchat.android.ui.discover.TxBotScreen(
+                        app = app,
+                        onBack = { navController.popBackStack() },
+                        onOpenScan = { navController.navigate("scan") },
+                        onOpenChat = { navController.navigate("chat/$it") }
+                    )
+                }
+            }
+            // §170.3: TXBot pairing confirmation. The one-time
+            // code is read from the in-memory bus, never from a
+            // route argument.
+            composable("txbot_pair") {
+                val current = profile
+                if (current != null) {
+                    val pair by com.tuxunchat.android.util
+                        .OpenTxBotPairBus.pending.collectAsState()
+                    com.tuxunchat.android.ui.discover.TxBotPairScreen(
+                        app = app,
+                        pair = pair,
+                        onBack = { navController.popBackStack() },
+                        onOpenChat = { navController.navigate("chat/$it") }
                     )
                 }
             }
@@ -1382,6 +1424,11 @@ private fun AppRoot(app: TuxunChatApp) {
                         // code lands on the order-confirm page.
                         onOpenOrderPay = { code ->
                             navController.navigate("tcpay_order_pay/$code")
+                        },
+                        // §170.3: a scanned TXBot pairing code
+                        // lands on the confirmation page.
+                        onOpenTxBotPair = {
+                            navController.navigate("txbot_pair")
                         },
                         onBack = { navController.popBackStack() }
                     )

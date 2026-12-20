@@ -55,6 +55,7 @@ import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Badge
@@ -208,7 +209,11 @@ fun MainScreen(
     onOpenGroupJoin: (String) -> Unit = {},
     // §167.5: an order-code deep link lands on the order-confirm
     // page for that code.
-    onOpenOrderPay: (String) -> Unit = {}
+    onOpenOrderPay: (String) -> Unit = {},
+    // §170.1: the TXBot entry on the Discover tab, and a scanned
+    // or deep-linked pairing payload landing on its confirm page.
+    onOpenTxBot: () -> Unit = {},
+    onOpenTxBotPair: () -> Unit = {}
 ) {
     // §67 F6: the tab must survive this destination being
     // disposed while a detail page is open — a plain remember
@@ -455,6 +460,24 @@ fun MainScreen(
         onOpenOrderPay(code)
     }
 
+    // §170.3: a TXBot pairing deep link — the one-time code
+    // stays in the in-memory bus for the confirm page to read;
+    // here we only navigate, once per session id, so backing
+    // out of the confirm page does not drag the user straight
+    // back in (the shared-videos handled-key shape).
+    val txBotPair by com.tuxunchat.android.util.OpenTxBotPairBus.pending.collectAsState()
+    var txBotPairHandledSid by
+        androidx.compose.runtime.saveable.rememberSaveable {
+            mutableStateOf<String?>(null)
+        }
+    LaunchedEffect(txBotPair) {
+        val pair = txBotPair ?: return@LaunchedEffect
+        if (pair.sid != txBotPairHandledSid) {
+            txBotPairHandledSid = pair.sid
+            onOpenTxBotPair()
+        }
+    }
+
     // Notification permission (Android 13+): asked exactly once —
     // a refusal is respected and never re-prompted.
     val notifPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -630,7 +653,8 @@ fun MainScreen(
                     },
                     onOpenScan = onOpenScan,
                     onOpenSearch = onOpenSearch,
-                    onOpenVideos = onOpenVideos
+                    onOpenVideos = onOpenVideos,
+                    onOpenTxBot = onOpenTxBot
                 )
                 else -> MeTab(
                     app = app,
@@ -2986,7 +3010,9 @@ private fun DiscoverTab(
     onOpenMoments: () -> Unit,
     onOpenScan: () -> Unit,
     onOpenSearch: () -> Unit,
-    onOpenVideos: () -> Unit = {}
+    onOpenVideos: () -> Unit = {},
+    // §170.1: the TXBot entry, after the videos card.
+    onOpenTxBot: () -> Unit = {}
 ) {
     var latestAuthor by remember { mutableStateOf<Profile?>(null) }
     // §30.6: the Moments entry hides while the flag is off.
@@ -3080,6 +3106,31 @@ private fun DiscoverTab(
                     modifier = Modifier.clickableRow {
                         app.haptics.perform(HapticLevel.L1)
                         onOpenVideos()
+                    }
+                )
+            }
+            // §170.1: TXBot — bring your own AI. Its own card
+            // between the videos card and the scan/search card;
+            // no red dot, no nagging, the user opens it.
+            Card {
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.txbot_title)) },
+                    supportingContent = {
+                        Text(stringResource(R.string.txbot_entry_sub))
+                    },
+                    leadingContent = {
+                        Icon(Icons.Filled.SmartToy, contentDescription = null)
+                    },
+                    trailingContent = {
+                        Icon(
+                            Icons.Filled.ChevronRight,
+                            contentDescription = null
+                        )
+                    },
+                    colors = CardRowColors(),
+                    modifier = Modifier.clickableRow {
+                        app.haptics.perform(HapticLevel.L1)
+                        onOpenTxBot()
                     }
                 )
             }
