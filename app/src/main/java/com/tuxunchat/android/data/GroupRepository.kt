@@ -179,6 +179,10 @@ class GroupRepository(
 
     private val outboxMutex = Mutex()
 
+    /** §168 F1: group twin of the 1:1 retry guard — one retry per row at a time. */
+    private val retryInFlight =
+        java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
     /**
      * Why the most recent group send failed (§62 F7): the group
      * twin of ChatRepository's lastSendFailure, classified by the
@@ -319,6 +323,32 @@ class GroupRepository(
     }
 
     fun groupById(groupId: String): GroupRow? = _myGroups.value.firstOrNull { it.id == groupId }
+
+    /**
+     * §168 P0: re-read one group row and fold it into the cache.
+     * My member row changing server-side (ownership transfer,
+     * admin grant/revoke, mute) arrives as a group_members
+     * UPDATE, but the owner truth lives on groups.owner_id —
+     * the tick alone left the new owner judged by the stale
+     * cached owner. Lightweight twin of [refreshMyGroups]: one
+     * row, no key/message pull. False when the row cannot be
+     * read (the tick still fires; pages re-read members and a
+     * later full refresh heals the cache).
+     */
+    suspend fun refreshGroupRow(groupId: String): Boolean {
+        val client = Backend.client ?: return false
+        val me = myId() ?: return false
+        val fresh = try {
+            client.from("groups").select {
+                filter { eq("id", groupId) }
+            }.decodeList<GroupRow>().firstOrNull()
+        } catch (e: Exception) {
+            null
+        } ?: return false
+        if (!SyncOwnership.isCurrent(me, AccountScope.currentUid)) return false
+        _myGroups.value = GroupLogic.mergeRefreshedGroup(_myGroups.value, fresh)
+        return true
+    }
 
     suspend fun loadMembers(groupId: String): GroupsOutcome<List<GroupMemberRow>> {
         val client = Backend.client ?: return GroupsOutcome.NotConfigured
@@ -1668,7 +1698,18 @@ class GroupRepository(
             // role). Same tick discipline as the join requests:
             // the payload is ignored, the re-read is the truth.
             realtimeJobs += scope.launch {
-                memberUpdates.collect { bumpMyMembershipChanged() }
+                memberUpdates.collect { action ->
+                    // §168 P0: refresh the cached group row BEFORE
+                    // the tick, so pages re-reading on the tick
+                    // already judge ownership by the new owner.
+                    val row = action.decodeRecordOrNull<GroupMemberRow>()
+                    if (row != null) {
+                        runCatching { refreshGroupRow(row.groupId) }
+                    } else {
+                        runCatching { refreshMyGroups() }
+                    }
+                    bumpMyMembershipChanged()
+                }
             }
         }
     }
@@ -2145,7 +2186,13 @@ class GroupRepository(
     suspend fun recall(message: LocalGroupMessage): Boolean {
         val client = Backend.client ?: return false
         val me = myId() ?: return false
-        if (message.senderId != me || message.recalledAt != null || message.pending) return false
+        // §168: a failed row never landed — recalling it would
+        // stamp the local copy while the outbox later sends the
+        // original to the whole group (the 1:1 side is guarded
+        // by its local- id prefix; the group side needs this).
+        if (message.senderId != me || message.recalledAt != null ||
+            message.pending || message.failed
+        ) return false
         val stamp = ChatLogic.nowIso()
         val note = settings?.let {
             RecallNoteLogic.composeStored(
@@ -2564,15 +2611,24 @@ class GroupRepository(
      * UPLOAD, re-inserting the row alone sends a dead pointer.
      */
     suspend fun retrySend(local: LocalGroupMessage): Boolean {
+        if (!retryInFlight.add(local.id)) return true
+        try {
+            return retrySendInner(local)
+        } finally {
+            retryInFlight.remove(local.id)
+        }
+    }
+
+    private suspend fun retrySendInner(local: LocalGroupMessage): Boolean {
         val client = Backend.client ?: return false
         lastSendFailureKind = null
         store.updateLocal(local.id) { it.copy(pending = true, failed = false) }
         if (local.msgType == MessageRow.TYPE_IMAGE && !ensureAttachmentUploaded(client, local)) {
             store.updateLocal(local.id) { it.copy(pending = false, failed = true) }
-            // §62 F7: an attachment that cannot be re-upped is
-            // not a proven permanent rejection — the flush must
-            // treat it as a round-stopping failure.
-            lastSendFailureKind = SendFailureKind.UNKNOWN
+            // §168 F4: an attachment that cannot be re-upped
+            // must not starve the whole outbox — the flush skips
+            // past it this round (its group waits with it).
+            lastSendFailureKind = SendFailureKind.ATTACHMENT_UNAVAILABLE
             return false
         }
         return insertGroupMessage(client, local.copy(pending = true, failed = false))

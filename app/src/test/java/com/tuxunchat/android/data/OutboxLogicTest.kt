@@ -87,6 +87,12 @@ class OutboxLogicTest {
         // the round may move past it so it cannot starve the
         // rows queued behind it.
         assertTrue(OutboxLogic.maySkipFailedRow(SendFailureKind.SERVER_REJECTED))
+        // §168 F4: an attachment that cannot be re-uploaded is
+        // skipped for the round too — one dead file must not
+        // starve every later row in every conversation.
+        assertTrue(
+            OutboxLogic.maySkipFailedRow(SendFailureKind.ATTACHMENT_UNAVAILABLE)
+        )
         // Everything else still stops the round: a dead network
         // must not be hammered, and an unclassified failure keeps
         // the strict reading.

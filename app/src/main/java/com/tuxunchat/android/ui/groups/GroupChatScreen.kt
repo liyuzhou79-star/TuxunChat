@@ -254,6 +254,15 @@ fun GroupChatScreen(
         if (myMembershipChanged == 0L) return@LaunchedEffect
         refreshMembers()
     }
+    // §168 P0: the group row itself (owner, name, all-muted)
+    // follows the repository cache — an ownership transfer
+    // landing while this page is open must move the owner
+    // surfaces here too, not only on re-entry.
+    val groupsFlow by app.groups.myGroups.collectAsState()
+    LaunchedEffect(groupsFlow) {
+        val fresh = groupsFlow.firstOrNull { it.id == groupId }
+        if (fresh != null) group = fresh
+    }
     // §97.4: my mute deadline passing re-reads once more — the
     // timer only triggers the re-read; the mute state itself
     // always comes from the server row.

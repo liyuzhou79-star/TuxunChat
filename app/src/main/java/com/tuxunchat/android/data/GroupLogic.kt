@@ -249,6 +249,26 @@ object GroupLogic {
         memberGroupIds: Set<String>
     ): Set<String> = knownGroupIds - memberGroupIds
 
+    /**
+     * §168 P0: fold one freshly fetched group row into the cached
+     * group list. Ownership transfer changes groups.owner_id on
+     * the server, but the new owner only receives a group_members
+     * UPDATE — without this merge the cached row keeps naming the
+     * old owner and every owner-gated surface stays locked for
+     * the new owner until a full refresh. Same-id rows are
+     * replaced in place (list order untouched); an unknown id is
+     * appended so a just-joined group is never dropped.
+     */
+    fun mergeRefreshedGroup(
+        groups: List<GroupRow>,
+        fresh: GroupRow
+    ): List<GroupRow> =
+        if (groups.any { it.id == fresh.id }) {
+            groups.map { if (it.id == fresh.id) fresh else it }
+        } else {
+            groups + fresh
+        }
+
     // ---- key version bookkeeping ----
 
     /**

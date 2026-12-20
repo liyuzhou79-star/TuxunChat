@@ -156,8 +156,11 @@ fun GroupManageScreen(
         }
     }
 
-    suspend fun load() {
-        loading = true
+    suspend fun load(silent: Boolean = false) {
+        // §168 P0: a membership tick re-reads without the
+        // spinner — the page is already on screen and only its
+        // permissions may have moved.
+        if (!silent) loading = true
         failed = null
         group = app.groups.groupById(groupId)
         when (val outcome = app.groups.loadMembers(groupId)) {
@@ -165,11 +168,11 @@ fun GroupManageScreen(
                 members = outcome.value
                 val loaded = app.friends.loadProfiles(outcome.value.map { it.userId })
                 if (loaded is RepoOutcome.Ok) profiles = loaded.value
-                loading = false
+                if (!silent) loading = false
             }
             is GroupsOutcome.Failed -> {
                 failed = outcome.message
-                loading = false
+                if (!silent) loading = false
             }
             GroupsOutcome.NotConfigured -> {
                 failed = notConfiguredText
@@ -211,6 +214,22 @@ fun GroupManageScreen(
     val joinTick by app.groups.joinRequestsChanged.collectAsState()
     LaunchedEffect(joinTick) {
         if (joinTick != 0L && !loading) refreshPendingCount()
+    }
+    // §168 P0: my role moved server-side (ownership transfer,
+    // admin grant/revoke, mute) — re-read members and the group
+    // row silently so an already-open management page gains or
+    // loses its owner/admin surfaces without re-entry. The
+    // repository refreshed the cached group row before bumping
+    // this tick, so iAmOwner below judges by the new owner.
+    val membershipTick by app.groups.myMembershipChanged.collectAsState()
+    LaunchedEffect(membershipTick) {
+        if (membershipTick != 0L && !loading) {
+            try {
+                load(silent = true)
+            } catch (e: Throwable) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+            }
+        }
     }
 
     val needsUpgradeText = stringResource(com.tuxunchat.android.R.string.gmanage_needs_upgrade)

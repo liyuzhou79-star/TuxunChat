@@ -12902,12 +12902,14 @@ class StructureGuardTest {
     }
 
     /**
+     * §168: shrunk per the per-version rule — the version and
+     * About-top pins moved to v2404_session; this keeps only
+     * the schema-v19–v30 md5 pins and the strings_v2403
+     * bilingual keys.
      * §167 session pin: version 2.3.103 / vc155, the schema-v19–v30
      * md5 pins (v30 value computed from the file, not from
      * memory; v19–v29 copied from v2402_session), the About log
-     * top, and the strings_v2403 bilingual keys. The 2.3.102
-     * version and About-top pins moved here from v2402_session
-     * (which now keeps only md5 + strings).
+     * top, and the strings_v2403 bilingual keys.
      */
     @Test
     fun v2403_session() {
@@ -12917,14 +12919,6 @@ class StructureGuardTest {
         projectRoot = projectRoot.canonicalFile
         val resDir = File(root, "../../../../res").canonicalFile
 
-        // §167: the nail moves to 2.3.103 / vc155 — the version
-        // pin lives only in the newest guard test.
-        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
-        assertTrue(
-            "version is 2.3.103 / versionCode 155 (§167)",
-            gradle.contains("versionCode = 155") &&
-                gradle.contains("versionName = \"2.3.103\"")
-        )
         // §167: schema-v30 is new — its md5 is computed from the
         // file; v19–v29 carry over unchanged from §133 (values
         // copied from v2402_session, not from memory).
@@ -12949,14 +12943,6 @@ class StructureGuardTest {
                 file.exists() && md5Hex(file) == md5
             )
         }
-
-        // §167: the About log tops at v2.3.103, v2.3.102 is history.
-        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
-        assertTrue(
-            "the About log must top at v2.3.103 with v2.3.102 as history (§167)",
-            meScreens.contains("Triple(\"v2.3.103\", true, R.string.about_log_2403)") &&
-                meScreens.contains("Triple(\"v2.3.102\", false, R.string.about_log_2402)")
-        )
 
         // §167: the new strings exist in both locales, same keys.
         val zh03 = Regex("name=\"([^\"]+)\"")
@@ -15433,6 +15419,111 @@ class StructureGuardTest {
             "the dot shows only for muted rows with unread (§122.2)",
             logic.contains("muted && unread > 0") &&
                 logic.contains("DOT_SIZE_DP = 8")
+        )
+    }
+
+    /**
+     * §168 P0: an ownership transfer landing on me must refresh
+     * the cached group row before the membership tick, and both
+     * already-open pages must follow — the management page
+     * re-reads on the tick, the chat page follows the group
+     * cache flow. Without this the new owner had the badge but
+     * none of the owner surfaces.
+     */
+    @Test
+    fun v2404_group_role_refresh() {
+        val root = mainSourceRoot()
+        val repo = File(root, "data/GroupRepository.kt").readText()
+        assertTrue(
+            "member updates refresh the cached group row before the tick (§168 P0)",
+            repo.contains("suspend fun refreshGroupRow(groupId: String)") &&
+                repo.contains("GroupLogic.mergeRefreshedGroup(_myGroups.value, fresh)") &&
+                repo.contains("runCatching { refreshGroupRow(row.groupId) }")
+        )
+        val manage = File(root, "ui/groups/GroupManageScreens.kt").readText()
+        assertTrue(
+            "the open management page re-reads on the membership tick (§168 P0)",
+            manage.contains("app.groups.myMembershipChanged.collectAsState()") &&
+                manage.contains("load(silent = true)")
+        )
+        val chat = File(root, "ui/groups/GroupChatScreen.kt").readText()
+        assertTrue(
+            "the open group chat follows the group cache flow (§168 P0)",
+            chat.contains("val groupsFlow by app.groups.myGroups.collectAsState()")
+        )
+        val chatRepo = File(root, "data/ChatRepository.kt").readText()
+        assertTrue(
+            "one retry per row at a time on both sides (§168 F1)",
+            chatRepo.contains("retryInFlight.add(local.id)") &&
+                repo.contains("retryInFlight.add(local.id)")
+        )
+    }
+
+    /**
+     * §168 session pin: version 2.3.104 / vc156, the
+     * schema-v19–v30 md5 pins (copied from v2403_session, not
+     * from memory), the About log top, and the strings_v2404
+     * bilingual keys.
+     */
+    @Test
+    fun v2404_session() {
+        val root = mainSourceRoot()
+        var projectRoot = root
+        repeat(7) { projectRoot = projectRoot.parentFile!! }
+        projectRoot = projectRoot.canonicalFile
+        val resDir = File(root, "../../../../res").canonicalFile
+
+        val gradle = File(projectRoot, "app/build.gradle.kts").readText()
+        assertTrue(
+            "version is 2.3.104 / versionCode 156 (§168)",
+            gradle.contains("versionCode = 156") &&
+                gradle.contains("versionName = \"2.3.104\"")
+        )
+        val pinnedMd5 = mapOf(
+            "schema-v19.sql" to "621d7c6783062518aeba0f17b6c67038",
+            "schema-v20.sql" to "77f686eabb2257c1e33888cea2c6d6a2",
+            "schema-v21.sql" to "58d2f78bb53913e3a1ab05d2ae53c0de",
+            "schema-v22.sql" to "e6a7325a2e833fb5f02b0e2e78e4851c",
+            "schema-v23.sql" to "fb85e00e4a82a3c96979533769deb747",
+            "schema-v24.sql" to "adaec838a6516c4680ebafe0e3e1a962",
+            "schema-v25.sql" to "15077a456f851c47f2fc4e5ef038f4b9",
+            "schema-v26.sql" to "f20c943325248cf1ffb78c2c33c49fe2",
+            "schema-v27.sql" to "6c5c6041c6f647195161e5cbe0e3721b",
+            "schema-v28.sql" to "bc372ecae760a63fefcd199f9fbe6d9c",
+            "schema-v29.sql" to "1ec006fe96a742e3019b04273fb94924",
+            "schema-v30.sql" to "d23f595481b20c1abcdcd4c2b28503e1"
+        )
+        for ((name, md5) in pinnedMd5) {
+            val file = File(projectRoot, name)
+            assertTrue(
+                "$name md5 is pinned (§133)",
+                file.exists() && md5Hex(file) == md5
+            )
+        }
+
+        val meScreens = File(root, "ui/me/MeScreens.kt").readText()
+        assertTrue(
+            "the About log must top at v2.3.104 with v2.3.103 as history (§168)",
+            meScreens.contains("Triple(\"v2.3.104\", true, R.string.about_log_2404)") &&
+                meScreens.contains("Triple(\"v2.3.103\", false, R.string.about_log_2403)")
+        )
+
+        val zh04 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values/strings_v2404.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val en04 = Regex("name=\"([^\"]+)\"")
+            .findAll(File(resDir, "values-en/strings_v2404.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(
+            "strings_v2404 must exist in both locales with the same keys (§168)",
+            zh04.isNotEmpty() && zh04 == en04 &&
+                zh04.containsAll(
+                    listOf(
+                        "about_log_2404",
+                        "main_summary_temp_invite",
+                        "main_summary_burn_set"
+                    )
+                )
         )
     }
 }

@@ -124,6 +124,28 @@ class GroupLogicTest {
         )
     }
 
+    // ---- refreshed group merge (§168 P0) ----
+
+    @Test
+    fun mergeRefreshedGroup_ownerTransferReplacesCachedRowInPlace() {
+        val mine = listOf(
+            GroupRow(id = "g1", name = "A", ownerId = "oldOwner"),
+            GroupRow(id = "g2", name = "B", ownerId = "oldOwner")
+        )
+        val fresh = GroupRow(id = "g1", name = "A", ownerId = "me")
+        val merged = GroupLogic.mergeRefreshedGroup(mine, fresh)
+        // The new owner judges ownership by the fresh row, and
+        // the list order is untouched.
+        assertEquals(listOf("g1", "g2"), merged.map { it.id })
+        assertTrue(GroupLogic.isOwner(merged[0], "me"))
+        assertFalse(GroupLogic.isOwner(merged[0], "oldOwner"))
+        // An unknown id is appended, never dropped.
+        val appended = GroupLogic.mergeRefreshedGroup(
+            mine, GroupRow(id = "g3", name = "C", ownerId = "me")
+        )
+        assertEquals(listOf("g1", "g2", "g3"), appended.map { it.id })
+    }
+
     // ---- common groups (§37.2) ----
 
     @Test

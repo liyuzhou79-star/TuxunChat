@@ -123,6 +123,18 @@ class ChatRepository(
     private val outboxMutex = Mutex()
 
     /**
+     * §168 F1: rows with a retry already in flight. The 1:1
+     * insert carries no client id, so two concurrent retries of
+     * the same failed row (double-tap on the red mark, or a
+     * manual retry racing the outbox flush) both passed the
+     * landed-row read-back and both inserted — the peer got the
+     * message twice. The second caller now returns at once;
+     * the first retry's outcome stands.
+     */
+    private val retryInFlight =
+        java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    /**
      * Runs on every (re)connection (§23.2), after this repository's
      * own catch-up pull and outbox flush. Wired by the app container
      * to the group side's catch-up; null in tests.
@@ -2184,6 +2196,16 @@ class ChatRepository(
      * to a file that does not exist.
      */
     suspend fun retrySend(local: LocalMessage): Boolean {
+        // §168 F1: one retry per row at a time (see retryInFlight).
+        if (!retryInFlight.add(local.id)) return true
+        try {
+            return retrySendInner(local)
+        } finally {
+            retryInFlight.remove(local.id)
+        }
+    }
+
+    private suspend fun retrySendInner(local: LocalMessage): Boolean {
         lastSendFailure = null
         val client = Backend.client ?: return false
         // §62 F5: the original attempt may have landed while its
@@ -2198,7 +2220,7 @@ class ChatRepository(
         store.updateLocal(local.id) { it.copy(pending = true, failed = false) }
         if (local.msgType == MessageRow.TYPE_IMAGE && !ensureAttachmentUploaded(client, local)) {
             store.updateLocal(local.id) { it.copy(pending = false, failed = true) }
-            return sendFail(SendFailureKind.UNKNOWN)
+            return sendFail(SendFailureKind.ATTACHMENT_UNAVAILABLE)
         }
         return insertAndSwap(client, local.copy(pending = true, failed = false))
     }

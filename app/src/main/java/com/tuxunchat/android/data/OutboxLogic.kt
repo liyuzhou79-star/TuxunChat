@@ -58,5 +58,6 @@ object OutboxLogic {
      * restored, friend re-added) still self-recovers.
      */
     fun maySkipFailedRow(kind: SendFailureKind?): Boolean =
-        kind == SendFailureKind.SERVER_REJECTED
+        kind == SendFailureKind.SERVER_REJECTED ||
+            kind == SendFailureKind.ATTACHMENT_UNAVAILABLE
 }

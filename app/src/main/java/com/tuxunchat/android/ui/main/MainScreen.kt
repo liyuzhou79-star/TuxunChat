@@ -1658,6 +1658,16 @@ private fun summaryTextFor(
     decoded?.isPacket == true -> stringResource(
         if (decoded.isGift) R.string.main_summary_gift else R.string.main_summary_packet
     )
+    // §168 F5: a temp-room invite's body IS the room id — the
+    // preview showed the raw UUID; a burn-set row's body is
+    // empty — the preview was blank; a collection previews as
+    // its kind label like transfer/packet. Kind labels win.
+    decoded?.isTempInvite == true ->
+        stringResource(R.string.main_summary_temp_invite)
+    decoded?.isBurnSet == true ->
+        stringResource(R.string.main_summary_burn_set)
+    decoded?.isCollection == true ->
+        stringResource(R.string.main_summary_collection)
     decoded?.isCard == true -> stringResource(R.string.main_summary_card)
     decoded?.isLoc == true -> stringResource(R.string.main_summary_loc)
     decoded?.isCallLog == true -> stringResource(R.string.main_summary_call)

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_log_2404">A transferred group owner now gets owner powers at once: before, the member list already showed the new owner while the management page still judged by the old owner, so rename, review, admin roles, kick, mute, transfer and dissolve stayed locked until a restart or manual refresh. Ownership transfers, admin grants or revokes, and mutes or unmutes now update an already-open management page and group chat page on their own. A few message fixes ride along: double-tapping retry on a failed message could send it twice; a failed attachment whose file is gone blocked every queued message behind it; and the group read watermark used the local clock, so a skewed clock could mark unseen messages read or leave read ones badged. A temp-chat invite in the conversation list used to preview as a raw room id and a burn-setting row previewed blank; both now show a proper label.</string>
+    <string name="main_summary_temp_invite">[Temp chat]</string>
+    <string name="main_summary_burn_set">[Burn after reading]</string>
+</resources>

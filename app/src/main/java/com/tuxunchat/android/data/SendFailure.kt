@@ -18,6 +18,16 @@ enum class SendFailureKind {
     /** Local key material missing or the seal failed — nothing was sent. */
     KEY,
 
+    /**
+     * §168 F4: a failed attachment row whose sealed file is in
+     * neither the bucket nor the on-device cache (or cannot be
+     * re-uploaded). Retrying it this round cannot land, so the
+     * outbox may skip past it instead of starving every later
+     * row forever; the row itself stays failed and is retried
+     * next round like any other.
+     */
+    ATTACHMENT_UNAVAILABLE,
+
     /** Anything else; the generic wording stays honest. */
     UNKNOWN
 }

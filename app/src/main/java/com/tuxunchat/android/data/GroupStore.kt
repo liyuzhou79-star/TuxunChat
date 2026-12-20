@@ -197,6 +197,16 @@ class GroupStore(context: Context) {
     suspend fun markRead(groupId: String, atMs: Long = System.currentTimeMillis()) {
         mutex.withLock {
             var next = data
+            // §168 F9: the watermark is the newest merged row's
+            // server time, never the local wall clock — a fast
+            // local clock marked not-yet-arrived messages read
+            // (no unread, no badge), a slow one left read rows
+            // unread forever. The burn-seen stamp below still
+            // uses atMs (real now): the countdown starts when I
+            // actually see the row.
+            val watermarkMs = next.messages
+                .filter { it.groupId == groupId }
+                .maxOfOrNull { it.createdMs } ?: atMs
             val unstamped = next.messages.filter {
                 it.groupId == groupId && it.burnSeconds != null && it.burnSeenMs == null
             }
@@ -209,8 +219,10 @@ class GroupStore(context: Context) {
                 )
             }
             val current = next.lastReadMs[groupId] ?: 0L
-            if (atMs > current) {
-                next = next.copy(lastReadMs = next.lastReadMs + (groupId to atMs))
+            if (watermarkMs > current) {
+                next = next.copy(
+                    lastReadMs = next.lastReadMs + (groupId to watermarkMs)
+                )
             }
             // §99.1: a mark-read clears the marked-unread flag in
             // the same pass — updateConvState takes this same mutex
