@@ -12893,7 +12893,7 @@ class StructureGuardTest {
         assertTrue(
             "the two merchant-side functions must be granted to anon (§167.1)",
             text.contains(
-                "grant execute on function public.tcpay_create_order(text, text, bigint, text) to anon, authenticated"
+                "grant execute on function public.tcpay_create_order(text, text, text, text) to anon, authenticated"
             ) &&
                 text.contains(
                     "grant execute on function public.tcpay_order_status(uuid) to anon, authenticated"
